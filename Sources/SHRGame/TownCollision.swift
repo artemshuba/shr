@@ -1,8 +1,9 @@
+import DiscKit
 import Foundation
 import simd
 
 /// Static street obstacles in the renderer's XZ plane, in metres.
-public struct TownCollision: Sendable {
+struct TownCollision: Sendable {
     typealias Point = SIMD2<Float>
     private struct Barrier: Sendable {
         let start, edge: Point
@@ -57,41 +58,16 @@ public struct TownCollision: Sendable {
         }
     }
 
-    mutating func load(_ d: Data) throws {
-        // IPD offsets in the collision block are relative to the block itself.
-        let h = 0x54
-        try d.check(h, 0x1c)
-        func origin(_ p: Int) -> Float { Float(Int32(bitPattern: UInt32(d.u32(p)))) / 256 }
-        let base = Point(origin(h), -origin(h+4))
-        let count = d.u8(h+8), polygons = d.u8(h+10), cylinders = d.u8(h+11)
-        let vertices = h+d.u32(h+12), edges = h+d.u32(h+20), posts = h+d.u32(h+24)
-        try d.check(vertices, count*6)
-        try d.check(edges, polygons*10)
-        try d.check(posts, cylinders*10)
-        func point(_ i: Int) -> Point {
-            base + Point(Float(d.i16(i)), -Float(d.i16(i+4))) / 256
-        }
-        // Split vertices already include the polygon position within the sector.
+    init(map: MapScene) {
         // Ignore paint, curbs and other low floor boundaries.
-        for i in 0..<polygons {
-            let p = edges+i*10
-            let a = d.u8(p+6), b = d.u8(p+7)
-            guard a < count, b < count else { throw FormatError("Invalid street collision edge.") }
-            let u = vertices+a*6, v = vertices+b*6
-            let height = -Float(min(d.i16(u+2), d.i16(v+2))) / 256
-            if height > 0.36 { add(Barrier(point(u), point(v), radius: 0, height: height)) }
+        for wall in map.barriers where wall.height > 0.36 {
+            add(Barrier(wall.start, wall.end, radius: wall.radius, height: wall.height))
         }
-        for i in 0..<cylinders {
-            let p = posts+i*10
-            let center = point(p+2)
-            let radius = Float(d.i16(p+8)) / 256
-            let height = -Float(d.i16(p+4)) / 256
-            if height > 0.36 && radius > 0 { add(Barrier(center, center, radius: radius, height: height)) }
-        }
+        buildFloor(map.batches)
     }
 
     // Follow the rendered road and pavement, including the raised curb.
-    mutating func buildFloor(_ batches: [MapScene.Batch]) {
+    private mutating func buildFloor(_ batches: [MapScene.Batch]) {
         for batch in batches where batch.texture == "THR0001F" || batch.texture == "THR2201F" {
             let corners = batch.corners
             for i in stride(from: 0, to: corners.count, by: 3) {
@@ -136,7 +112,7 @@ public struct TownCollision: Sendable {
     }
 
     /// Keep the camera boom on the character side of buildings and fences.
-    public func boomLength(from p: SIMD3<Float>, yaw: Float, pitch: Float, length: Float) -> Float {
+    func boomLength(from p: SIMD3<Float>, yaw: Float, pitch: Float, length: Float) -> Float {
         let start = Point(p.x,p.z)
         let back = Point(-sin(yaw),cos(yaw)) * cos(pitch)
         var distance: Float = 0.1

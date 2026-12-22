@@ -37,7 +37,7 @@ public struct MapScene: Sendable {
         public let uvs: [SIMD2<Float>]
     }
 
-    public let collision: TownCollision?
+    package let barriers: [StreetBarrier]
     public let foliage: Foliage?
     public let location: Location
     public let batches: [Batch]
@@ -50,11 +50,11 @@ extension Library {
     public func map(_ location: Location) throws -> MapScene {
         let global = try ModelBank(file("BG/THR_GLB.PLM"), base: 0)
         var builder = MapBuilder(library: self)
-        var collision: TownCollision? = location == .town ? TownCollision() : nil
+        var barriers = [StreetBarrier]()
         for id in location.files {
             do {
                 let chunk = try MapChunk(file("BG/\(id).IPD"))
-                try collision?.load(chunk.local.data)
+                if location == .town { barriers += try StreetBarrier.decode(chunk.local.data) }
                 for tree in chunk.trees { try builder.canopy(tree) }
                 for instance in chunk.instances {
                     try builder.add(instance.name, in: instance.external ? global : chunk.local,
@@ -72,8 +72,7 @@ extension Library {
             let uvs = try [(128,0), (191,0), (128,63), (191,63)].map { try atlas.uv($0.0, $0.1, 2) }
             foliage = .init(atlas: atlas, sprites: builder.sprites, uvs: uvs)
         }
-        collision?.buildFloor(builder.batches)
-        return MapScene(collision: collision, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+        return MapScene(barriers: barriers, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
 

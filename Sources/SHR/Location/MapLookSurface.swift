@@ -3,7 +3,7 @@ import SwiftUI
 // SwiftUI's drag tracking can bypass the local key monitor until mouse-up.
 // Handle each mouse event separately so AppKit keeps dispatching both inputs.
 struct MapLookSurface: NSViewRepresentable {
-    let session: Session
+    let session: LocationSession
     let focus: () -> Void
 
     func makeNSView(context: Context) -> Surface { Surface() }
@@ -23,7 +23,7 @@ struct MapLookSurface: NSViewRepresentable {
 
         override func mouseDragged(with event: NSEvent) {
             let point = event.locationInWindow
-            guard let previous, let session = input?.session, session.map != nil, !session.loading else { return }
+            guard let previous, let session = input?.session else { return }
             self.previous = point
             let sensitivity: Float = 0.005
             session.look(horizontal: Float(point.x - previous.x) * sensitivity,

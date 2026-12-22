@@ -115,3 +115,10 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(west.contains { $0.uv == lettering })
     #expect(east.contains { $0.uv == backing })
 }
+
+@Test func rejectsTruncatedStreetCollision() {
+    #expect(throws: FormatError.self) { try StreetBarrier.decode(Data(count: 0x54)) }
+    var bytes = Data(count: 0x80)
+    bytes[0x54+10] = 1
+    #expect(throws: FormatError.self) { try StreetBarrier.decode(bytes) }
+}

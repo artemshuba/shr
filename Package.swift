@@ -2,15 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "SilentHillViewer",
+    name: "SHR",
     platforms: [.macOS(.v27)],
-    products: [.executable(name: "SilentHillViewer", targets: ["Viewer"])],
+    products: [.executable(name: "SHR", targets: ["SHR"])],
     dependencies: [.package(name: "Atomic", path: "../../main")],
     targets: [
         .target(name: "DiscKit"),
-        .executableTarget(name: "Viewer", dependencies: [
-            "DiscKit", .product(name: "AtomicBase", package: "Atomic")
+        .target(name: "SHRGame", dependencies: ["DiscKit"]),
+        .target(name: "SHRRendering", dependencies: [
+            "DiscKit", "SHRGame", .product(name: "AtomicBase", package: "Atomic")
         ]),
-        .testTarget(name: "DiscKitTests", dependencies: ["DiscKit"])
+        .executableTarget(name: "SHR", dependencies: ["DiscKit", "SHRGame", "SHRRendering"]),
+        .testTarget(name: "DiscKitTests", dependencies: ["DiscKit"]),
+        .testTarget(name: "SHRGameTests", dependencies: ["SHRGame", "DiscKit"])
     ]
 )

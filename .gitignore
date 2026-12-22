@@ -1,13 +1,16 @@
 .build/
 .swiftpm/
 .DS_Store
-*.ecm
-*.bin
-*.cue
-*.iso
-*.ilm
-*.anm
-*.tim
 *.app/
 
+# Private disc images and extracted assets
 /LocalDiscs/
+*.[eE][cC][mM]
+*.[bB][iI][nN]
+*.[cC][uU][eE]
+*.[iI][sS][oO]
+*.[iI][lL][mM]
+*.[aA][nN][mM]
+*.[tT][iI][mM]
+*.[iI][pP][dD]
+*.[pP][lL][mM]

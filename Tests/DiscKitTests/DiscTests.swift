@@ -102,3 +102,16 @@ func localImage() throws {
     bytes[26] = 0
     #expect(throws: FormatError.self) { try Motion(bytes) }
 }
+
+@Test func localImageSelection() {
+    let raw = URL(fileURLWithPath: "/LocalDiscs/Game.bin")
+    let compressed = raw.appendingPathExtension("ecm")
+    let other = URL(fileURLWithPath: "/LocalDiscs/Other.BIN")
+    let cue = raw.deletingPathExtension().appendingPathExtension("cue")
+    #expect(Library.localImage(in: [cue], last: nil) == nil)
+    #expect(Library.localImage(in: [compressed], last: nil) == compressed)
+    #expect(Library.localImage(in: [compressed, raw, cue], last: nil) == raw)
+    #expect(Library.localImage(in: [raw, compressed], last: compressed) == compressed)
+    #expect(Library.localImage(in: [raw, compressed, other], last: nil) == nil)
+    #expect(Library.localImage(in: [other, raw], last: raw) == raw)
+}

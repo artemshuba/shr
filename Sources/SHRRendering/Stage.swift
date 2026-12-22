@@ -1,3 +1,5 @@
+import SwiftUI
+import SHRGame
 import AtomicBase
 import DiscKit
 import AppKit
@@ -5,18 +7,22 @@ import simd
 
 /// Runs just before Atomic submits the scene, once per display update.
 @MainActor
-private final class PlaybackDriver: Component {
+private final class FrameDriver: Component {
     weak var node: Node?
-    weak var session: Session?
+    let tick: @MainActor (Double) -> Void
+
+    init(tick: @escaping @MainActor (Double) -> Void) {
+        self.tick = tick
+    }
 
     func update(deltaTime: Float) {
-        session?.tick(seconds: Double(deltaTime))
+        tick(Double(deltaTime))
     }
 }
 
 @MainActor
-final class Stage {
-    let runtime: SceneRuntime
+package final class Stage {
+    private let runtime: SceneRuntime
     private let scene = AtomicBase.Scene()
     private let camera: Node
     private let component: MeshComponent
@@ -27,13 +33,11 @@ final class Stage {
     private var center = SIMD3<Float>.zero
     private var scale: Float = 1
 
-    init(session: Session) throws {
+    package init(tick: @escaping @MainActor (Double) -> Void) throws {
         runtime = try SceneRuntime()
         runtime.renderLoop.updatesOncePerFrame = true
         runtime.renderLoop.appliesSceneRenderSettings = true
-        let driver = PlaybackDriver()
-        driver.session = session
-        scene.root.addComponent(driver)
+        scene.root.addComponent(FrameDriver(tick: tick))
         scene.environment.background = .color(Vector3(0.165, 0.18, 0.19))
         scene.renderSettings.bloom.isEnabled = false
         scene.renderSettings.shadow.isEnabled = false
@@ -45,7 +49,12 @@ final class Stage {
         runtime.setScene(scene)
     }
 
-    func install(_ model: CharacterModel) {
+    package func viewport(continuous: Bool) -> some View {
+        SceneView(runtime: runtime, renderingMode: continuous ? .continuous : .onDemand)
+            .onAppear { self.runtime.requestRender() }
+    }
+
+    package func install(_ model: CharacterModel) {
         mapNode?.removeFromParent()
         mapNode = nil
         shadowNode = nil
@@ -66,7 +75,7 @@ final class Stage {
         })
     }
 
-    func pose(_ model: CharacterModel, sample: PoseSample, fit: Bool = false, inTick: Bool = false) {
+    package func pose(_ model: CharacterModel, sample: PoseSample, fit: Bool = false, inTick: Bool = false) {
         let positions = model.positions(sample: sample)
         if fit {
             let lo = positions.reduce(positions[0], simd_min)
@@ -83,7 +92,7 @@ final class Stage {
         if !inTick { runtime.requestRender() }
     }
 
-    func orbit(yaw: Float, pitch: Float, zoom: Float) {
+    package func orbit(yaw: Float, pitch: Float, zoom: Float) {
         let radius = 4 / zoom
         camera.position = Vector3(radius * sin(yaw) * cos(pitch), radius * sin(pitch),
                                   radius * cos(yaw) * cos(pitch))
@@ -91,7 +100,7 @@ final class Stage {
         runtime.requestRender()
     }
 
-    func install(_ map: MapScene) {
+    package func install(_ map: MapScene) {
         mapNode?.removeFromParent()
         shadowNode = nil
         component.mesh = Mesh(vertices: [])
@@ -142,7 +151,7 @@ final class Stage {
                                                        density: 0.045, startDistance: 3)
     }
 
-    func showPlayer(_ model: CharacterModel?) {
+    private func showPlayer(_ model: CharacterModel?) {
         shadowNode?.removeFromParent()
         shadowNode = nil
         guard let model else {
@@ -174,7 +183,7 @@ final class Stage {
         shadowNode = node
     }
 
-    func posePlayer(_ player: TownPlayer, model: CharacterModel) {
+    private func posePlayer(_ player: TownPlayer, model: CharacterModel) {
         let positions = model.positions(sample: player.sample, from: player.previous, blend: player.blend)
         let center = player.position
         let c = cos(player.yaw), s = sin(player.yaw)
@@ -190,7 +199,14 @@ final class Stage {
         shadowNode?.position = Vector3(center.x, center.y + 0.004, center.z)
     }
 
-    func explore(position p: SIMD3<Float>, yaw: Float, pitch: Float, fov: Float, fog: Bool) {
+    package func render(camera pose: CameraPose, fov: Float, fog: Bool, player: TownPlayer?, hero: CharacterModel) {
+        if let player {
+            if shadowNode == nil { showPlayer(hero) }
+            posePlayer(player, model: hero)
+        } else if shadowNode != nil {
+            showPlayer(nil)
+        }
+        let p = pose.position, yaw = pose.yaw, pitch = pose.pitch
         if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
             lastAngles = SIMD2(yaw, pitch)
             let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
@@ -214,7 +230,7 @@ final class Stage {
         runtime.requestRender()
     }
 
-    func snapshot(to url: URL) async throws {
+    package func snapshot(to url: URL) async throws {
         runtime.renderer.applySceneRenderSettings(scene.renderSettings)
         guard let image = await runtime.renderer.renderImage(scene: scene, camera: camera,
             size: mapNode == nil ? CGSize(width: 720, height: 800) : CGSize(width: 1280, height: 800), supersampleFactor: 1),

@@ -1,14 +1,15 @@
+import DiscKit
 import simd
 import Foundation
 
 /// Unarmed digital controls for the outdoor THR sectors. Yaw zero faces
 /// increasing PS1 Z, which is negative Z in the renderer.
-public struct TownPlayer: Sendable {
-    public enum Action: String, Sendable {
+package struct TownPlayer: Sendable {
+    package enum Action: String, Sendable {
         case idle, walk, run, back, stepLeft, stepRight, runLeft, runRight
         case turnLeft, turnRight, aboutFace, wallStop
 
-        var animation: (frames: ClosedRange<Int>, fps: Double) {
+        package var animation: (frames: ClosedRange<Int>, fps: Double) {
             switch self {
             case .idle: (503...542, 10)
             case .walk: (1...23, 22)
@@ -26,12 +27,12 @@ public struct TownPlayer: Sendable {
         }
     }
 
-    public private(set) var position: SIMD3<Float>
-    public private(set) var yaw: Float = 0
-    public private(set) var action = Action.idle
-    public private(set) var speed: Float = 0
-    public private(set) var previous: PoseSample?
-    public private(set) var blend: Float = 1
+    package private(set) var position: SIMD3<Float>
+    package private(set) var yaw: Float = 0
+    package private(set) var action = Action.idle
+    package private(set) var speed: Float = 0
+    package private(set) var previous: PoseSample?
+    package private(set) var blend: Float = 1
     private var cursor = PlaybackCursor(frame: 503)
     private var remainder = 0.0
     private var elapsed: Float = 0
@@ -39,12 +40,12 @@ public struct TownPlayer: Sendable {
     private var chordHeld = false
     private var blocked = false
 
-    public init(collision: TownCollision) {
+    init(collision: TownCollision) {
         let start = SIMD2<Float>(19.4, -51.5)
         position = [start.x, collision.ground(start) ?? 0, start.y]
     }
 
-    public var sample: PoseSample {
+    package var sample: PoseSample {
         cursor.sample(range: action.animation.frames, smooth: true, loopBlend: action != .aboutFace && action != .wallStop)
     }
 
@@ -57,7 +58,7 @@ public struct TownPlayer: Sendable {
         cursor = PlaybackCursor(frame: next.animation.frames.lowerBound)
     }
 
-    public mutating func advance(seconds: Double, keys: Set<Character>, running: Bool, collision: TownCollision) {
+    mutating func advance(seconds: Double, controls: Set<Control>, running: Bool, collision: TownCollision) {
         guard seconds.isFinite, seconds > 0 else { return }
         // The run acceleration changes at a speed threshold. A fixed substep
         // keeps the crossing and wall response independent of display refresh.
@@ -65,21 +66,20 @@ public struct TownPlayer: Sendable {
         remainder += min(seconds, 0.1)
         while remainder + 1e-10 >= step {
             remainder -= step
-            update(Float(step), keys: keys, running: running, collision: collision)
+            update(Float(step), controls: controls, running: running, collision: collision)
         }
     }
 
-    private mutating func update(_ dt: Float, keys: Set<Character>, running: Bool, collision: TownCollision) {
-        func axis(_ a: Character, _ b: Character) -> Float {
-            (keys.contains(a) ? 1 : 0) - (keys.contains(b) ? 1 : 0)
-        }
+    private mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
         defer {
             // Finish settling on a curb even if input stops mid-step.
             let height = collision.ground([position.x, position.z]) ?? position.y
             position.y += (height - position.y) * min(1, dt * 22)
         }
-        let forward = axis("w","s"), side = axis("e","q"), turn = axis("d","a")
-        let chord = keys.contains("q") && keys.contains("e")
+        let forward = controls.axis(.forward, .backward)
+        let side = controls.axis(.stepRight, .stepLeft)
+        let turn = controls.axis(.right, .left)
+        let chord = controls.contains(.stepLeft) && controls.contains(.stepRight)
         if chord && !chordHeld && action != .aboutFace {
             blocked = false
             turnStart = yaw
