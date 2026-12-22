@@ -35,6 +35,11 @@ func combatBanks() throws {
     let mid = assets.dogCollision.shape(PoseSample(frame: 363, next: 364, fraction: 0.5))
     #expect(mid.offset.x == 60.0 / 4096)
     #expect(assets.dogCollision.shape(PoseSample(frame: 214)).top == 3194.0 / 4096)
+    for (key, x) in [(371,-40), (379,-81), (380,-40), (383,0), (392,81), (393,40), (396,-40)] {
+        let walking = assets.dogCollision.shape(PoseSample(frame: key))
+        #expect(walking.offset.x == Float(x) / 4096)
+        #expect(walking.outerRadius == 901.0/4096)
+    }
     for weapon in Weapon.allCases {
         let arm = assets[weapon]
         func sample(_ frame: Int) -> [SIMD3<Float>] {
@@ -240,6 +245,50 @@ func combatCrashSite() throws {
     #expect(map.media == nil && map.cheryl == nil)
     var world = try World(map: map, combatAssets: CombatAssets(disc))
     let spawn = world.visiblePlayer?.position
+    // Keep the PAL street floor, insert a short transverse barrier
+    // and check the whole route, including the first legal windup.
+    let fence = StreetBarrier(start: [-6.25,-148], end: [-4.75,-148], radius: 0.1, height: 2)
+    let arena = TownCollision(map: MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [],
+                                            barriers: [fence], foliage: nil, location: .opening,
+                                            batches: map.batches, instances: 0))
+    let goal: SIMD3<Float> = [-5.5,0,-151]
+    var decisions = ShotSpread()
+    var dog = Groaner([-5.5,-146], collision: arena, stats: GroanerStats(healthQ12: 210*4096, speedQ12: 3276))
+    var passedEnd = false
+    for _ in 0..<1200 {
+        dog.advance(towards: goal, awake: true, canAttack: true, collision: arena, random: &decisions)
+        if abs(dog.position.z + 148) < 0.1 {
+            #expect(abs(dog.position.x + 5.5) > 0.85)
+            passedEnd = true
+        }
+        if dog.attacking {
+            #expect(!arena.obstructed(from: dog.position, to: goal))
+            break
+        }
+    }
+    #expect(passedEnd && dog.attacking)
+    var steps = world
+    var contacts = [Int]()
+    for _ in 0..<125 {
+        steps.advance(seconds: 1.0/120, controls: [.forward], running: false)
+        if let step = steps.combat?.spatial.first(where: { $0.cue == .concrete }) {
+            contacts.append(steps.visiblePlayer?.sample.frame ?? -1)
+            #expect(step.volume == 0.25)
+            #expect((0...31).contains(Int(steps.combat?.noise ?? 255)))
+        }
+    }
+    #expect(contacts == [6,18])
+    var run = world
+    var runContacts = [Int]()
+    for _ in 0..<80 {
+        run.advance(seconds: 1.0/120, controls: [.forward], running: true)
+        if let step = run.combat?.spatial.first(where: { $0.cue == .concrete }) {
+            runContacts.append(run.visiblePlayer?.sample.frame ?? -1)
+            #expect(step.volume == 0.5 && step.fine >= 161)
+            #expect((96...159).contains(Int(run.combat?.noise ?? 0)))
+        }
+    }
+    #expect(runContacts == [31,41])
     var walking = world
     for _ in 0..<12 { walking.advance(seconds: 1.0 / 60, controls: [.forward], running: false) }
     #expect(walking.visiblePlayer?.action == .walk && walking.combat?.overlay == nil)
@@ -431,7 +480,7 @@ func combatCrashSite() throws {
 @Test func combatJumpExclusionAndTiming() {
     var f = RangeFixture(distance: 1, second: [-5,-146])
     f.advance(2)
-    #expect(f.scene.dogs.map { $0.phase } == [.windup,.chase])
+    #expect(f.scene.dogs.map { $0.phase } == [.windup,.circle])
     f.advance(38)
     #expect(f.scene.dogs.first?.sample.frame == 214)
     f.advance(35)
@@ -513,4 +562,117 @@ func combatCrashSite() throws {
     let trace = CombatTrace(bodies: [center,side], collision: RangeFixture(distance: 4).collision)
     #expect(trace.lock(from: [0,1,0], yaw: 0, previous: nil, prone: [0]) == 1)
     #expect(trace.lock(from: [0,1,0], yaw: 0, previous: 0, prone: [0]) == 0)
+}
+
+@Test func combatPursuitRays() {
+    // ae9ba34, los.c + main/rng.c, seed 1514. The twelve sectors
+    // give 22, 54, 60, 96, 125, 167, 208, 234, 249, 281, 311, 339 degrees.
+    let origin: SIMD3<Float> = [-5.5,0,-146]
+    let target: SIMD2<Float> = [0,-5]
+    let clear = PursuitTrace(origin: origin, collision: RangeFixture(distance: 5).collision, actors: [])
+    let blocked = PursuitTrace(origin: origin, collision: RangeFixture(distance: 5, blocked: true).collision, actors: [])
+    var approach = ShotSpread(), retreat = ShotSpread(), turn = ShotSpread()
+    #expect(clear.heading(to: target, distance: 4096, approach: true, random: &approach) == 3857)
+    #expect(clear.heading(to: target, distance: 4096, approach: false, random: &retreat) == 1900)
+    #expect(approach.rand16() == 19062 && retreat.rand16() == 19062)
+    #expect(blocked.wallToPlayer(target))
+    #expect(blocked.heading(to: target, distance: 12288, approach: true, random: &turn) == 614)
+    // The first offset (-14) hits the barrier. Both +/-45 degree rays
+    // clear it at 2.5 m. +530 wins over -546 by absolute signed angle.
+    var alternate = ShotSpread()
+    #expect(blocked.fallback(yaw: 0, distance: 10240, random: &alternate) == 530)
+    #expect(alternate.rand16() == 5993)
+    let other = ActorCylinder(point: [-5.5,-147], bottom: 0, top: 0.8, radius: 0.2)
+    let actor = PursuitTrace(origin: origin, collision: blocked.collision, actors: [other])
+    #expect(actor.blocked(yaw: 0, distance: 4096))
+    #expect(!actor.wallToPlayer(target))
+}
+
+@Test func combatDetectionAndPatrol() {
+    // func_8006FD90, MAP2_S00 daylight pair (12288,16384), exponent 2.
+    for (angle, limit) in [(Float(0),Float(7)), (.pi/2,4), (-.pi/2,4), (.pi,3)] {
+        for delta in [-1,0,1] {
+            let detected = GroanerNavigation.detects(distance: limit + Float(delta)/64, relative: angle,
+                                                     noise: 0, wall: false)
+            #expect(detected == (delta <= 0))
+        }
+    }
+    // func_80070360. 200 * 2457 >> 12 = 119. Equality is silent.
+    #expect(GroanerNavigation.detects(distance: 118.0/16, relative: .pi, noise: 200, wall: true))
+    #expect(!GroanerNavigation.detects(distance: 119.0/16, relative: .pi, noise: 200, wall: true))
+    let fixture = RangeFixture(distance: 15)
+    var dog = fixture.scene.dogs[0]
+    var random = ShotSpread()
+    func tick(_ distance: Float) {
+        dog.advance(towards: dog.position - [0,0,distance], awake: true, canAttack: true,
+                    collision: fixture.collision, random: &random)
+    }
+    tick(15)
+    #expect(dog.phase == .chase)
+    tick(15)
+    #expect(dog.phase == .patrol && dog.sample.frame == 371)
+    tick(15) // first walk update, still outside perception
+    for _ in 0..<4 { tick(3) }
+    #expect(dog.phase == .patrol)
+    tick(3)
+    #expect(dog.phase == .chase)
+}
+
+@Test func combatGroupSpacing() {
+    // The two Q6 distances adjacent to Q12(1.2) in Groaner_ControlRunForward.
+    let f = RangeFixture(distance: 1)
+    for units in [76,77] {
+        var dog = f.scene.dogs[0]
+        var random = ShotSpread()
+        for _ in 0..<2 {
+            dog.advance(towards: dog.position - [0,0,Float(units)/64], awake: true, canAttack: false,
+                        collision: f.collision, random: &random)
+        }
+        #expect(dog.phase == (units == 76 ? .circle : .chase))
+    }
+}
+
+@Test func combatFootstepNoise() {
+    var f = RangeFixture(distance: 15)
+    var contacts = [Int]()
+    for _ in 0..<125 {
+        f.advance(1, controls: [.right])
+        if let step = f.scene.spatial.first(where: { $0.cue == .concrete }) {
+            contacts.append(f.player.sample.frame)
+            #expect(step.volume == 24.0/256)
+            // 26962 and 19794 both reduce to pitch 2. sd_call.c
+            // converts that to fine pitch 10 and field_10C retains 2.
+            #expect(f.scene.noise == 2 && step.fine == 10)
+        }
+    }
+    #expect(contacts == [200,204])
+    f.tap(.attack)
+    f.advance(69)
+    #expect(f.scene.noise == 200)
+    f.advance(5)
+    #expect(f.scene.noise == 100)
+}
+
+@Test func combatImpactDuringPursuit() {
+    // sharedFunc_800E33DC_2_s00. Flag 10 survives the windup.
+    // 100 HP plus one Q12 unit preserves the attack. Exactly 100 cancels it.
+    var f = RangeFixture(distance: 1)
+    f.advance(2)
+    var dog = f.scene.dogs[0]
+    #expect(dog.phase == .windup && dog.hasDetectedPlayer)
+    dog.hit(damageQ12: 110 * 4096 - 1, heading: .pi)
+    #expect(dog.phase == .windup)
+    dog.hit(damageQ12: 1, heading: .pi)
+    #expect(dog.phase == .fall && !dog.attacking)
+
+    // The impact vector, when nonzero, overrides Harry's heading.
+    let stats = GroanerStats(healthQ12: 210 * 4096, speedQ12: 4096)
+    var resting = Groaner(.zero, collision: f.collision, stats: stats)
+    resting.hit(damageQ12: 70 * 4096, heading: .pi, impulse: [1,0,0])
+    #expect(resting.side == .left && resting.phase == .recoil)
+    var random = ShotSpread()
+    resting.hit(damageQ12: 1, heading: .pi, impulse: [0,1,0])
+    resting.advance(towards: [0,0,-1], awake: true, canAttack: true, collision: f.collision, random: &random)
+    let expected = (Float(4096)/4915 - 9.8/120) / 120
+    #expect(abs(resting.position.y - expected) < 0.000001)
 }

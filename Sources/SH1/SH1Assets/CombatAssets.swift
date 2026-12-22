@@ -4,11 +4,12 @@ import simd
 
 /// EUR g_Vab_InfoTable, indexed by SFX id minus 1280.
 package enum CombatCue: Int, Sendable, CaseIterable {
-    case finish = 1316, collapse = 1318, ground = 1319, bite = 1327
+    case concrete = 1311, finish = 1316, collapse = 1318, ground = 1319, bite = 1327
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
     var tone: (index: Int, note: Int) {
         switch self {
+        case .concrete: (7, 5)
         case .finish: (14, 62)
         case .collapse: (0, 48)
         case .ground: (1, 49)
@@ -99,7 +100,7 @@ package struct CombatAssets: Sendable {
         let ambient = try library.file("SND/MAP200.VAB")
         let standard = try library.file("1ST/BASE.VAB")
         cues = try Dictionary(uniqueKeysWithValues: CombatCue.allCases.map { cue in
-            let program = cue == .finish ? 0 : cue.rawValue < 1400 ? 1 : 3
+            let program = cue == .finish || cue == .concrete ? 0 : cue.rawValue < 1400 ? 1 : 3
             let sound = try MapSound(bank: program == 3 ? ambient : standard,
                                      program: program, toneIndex: cue.tone.index, note: cue.tone.note)
             return (cue, sound.wave)
@@ -132,7 +133,14 @@ package struct CombatAssets: Sendable {
                 throw FormatError("Unknown MAP0_S00 torso damage animation.")
             }
         }
-        dogCollision = try GroanerCollision(library.file("VIN/MAP2_S00.BIN"))
+        let enemy = try library.file("VIN/MAP2_S00.BIN")
+        dogCollision = try GroanerCollision(enemy)
+        // EUR Groaner walking row and sharedData_800EEE3C_2_s00 entry 2.
+        guard enemy.u32(0x25730) == 11 * 4096 + 2048,
+              enemy.u16(0x25734) == 371, enemy.u16(0x25736) == 396,
+              enemy.u32(0x25830) == 3 * 4096, enemy.u32(0x25834) == 4 * 4096 else {
+            throw FormatError("Unknown MAP2_S00 Groaner walk or sight table.")
+        }
         effects = try Atlas(library.file("TIM/BLD.TIM"))
         guard effects.width == 256, effects.height == 256, effects.palettes == 16 else {
             throw FormatError("Unexpected BLD effects atlas.")

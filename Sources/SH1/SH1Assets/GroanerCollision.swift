@@ -14,10 +14,10 @@ package struct GroanerCollision: Sendable {
 
     init(_ overlay: Data) throws {
         // EUR references at +1db4c (jump), +1dae4 (windup), +1d9ac (run),
-        // +1cde0 (idle) and +1cfc0 (front recoil), relative to 800cb370.
+        // +1cde0 (idle), +1cf64 (walk) and +1cfc0 (front recoil), relative to 800cb370.
         let start = 0x25838
         try overlay.check(start, 301 * 20)
-        for (reference, row) in [(0x1db4c, 0), (0x1dae4, 30), (0x1d9ac, 43), (0x1cde0, 51), (0x1cfc0, 65),
+        for (reference, row) in [(0x1db4c, 0), (0x1dae4, 30), (0x1d9ac, 43), (0x1cde0, 51), (0x1cf64, 54), (0x1cfc0, 65),
                                  (0x1d0a8, 83), (0x1d18c, 101), (0x1d22c, 120), (0x1d23c, 156), (0x1d2e8, 186),
                                  (0x1d38c, 217), (0x1d4b8, 229), (0x1d5b4, 238),
                                  (0x1d654, 257), (0x1d760, 273), (0x1d90c, 287)] {
@@ -60,6 +60,12 @@ package struct GroanerCollision: Sendable {
         case 346...362:
             let i = key - 346
             return 30 + i - [3,9,12,13].filter { i >= $0 }.count
+        case 371...396:
+            let i = key - 371
+            if i < 9 { return 54 + min(i, 3) }
+            if i < 12 { return 58 }
+            if i < 22 { return 54 + min(i / 2 - 1, 7) }
+            return 54 + i - 14 - (i >= 24 ? 1 : 0)
         case 363...370: return 43 + key - 363
         case 191...206: return 51 + (key >= 196 ? 1 : 0) + (key >= 203 ? 1 : 0)
         case 19...36:

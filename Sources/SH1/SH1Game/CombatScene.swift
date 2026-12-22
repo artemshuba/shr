@@ -77,6 +77,9 @@ package struct CombatScene: Sendable {
     private var magazines = Weapon.allCases.map { $0.capacity }
     private var ticks = 0
     private var awake = false
+    private(set) var noise: UInt8 = 0
+    private var stepRandom = ShotSpread()
+    private var noiseClock = 0
     private var aim = false
     private var attack = false
     private var queued = false
@@ -189,6 +192,7 @@ package struct CombatScene: Sendable {
             sound = .reload(weapon)
         }
         if let strike = phase.strike, ticks == clip.tick(atOffset: strike.lowerBound) {
+            noise = 64
             sound = .attack(weapon)
         }
         switch phase {
@@ -316,17 +320,24 @@ package struct CombatScene: Sendable {
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !connected else { return }
         if phase == .firing {
+            noise = 200
             effects.shoot(at: grip.tip, direction: aim, shotgun: weapon == .shotgun)
             let distance = target.map { simd_distance(player.position,dogs[$0].position) }
             let hits = spread.fire(weapon: weapon, aim: aim, ticks: aimTicks, distance: distance,
                                    trace: trace, from: origin)
+            // Combat_HitApply accumulates every pellet before the enemy
+            // update consumes damage once. Neither gun adds a push vector.
+            var damage = Array(repeating: 0, count: dogs.count)
             for hit in hits {
-                dogs[hit.index].hit(damageQ12: hit.damage, heading: player.yaw)
+                damage[hit.index] += hit.damage
                 effects.hit(at: hit.point, size: weapon == .shotgun ? 2 : 3,
                             owner: hit.index, anchor: trace.bodies[hit.index]?.center ?? hit.point,
                             ground: collision.ground)
                 impact = weapon
                 hitTicks = 22
+            }
+            for i in dogs.indices where damage[i] > 0 {
+                dogs[i].hit(damageQ12: damage[i], heading: player.yaw)
             }
             connected = true
         } else if let window = phase.strike, window.contains(upper.frame - clip.keys.lowerBound) {
@@ -334,12 +345,14 @@ package struct CombatScene: Sendable {
             for (i, body) in trace.bodies.enumerated() {
                 guard let body, let point = line.strike(body, previous: previousLine, attack: phase == .heavy ? .heavy : .pipe),
                       !collision.obstructed(from: grip.hand, to: point) else { continue }
-                let swing = line.hand + line.direction - ((previousLine?.hand ?? line.hand) +
-                                                         (previousLine?.direction ?? line.direction))
-                let horizontal = SIMD2(swing.x, swing.z)
+                // prevTip is never written in Combat_HitApply. The pipe
+                // pushes from the previous hand to the current endpoint.
+                let swing = line.hand + line.direction - (previousLine?.hand ?? line.hand)
+                let impulse = simd_length_squared(swing) > 0 ? simd_normalize(swing) : .zero
                 let baseDamage = phase == .heavy ? 90 : phase == .followThrough ? 50 : 70
-                dogs[i].hit(damageQ12: spread.damageQ12(baseDamage),
-                            heading: simd_length_squared(horizontal) > 0.0001 ? horizontal.yaw : player.yaw)
+                let multiplier = dogs[i].hasDetectedPlayer ? 1 : 4
+                dogs[i].hit(damageQ12: spread.damageQ12(baseDamage) * multiplier,
+                            heading: player.yaw, impulse: impulse)
                 effects.hit(at: point, size: phase == .heavy ? 4 : 3, owner: i, anchor: body.center, ground: collision.ground)
                 impact = weapon
                 hitTicks = 22
@@ -411,7 +424,9 @@ package struct CombatScene: Sendable {
                         defer { previousLine = line }
                         guard let point = line.strike(body, previous: previousLine, attack: stomp ? .stomp : .kick),
                               !collision.obstructed(from: line.hand, to: point) else { return }
-                        dogs[i].hit(damageQ12: spread.damageQ12(1000), heading: player.yaw)
+                        let kick = SIMD3(line.direction.x, 0, line.direction.z)
+                        let impulse = stomp || kick == .zero ? SIMD3<Float>.zero : simd_normalize(kick) * 0.25
+                        dogs[i].hit(damageQ12: spread.damageQ12(1000), heading: player.yaw, impulse: impulse)
                         effects.hit(at: point, size: stomp ? 3 : 2, owner: i, anchor: body.center, ground: collision.ground)
                         spatial.append(SpatialCue(cue: .finish, position: body.center, volume: 0.75, fine: 0))
                         hitTicks = 22
@@ -429,11 +444,33 @@ package struct CombatScene: Sendable {
         updateWeapon()
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
+        let previous = player.sample.frame
         player.update(1 / 120, controls: input, running: running && !aiming, collision: collision)
+        footstep(player, previous: previous)
         for dog in dogs where dog.collidable {
             player.resolveContact(with: rig.cylinder(dog), collision: collision)
         }
         targeting(&player, controls: controls, collision: collision)
+    }
+
+    // Player_FootstepSfxPlay and sd_call.c. The contact also emits a
+    // short hearing signal. Do not tie detection to audio playback.
+    private mutating func footstep(_ player: TownPlayer, previous: Int) {
+        let frame = player.sample.frame
+        guard frame != previous else { return }
+        let running: Bool, quiet: Bool
+        switch frame {
+        case 6, 18, 52, 63, 209, 211: (running, quiet) = (false, false)
+        case 83, 93, 108, 118, 187, 191, 200, 204: (running, quiet) = (false, true)
+        case 31, 41, 125, 131, 139, 145: (running, quiet) = (true, false)
+        default: return
+        }
+        let pitch = running ? 32 + stepRandom.rand16() % 64 : stepRandom.rand16() % 32 - 16
+        // field_10C is u8, even for signed turn and sidestep pitches.
+        noise = UInt8(truncatingIfNeeded: pitch + (running ? 64 : (quiet ? 0 : 16)))
+        let fine = (pitch * 5 / 127) * 128 + (pitch > 0 ? pitch * 5 % 127 : 127 - abs(pitch * 5) % 127)
+        spatial.append(SpatialCue(cue: .concrete, position: player.position,
+                                  volume: running ? 0.5 : (quiet ? 24.0/256 : 0.25), fine: fine))
     }
 
     mutating func tick(player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision) {
@@ -450,13 +487,21 @@ package struct CombatScene: Sendable {
             }
             return
         }
+        noiseClock += 25
+        if noiseClock >= 120 {
+            noiseClock -= 120
+            noise >>= 1
+        }
         updatePlayer(&player, controls: controls, running: running, collision: collision)
         awake = awake || phase != .lowered || dogs.contains { simd_distance($0.point, player.groundPosition) < 4 }
         for i in dogs.indices {
             // charaGroupFlags[3] admits just one Groaner until landing or interruption.
             let canAttack = !dogs.contains { $0.attacking } && !reacting && hp > 0
+            let obstacles: [ActorCylinder] = dogs[i].planning ? dogs.indices.compactMap { j in
+                j != i && dogs[j].collidable ? rig.cylinder(dogs[j]) : nil
+            } : []
             dogs[i].advance(towards: player.position, awake: awake, canAttack: canAttack,
-                            collision: collision, random: &behavior)
+                            collision: collision, random: &behavior, actors: obstacles, noise: Int(noise))
             if dogs[i].collidable {
                 for j in dogs.indices where j != i && dogs[j].collidable {
                     let shape = rig.cylinder(dogs[i])
@@ -477,6 +522,7 @@ package struct CombatScene: Sendable {
                 // Player damage processing doubles the rolled amount on MAP0_S00.
                 healthQ12 = max(0, healthQ12 - 2 * spread.damageQ12(10))
                 spatial.append(SpatialCue(cue: .bite, position: player.position, volume: 0.125, fine: 0))
+                noise = 64
                 startAction(Self.reaction(dogs[i].yaw - player.yaw))
                 player.stage(.idle, seconds: 0, collision: collision)
                 hurtTicks = 30

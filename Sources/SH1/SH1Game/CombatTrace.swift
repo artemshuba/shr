@@ -260,3 +260,77 @@ struct CombatRig: Sendable {
         }
     }
 }
+
+/// Alternate ray queries in collision/los.c. Steering rays reject characters
+/// and walls. A character in front of a wall counts as clear for an NPC's
+/// player check. All projection and distance comparisons use PS1 Z here.
+struct PursuitTrace {
+    let origin: SIMD3<Float>
+    let collision: TownCollision
+    let actors: [ActorCylinder]
+
+    private func firstActor(_ delta: SIMD3<Float>) -> Float? {
+        var first: Float?
+        for actor in actors {
+            let body = BodyVolume(center: [actor.point.x,0,actor.point.y], bottom: actor.bottom,
+                                  top: actor.top, radius: actor.radius)
+            if let t = body.contact(from: origin, along: delta), t < (first ?? 2) { first = t }
+        }
+        return first
+    }
+
+    func wallToPlayer(_ offset: SIMD2<Float>) -> Bool {
+        let ray = SIMD3(offset.x, 0.1, offset.y)
+        return collision.obstructed(from: origin, to: origin + ray * (firstActor(ray) ?? 1))
+    }
+
+    private func step(_ angle: Int, _ distance: Int) -> SIMD2<Int> {
+        let a = Float(angle & 4095) * .pi / 2048
+        let x = Int((4096 * sin(a)).rounded()), z = Int((4096 * cos(a)).rounded())
+        return [(distance * x) >> 12, (distance * z) >> 12]
+    }
+
+    private func blocked(_ step: SIMD2<Int>) -> Bool {
+        let ray = SIMD3<Float>(Float(step.x), 0, -Float(step.y)) / 4096
+        return firstActor(ray) != nil || collision.obstructed(from: origin, to: origin + ray)
+    }
+
+    func blocked(yaw: Float, distance: Int) -> Bool {
+        blocked(step(Int((yaw * 2048 / .pi).rounded()), distance))
+    }
+
+    // Los_CharaHeadingAngleGet with a full turn. Compare the squared Q6
+    // distance from each free endpoint to the remembered player position.
+    func heading(to offset: SIMD2<Float>, distance: Int, approach: Bool, random: inout ShotSpread) -> Int? {
+        let x = Int((offset.x * 4096).rounded()), z = Int((-offset.y * 4096).rounded())
+        var best: Int?
+        var score = approach ? Int.max : 0
+        for sector in 0..<12 {
+            let angle = ((sector * 30 + random.rand16() % 30) * 4096) / 360
+            let end = step(angle, distance)
+            guard !blocked(end) else { continue }
+            let dx = (x - end.x) >> 6, dz = (z - end.y) >> 6
+            let d = dx * dx + dz * dz
+            if approach ? d < score : d > score {
+                score = d
+                best = angle
+            }
+        }
+        return best
+    }
+
+    // func_8006F99C uses a signed short for the exponentially wider probes.
+    // Always consume all 15 draws, even when the first ray is clear.
+    func fallback(yaw: Float, distance: Int, random: inout ShotSpread) -> Int? {
+        let base = Int((yaw * 2048 / .pi).rounded())
+        var best = -1
+        for i in 0..<15 {
+            let jitter = random.rand16() & 63
+            let span = (256 << ((i + 1) / 2)) + jitter
+            let delta = i == 0 ? jitter - 32 : Int(Int16(truncatingIfNeeded: i.isMultiple(of: 2) ? -span : span))
+            if best != -1 && abs(best) < abs(delta) { continue }
+            if !blocked(step(base + delta, distance)) { best = delta }
+        }
+        return best == -1 ? nil : (base + best) & 4095
+    }
+}
