@@ -3,7 +3,8 @@
 struct CombatStep: Sendable {
     let delta: Int             // Q12 seconds passed to the outer update
     let control: Int           // Q12 time at the shared input / AI poll, zero between polls
-    let gravity: Float         // downward change in m/s
+    let gravityQ12: Int        // downward change in m/s
+    var gravity: Float { Float(gravityQ12) / 4096 }
     let frames: Double         // elapsed time in native 120 Hz animation units
     var seconds: Float { Float(frames) / 120 }
 
@@ -13,14 +14,14 @@ struct CombatStep: Sendable {
         let lines = min(1052, max(0, vCount))
         delta = (lines * 1063) >> 12
         control = delta
-        gravity = Float((lines * 10419) >> 12) / 4096
+        gravityQ12 = (lines * 10419) >> 12
         frames = Double(delta * 120) / 4096
     }
 
     fileprivate init(native delta: Int, control: Int) {
         self.delta = delta
         self.control = control
-        gravity = 9.8 / 120
+        gravityQ12 = 335
         frames = 1
     }
 }

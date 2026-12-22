@@ -16,9 +16,14 @@ struct BodyVolume {
         self.radius = radius
     }
 
+    static func harry(_ position: SIMD3<Float>) -> Self {
+        Self(center: position + [0,4505.0/4096,0], bottom: position.y, top: position.y + 6553.0/4096,
+             radius: 942.0/4096, baseY: position.y)
+    }
+
     init(_ dog: Groaner, shapes: GroanerCollision) {
         let shape = shapes.shape(dog.playback.rows)
-        let offset = SIMD2.forward(dog.yaw) * shape.offset.y + SIMD2.forward(dog.yaw + .pi/2) * shape.offset.x
+        let offset = GroanerMovement.rotate(shape.offset, by: dog.movement.yaw)
         center = dog.position + [offset.x, shape.aim, offset.y]
         baseY = dog.position.y
         bottom = dog.position.y + shape.bottom
@@ -243,58 +248,13 @@ struct CombatTrace {
 }
 
 /// Continuous approximation for foot and bite contacts.
-struct MeleeLine {
-    enum Attack {
-        case kick, stomp, bite
-
-        var limits: (min: Float, max: Float, size: SIMD3<Float>) {
-            switch self {
-            case .kick: (0, 0.5, [0.2,0.3,0.4])
-            case .stomp: (0, 0.1, [0.2,0.3,0.4])
-            case .bite: (0.1, 0.4, [0.3,0.3,0])
-            }
-        }
-    }
-
+struct MeleeLine: Sendable {
     let hand, direction: SIMD3<Float>
-
-    func strike(_ body: BodyVolume, previous: MeleeLine?, attack: Attack) -> SIMD3<Float>? {
-        let old = previous ?? self
-        let limits = attack.limits
-        let span = limits.max - limits.min
-        for step in 1...4 {
-            let t = Float(step) / 4
-            let start = old.hand + t * (hand - old.hand)
-            let blended = old.direction + t * (direction - old.direction)
-            guard simd_length_squared(blended) > 1e-8 else { continue }
-            let axis = simd_normalize(blended)
-            let base = start + axis * limits.min
-            let length = simd_length(SIMD2(axis.x,axis.z))
-            let along = length > 0 ? SIMD2(axis.x,axis.z) / length : [0,-1]
-            let side = SIMD2(-along.y,along.x)
-            let delta = SIMD2(body.center.x - base.x,body.center.z - base.z)
-            let y = axis.y * span, z = length * span
-            let height = limits.size.y
-            let dy = abs(y) < height ? height * 0.5 : 0
-            let dz: Float = z < limits.size.z ? limits.size.z * 0.5 : 0
-            let lo = max(body.bottom, base.y + min(0,y) - dy)
-            let hi = min(body.top, base.y + max(0,y) + dy)
-            guard lo <= hi else { continue }
-            let half = limits.size.x * 0.5
-            let x = simd_dot(delta,side).clamped(-half...half)
-            let depth = simd_dot(delta,along).clamped(-dz...(z + dz))
-            let closest = side * x + along * depth
-            if simd_distance_squared(delta,closest) <= body.radius * body.radius {
-                return [base.x + closest.x, body.center.y.clamped(lo...hi), base.z + closest.y]
-            }
-        }
-        return nil
-    }
 }
 
 /// Native axes and 4096 angle units per turn. Both guns and melee
 /// reconstruct the line from two angles, including the signed shifts.
-private struct CombatAngles {
+struct CombatAngles {
     let yaw, pitch: Int
 
     init(yaw: Int, pitch: Int) {
@@ -323,19 +283,33 @@ private struct CombatAngles {
     }
 }
 
-/// One blunt strike. Each sample visits all NPC slots before deciding
+/// Combat_AttackUpdate for blunt strikes and bites. Each sample visits all NPC slots before deciding
 /// whether to stop the sweep. Starting a new clip resets its history.
-struct PipeSwing: Sendable {
+struct MeleeSweep: Sendable {
     enum Attack: Sendable {
-        case light, heavy, chained
+        case light, heavy, chained, kick, stomp, bite
 
-        // weapon_data.c SteelPipe, Hold and Multitap. The last offset
+        // weapon_data.c. The last offset
         // is tested once, even if the pose stays on that key.
         var window: ClosedRange<Int> {
             switch self {
             case .light: 7...11
             case .heavy: 12...18
             case .chained: 5...8
+            case .kick: 13...20
+            case .stomp: 8...13
+            case .bite: 8...10
+            }
+        }
+
+        // Range minimum, line length and hit box from weapon_data.c.
+        var limits: (min: Int, length: Int, size: SIMD3<Int>) {
+            switch self {
+            case .light, .chained: (-409, 4505, [1638,2048,1228])
+            case .heavy: (-409, 4505, [1638,819,1228])
+            case .kick: (0, 2048, [819,1228,1638])
+            case .stomp: (0, 409, [819,1228,1638])
+            case .bite: (409, 1229, [1228,1228,0])
             }
         }
 
@@ -344,6 +318,8 @@ struct PipeSwing: Sendable {
             case .light: 70
             case .heavy: 90
             case .chained: 50
+            case .kick, .stomp: 100
+            case .bite: 10
             }
         }
     }
@@ -364,6 +340,11 @@ struct PipeSwing: Sendable {
     private struct Pose: Sendable {
         let origin, direction: Point
 
+        init(origin: SIMD3<Float>, angles: CombatAngles) {
+            self.origin = [q(origin.x), q(-origin.y), q(-origin.z)]
+            direction = angles.direction
+        }
+
         init(hand: SIMD3<Float>, tip: SIMD3<Float>) {
             // Player_CombatUpdate measures the transformed local tip
             // (15,-112,180) against the current right hand in Q8.
@@ -379,16 +360,38 @@ struct PipeSwing: Sendable {
 
     mutating func advance(_ attack: Attack, offset: Int, player: SIMD3<Float>,
                           hand: SIMD3<Float>, tip: SIMD3<Float>, trace: CombatTrace) -> Impact? {
+        advance(attack, offset: offset, eye: player + [0,6553.0/4096,0],
+                current: Pose(hand: hand, tip: tip), trace: trace)
+    }
+
+    mutating func finish(_ attack: Attack, offset: Int, player: SIMD3<Float>, line: MeleeLine,
+                         trace: CombatTrace) -> Impact? {
+        let v = line.direction
+        return advance(attack, offset: offset, eye: player + [0,6553.0/4096,0],
+                       current: Pose(origin: line.hand, angles: CombatAngles([Self.q(v.x),Self.q(-v.y),Self.q(-v.z)])),
+                       trace: trace)
+    }
+
+    mutating func bite(key: Int, mouth: SIMD3<Float>, yaw: Int, eye: SIMD3<Float>, player: SIMD3<Float>,
+                       collision: TownCollision) -> Impact? {
+        guard (222...223).contains(key) else { return nil }
+        let target = BodyVolume.harry(player)
+        let origin = Pose(origin: mouth, angles: CombatAngles(yaw: yaw, pitch: 1024))
+        return advance(.bite, offset: key - 214, eye: eye, current: origin,
+                       trace: CombatTrace(bodies: [target], collision: collision))
+    }
+
+    private mutating func advance(_ attack: Attack, offset: Int, eye: SIMD3<Float>,
+                                  current: Pose, trace: CombatTrace) -> Impact? {
         guard !finished, offset >= attack.window.lowerBound else { return nil }
         if offset >= attack.window.upperBound {
             finished = true
             guard previous != nil || offset == attack.window.upperBound else { return nil }
         }
-        let current = Pose(hand: hand, tip: tip)
         let old = previous ?? current
         previous = current
         // Geometry and slot order are constant across all four tests.
-        let candidates = Self.visibleTargets(player: player, trace: trace)
+        let candidates = Self.visibleTargets(from: eye, trace: trace)
         guard !candidates.isEmpty else { return nil }
         for step in 1...4 {
             // C division truncates toward zero even for negative coordinates.
@@ -400,9 +403,15 @@ struct PipeSwing: Sendable {
                 finished = true
                 // Combat_HitApply reads the prior origin with an unwritten
                 // prevTip. The contact calculation only changes a local copy.
-                var push = line.start &+ line.vector &- old.origin
+                var push: Point
+                switch attack {
+                case .stomp: push = .zero
+                case .kick: push = [line.vector.x, 0, line.vector.z]
+                default: push = line.start &+ line.vector &- old.origin
+                }
                 let length = Self.root(Self.square(push.x) + Self.square(push.y) + Self.square(push.z))
                 if length >= 64 { push = (push &* (4096 * 4096 / length)) &>> 12 }
+                if attack == .kick || attack == .bite { push = push &>> 2 }
                 return Impact(sample: step, contacts: contacts, impulse: Self.world(push))
             }
         }
@@ -430,8 +439,8 @@ struct PipeSwing: Sendable {
         let bottom, half, radius: Int
     }
 
-    private static func visibleTargets(player: SIMD3<Float>, trace: CombatTrace) -> [Candidate] {
-        let eye = Point(q(player.x), q(-player.y) - 6553, q(-player.z))
+    private static func visibleTargets(from player: SIMD3<Float>, trace: CombatTrace) -> [Candidate] {
+        let eye = Point(q(player.x), q(-player.y), q(-player.z))
         var lastEnd = eye
         var result: [Candidate] = []
         for (index, body) in trace.bodies.enumerated() {
@@ -470,12 +479,13 @@ struct PipeSwing: Sendable {
 
         init(origin: Point, angles: CombatAngles, attack: Attack) {
             let axis = angles.direction
-            start = origin &+ ((axis &* -409) &>> 12)
-            vector = (axis &* 4505) &>> 12
+            let limits = attack.limits
+            start = origin &+ ((axis &* limits.min) &>> 12)
+            vector = (axis &* limits.length) &>> 12
             sine = CombatAngles.sine(angles.yaw)
             cosine = CombatAngles.sine(angles.yaw + 1024)
             let end = Self.local(vector, sine, cosine)
-            let size = Point(1638, attack == .heavy ? 819 : 2048, 1228)
+            let size = limits.size
             var lo = Point.zero, hi = Point.zero
             for i in 0..<3 {
                 let padding = abs(end[i]) < size[i] ? size[i] >> 1 : 0
@@ -658,7 +668,7 @@ struct CombatRig: Sendable {
         cylinder = { dog in
             let shape = assets.dogCollision.shape(dog.playback.rows)
             let local = shape.cylinder
-            let offset = SIMD2.forward(dog.yaw) * local.y + SIMD2.forward(dog.yaw + .pi/2) * local.x
+            let offset = GroanerMovement.rotate(local, by: dog.movement.yaw)
             return ActorCylinder(point: dog.point + offset, bottom: dog.position.y + shape.floor,
                                  top: dog.position.y + shape.top, radius: shape.outerRadius)
         }

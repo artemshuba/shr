@@ -20,7 +20,7 @@ package struct CombatScene: Sendable {
     enum Phase {
         case lowered, raising, extending, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
 
-        var strike: PipeSwing.Attack? {
+        var strike: MeleeSweep.Attack? {
             switch self {
             case .swing: .light
             case .followThrough: .chained
@@ -64,8 +64,7 @@ package struct CombatScene: Sendable {
     package var damageBlend: Float { Float(injury.animation?.blend ?? 4096) / 4096 }
     private var aimTicks = 0.0
     private var previousHand: SIMD3<Float>?
-    private var pipeSwing = PipeSwing()
-    private var previousFoot: MeleeLine?
+    private var melee = MeleeSweep()
     package private(set) var dogs: [Groaner]
     package private(set) var weapon = Weapon.handgun
     package private(set) var pitch: Float = 0
@@ -170,8 +169,7 @@ package struct CombatScene: Sendable {
         gunFired = false
         dryFire = false
         reloadSoundPlayed = false
-        pipeSwing = PipeSwing()
-        previousFoot = nil
+        melee = MeleeSweep()
         if next != .firing && next != .priming { aimTicks = 0 }
     }
 
@@ -458,7 +456,7 @@ package struct CombatScene: Sendable {
                 dogs[i].hit(damageQ12: damage[i], heading: player.yaw)
             }
         } else if let strike = phase.strike,
-                  let hit = pipeSwing.advance(strike, offset: upper.frame - clip.keys.lowerBound,
+                  let hit = melee.advance(strike, offset: upper.frame - clip.keys.lowerBound,
                                               player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
             for contact in hit.contacts {
                 let i = contact.index
@@ -515,12 +513,11 @@ package struct CombatScene: Sendable {
                     let pose = clip.pose(actionTicks)
                     if window.contains(pose.frame - clip.keys.lowerBound), dogs[i].prone {
                         let line = rig.foot(player, pose)
-                        defer { previousFoot = line }
-                        guard let point = line.strike(body, previous: previousFoot, attack: stomp ? .stomp : .kick),
-                              !collision.obstructed(from: line.hand, to: point) else { return }
-                        let kick = SIMD3(line.direction.x, 0, line.direction.z)
-                        let impulse = stomp || kick == .zero ? SIMD3<Float>.zero : simd_normalize(kick) * 0.25
-                        dogs[i].hit(damageQ12: spread.damageQ12(1000), heading: player.yaw, impulse: impulse)
+                        let trace = CombatTrace(bodies: [body], collision: collision)
+                        guard let hit = melee.finish(stomp ? .stomp : .kick, offset: pose.frame - clip.keys.lowerBound,
+                                                     player: player.position, line: line, trace: trace),
+                              let point = hit.contacts.first?.point else { return }
+                        dogs[i].hit(damageQ12: spread.damageQ12(1000), heading: player.yaw, impulse: hit.impulse)
                         effects.hit(at: point, size: stomp ? 3 : 2, owner: i, anchor: body.center, ground: collision.ground)
                         play(.cue(.finish), at: point, volume: 192)
                         hitTicks = 22
