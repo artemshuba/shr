@@ -293,6 +293,51 @@ struct MeleeLine {
     }
 }
 
+/// Player_CombatUpdate supplies the previous joint translation to
+/// Combat_AttackPerform. Yaw uses the current hand, pitch comes from
+/// the lock. Only the alternate 20-degree search overrides both angles.
+struct GunRay {
+    let origin: SIMD3<Float>
+    let yaw, pitch: Int
+
+    static func joint(_ position: SIMD3<Float>) -> SIMD3<Float> {
+        (position * 256).rounded(.toNearestOrAwayFromZero) / 256
+    }
+
+    // libkmath.s wraps the angle before looking up a signed Q12 sine.
+    // Approximate the table with rounded host sine, including the phase
+    // shift of 1024 units for cosine.
+    private static func sine(_ angle: Int) -> Int {
+        Int((4096 * sin(Double(angle & 4095) * .pi / 2048)).rounded())
+    }
+
+    func direction(radius: Int = 0, ring: Int = 0) -> SIMD3<Float> {
+        let h = yaw + ((radius * Self.sine(ring)) >> 12)
+        let v = pitch + ((radius * Self.sine(ring + 1024)) >> 12)
+        let scale = Self.sine(v)
+        let x = (scale * Self.sine(h)) >> 12
+        let z = (scale * Self.sine(h + 1024)) >> 12
+        return SIMD3(Float(x), -Float(Self.sine(v + 1024)), -Float(z)) / 4096
+    }
+}
+
+extension CombatTrace {
+    func gunRay(from origin: SIMD3<Float>, hand: SIMD3<Float>, yaw: Float,
+                lock: AimLock?, rules: AimRules) -> GunRay {
+        guard let lock, let body = bodies[lock.index] else {
+            return GunRay(origin: origin, yaw: Int((yaw * 2048 / .pi).rounded()), pitch: 1024)
+        }
+        if !rules.extraAutoAiming,
+           let base = self.lock(from: origin, yaw: yaw, previous: lock.index, search: rules.sustained),
+           let shot = refine(base.index, from: origin), let victim = bodies[shot.index] {
+            let angles = AimOffset(from: origin, to: victim.center)
+            return GunRay(origin: origin, yaw: angles.yaw, pitch: shot.pitch)
+        }
+        let bearing = AimOffset(from: hand, to: body.center).yaw
+        return GunRay(origin: origin, yaw: bearing, pitch: lock.pitch)
+    }
+}
+
 /// Separate gameplay stream so rendering an extra frame never changes a shot.
 struct ShotSpread: Sendable {
     private var seed: UInt32 = 1514
@@ -312,32 +357,35 @@ struct ShotSpread: Sendable {
         base * ((18432 - randomQ12()) / 4)
     }
 
-    static func handgunRadius(ticks: Int, distance: Float?) -> Int {
+    static func handgunRadius(ticks: Int, distance: Float?, dark: Bool = false, fallen: Bool = false) -> Int {
         // field_104 in [0.5, 2] seconds scales the table's 68 by 1.75...0.25.
         let elapsed = min(8192, max(2048, ticks * 4096 / 120))
         let factor = 7168 + (((elapsed - 2048) * 4096 / 6144 * -6144) >> 12)
-        let radius = min(170, (factor * 68) >> 12)
+        var radius = min(170, (factor * 68) >> 12)
+        if dark && radius < 170 { radius = (radius + 170) / 2 }
         guard let distance else { return radius }
+        if fallen {
+            let squared = max(0, Int(distance * distance * 4096) - 2048)
+            if squared < 16 * 4096 { radius = (radius * (squared >> 4)) >> 12 }
+        }
+        if dark { return radius }
         if distance <= 2 { return 0 }
         return distance <= 4 ? radius - radius / 2 : radius
     }
 
-    mutating func fire(weapon: Weapon, aim: SIMD3<Float>, ticks: Int, distance: Float?,
-                       trace: CombatTrace, from origin: SIMD3<Float>) -> [(index: Int, point: SIMD3<Float>, damage: Int)] {
-        let yaw = SIMD2(aim.x,aim.z).yaw
-        let pitch = atan2(aim.y,simd_length(SIMD2(aim.x, aim.z)))
+    mutating func fire(weapon: Weapon, ray: GunRay, ticks: Int, distance: Float?,
+                       trace: CombatTrace, dark: Bool = false, fallen: Bool = false)
+        -> [(index: Int, point: SIMD3<Float>, damage: Int)] {
         let shotgun = weapon == .shotgun
-        let error = shotgun ? 170 : (Self.handgunRadius(ticks: ticks, distance: distance) * randomQ12()) >> 12
+        let spread = Self.handgunRadius(ticks: ticks, distance: distance, dark: dark, fallen: fallen)
+        let error = shotgun ? 170 : (spread * randomQ12()) >> 12
         let ring = shotgun ? 341 : 4096
-        let unit = Float.pi / 2048
         var hits = [(Int, SIMD3<Float>, Int)]()
         for pellet in 0..<(shotgun ? 12 : 1) {
             let radius = (error * randomQ12()) >> 12
-            let angle = Float(pellet * 5 * ring + ((ring * (randomQ12() - 2048)) >> 12)) * unit
-            let h = yaw + floor(Float(radius) * sin(angle)) * unit
-            let v = pitch + floor(Float(radius) * cos(angle)) * unit
-            let ray = SIMD3<Float>(sin(h)*cos(v),sin(v),-cos(h)*cos(v))
-            if let hit = trace.first(from: origin, along: ray * 12) {
+            let angle = pellet * 5 * ring + ((ring * (randomQ12() - 2048)) >> 12)
+            let delta = ray.direction(radius: radius, ring: angle) * 12
+            if let hit = trace.first(from: ray.origin, along: delta) {
                 hits.append((hit.index, hit.point, damageQ12(shotgun ? 50 : 100)))
             }
         }

@@ -24,10 +24,101 @@ extension Weapon {
     }
 }
 
+/// AimTargetLockSwitch on the player update clock. The angle to the
+/// target and Harry's body yaw are distinct, in 4096 units per turn.
+struct AimSwitch: Sendable {
+    enum Stage { case turning, locked, attack, fire, lost }
+
+    private(set) var stage = Stage.turning
+    private(set) var body, aim: Int
+    private(set) var key: Int
+    private var updates = 0
+    private var linked = false
+    private var time = 0
+    private let rate: Int
+    private let throughAttack: Bool
+
+    init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int = 592) {
+        self.body = body & 4095
+        self.aim = aim & 4095
+        self.key = key
+        self.throughAttack = throughAttack
+        rate = weapon == .handgun ? 40 : 30
+    }
+
+    // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
+    private func difference(_ from: Int, _ to: Int) -> Int {
+        let d = to - from
+        return abs(d) < 2048 ? d : d - d.signum() * 4096
+    }
+
+    private mutating func steer(to target: Int, extra: Bool, delta: Int) -> Bool {
+        let offset = difference(body, target)
+        if extra {
+            let error = difference(aim, target)
+            if abs(error) <= 128 {
+                aim = (body + max(-384, min(384, offset))) & 4095
+                return true
+            }
+            // The sign is applied before the arithmetic shift.
+            aim = (aim + ((error.signum() * min(4095, 15 * delta)) >> 4)) & 4095
+        } else {
+            if (linked && key == 592) || abs(offset) < 128 {
+                body = target
+                aim = target
+                return true
+            }
+            aim = body
+            let speed = min(4095, (12 + 3 * updates) * delta)
+            body = (body + ((offset.signum() * speed) >> 4)) & 4095
+        }
+        return false
+    }
+
+    // Player_UpperBodyMainUpdate reads the previous key. Only then does
+    // Player_AnimUpdate run the blend (100/s) or advance the active row.
+    mutating func step(target: Int?, extra: Bool, delta: Int) {
+        guard delta > 0, stage != .lost, stage != .fire else { return }
+        if stage == .attack {
+            if key == 594 {
+                stage = .fire
+            } else {
+                time += 100 * delta
+                if time >= 4096 { key = 594 }
+            }
+            return
+        }
+        guard let target else { stage = .lost; return }
+        updates += 1
+        if stage == .turning, steer(to: target & 4095, extra: extra, delta: delta), key == 592 {
+            stage = throughAttack ? .attack : .locked
+        }
+        if !linked {
+            time += 100 * delta
+            if time >= 4096 {
+                linked = true
+                time = 0
+                key = 582
+            }
+        } else {
+            time = min(10 * 4096, time + rate * delta)
+            key = 582 + (time >> 12)
+        }
+        if stage == .attack { time = 0 }
+    }
+
+    var ready: Bool { stage == .locked && linked && key == 592 }
+
+    mutating func requestAttack() {
+        stage = .attack
+        time = 0
+    }
+}
+
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
 package struct CombatScene: Sendable {
     enum Phase {
-        case lowered, raising, extending, aiming, switching, lowering, firing, swing, followThrough, heavy, reload
+        case lowered, raising, extending, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
 
         var strike: ClosedRange<Int>? {
             switch self {
@@ -54,6 +145,8 @@ package struct CombatScene: Sendable {
     private var spread = ShotSpread()
     private var behavior = ShotSpread()
     private(set) var target: Int?
+    private var switching: AimSwitch?
+    private var attackEntryKey = 592
     private var flexTicks = 0
     private var initialPitch: Float = 0
     package private(set) var twist: Float = 0
@@ -118,7 +211,7 @@ package struct CombatScene: Sendable {
         case .raising:
             if weapon == .pipe { return CombatClip(568...579, 45) }
             return CombatClip(570...579, pistol ? 35 : 40)
-        case .extending, .switching: return CombatClip(582...592, pistol ? 40 : 30)
+        case .extending, .switching, .priming: return CombatClip(582...592, pistol ? 40 : 30)
         case .aiming: return weapon == .pipe ? CombatClip(579...579, 1) : CombatClip(592...592, 1)
         case .lowering:
             if weapon == .pipe { return CombatClip(568...579, 40) }
@@ -135,6 +228,7 @@ package struct CombatScene: Sendable {
     package var overlay: PoseSample? { phase == .lowered ? nil : upper }
 
     package var upper: PoseSample {
+        if let key = switching?.key { return PoseSample(frame: key, next: key, fraction: 0) }
         let pose = clip.pose(ticks)
         guard phase == .lowering else { return pose }
         let sum = clip.keys.lowerBound + clip.keys.upperBound
@@ -158,6 +252,7 @@ package struct CombatScene: Sendable {
     }
 
     mutating func stop() {
+        if switching != nil { enter(.lowering) }
         aim = false
         attack = false
         queued = false
@@ -169,11 +264,12 @@ package struct CombatScene: Sendable {
 
     private mutating func enter(_ next: Phase) {
         phase = next
+        switching = nil
         chain = false
         ticks = 0
         connected = false
         previousLine = nil
-        if next != .firing { aimTicks = 0 }
+        if next != .firing && next != .priming { aimTicks = 0 }
     }
 
     private mutating func updateWeapon() {
@@ -194,7 +290,9 @@ package struct CombatScene: Sendable {
             noise = 64
             sound = .attack(weapon)
         }
+        let entryKey = phase == .firing ? 604 : (phase == .reload ? 588 : 592)
         switch phase {
+        case .switching, .priming: return
         case .lowered, .aiming: break
         case .lowering:
             guard ticks >= clip.duration || queued || aim || reload || selection != nil else { return }
@@ -233,8 +331,70 @@ package struct CombatScene: Sendable {
             if weapon == .pipe {
                 enter(attack ? .heavy : .swing)
             } else {
-                enter(.firing)
+                attackEntryKey = entryKey
+                enter(.priming)
             }
+        }
+    }
+
+    private mutating func beginSwitch(_ player: TownPlayer, reference: Float?, throughAttack: Bool, key: Int = 592) {
+        let start = Int((player.yaw * 2048 / .pi).rounded())
+        let bearing = Int(((reference ?? player.yaw) * 2048 / .pi).rounded())
+        enter(.switching)
+        switching = AimSwitch(body: start, aim: bearing, weapon: weapon, throughAttack: throughAttack, key: key)
+    }
+
+    private var switchPoll: Bool {
+        ticks > 0 && (ticks * 25) / 120 != ((ticks - 1) * 25) / 120
+    }
+
+    private mutating func advanceSwitch(_ player: inout TownPlayer, origin: SIMD3<Float>,
+                                        turn: Int, trace: CombatTrace) {
+        // Sample nominal PAL decisions on the 120 Hz clock. Only the
+        // adapter fixes the delta. The state machine accepts captured steps.
+        guard switchPoll, var state = switching else { return }
+        let bearing = target.flatMap { trace.bodies[$0] }.map {
+            let direction = SIMD2($0.center.x, $0.center.z) - player.groundPosition
+            return Int((direction.yaw * 2048 / .pi).rounded())
+        }
+        let wasReady = state.ready
+        let priorKey = state.key
+        state.step(target: bearing, extra: aimRules.extraAutoAiming, delta: 164)
+        switching = state
+        if !aimRules.extraAutoAiming {
+            player.aim(at: .forward(Float(state.body) * .pi / 2048), limit: .pi)
+        }
+        switch state.stage {
+        case .lost:
+            target = nil
+            targetPitch = 1024
+            queued = false
+            enter(.aiming)
+        case .fire:
+            enter(.firing)
+            // The request reads 594 before Anim_PlayOnce advances the
+            // hand by one nominal PAL update on the same tick.
+            ticks = 5
+        case .locked where state.ready && priorKey == 592:
+            // A held turn is polled in AimTargetLock on the following
+            // update. CombatStateUpdate can accept fire on this one.
+            if (attack || queued) && rounds > 0 {
+                let lock = trace.lock(from: origin, yaw: player.yaw, previous: target,
+                                      search: aimRules.attack(weapon))
+                queued = false
+                if let lock, lock.index != target {
+                    beginSwitch(player, reference: Float(state.aim) * .pi / 2048, throughAttack: true)
+                    target = lock.index
+                    targetPitch = lock.pitch
+                } else {
+                    if let lock { targetPitch = lock.pitch }
+                    switching?.requestAttack()
+                }
+            } else if wasReady {
+                enter(.aiming)
+                updateLock(player, origin: origin, turn: turn, trace: trace)
+            }
+        default: break
         }
     }
 
@@ -243,12 +403,8 @@ package struct CombatScene: Sendable {
         let oldTarget = target
         if let target, trace.bodies[target] == nil {
             self.target = nil
-            if phase == .switching {
-                queued = false
-                enter(.aiming)
-            }
         }
-        let startsAttack = ticks == 0 && (phase == .firing || phase.strike != nil)
+        let startsAttack = ticks == 0 && (phase == .priming || phase.strike != nil)
         let search: AimRules.Search?
         if startsAttack {
             search = aimRules.attack(weapon)
@@ -271,13 +427,19 @@ package struct CombatScene: Sendable {
                                   search: search, reference: reference)
             switch search {
             case .side:
-                if lock != nil { enter(.switching) }
+                if lock != nil { beginSwitch(player, reference: reference, throughAttack: false) }
                 target = lock?.index
-            case .nearest where phase == .firing && lock != nil && lock?.index != target:
+            case .nearest where phase == .priming && lock != nil && lock?.index != target:
                 // PlayerFlag_Unk9 carries an attack through the switch.
                 // Neither a round nor an attack sound is due on this tick.
-                queued = true
-                enter(.switching)
+                beginSwitch(player, reference: reference, throughAttack: true, key: attackEntryKey)
+                target = lock?.index
+            case .nearest where phase == .priming:
+                // The same Unk30 blend and active-key gate apply when
+                // firing without a target or at an existing lock.
+                let start = Int((player.yaw * 2048 / .pi).rounded())
+                switching = AimSwitch(body: start, aim: start, weapon: weapon, throughAttack: true, key: attackEntryKey)
+                switching?.requestAttack()
                 target = lock?.index
             case .cone where phase == .aiming:
                 // A moved lock can be lost, but cannot jump to another slot.
@@ -309,26 +471,23 @@ package struct CombatScene: Sendable {
         let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
         // The original passes the last stored attack position to the gun trace.
         let origin = previousHand ?? rig.grip(player, weapon, overlay, pitch, twist).hand
-        updateLock(player, origin: origin, turn: Int(controls.axis(.right, .left)), trace: trace)
-        let grip = rig.grip(player, weapon, overlay, pitch, twist)
+        let turn = Int(controls.axis(.right, .left))
+        if switching != nil {
+            advanceSwitch(&player, origin: origin, turn: turn, trace: trace)
+        } else {
+            updateLock(player, origin: origin, turn: turn, trace: trace)
+        }
         var incline: Float = 0
         var swivel: Float = 0
-        var aim = SIMD3<Float>(sin(player.yaw), 0, -cos(player.yaw))
         if let i = target, let body = trace.bodies[i] {
             let delta = body.center - origin
             let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
-            let error = abs((direction.yaw - player.yaw).wrapped)
-            if phase == .switching {
-                // AimTargetLockSwitch persists outside the acquisition cone.
-                let speed = Float(12 + 3 * (1 + ticks * 25 / 120))
-                let step = min(4095, speed * 4096 / 25) * .pi / 2048 / 16 * 25 / 120
-                player.aim(at: direction, limit: error < .pi / 16 ? .pi : step)
-            } else {
+            if switching == nil && (!aimRules.extraAutoAiming || weapon == .pipe) {
                 player.aim(at: direction)
             }
             if weapon != .pipe && simd_length_squared(delta) > 1e-8 {
-                swivel = (direction.yaw - player.yaw).wrapped.clamped(-.pi*0.1875 ... .pi*0.1875)
-                aim = simd_normalize(delta)
+                let bearing = switching.flatMap { $0.stage == .attack ? nil : Float($0.aim) * .pi / 2048 } ?? direction.yaw
+                swivel = (bearing - player.yaw).wrapped.clamped(-.pi*0.1875 ... .pi*0.1875)
                 incline = (Float(targetPitch - 1024) * .pi / 2048).clamped(-.pi*0.3125 ... .pi*0.3125)
             }
         }
@@ -347,28 +506,25 @@ package struct CombatScene: Sendable {
             twist = swivel
         }
         flexTicks = min(120, flexTicks + 1)
-        previousHand = grip.hand
+        let grip = rig.grip(player, weapon, overlay, pitch, twist)
+        let hand = weapon == .pipe ? grip.hand : GunRay.joint(grip.hand)
+        // Preserve the actual sample at the last player poll. Intermediate
+        // locomotion and presentation ticks must not move the ray origin.
+        if switching == nil || ticks == 0 || switchPoll { previousHand = hand }
         if phase == .aiming && target != nil { aimTicks += 1 }
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !connected else { return }
         if phase == .firing {
             rounds -= 1
             sound = .attack(weapon)
-            // The alternate firing search refines the shot direction only.
-            // It does not replace the persistent lock or the torso pitch.
-            if !aimRules.extraAutoAiming, let target,
-               let base = trace.lock(from: origin, yaw: player.yaw, previous: target,
-                                     search: aimRules.sustained),
-               let shot = trace.refine(base.index, from: origin), let victim = trace.bodies[shot.index] {
-                let yaw = SIMD2(victim.center.x - origin.x, victim.center.z - origin.z).yaw
-                let elevation = Float(shot.pitch - 1024) * .pi / 2048
-                aim = [sin(yaw) * cos(elevation), sin(elevation), -cos(yaw) * cos(elevation)]
-            }
+            let lock = target.map { AimLock(index: $0, pitch: targetPitch) }
+            let ray = trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
             noise = 200
-            effects.shoot(at: grip.tip, direction: aim, shotgun: weapon == .shotgun)
+            let flash = GunRay(origin: origin, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)))
+            effects.shoot(at: grip.tip, direction: flash.direction(), shotgun: weapon == .shotgun)
             let distance = target.map { simd_distance(player.position,dogs[$0].position) }
-            let hits = spread.fire(weapon: weapon, aim: aim, ticks: aimTicks, distance: distance,
-                                   trace: trace, from: origin)
+            let hits = spread.fire(weapon: weapon, ray: ray, ticks: aimTicks, distance: distance, trace: trace,
+                                   dark: aimRules.dark, fallen: target.map { trace.flagged.contains($0) } ?? false)
             // Combat_HitApply accumulates every pellet before the enemy
             // update consumes damage once. Neither gun adds a push vector.
             var damage = Array(repeating: 0, count: dogs.count)

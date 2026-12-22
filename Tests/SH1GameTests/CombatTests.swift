@@ -66,7 +66,8 @@ private struct RangeFixture {
     var player: TownPlayer
     var scene: CombatScene
 
-    init(distance: Float, blocked: Bool = false, health: Int = 210, second: SIMD2<Float> = [-25,-143]) {
+    init(distance: Float, blocked: Bool = false, health: Int = 210, second: SIMD2<Float> = [-25,-143],
+         lateralRecoil: Float = 0) {
         let wall = StreetBarrier(start: [-10,-148], end: [-3,-148], radius: 0.1, height: 2)
         collision = TownCollision(map: MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [],
                                                barriers: blocked ? [wall] : [], foliage: nil, location: .opening,
@@ -75,8 +76,9 @@ private struct RangeFixture {
             BodyVolume(center: [dog.position.x,0.6,dog.position.z], bottom: 0.3, top: 0.8, radius: 0.25)
         }, foot: { player, _ in
             MeleeLine(hand: player.position + [0,0.4,0.4], direction: [0,0,1])
-        }, grip: { player, _, _, _, _ in
-            let hand = player.position + [0,0.8,0]
+        }, grip: { player, _, pose, _, _ in
+            let offset = pose?.frame == 594 && pose?.fraction == 0 ? lateralRecoil : 0
+            let hand = player.position + [offset,0.8,0]
             return (hand, hand + [0,-0.2,0.75])
         })
         scene = CombatScene(collision: collision, rig: rig, spawns: [[-5.5,-146], second],
@@ -108,7 +110,13 @@ private struct RangeFixture {
     #expect(f.scene.upper.frame == 592)
     #expect(f.scene.status.rounds == 15)
     f.advance(1)
-    #expect(f.scene.upper.frame == 594)
+    #expect(f.scene.phase == .priming)
+    // Player_CombatAnimUpdate reads the key before Anim_BlendLinear.
+    // Two nominal 25 Hz polls from the attack request to firing.
+    f.advance(9)
+    #expect(f.scene.upper.frame == 594 && f.scene.status.rounds == 15)
+    f.advance(1)
+    #expect(f.scene.upper.frame == 595)
     // Handgun draws spread radius, pellet offset and ring angle before
     // Combat_HitApply draws 3555, giving floor((18432 - 3555)/4) = 3719.
     #expect(f.scene.status.rounds == 14)
@@ -117,7 +125,7 @@ private struct RangeFixture {
     #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - 100 * 3719)
     #expect(f.scene.sound == nil)
     f.tap(.reload)
-    f.advance(52)
+    f.advance(47)
     #expect(f.scene.upper.frame == 605)
     f.advance(147)
     #expect(f.scene.sound == nil)
@@ -136,18 +144,20 @@ private struct RangeFixture {
         f.tap(.attack)
         f.advance(69)
         if wall {
+            f.advance(10)
             #expect(f.scene.target == nil && f.scene.phase == .firing)
         } else {
             // At 13 m the raise cone misses but the 7+7 m attack search
-            // succeeds. Player 4465 enters Unk29 before spending a round.
-            // SHR samples row 81 at 40 keys/s, 11 keys = 33 local ticks.
+            // succeeds. Aligned entry at 592 reads that key before the
+            // blend. At 164 Q12 per update the third poll fires (tick 15).
             #expect(f.scene.target == 0 && f.scene.phase == .switching)
-            #expect(f.scene.upper.frame == 582 && f.scene.status.rounds == 15)
-            #expect(f.scene.sound == nil)
-            f.advance(32)
             #expect(f.scene.upper.frame == 592 && f.scene.status.rounds == 15)
+            f.advance(5)
+            #expect(f.scene.upper.frame == 582 && f.scene.sound == nil)
+            f.advance(9)
+            #expect(f.scene.upper.frame == 594 && f.scene.status.rounds == 15)
             f.advance(1)
-            #expect(f.scene.phase == .firing && f.scene.upper.frame == 594)
+            #expect(f.scene.phase == .firing && f.scene.upper.frame == 595)
         }
         #expect(f.scene.status.rounds == 14)
         #expect(f.scene.dogs.allSatisfy { $0.hp == 210 })
@@ -187,8 +197,8 @@ private struct RangeFixture {
     let body = BodyVolume(center: [0,0,-7], bottom: -2, top: 2, radius: 2)
     let trace = CombatTrace(bodies: [body], collision: RangeFixture(distance: 7).collision)
     var random = ShotSpread()
-    let hits = random.fire(weapon: .shotgun, aim: [0,0,-1], ticks: 0, distance: 7,
-                           trace: trace, from: .zero)
+    let ray = GunRay(origin: .zero, yaw: 0, pitch: 1024)
+    let hits = random.fire(weapon: .shotgun, ray: ray, ticks: 0, distance: 7, trace: trace)
     #expect(hits.count == 12)
     for axis in 0...1 {
         #expect(hits.contains { $0.point[axis] < 0 })
@@ -200,7 +210,7 @@ private struct RangeFixture {
     var f = RangeFixture(distance: 2)
     f.tap(.select(.shotgun))
     f.scene.key(.attack, down: true)
-    f.advance(75)
+    f.advance(85)
     #expect(f.scene.status.rounds == 5)
     // Seed 1514, target 2 m away and 0.2 m below hand. Intersect
     // the 341-unit ring with the 0.25 m cylinder. Only zero-based
@@ -208,9 +218,9 @@ private struct RangeFixture {
     let damage = 50 * (3864 + 4146 + 4215 + 4098)
     #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - damage)
     #expect(f.scene.dogs[1].hp == 210)
-    f.advance(300)
+    f.advance(325)
     #expect(f.scene.status.rounds == 0)
-    f.advance(60)
+    f.advance(55)
     #expect(f.scene.status.reloading)
     f.scene.stop()
     f.advance(262)
@@ -320,6 +330,7 @@ func combatCrashSite() throws {
     walking.advance(seconds: 1.0 / 120, controls: [.forward], running: false)
     #expect(walking.combat?.overlay != nil)
     #expect(world.blackOpacity == 0 && !world.inCutscene && world.cheryl == nil)
+    let initialHealth = try #require(world.combat?.dogs.map { $0.healthQ12 })
     var slowDisplay = world
     slowDisplay.combatKey(.attack, down: true)
     for _ in 0..<450 { slowDisplay.advance(seconds: 1.0 / 30, controls: [], running: false) }
@@ -335,7 +346,24 @@ func combatCrashSite() throws {
     #expect(interrupted)
     #expect(world.combat?.effects.stains.isEmpty == false)
     #expect(world.combat?.effects.stains == slowDisplay.combat?.effects.stains)
-    #expect(world.combat?.status.enemies == 0)
+    // Regression only. A stationary trigger hold no longer guarantees
+    // victory. Both enemies take damage before the final interruption.
+    let stationary = try #require(world.combat)
+    #expect(stationary.hp == 0 && stationary.status.enemies == 2)
+    #expect(stationary.dogs.indices.allSatisfy { stationary.dogs[$0].healthQ12 < initialHealth[$0] })
+    #expect(stationary.dogs.map { $0.healthQ12 } == slowDisplay.combat?.dogs.map { $0.healthQ12 })
+
+    // Exercise both kills as well. Aim for one second, then back up
+    // under sustained fire. The world clock and input sequence are fixed.
+    var retreat = world
+    retreat.reset()
+    retreat.combatKey(.select(.shotgun), down: true)
+    retreat.combatKey(.aim, down: true)
+    for _ in 0..<60 { retreat.advance(seconds: 1.0 / 60, controls: [], running: false) }
+    retreat.combatKey(.attack, down: true)
+    for _ in 0..<840 { retreat.advance(seconds: 1.0 / 60, controls: [.backward], running: false) }
+    #expect(retreat.combat?.status.enemies == 0)
+    #expect((retreat.combat?.hp ?? 0) > 0)
     #expect(world.combat?.status == slowDisplay.combat?.status)
     #expect(world.combat?.upper == slowDisplay.combat?.upper)
     #expect(world.combat?.dogs.map { $0.position } == slowDisplay.combat?.dogs.map { $0.position })
@@ -369,14 +397,14 @@ func combatCrashSite() throws {
     // for two seconds reduces the same offset to four units.
     var quick = RangeFixture(distance: 6)
     quick.tap(.attack)
-    quick.advance(69)
+    quick.advance(79)
     #expect(quick.scene.dogs[0].hp == 210)
     #expect(quick.scene.effects.sprites.allSatisfy { $0.smoke })
     var careful = RangeFixture(distance: 6)
     careful.scene.key(.aim, down: true)
     careful.advance(309)
     careful.tap(.attack)
-    careful.advance(1)
+    careful.advance(11)
     #expect(careful.scene.dogs[0].hp < 210)
 
     let body = BodyVolume(center: [0,0.5,-4], bottom: 0.3, top: 0.8, radius: 0.25)
@@ -426,7 +454,7 @@ func combatCrashSite() throws {
 @Test func combatEffectsLifetime() {
     var f = RangeFixture(distance: 2)
     f.tap(.attack)
-    f.advance(68)
+    f.advance(78)
     #expect(f.scene.effects.flash == nil)
     f.advance(1)
     #expect(f.scene.effects.flash != nil)
@@ -441,7 +469,7 @@ func combatCrashSite() throws {
     var miss = RangeFixture(distance: 6, blocked: true)
     miss.tap(.select(.shotgun))
     miss.tap(.attack)
-    miss.advance(75)
+    miss.advance(85)
     #expect(miss.scene.effects.flash?.shotgun == true)
     #expect(miss.scene.effects.sprites.count == 5)
     #expect(miss.scene.effects.sprites.allSatisfy { $0.smoke })
@@ -527,7 +555,9 @@ func combatCrashSite() throws {
     #expect(f.scene.target == 1)
     f.advance(80)
     #expect(f.scene.target == 1)
-    #expect(abs((f.player.yaw + .pi/2).wrapped) < 0.001)
+    // PAL default keeps the body still and turns the upper body.
+    #expect(abs((f.player.yaw - .pi).wrapped) < 0.001)
+    #expect(abs(f.scene.twist - .pi * 0.1875) < 0.001)
     f.advance(1, controls: [.left])
     #expect(f.scene.target == 0)
     f.advance(80)
@@ -785,6 +815,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
         // Regression on the local 120 Hz clock. A held direction is
         // sampled again once Unk29 ends, even without a new key edge.
         var f = RangeFixture(distance: 5, second: [-5.5 - x * 5,-151])
+        f.scene.aimRules.extraAutoAiming = false
         let controls: Set<Control> = [sign > 0 ? .right : .left]
         f.scene.key(.aim, down: true)
         f.advance(80)
@@ -792,15 +823,133 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
         #expect(f.scene.target == 1 && f.scene.phase == .switching)
         var shot = f
         shot.tap(.attack)
-        shot.advance(32)
-        #expect(shot.scene.status.rounds == 15 && shot.scene.upper.frame == 592)
+        // The alternate body turn ends at poll 9. Poll 10 blends
+        // to key 594. Poll 11 fires at ceil(11 * 120 / 25) = 53.
+        shot.advance(52)
+        #expect(shot.scene.status.rounds == 15 && shot.scene.upper.frame == 594)
+        #expect(abs((shot.player.yaw + x * .pi / 2).wrapped) < 0.001)
         shot.advance(1)
         #expect(shot.scene.status.rounds == 14 && shot.scene.phase == .firing)
-        f.advance(32, controls: controls)
+        f.advance(47, controls: controls)
         #expect(f.scene.target == 1)
         f.advance(1, controls: controls)
         #expect(f.scene.target == nil)
     }
+}
+
+// ae9ba34 EUR. Isolated player_control.c 3913–4077, 2520,
+// Math_ShortestAngleGet and chara/anim.c Anim_BlendLinear / Anim_PlayOnce.
+// Fixed ratan2 stub, unlocked arms, no locomotion, key 592 at update 0.
+// Rows 80–83 and 116–119. Unk9 set. After entering Attack, blend to
+// 594, then test hitStartKeyframe == 0 before advancing animation.
+// Each row is the result AFTER one supplied Q12 delta, not a render frame.
+@Test func combatSwitchTiming() {
+    func replay(_ target: Int, extra: Bool, start: Int = 2048, weapon: Weapon = .handgun,
+                delta: Int = 164, fire: Int, expectedBody: [Int] = [], expectedAim: [Int] = []) {
+        var state = AimSwitch(body: start, aim: start, weapon: weapon, throughAttack: true)
+        state.step(target: target, extra: extra, delta: 0)
+        #expect(state.stage == .turning && state.key == 592 && state.body == start)
+        let keys = weapon == .handgun ? [582,583,585,586,588,590,591,592] :
+                                           [582,583,584,585,586,588,589,590,591,592]
+        for tick in 1...fire {
+            state.step(target: target, extra: extra, delta: delta)
+            if tick <= expectedBody.count { #expect(state.body == expectedBody[tick - 1]) }
+            if tick <= expectedAim.count { #expect(state.aim == expectedAim[tick - 1]) }
+            if delta == 164 && tick < fire - 1 { #expect(state.key == keys[min(tick, keys.count) - 1]) }
+            if tick < fire - 2 { #expect(state.stage == .turning) }
+            if tick == fire - 2 { #expect(state.stage == .attack) }
+            if tick == fire - 1 { #expect(state.stage == .attack && state.key == 594) }
+            if tick == fire { #expect(state.stage == .fire) }
+        }
+    }
+
+    replay(3072, extra: true, fire: 14, expectedBody: Array(repeating: 2048, count: 12),
+           expectedAim: [2201,2354,2507,2660,2813,2966,2432,2585,2738,2891,3044,2432])
+    replay(1024, extra: true, fire: 14, expectedBody: Array(repeating: 2048, count: 12),
+           expectedAim: [1894,1740,1586,1432,1278,1124,1664,1510,1356,1202,1048,1664])
+    replay(3072, extra: false, fire: 11,
+           expectedBody: [2201,2385,2600,2846,3101,3072,3072,3072,3072],
+           expectedAim: [2048,2201,2385,2600,2846,3072])
+    replay(1024, extra: false, fire: 11, expectedBody: [1894,1709,1493,1247,991,1024])
+    replay(2560, extra: true, start: 1536, fire: 14, expectedAim: [1689,1842,1995,2148])
+    replay(512, extra: false, start: 3584, weapon: .shotgun, fire: 13,
+           expectedBody: [3737,3921,40,286,541,512])
+    replay(512, extra: true, start: 3584, weapon: .shotgun, fire: 14,
+           expectedAim: [3737,3890,4043,100,253,406,3968])
+    replay(1024, extra: true, delta: 82, fire: 23)
+    replay(1024, extra: false, delta: 82, fire: 17)
+    // 128 units is inclusive only in the PAL default branch.
+    replay(128, extra: true, start: 0, fire: 3, expectedAim: [128])
+    replay(128, extra: false, start: 0, fire: 11, expectedBody: [153,128])
+
+    // Player 3929. Losing the slot cancels a pending attack before
+    // steering, even if the same bearing becomes available next tick.
+    for extra in [false, true] {
+        var lost = AimSwitch(body: 2048, aim: 2048, weapon: .handgun, throughAttack: true)
+        lost.step(target: 3072, extra: extra, delta: 164)
+        #expect(lost.stage == .turning)
+        lost.step(target: nil, extra: extra, delta: 164)
+        #expect(lost.stage == .lost && lost.body == (extra ? 2048 : 2201))
+        for _ in 0..<18 { lost.step(target: 3072, extra: extra, delta: 164) }
+        #expect(lost.stage == .lost)
+    }
+}
+
+// ae9ba34 EUR Player_CombatUpdate 7790–7856, 8036–8055,
+// Combat_AttackPerform 159–162 and Combat_AttackUpdate 579–591.
+// Inject consecutive Q8 hand and target samples at raise, follow-up
+// and turn. The target moves between shots. Reset the spread stream
+// for each isolated shot. The middle sample has an intervening actor.
+// Isolated C pellet math with rounded Q12 sine and draws 1918,2814
+// gives the first shotgun vectors (43,489,-4067), (4067,489,44),
+// (-28,3221,2530) in SHR axes. Intersect each with a 0.25 m cylinder
+// using the smaller quadratic root. Allow 20 micrometres for Float.
+@Test func combatGunRay() throws {
+    let arena = RangeFixture(distance: 2).collision
+    let hands: [SIMD3<Float>] = [[0,1,0],[0.125,1,0],[0.125,1,0.125],[0,1,0.125]]
+    let centers: [SIMD3<Float>] = [[0.125,1,-1.5],[1.625,1,0.125],[0,2.5,1.625]]
+    let pistol: [SIMD3<Float>] = [[0,1,-1.2834936],[0.75,1,0],[0.125,2.2834936,1.4084936]]
+    let shotgun: [SIMD3<Float>] = [[0.0134936,1.1534506,-1.2762449],[0.7500915,1.0751585,0.0067627],
+                                  [0.110879,2.6244195,1.4009334]]
+    for i in centers.indices {
+        let target = BodyVolume(center: centers[i], bottom: 0, top: 4, radius: 0.25)
+        let other = BodyVolume(center: [1,1,0], bottom: 0, top: 4, radius: 0.25)
+        let trace = CombatTrace(bodies: [target, i == 1 ? other : nil], collision: arena)
+        let facing = Float(i) * .pi / 2
+        let rules = AimRules()
+        for weapon in [Weapon.handgun, .shotgun] {
+            let lock = try #require(trace.lock(from: hands[i], yaw: facing, previous: 0,
+                                               search: rules.attack(weapon)))
+            let hand = GunRay.joint(hands[i + 1] + SIMD3(repeating: 0.001))
+            let ray = trace.gunRay(from: hands[i], hand: hand, yaw: facing, lock: lock, rules: rules)
+            #expect(ray.origin == hands[i] && hand == hands[i + 1])
+            #expect(ray.yaw == i * 1024)
+            #expect(ray.pitch == (i == 2 ? 1536 : 1024))
+            var random = ShotSpread()
+            let hits = random.fire(weapon: weapon, ray: ray, ticks: 0, distance: 1.5, trace: trace)
+            let first = try #require(hits.first)
+            #expect(first.index == (i == 1 ? 1 : 0))
+            let expected = weapon == .handgun ? pistol[i] : shotgun[i]
+            #expect(simd_distance(first.point, expected) < 0.00002)
+        }
+    }
+    // Integration guard against using either hand for both quantities.
+    // The blend key 594 shifts the ray origin by 1 m. The active hand
+    // returns to centre. Even the outer shotgun pellets miss this cylinder.
+    for weapon in [Weapon.handgun, .shotgun] {
+        var f = RangeFixture(distance: 1.5, lateralRecoil: 1)
+        f.tap(.select(weapon))
+        f.tap(.attack)
+        f.advance(weapon == .handgun ? 78 : 84)
+        #expect(f.scene.upper.frame == 594 && f.scene.status.rounds == weapon.capacity)
+        f.advance(1)
+        #expect(f.scene.status.rounds == weapon.capacity - 1)
+        #expect(f.scene.dogs[0].hp == 210 && f.scene.impact == nil)
+    }
+
+    // A fallen target at 3 m scales 119 by (9 - 0.5)/16 before halving.
+    #expect(ShotSpread.handgunRadius(ticks: 0, distance: 3, fallen: true) == 32)
+    #expect(ShotSpread.handgunRadius(ticks: 0, distance: 2, dark: true) == 144)
 }
 
 @Test func combatPronePriority() {
@@ -894,7 +1043,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     }
     #expect(contacts == [200,204])
     f.tap(.attack)
-    f.advance(69)
+    f.advance(79)
     #expect(f.scene.noise == 200)
     f.advance(5)
     #expect(f.scene.noise == 100)
