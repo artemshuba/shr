@@ -103,6 +103,10 @@ package struct World: Sendable {
         if controlling { combat?.key(key, down: down) }
     }
 
+    package mutating func setUnlimitedAmmunition(_ enabled: Bool) {
+        combat?.ammunition.unlimited = enabled
+    }
+
     package mutating func stopCombatInput() { combat?.stop() }
 
     package init(map: MapScene, combatAssets: CombatAssets? = nil) {
@@ -124,7 +128,9 @@ package struct World: Sendable {
         confirmPrompt = false
         alleySoundPan = nil
         pursuit = CherylPursuit()
+        let unlimited = combat?.ammunition.unlimited ?? true
         combat = combatAssets.map { CombatScene(collision: collision, rig: CombatRig($0)) }
+        combat?.ammunition.unlimited = unlimited
         openingAmbience = combat != nil
         voiceCue = nil
         lastRunKey = nil

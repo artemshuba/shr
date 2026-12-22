@@ -39,7 +39,7 @@ package struct Armament: Sendable {
     package let model: CharacterModel
     let bank: Data
     package let attack: Data
-    package let reload: Data?
+    package let reload, empty: Data?
     package let impact: Data
     let weapon: Weapon
 
@@ -92,8 +92,8 @@ package struct CombatAssets: Sendable {
         return (foot.offset * scale, foot.point([0,60,134]) * scale)
     }
 
-    package func deathPose(_ sample: PoseSample) -> [SIMD3<Float>] {
-        hero.vertices(pose: hero.skeleton(sample: sample, from: nil, blend: 1, stabilizeIdle: false, mapBank: mapBank))
+    package func deathPose(_ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1) -> [SIMD3<Float>] {
+        hero.vertices(pose: hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: mapBank))
     }
 
     package init(_ library: Library) throws {
@@ -120,14 +120,24 @@ package struct CombatAssets: Sendable {
         try overlay.check(remap, 40 * 8)
         try mapBank.check(0, (790 - OpeningTrack.firstMapFrame) * 156)
         guard overlay.u16(remap + 10) == 202, overlay.u8(remap + 8) == 78,
+              overlay.u16(remap + 14) == 713,
               overlay.u16(clips + 60) == 678, overlay.u16(clips + 62) == 713,
               overlay.u32(clips + 56) == 10 * 4096 else {
             throw FormatError("Unknown MAP0_S00 death animation.")
         }
+        // The link into each active row has its own speed and target.
+        for (i, start) in [678, 718, 737, 758, 777].enumerated() {
+            let link = clips + (2 + 2*i) * 16
+            guard overlay.u32(link) == 0x800446e8, overlay.u32(link + 16) == 0x80044434,
+                  overlay.u32(link + 8) == 10 * 4096, overlay.u16(link + 14) == start else {
+                throw FormatError("Unknown MAP0_S00 damage transition.")
+            }
+        }
         for (i, start) in [718, 737, 758, 777].enumerated() {
             let record = clips + (5 + 2*i) * 16
             guard (0..<40).contains(where: { overlay.u16(remap + $0*8 + 2) == 210 + i &&
-                                              overlay.u8(remap + $0*8) == 80 + 2*i }),
+                                              overlay.u8(remap + $0*8) == 80 + 2*i &&
+                                              overlay.u16(remap + $0*8 + 6) == 732 + i*19 }),
                   overlay.u16(record + 12) == start, overlay.u16(record + 14) == 732 + i*19,
                   overlay.u32(record + 8) == 15 * 4096 else {
                 throw FormatError("Unknown MAP0_S00 torso damage animation.")
@@ -170,6 +180,7 @@ package struct CombatAssets: Sendable {
             return try Armament(model: item, bank: keys,
                                 attack: MapSound(bank: vab, toneIndex: attackTone, note: 48 + attackTone).wave,
                                 reload: weapon == .pipe ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
+                                empty: weapon == .pipe ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
                                 impact: MapSound(bank: vab, toneIndex: 3, note: 51).wave,
                                 weapon: weapon)
         }

@@ -57,6 +57,16 @@ func combatBanks() throws {
         #expect(!ready.isEmpty && ready.count == arm.model.uvs.count)
         #expect(ready != sample(600))
         #expect(arm.attack.count > 44 && (arm.reload != nil) == (weapon != .pipe))
+        if weapon == .pipe {
+            #expect(arm.empty == nil)
+        } else {
+            // g_Player_EquippedWeaponInfos 6/8 → 1285/1289, EUR
+            // g_Vab_InfoTable 5/9 → weapon program 0, tone 2, note 50.
+            let name = weapon == .handgun ? "PISTOL" : "SHOTGUN"
+            let dry = try MapSound(bank: disc.file("SND/\(name).VAB"), toneIndex: 2, note: 50)
+            #expect(dry.wave.count > 44 && arm.empty == dry.wave)
+            #expect(arm.empty != arm.attack && arm.empty != arm.reload)
+        }
     }
 }
 
@@ -127,15 +137,143 @@ private struct RangeFixture {
     f.tap(.reload)
     f.advance(47)
     #expect(f.scene.upper.frame == 605)
-    f.advance(147)
-    #expect(f.scene.sound == nil)
+    // Player 4131–4171 reads 605+37 before advancing, then 658.
+    f.advance(148)
+    #expect(f.scene.upper.frame == 642 && f.scene.sound == nil)
     f.advance(1)
     if case .reload(.handgun) = f.scene.sound {} else { Issue.record("Missing reload sound") }
-    f.advance(67)
-    #expect(f.scene.status.rounds == 14)
+    f.advance(63)
+    #expect(f.scene.upper.frame == 658 && f.scene.status.rounds == 14)
     f.advance(1)
     #expect(f.scene.status.rounds == 15)
     #expect(!f.scene.status.reloading)
+}
+
+// ae9ba34 EUR Items_AmmoReloadCompute (item_screens_3.c 3765–3787).
+// Isolated C routine, actual capacities 15 and 6 indexed as slots 0 and
+// 1. Loaded 0 / capacity-2 / capacity × reserve 0 / 1 / capacity.
+@Test func combatAmmunition() {
+    typealias Count = CombatAmmunition.Count
+    for weapon in [Weapon.handgun, .shotgun] {
+        let n = weapon == .handgun ? 15 : 6
+        let expected = weapon == .handgun
+            ? [[0,0],[1,0],[15,0], [13,0],[14,0],[15,13], [15,0],[15,1],[15,15]]
+            : [[0,0],[1,0],[6,0], [4,0],[5,0],[6,4], [6,0],[6,1],[6,6]]
+        var result = [[Int]]()
+        for loaded in [0,n-2,n] {
+            for reserve in [0,1,n] {
+                var store = CombatAmmunition(unlimited: false, inventory: [weapon: Count(loaded: loaded, reserve: reserve)])
+                let other: Weapon = weapon == .handgun ? .shotgun : .handgun
+                let untouched = store[other]
+                store.refill(weapon)
+                let end = store[weapon]
+                result.append([end.loaded, end.reserve])
+                #expect(!store.canReload(weapon))
+                store.refill(weapon)
+                #expect(store[weapon] == end && store[other] == untouched)
+            }
+        }
+        #expect(result == expected)
+    }
+}
+
+// Player 4131–4183, 4269–4295 and 4510–4524. The manual R shortcut
+// enters the same animation as an empty magazine under sustained aim.
+// No inventory writes at the sound key, only at the terminal key.
+@Test func combatMagazineTransfer() {
+    for weapon in [Weapon.handgun, .shotgun] {
+        let handgun = weapon == .handgun
+        let n = handgun ? 15 : 6
+        for reserve in [0,1,n] {
+            var f = RangeFixture(distance: 25)
+            f.scene.ammunition = CombatAmmunition(unlimited: false, inventory: [
+                weapon: .init(loaded: n-2, reserve: reserve)
+            ])
+            f.tap(.select(weapon))
+            f.advance(1)
+            var aim = f
+            aim.scene.key(.aim, down: true)
+            aim.advance(1)
+            #expect(aim.scene.phase == .raising && aim.scene.sound == nil)
+            #expect(aim.scene.status.rounds == n-2+min(reserve,2))
+            #expect(aim.scene.status.reserve == max(0,reserve-2))
+
+            f.tap(.reload)
+            f.advance(1)
+            if reserve == 0 {
+                #expect(f.scene.phase == .lowered && f.scene.sound == nil)
+            } else {
+                #expect(f.scene.phase == .reload && f.scene.upper.frame == 605)
+                // Host samples at 120 Hz, rows 85/121 advance 30/17 keys/s.
+                // ceil(37*120/30) or ceil(23*120/17) to the sound key.
+                let cue = handgun ? 148 : 163
+                let last = handgun ? 212 : 255
+                f.advance(cue)
+                #expect(f.scene.upper.frame == (handgun ? 642 : 628) && f.scene.sound == nil)
+                f.advance(1)
+                #expect(f.scene.sound == .reload(weapon) && f.scene.noise == 32)
+                #expect(f.scene.status.rounds == n-2 && f.scene.status.reserve == reserve)
+                f.advance(1)
+                #expect(f.scene.sound == nil)
+                f.advance(last - cue - 2)
+                #expect(f.scene.upper.frame == (handgun ? 658 : 641))
+                #expect(f.scene.status.rounds == n-2 && f.scene.status.reserve == reserve)
+                f.advance(1)
+                #expect(!f.scene.status.reloading && f.scene.sound == nil)
+            }
+            #expect(f.scene.status.rounds == n-2+min(reserve,2))
+            #expect(f.scene.status.reserve == max(0,reserve-2))
+            f.tap(.select(.pipe))
+            f.advance(1)
+            #expect(f.scene.weapon == .pipe && f.scene.status.reserve == nil)
+            f.tap(.select(weapon))
+            f.advance(1)
+            #expect(f.scene.status.rounds == n-2+min(reserve,2))
+            #expect(f.scene.status.reserve == max(0,reserve-2))
+        }
+
+        // Emptied while aiming. A new action with stock selects reload.
+        var f = RangeFixture(distance: 25)
+        f.tap(.select(weapon))
+        f.scene.key(.aim, down: true)
+        f.advance(80)
+        f.scene.ammunition = CombatAmmunition(unlimited: false, inventory: [
+            weapon: .init(loaded: 0, reserve: 1)
+        ])
+        f.tap(.attack)
+        f.advance(1)
+        #expect(f.scene.phase == .reload && f.scene.status.rounds == 0)
+        f.advance(handgun ? 213 : 256)
+        #expect(f.scene.status.reserve == 0 && f.scene.status.rounds == 1)
+        f.advance(60)
+        #expect(f.scene.phase == .aiming && f.scene.status.rounds == 1)
+        #expect(f.scene.sound == nil && f.scene.effects.flash == nil)
+    }
+}
+
+// Player_CombatAnimUpdate 3066–3105. Both empty firearms produce a
+// click, 32 noise and a jump from 594 to 604-3 before the active step.
+// At delta 164 the next keys are 602 (25/s) and 601 (22/s).
+@Test func combatDryTrigger() {
+    for weapon in [Weapon.handgun, .shotgun] {
+        let handgun = weapon == .handgun
+        var f = RangeFixture(distance: 2)
+        f.scene.ammunition = CombatAmmunition(unlimited: false, inventory: [
+            weapon: .init(loaded: 0, reserve: 0)
+        ])
+        f.tap(.select(weapon))
+        f.tap(.attack)
+        f.advance(handgun ? 78 : 84)
+        #expect(f.scene.upper.frame == 594 && f.scene.sound == nil)
+        f.advance(1)
+        #expect(f.scene.sound == .empty(weapon) && f.scene.noise == 32)
+        #expect(f.scene.upper.frame == (handgun ? 602 : 601))
+        #expect(f.scene.effects.flash == nil && f.scene.impact == nil && !f.scene.status.hit)
+        #expect(f.scene.status.rounds == 0 && f.scene.status.reserve == 0)
+        #expect(f.scene.dogs.map { $0.hp } == [210,210])
+        f.advance(1)
+        #expect(f.scene.sound == nil && f.scene.status.rounds == 0)
+    }
 }
 
 @Test func combatOcclusionRangeAndStop() {
@@ -310,6 +448,161 @@ private struct RangeFixture {
     #expect(f.scene.status.rounds == 6)
 }
 
+// ae9ba34 EUR Player 2395–2510, 7015–7429, 8160–8171 and
+// func_8007FB94. PAL MAP0_S00 +0x38/+0x3c, status_2 210–213.
+// Unlocked, Q12 delta 164. The 10/s link takes three polls. The 15/s
+// active row advances 2460 units per poll, reaching +14 on the 24th
+// or +12 on the 20th. The next control pass sees the terminal key.
+@Test func combatDamageRecovery() {
+    for (heading, start, end, terminal) in [(0,737,751,27), (1024,777,789,23),
+                                             (2048,718,732,27), (3072,758,770,23)] {
+        var hurt = PlayerInjury()
+        hurt.contact(10 * 4096, from: 0)
+        #expect(hurt.health == 409600 && hurt.animation == nil)
+        #expect(hurt.receive(heading: heading, changingGait: false) == true)
+        #expect(hurt.health == 327680 && hurt.attacker == nil)
+        for poll in 1...terminal {
+            if poll == 7 {
+                hurt.contact(9 * 4096, from: 1)
+                #expect(hurt.receive(heading: heading + 1024, changingGait: false) == false)
+                #expect(hurt.health == 253952)
+            }
+            #expect(hurt.advance(delta: 164) == nil)
+            if poll == 2 { #expect(hurt.animation?.blend == 3280) }
+            if poll == 3 { #expect(hurt.animation?.active == true && hurt.animation?.key == start) }
+            if poll == 4 { #expect(hurt.animation?.time == 2460) }
+            if poll == 7 { #expect(hurt.animation?.key == start + 2) }
+            if poll == terminal - 1 { #expect(hurt.animation?.key == end - 1) }
+        }
+        #expect(hurt.animation?.key == end && hurt.reacting)
+        #expect(hurt.advance(delta: 0) == nil && hurt.reacting)
+        _ = hurt.advance(delta: 164)
+        #expect(!hurt.reacting && hurt.protection == terminal * 164)
+        // The flag suppresses Groaner_ControlRunForward's next jump.
+        // Expiry is strict > 2.5 seconds, not >= or the end of the clip.
+        _ = hurt.advance(delta: 10239 - terminal * 164)
+        #expect(hurt.protection == 10239)
+        _ = hurt.advance(delta: 1)
+        #expect(hurt.protection == 10240)
+        _ = hurt.advance(delta: 1)
+        #expect(hurt.protection == nil)
+    }
+    let edges = [(512,737,777), (1536,777,718), (2560,718,758), (3584,758,737)]
+    for (angle, before, at) in edges {
+        #expect(PlayerInjury.reaction(angle - 1).keys.lowerBound == before)
+        #expect(PlayerInjury.reaction(angle).keys.lowerBound == at)
+        #expect(PlayerInjury.reaction(angle + 1 - 4096).keys.lowerBound == at)
+    }
+    for excess in [0,1] {
+        var fatal = PlayerInjury()
+        fatal.contact(30 * 4096, from: 0)
+        fatal.contact(20 * 4096 + excess, from: 1)
+        #expect(fatal.receive(heading: 0, changingGait: true) == false)
+        #expect(fatal.attacker == 1 && fatal.pending == 50 * 4096 + excess)
+        #expect(fatal.receive(heading: 0, changingGait: false) == true)
+        #expect(fatal.hp == 0 && fatal.health == -excess)
+        #expect(fatal.animation?.key == 678 && !fatal.reacting)
+        var cues: [Int] = []
+        for poll in 1...95 {
+            if let cue = fatal.advance(delta: 164) {
+                cues.append(poll)
+                #expect(cue == (poll == 34 ? .collapse : .ground))
+            }
+        }
+        // 3 link + ceil(12 or 32 * 4096 / 1640) + one reading poll.
+        #expect(cues == [34,84] && fatal.animation?.key == 713)
+    }
+}
+
+// ae9ba34 EUR GameState_InGame_Update 161–183, Combat_HitApply,
+// Player_Update 885–928, Player_ReceiveDamage and Player_ExtraStateSet.
+// Inject the NPC's queued, already rolled contact after player processing
+// on t-1, t or t+1. The poll at t can commit only in the latter two cases.
+// This isolates the interruption from the leap geometry and random draws.
+@Test func combatActionInterruption() {
+    func interrupt(_ f: inout RangeFixture, at contact: Int) {
+        let hp = f.scene.hp
+        f.scene.injury.contact(10 * 4096, from: 1)
+        #expect(f.scene.hp == hp)
+        f.advance(1)
+        #expect(f.scene.hp == hp - 20 && f.scene.reacting)
+        #expect(f.scene.phase == .lowered && f.scene.target == nil)
+        #expect(f.scene.sound == nil && f.scene.spatial.filter { $0.cue == .bite }.count == 1)
+        #expect(f.scene.injury.animation?.key == 718)
+        // The player clock retains the fractional Q12 remainder. Use
+        // absolute rational ticks to locate link and terminal boundaries.
+        func tick(_ start: Int, elapsed: Int) -> Int {
+            ((start * 4096 / 120 + elapsed) * 120 + 4095) / 4096
+        }
+        let linked = tick(contact, elapsed: 410)
+        let terminal = tick(linked, elapsed: 3823) // ceil(14 * 4096/15)
+        f.advance(terminal - contact - 1, controls: [.left])
+        #expect(f.scene.fullBody?.frame == 732 && f.player.action == .idle)
+        f.advance(1, controls: [.left])
+        #expect(!f.scene.reacting && f.player.action == .idle)
+        f.advance(1, controls: [.left])
+        #expect(f.player.action == .turnLeft && f.scene.phase == .lowered)
+    }
+
+    for shift in -1...1 {
+        let committed = shift >= 0
+        for weapon in [Weapon.handgun, .shotgun] {
+            let pistol = weapon == .handgun
+            let n = pistol ? 15 : 6
+            let t = (pistol ? 79 : 85) + shift
+            var shot = RangeFixture(distance: 2, second: [-5.5,-120])
+            shot.scene.ammunition.unlimited = false
+            shot.tap(.select(weapon))
+            shot.tap(.attack)
+            shot.advance(t)
+            #expect((shot.scene.sound == .attack(weapon)) == (shift == 0))
+            #expect((shot.scene.effects.flash != nil) == committed)
+            #expect((shot.scene.dogs[0].hp < 210) == committed)
+            let after = shot.scene.dogs[0].healthQ12
+            interrupt(&shot, at: t)
+            #expect(shot.scene.status.rounds == (committed ? n-1 : n))
+            #expect(shot.scene.status.reserve == n && shot.scene.dogs[0].healthQ12 == after)
+
+            // R starts the animated reload at tick 1. The previous
+            // key reaches 658/641 on tick 213/256. Transfer one tick later.
+            var transfer = RangeFixture(distance: 25, second: [-5.5,-120])
+            transfer.scene.ammunition = CombatAmmunition(unlimited: false, inventory: [
+                weapon: .init(loaded: n-2, reserve: 1)
+            ])
+            let when = (pistol ? 214 : 257) + shift
+            transfer.tap(.select(weapon))
+            transfer.advance(1)
+            transfer.tap(.reload)
+            transfer.advance(when - 1)
+            // Selection and manual reload use separate key events.
+            #expect(transfer.scene.status.reloading == (shift <= 0))
+            transfer.advance(1)
+            #expect(transfer.scene.status.reloading == !committed)
+            interrupt(&transfer, at: when + 1)
+            #expect(transfer.scene.status.rounds == (committed ? n-1 : n-2))
+            #expect(transfer.scene.status.reserve == (committed ? 0 : 1))
+            #expect(!transfer.scene.status.reloading)
+        }
+        for stomp in [false,true] {
+            var f = RangeFixture(distance: 0.6, health: 165, second: [-5.5,-120])
+            f.tap(.attack)
+            f.advance(270)
+            f.scene.key(.attack, down: true)
+            if !stomp { f.scene.key(.attack, down: false) }
+            let start = stomp ? 288 : 279
+            f.advance(start - 270)
+            f.scene.key(.attack, down: false)
+            let delay = (stomp ? 48 : 78) + shift
+            f.advance(delay)
+            #expect((f.scene.dogs[0].hp == 0) == committed)
+            #expect(f.scene.spatial.contains { $0.cue == .finish } == (shift == 0))
+            interrupt(&f, at: start + delay)
+            #expect((f.scene.dogs[0].hp == 0) == committed)
+            #expect(f.scene.status.rounds == 14)
+        }
+    }
+}
+
 @Test func combatBiteAndDeath() {
     var f = RangeFixture(distance: 0.55)
     // Alert, enter windup, play 17 keys at 54 Hz, then 8 at 24 Hz.
@@ -318,25 +611,40 @@ private struct RangeFixture {
     #expect(f.scene.hp == 100)
     f.advance(1)
     #expect(f.scene.dogs[0].sample.frame == 222)
-    #expect(f.scene.hp == 80)
+    #expect(f.scene.hp == 100 && f.scene.injury.pending == 41280)
+    #expect(!f.scene.spatial.contains { $0.cue == .bite })
+    f.advance(1)
+    #expect(f.scene.hp == 80 && f.scene.injury.health == 327040)
+    #expect(f.scene.spatial.map { $0.cue } == [.bite] && f.scene.noise == 32)
+    #expect(f.scene.fullBody?.frame == 718 && f.scene.damageBlend < 1)
+    // Host Q12 elapsed from t=80. Link ends at 92, final key 204.
     f.advance(10)
-    #expect(f.scene.hp == 80)
-    #expect(f.scene.fullBody?.frame == 719)
-    f.advance(109)
+    #expect(f.scene.damageBlend < 1 && f.scene.injury.pending == 0)
+    f.advance(1)
+    #expect(f.scene.damageBlend == 1 && f.scene.fullBody?.frame == 718)
+    f.advance(111)
+    #expect(f.scene.fullBody?.frame == 731)
+    f.advance(1)
     #expect(f.scene.reacting && f.scene.fullBody?.frame == 732)
     f.advance(1)
     #expect(f.scene.fullBody == nil)
+    for _ in 0..<170 {
+        f.advance(1)
+        #expect(!f.scene.dogs.contains { $0.attacking })
+    }
     for _ in 0..<12000 where f.scene.hp > 0 { f.advance(1) }
     #expect(f.scene.fall?.frame == 678)
-    f.advance(143)
-    #expect(f.scene.spatial.isEmpty)
-    f.advance(1)
-    #expect(f.scene.spatial.map { $0.cue } == [.collapse])
-    f.advance(240)
-    #expect(f.scene.spatial.map { $0.cue } == [.ground])
-    f.advance(36)
-    #expect(f.scene.hp == 0)
-    #expect(f.scene.fall?.frame == 713)
+    var sounds: [CombatCue] = []
+    for _ in 0..<450 {
+        let before = f.scene.fall?.frame
+        f.advance(1)
+        for event in f.scene.spatial {
+            #expect(before == (event.cue == .collapse ? 690 : 710))
+            sounds.append(event.cue)
+        }
+    }
+    #expect(sounds == [.collapse,.ground])
+    #expect(f.scene.hp == 0 && f.scene.fall?.frame == 713)
     f.tap(.attack)
     f.advance(80)
     #expect(f.scene.status.rounds == 15)
@@ -366,6 +674,16 @@ func combatCrashSite() throws {
     #expect(reverse.point * 256 == [-2427,256,-37552])
     var world = try World(map: map, combatAssets: CombatAssets(disc))
     let spawn = world.visiblePlayer?.position
+    var limited = world
+    limited.setUnlimitedAmmunition(false)
+    #expect(limited.combat?.status.reserve == 15)
+    limited.combatKey(.select(.shotgun), down: true)
+    limited.advance(seconds: 1.0/60, controls: [], running: false)
+    #expect(limited.combat?.status.reserve == 6)
+    limited.reset()
+    #expect(limited.combat?.status.reserve == 15)
+    limited.setUnlimitedAmmunition(true)
+    #expect(limited.combat?.status.reserve == nil && limited.combat?.status.unlimited == true)
     // Keep the PAL street floor, insert a short transverse barrier
     // and check the whole route, including the first legal windup.
     let fence = StreetBarrier(start: [-6.25,-148], end: [-4.75,-148], radius: 0.1, height: 2)
@@ -443,10 +761,10 @@ func combatCrashSite() throws {
     #expect(interrupted)
     #expect(world.combat?.effects.stains.isEmpty == false)
     #expect(world.combat?.effects.stains == slowDisplay.combat?.effects.stains)
-    // Regression only. A stationary trigger hold no longer guarantees
-    // victory. Both enemies take damage before the final interruption.
+    // Regression only. With the jump gate active Harry can resume
+    // firing and finish both enemies after the first interruption.
     let stationary = try #require(world.combat)
-    #expect(stationary.hp == 0 && stationary.status.enemies == 2)
+    #expect((1..<100).contains(stationary.hp) && stationary.status.enemies == 0)
     #expect(stationary.dogs.indices.allSatisfy { stationary.dogs[$0].healthQ12 < initialHealth[$0] })
     #expect(stationary.dogs.map { $0.healthQ12 } == slowDisplay.combat?.dogs.map { $0.healthQ12 })
 
@@ -674,10 +992,10 @@ func combatCrashSite() throws {
 }
 
 @Test func combatTorsoDirections() {
-    #expect(CombatScene.reaction(0).keys == 737...751)
-    #expect(CombatScene.reaction(.pi/4).keys == 777...789)
-    #expect(CombatScene.reaction(.pi).keys == 718...732)
-    #expect(CombatScene.reaction(-.pi/2).keys == 758...770)
+    #expect(PlayerInjury.reaction(0).keys == 737...751)
+    #expect(PlayerInjury.reaction(512).keys == 777...789)
+    #expect(PlayerInjury.reaction(2048).keys == 718...732)
+    #expect(PlayerInjury.reaction(-1024).keys == 758...770)
 }
 
 @Test func combatPipeChain() {

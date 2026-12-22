@@ -209,6 +209,11 @@ final class LocationSession {
         } else { keys.remove(key) }
     }
 
+    func setUnlimitedAmmunition(_ enabled: Bool) {
+        world.setUnlimitedAmmunition(enabled)
+        combatStatus = world.combat?.status
+    }
+
     func combatKey(_ key: CombatKey, down: Bool) {
         world.combatKey(key, down: down)
     }
@@ -252,6 +257,7 @@ final class LocationSession {
             let wave: Data? = switch cue {
             case .attack(let weapon): assets[weapon].attack
             case .reload(let weapon): assets[weapon].reload
+            case .empty(let weapon): assets[weapon].empty
             }
             if let wave {
                 weaponAudio = try? AVAudioPlayer(data: wave)

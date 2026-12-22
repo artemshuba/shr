@@ -232,16 +232,18 @@ package final class Stage {
                 let running = player.action == .run || player.action == .runLeft || player.action == .runRight
                 let action = combat.fullBody
                 let pose = arm.vertices(hero: hero, locomotion: action ?? player.sample,
-                                        from: action == nil ? player.previous : nil,
-                                        blend: action == nil ? player.blend : 1, upper: combat.overlay,
-                                        weight: 1, pitch: combat.pitch, yaw: combat.twist,
+                                        from: action == nil ? player.previous : combat.damageFrom,
+                                        blend: action == nil ? player.blend : combat.damageBlend,
+                                        upper: combat.damageUpper ?? combat.overlay,
+                                        weight: combat.reacting ? 1 - combat.damageBlend : 1,
+                                        pitch: combat.pitch, yaw: combat.twist,
                                         running: running && combat.overlay == nil && action == nil,
                                         mapBank: combat.reacting ? combatAssets?.mapBank : nil)
                 positions = pose.hero
                 updateActor(item, model: arm.model, positions: pose.item, at: player.position,
                             yaw: player.yaw, height: HeroStance.originHeight)
-            } else if let fall = combat?.fall, let combatAssets {
-                positions = combatAssets.deathPose(fall)
+            } else if let combat, let fall = combat.fall, let combatAssets {
+                positions = combatAssets.deathPose(fall, from: combat.damageFrom, blend: combat.damageBlend)
             } else {
                 positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
                                            stabilizeIdle: true, opening: opening, headYaw: player.headYaw)

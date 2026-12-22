@@ -48,6 +48,13 @@ struct SHRApp: App {
                 Button("Combat Test") { session.select(.opening, combat: true) }
                     .keyboardShortcut("b")
                     .disabled(session.game == nil || session.loading || session.game?.combatStatus != nil)
+                if let game = session.game, game.combatStatus != nil {
+                    Toggle("Unlimited Reserve Ammo", isOn: Binding(
+                        get: { game.combatStatus?.unlimited ?? true },
+                        set: { game.setUnlimitedAmmunition($0) }
+                    ))
+                    .disabled(session.loading)
+                }
                 Menu("Location") {
                     ForEach(Location.allCases, id: \.self) { place in
                         Button(place.rawValue) { session.select(place) }

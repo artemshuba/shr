@@ -155,11 +155,16 @@ struct LocationView: View {
 private struct CombatHUD: View {
     let status: CombatStatus
 
+    private var ammunition: String {
+        guard let rounds = status.rounds else { return "" }
+        return " \(rounds) / \(status.reserve.map(String.init) ?? "∞")"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 16) {
                 Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
-                Text("\(String(describing: status.weapon).capitalized) \(status.rounds.map(String.init) ?? "")")
+                Text("\(String(describing: status.weapon).capitalized)\(ammunition)")
                 Text("Groaners \(status.enemies)")
                 if status.hit { Text("Hit").foregroundStyle(.yellow) }
                 if status.reloading { Text("Reloading…") }

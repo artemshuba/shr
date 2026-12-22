@@ -9,176 +9,10 @@ package enum CombatKey: Sendable {
 
 package struct CombatStatus: Equatable, Sendable {
     package let weapon: Weapon
-    package let rounds: Int?
+    package let rounds, reserve: Int?
+    package let unlimited: Bool
     package let hp, enemies: Int
     package let reloading, hit, hurt: Bool
-}
-
-extension Weapon {
-    var capacity: Int {
-        switch self {
-        case .handgun: 15
-        case .shotgun: 6
-        case .pipe: 0
-        }
-    }
-}
-
-/// Player_Controller samples once per nonzero player update. The two
-/// decisions survive one more poll. Aimed firearms bypass the filter.
-struct AttackHistory: Sendable {
-    enum Choice: Sendable { case tap, hold, fire }
-    private(set) var held = 0
-    private(set) var attacking = 0
-    private(set) var shooting = 0
-
-    mutating func poll(down: Bool, aimedGun: Bool) -> Choice? {
-        if aimedGun {
-            // The PAL action mask (Cross) shifts out on the next melee poll.
-            shooting = down ? 1 << 14 : 0
-            attacking = shooting
-            return down ? .fire : nil
-        }
-        held = (held << 1 & 31) | (down ? 1 : 0)
-        attacking = (attacking << 1 & 3) | (held & 15 == 15 ? 1 : 0)
-        shooting = (shooting << 1 & 3) | (held != 0 && held & 17 == 0 ? 1 : 0)
-        if shooting != 0 { held = 0 }
-        if attacking != 0 { return .hold }
-        return shooting != 0 ? .tap : nil
-    }
-}
-
-/// Combat Test lets Space raise a weapon and attack with one press.
-/// Keep that request through the raise, but never queue a second swing
-/// outside the key window. A tap between samples gets one held sample.
-private struct CombatTrigger: Sendable {
-    private var history = AttackHistory()
-    private var unpolled = false
-    private var down = false
-    private var queued = false
-    private var buffered: AttackHistory.Choice?
-    private(set) var pulse: AttackHistory.Choice?
-    var requested: Bool { queued || down }
-    var choice: AttackHistory.Choice? { buffered ?? pulse }
-
-    mutating func set(_ pressed: Bool, queue: Bool) {
-        if pressed && !down {
-            unpolled = true
-            if queue { queued = true }
-        }
-        down = pressed
-    }
-
-    mutating func sample(poll: Bool, aimedGun: Bool) {
-        pulse = nil
-        guard poll else { return }
-        pulse = history.poll(down: down || unpolled, aimedGun: aimedGun)
-        unpolled = false
-        if queued && buffered == nil { buffered = pulse }
-    }
-
-    mutating func consume() {
-        buffered = nil
-        queued = false
-    }
-
-    mutating func clearHistory() {
-        consume()
-        unpolled = false
-        pulse = nil
-        history = AttackHistory()
-    }
-}
-
-/// AimTargetLockSwitch on the player update clock. The angle to the
-/// target and Harry's body yaw are distinct, in 4096 units per turn.
-struct AimSwitch: Sendable {
-    enum Stage { case turning, locked, attack, fire, lost }
-
-    private(set) var stage = Stage.turning
-    private(set) var body, aim: Int
-    private(set) var key: Int
-    private var updates = 0
-    private var linked = false
-    private var time = 0
-    private let rate: Int
-    private let throughAttack: Bool
-
-    init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int = 592) {
-        self.body = body & 4095
-        self.aim = aim & 4095
-        self.key = key
-        self.throughAttack = throughAttack
-        rate = weapon == .handgun ? 40 : 30
-    }
-
-    // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
-    private func difference(_ from: Int, _ to: Int) -> Int {
-        let d = to - from
-        return abs(d) < 2048 ? d : d - d.signum() * 4096
-    }
-
-    private mutating func steer(to target: Int, extra: Bool, delta: Int) -> Bool {
-        let offset = difference(body, target)
-        if extra {
-            let error = difference(aim, target)
-            if abs(error) <= 128 {
-                aim = (body + max(-384, min(384, offset))) & 4095
-                return true
-            }
-            // The sign is applied before the arithmetic shift.
-            aim = (aim + ((error.signum() * min(4095, 15 * delta)) >> 4)) & 4095
-        } else {
-            if (linked && key == 592) || abs(offset) < 128 {
-                body = target
-                aim = target
-                return true
-            }
-            aim = body
-            let speed = min(4095, (12 + 3 * updates) * delta)
-            body = (body + ((offset.signum() * speed) >> 4)) & 4095
-        }
-        return false
-    }
-
-    // Player_UpperBodyMainUpdate reads the previous key. Only then does
-    // Player_AnimUpdate run the blend (100/s) or advance the active row.
-    mutating func step(target: Int?, extra: Bool, delta: Int) {
-        guard delta > 0, stage != .lost, stage != .fire else { return }
-        if stage == .attack {
-            if key == 594 {
-                stage = .fire
-            } else {
-                time += 100 * delta
-                if time >= 4096 { key = 594 }
-            }
-            return
-        }
-        guard let target else { stage = .lost; return }
-        updates += 1
-        if stage == .turning, steer(to: target & 4095, extra: extra, delta: delta), key == 592 {
-            stage = throughAttack ? .attack : .locked
-        }
-        if !linked {
-            time += 100 * delta
-            if time >= 4096 {
-                linked = true
-                time = 0
-                key = 582
-            }
-        } else {
-            time = min(10 * 4096, time + rate * delta)
-            key = 582 + (time >> 12)
-        }
-        if stage == .attack { time = 0 }
-    }
-
-    var ready: Bool { stage == .locked && linked && key == 592 }
-
-    mutating func requestAttack() {
-        stage = .attack
-        time = 0
-    }
 }
 
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
@@ -195,7 +29,7 @@ package struct CombatScene: Sendable {
             }
         }
     }
-    package enum Sound: Sendable { case attack(Weapon), reload(Weapon) }
+    package enum Sound: Equatable, Sendable { case attack(Weapon), reload(Weapon), empty(Weapon) }
     package var sound: Sound?
     package var impact: Weapon?
     package struct SpatialCue: Sendable {
@@ -223,8 +57,11 @@ package struct CombatScene: Sendable {
     private var action: CombatClip?
     private var actionTicks = 0
     private var finisher: Int?
-    package var fullBody: PoseSample? { action?.pose(actionTicks) }
-    package var reacting: Bool { action != nil && finisher == nil }
+    package var fullBody: PoseSample? { reacting ? injury.animation?.pose : action?.pose(actionTicks) }
+    package var reacting: Bool { injury.reacting }
+    package private(set) var damageFrom: PoseSample?
+    package private(set) var damageUpper: PoseSample?
+    package var damageBlend: Float { Float(injury.animation?.blend ?? 4096) / 4096 }
     private var aimTicks = 0
     private var previousHand: SIMD3<Float>?
     private var pipeSwing = PipeSwing()
@@ -233,9 +70,10 @@ package struct CombatScene: Sendable {
     package private(set) var weapon = Weapon.handgun
     package private(set) var pitch: Float = 0
     private(set) var phase = Phase.lowered
-    private var healthQ12 = 100 * 4096
-    var hp: Int { (healthQ12 + 4095) >> 12 }
-    private var magazines = Weapon.allCases.map { $0.capacity }
+    var injury = PlayerInjury()
+    var hp: Int { injury.hp }
+    private var elapsed = EventClock(hz: 120)
+    var ammunition = CombatAmmunition()
     private var ticks = 0
     private var awake = false
     private(set) var noise: UInt8 = 0
@@ -246,14 +84,12 @@ package struct CombatScene: Sendable {
     private var chain = false
     private var reload = false
     private var gunFired = false
+    private var dryFire = false
+    private var reloadSoundPlayed = false
     private var hitTicks = 0
     private var hurtTicks = 0
-    private var deathTicks = 0
     private var selection: Weapon?
-    private var rounds: Int {
-        get { magazines[weapon.rawValue] }
-        set { magazines[weapon.rawValue] = newValue }
-    }
+    private var rounds: Int { ammunition[weapon].loaded }
 
     init(collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5,-146], [-8,-143]],
          stats: GroanerStats? = nil) {
@@ -264,7 +100,9 @@ package struct CombatScene: Sendable {
     }
 
     package var status: CombatStatus {
-        CombatStatus(weapon: weapon, rounds: weapon == .pipe ? nil : rounds, hp: hp,
+        CombatStatus(weapon: weapon, rounds: weapon == .pipe ? nil : rounds,
+                     reserve: weapon == .pipe || ammunition.unlimited ? nil : ammunition[weapon].reserve,
+                     unlimited: ammunition.unlimited, hp: hp,
                      enemies: dogs.filter { $0.hp > 0 }.count,
                      reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
     }
@@ -281,7 +119,7 @@ package struct CombatScene: Sendable {
         case .lowering:
             if weapon == .pipe { return CombatClip(568...579, 40) }
             return CombatClip(570...592, pistol ? 30 : 20)
-        case .firing: return CombatClip(594...604, pistol ? 25 : 22)
+        case .firing: return CombatClip(dryFire ? 601...604 : 594...604, pistol ? 25 : 22)
         case .reload: return pistol ? CombatClip(605...658, 30) : CombatClip(605...641, 17)
         case .swing: return CombatClip(637...659, 20)
         case .followThrough: return CombatClip(614...634, 16)
@@ -299,17 +137,17 @@ package struct CombatScene: Sendable {
         let sum = clip.keys.lowerBound + clip.keys.upperBound
         return PoseSample(frame: sum - pose.frame, next: sum - pose.next, fraction: pose.fraction)
     }
-    package var fall: PoseSample? { hp == 0 ? CombatClip(678...713, 10).pose(deathTicks) : nil }
+    package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
 
     mutating func key(_ key: CombatKey, down: Bool) {
         switch key {
         case .select(let value):
-            if down { selection = value }
+            if down && !reacting { selection = value }
         case .aim: aim = down
         case .attack:
-            trigger.set(down, queue: action == nil && phase != .swing)
+            trigger.set(down, queue: !reacting && action == nil && phase != .swing && phase != .reload)
         case .reload:
-            if down { reload = true }
+            if down && !reacting { reload = true }
         }
     }
 
@@ -325,9 +163,14 @@ package struct CombatScene: Sendable {
     private mutating func enter(_ next: Phase) {
         phase = next
         switching = nil
+        // The empty trigger requests a reload only. A shot after the
+        // transfer requires a held button or a new press.
+        if next == .reload { trigger.consume() }
         chain = false
         ticks = 0
         gunFired = false
+        dryFire = false
+        reloadSoundPlayed = false
         pipeSwing = PipeSwing()
         previousFoot = nil
         if next != .firing && next != .priming { aimTicks = 0 }
@@ -337,14 +180,18 @@ package struct CombatScene: Sendable {
         // SteelPipe tap accepts a second press during keys 642...647.
         // Transfer at 648, resetting the hit latch for the second arc.
         if phase == .swing && trigger.pulse != nil && (642..<648).contains(upper.frame) { chain = true }
+        // Upper-body control reads the previous key before animation.
+        // Check for crossing rather than equality at the sound threshold.
+        let reloadComplete = phase == .reload && upper.frame == clip.keys.upperBound
+        if phase == .reload && !reloadSoundPlayed && upper.frame >= (weapon == .handgun ? 642 : 628) {
+            sound = .reload(weapon)
+            noise = 32
+            reloadSoundPlayed = true
+        }
         ticks += 1
         if phase == .swing && chain && upper.frame >= 648 {
             enter(.followThrough)
             return
-        }
-        if phase == .reload && ticks == clip.tick(atOffset: weapon == .handgun ? 37 : 23) {
-            // Key 605 + field_9, reached at 30 or 17 frames per second.
-            sound = .reload(weapon)
         }
         if let strike = phase.strike, ticks == clip.tick(atOffset: strike.window.lowerBound) {
             noise = 64
@@ -354,13 +201,17 @@ package struct CombatScene: Sendable {
         switch phase {
         case .switching, .priming: return
         case .lowered, .aiming: break
+        case .reload:
+            guard reloadComplete else { return }
+            ammunition.refill(weapon)
+            target = nil
+            enter(.aiming)
         case .lowering:
             guard ticks >= clip.duration || trigger.requested || aim || reload || selection != nil else { return }
             enter(.lowered)
         default:
             guard ticks >= clip.duration else { return }
             if phase == .raising && weapon != .pipe { enter(.extending); return }
-            if phase == .reload { rounds = weapon.capacity }
             enter(.aiming)
         }
 
@@ -373,7 +224,9 @@ package struct CombatScene: Sendable {
             }
         }
         let wantsAttack = trigger.requested
-        if (reload || (wantsAttack && rounds == 0)) && rounds < weapon.capacity {
+        // R is an arena shortcut. Automatic reload requires that the
+        // weapon is already raised. Raising itself fills without a cue.
+        if (reload || (phase == .aiming && wantsAttack && rounds == 0)) && ammunition.canReload(weapon) {
             reload = false
             enter(.reload)
             return
@@ -382,6 +235,7 @@ package struct CombatScene: Sendable {
         if !aim && !wantsAttack {
             if phase != .lowered { enter(.lowering) }
         } else if phase == .lowered {
+            ammunition.refill(weapon)
             enter(.raising)
         } else if wantsAttack {
             if weapon == .pipe {
@@ -437,7 +291,9 @@ package struct CombatScene: Sendable {
         case .locked where state.ready && priorKey == 592:
             // A held turn is polled in AimTargetLock on the following
             // update. CombatStateUpdate can accept fire on this one.
-            if trigger.requested && rounds > 0 {
+            if trigger.requested && rounds == 0 && ammunition.canReload(weapon) {
+                enter(.reload)
+            } else if trigger.requested {
                 let lock = trace.lock(from: origin, yaw: player.yaw, previous: target,
                                       search: aimRules.attack(weapon))
                 trigger.consume()
@@ -574,7 +430,15 @@ package struct CombatScene: Sendable {
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !gunFired else { return }
         if phase == .firing {
-            rounds -= 1
+            gunFired = true
+            guard ammunition.fire(weapon) else {
+                // Player_CombatAnimUpdate jumps to the final key minus
+                // three before the animation advances on this same poll.
+                sound = .empty(weapon)
+                noise = 32
+                dryFire = true
+                return
+            }
             sound = .attack(weapon)
             let lock = target.map { AimLock(index: $0, pitch: targetPitch) }
             let ray = trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
@@ -598,7 +462,6 @@ package struct CombatScene: Sendable {
             for i in dogs.indices where damage[i] > 0 {
                 dogs[i].hit(damageQ12: damage[i], heading: player.yaw)
             }
-            gunFired = true
         } else if let strike = phase.strike,
                   let hit = pipeSwing.advance(strike, offset: upper.frame - clip.keys.lowerBound,
                                               player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
@@ -616,21 +479,13 @@ package struct CombatScene: Sendable {
         }
     }
 
-    // PAL MAP0_S00 status_2 210...213, matched to the active (odd)
-    // playback entry by func_8007FB94. The attacker's yaw is relative to Harry.
-    static func reaction(_ heading: Float) -> CombatClip {
-        let angle = heading.wrapped
-        if angle >= .pi / 4 && angle < 3 * .pi / 4 { return CombatClip(777...789, 15) }
-        if angle >= 3 * .pi / 4 || angle < -3 * .pi / 4 { return CombatClip(718...732, 15) }
-        if angle >= -3 * .pi / 4 && angle < -.pi / 4 { return CombatClip(758...770, 15) }
-        return CombatClip(737...751, 15)
-    }
-
-    private mutating func startAction(_ clip: CombatClip, victim: Int? = nil) {
+    private mutating func resetAction() {
         enter(.lowered)
-        action = clip
+        action = nil
         actionTicks = 0
-        finisher = victim
+        finisher = nil
+        reload = false
+        selection = nil
         pitch = 0
         twist = 0
         previousHand = nil
@@ -645,7 +500,9 @@ package struct CombatScene: Sendable {
                                               aimedGun: weapon != .pipe && (aim || phase == .aiming),
                                               held: trigger.choice == .hold, dogs: dogs, body: rig.body) else { return false }
         guard trigger.choice != nil else { return true }
-        startAction(move.clip, victim: move.slot)
+        resetAction()
+        action = move.clip
+        finisher = move.slot
         return true
     }
 
@@ -726,26 +583,48 @@ package struct CombatScene: Sendable {
         }
         hitTicks = max(0, hitTicks - 1)
         hurtTicks = max(0, hurtTicks - 1)
-        guard hp > 0 else {
-            if deathTicks < 35 * 12 { deathTicks += 1 }
-            if deathTicks == 12 * 12 || deathTicks == 32 * 12 {
-                spatial.append(SpatialCue(cue: deathTicks == 144 ? .collapse : .ground,
-                                          position: player.position, volume: 0.5, fine: 0))
+        let delta = elapsed.tick()
+        var hurtCue = false
+        if let slot = injury.attacker {
+            let from = fullBody ?? player.sample
+            let heading = Int((dogs[slot].yaw * 2048 / .pi).rounded()) - Int((player.yaw * 2048 / .pi).rounded())
+            let first = injury.receive(heading: heading, changingGait: player.changingGait)
+            if first || injury.dead {
+                damageFrom = from
+                damageUpper = overlay
+                resetAction()
+                player.stage(.idle, seconds: 0, collision: collision)
+                hurtTicks = 30
             }
-            return
+            if first {
+                spatial.append(SpatialCue(cue: .bite, position: player.position, volume: 0.125, fine: 0))
+                hurtCue = true
+            }
         }
         noiseClock += 25
         let poll = noiseClock >= 120
-        if poll {
-            noiseClock -= 120
-            noise >>= 1
-        }
+        if poll { noiseClock -= 120 }
+        // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
+        if hurtCue { noise = 32 }
+        else if poll { noise >>= 1 }
         trigger.sample(poll: poll, aimedGun: weapon != .pipe && phase != .lowered && phase != .lowering)
-        updatePlayer(&player, controls: controls, running: running, collision: collision)
+        let blocked = injury.animation != nil
+        if let cue = injury.advance(delta: delta) {
+            spatial.append(SpatialCue(cue: cue, position: player.position, volume: 0.5, fine: 0))
+            noise = 64
+        }
+        if damageBlend >= 1 {
+            damageFrom = nil
+            damageUpper = nil
+        }
+        guard !injury.dead else { return }
+        if !blocked {
+            updatePlayer(&player, controls: controls, running: running, collision: collision)
+        }
         awake = awake || phase != .lowered || dogs.contains { simd_distance($0.point, player.groundPosition) < 4 }
         for i in dogs.indices {
             // charaGroupFlags[3] admits just one Groaner until landing or interruption.
-            let canAttack = !dogs.contains { $0.attacking } && !reacting && hp > 0
+            let canAttack = !dogs.contains { $0.attacking } && injury.protection == nil
             let obstacles: [ActorCylinder] = dogs[i].planning ? dogs.indices.compactMap { j in
                 j != i && dogs[j].collidable ? rig.cylinder(dogs[j]) : nil
             } : []
@@ -769,13 +648,7 @@ package struct CombatScene: Sendable {
             let cylinder = rig.cylinder(dogs[i])
             if let bite = dogs[i].bite(player: player.position, cylinder: cylinder, collision: collision) {
                 effects.hit(at: bite, size: 2, owner: -1, anchor: player.position + [0,1.1,0], ground: collision.ground)
-                // Player damage processing doubles the rolled amount on MAP0_S00.
-                healthQ12 = max(0, healthQ12 - 2 * spread.damageQ12(10))
-                spatial.append(SpatialCue(cue: .bite, position: player.position, volume: 0.125, fine: 0))
-                noise = 64
-                startAction(Self.reaction(dogs[i].yaw - player.yaw))
-                player.stage(.idle, seconds: 0, collision: collision)
-                hurtTicks = 30
+                injury.contact(spread.damageQ12(10), from: i)
             }
         }
     }
