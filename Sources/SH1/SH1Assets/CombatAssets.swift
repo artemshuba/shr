@@ -67,7 +67,7 @@ package struct Armament: Sendable {
         return WeaponLayer(bank: bank, sample: upper, weight: weight, pitch: pitch, yaw: yaw)
     }
 
-    private var tip: SIMD3<Float> {
+    var tip: SIMD3<Int> {
         switch weapon {
         case .handgun: [2, -15, 71]
         case .shotgun: [3, -18, 109]
@@ -75,12 +75,12 @@ package struct Armament: Sendable {
         }
     }
 
-    package func anchors(hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-                         upper: PoseSample?, pitch: Float, yaw: Float = 0) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
-        let pose = hero.skeleton(sample: locomotion, from: from, blend: blend, stabilizeIdle: true,
-                                 upper: layer(upper, weight: 1, pitch: pitch, yaw: yaw))
-        let scale = SIMD3<Float>(1,-1,-1) / 256
-        return (pose[10].offset * scale, pose[10].point(tip) * scale)
+    package func anchors(hero: CharacterModel, locomotion: PoseSample, upper: PoseSample?,
+                         position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
+        let bone = hero.motion.combatBone(10, bank: bank, lower: locomotion, upper: upper, position: position,
+                                          heading: CombatBone.angle(heading), pitch: CombatBone.angle(pitch),
+                                          yaw: CombatBone.angle(yaw))
+        return (bone.world(), bone.world(tip))
     }
 
     package func vertices(hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
@@ -104,10 +104,10 @@ package struct CombatAssets: Sendable {
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
-    package func footStrike(_ sample: PoseSample) -> (foot: SIMD3<Float>, toe: SIMD3<Float>) {
-        let foot = hero.skeleton(sample: sample, from: nil, blend: 1, stabilizeIdle: false)[17]
-        let scale = SIMD3<Float>(1,-1,-1) / 256
-        return (foot.offset * scale, foot.point([0,60,134]) * scale)
+    package func footStrike(_ sample: PoseSample, position: SIMD3<Float>, heading: Float) -> (foot: SIMD3<Float>, toe: SIMD3<Float>) {
+        let foot = hero.motion.combatBone(17, bank: Data(), lower: sample, upper: nil, position: position,
+                                          heading: CombatBone.angle(heading), pitch: 0, yaw: 0)
+        return (foot.world(), foot.world([0,60,134]))
     }
 
     package func deathPose(_ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1) -> [SIMD3<Float>] {

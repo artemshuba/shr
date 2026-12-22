@@ -1,0 +1,114 @@
+import Foundation
+import SHCore
+
+/// The simulation reads the Q8 work matrix, before the optional visual idle
+/// fit. Rotation rows are Q12. Coordinates use the disc's down/forward axes.
+struct CombatBone {
+    typealias Vector = SIMD3<Int>
+    var x, y, z: Vector
+    var offset = Vector.zero
+
+    static func angle(_ radians: Float) -> Int { Int((radians * 2048 / .pi).rounded()) }
+
+    private static func sine(_ a: Int) -> Int {
+        Int((4096 * sin(Double(a & 4095) * .pi / 2048)).rounded())
+    }
+
+    // Math_RotMatrixZxyNegGte with rotZ = 0. Its two GPL terms shift
+    // before averaging, and signed halves here truncate towards zero.
+    static func rotation(pitch: Int, yaw: Int) -> Self {
+        let sx = sine(-pitch), cx = sine(1024 - pitch)
+        let sy = sine(yaw), cy = sine(1024 + yaw)
+        let a = (-sy * (4096 + sx)) >> 12
+        let b = ((sy * sx) >> 12) - sy
+        let c = ((-cy * sx) >> 12) + cy
+        let d = ((cy * sx) >> 12) + cy
+        return Self(x: [(c + d) / 2, (a - b) / 2, (cx * sy) >> 12],
+                    y: [0, cx, sx],
+                    z: [(a + b) / 2, (c - d) / 2, (cx * cy) >> 12])
+    }
+
+    // RotMatrixZ_Apply shifts each product separately, unlike GTE MVMVA.
+    mutating func raiseArm(_ pitch: Int) {
+        let s = Self.sine(pitch), c = Self.sine(pitch + 1024)
+        let first = ((x &* c) &>> 12) &- ((y &* s) &>> 12)
+        y = ((x &* s) &>> 12) &+ ((y &* c) &>> 12)
+        x = first
+    }
+
+    private func product(_ a: Vector, _ b: Vector) -> Int {
+        (a.x*b.x + a.y*b.y + a.z*b.z) >> 12
+    }
+
+    func point(_ v: Vector) -> Vector {
+        offset &+ Vector(product(x, v), product(y, v), product(z, v))
+    }
+
+    func world(_ v: Vector = .zero) -> SIMD3<Float> {
+        SIMD3<Float>(point(v)) * SIMD3<Float>(1,-1,-1) / 256
+    }
+
+    func appending(_ child: Self) -> Self {
+        let a = Vector(child.x.x, child.y.x, child.z.x)
+        let b = Vector(child.x.y, child.y.y, child.z.y)
+        let c = Vector(child.x.z, child.y.z, child.z.z)
+        func row(_ r: Vector) -> Vector { [product(r, a), product(r, b), product(r, c)] }
+        return Self(x: row(x), y: row(y), z: row(z), offset: point(child.offset))
+    }
+}
+
+extension Motion {
+    // HB_BASE frame 568 continues in the equipped bank. Link rows can
+    // straddle the two files, including the hips during a change of gait.
+    private func combatLocal(_ index: Int, _ sample: PoseSample, bank: Data) -> CombatBone {
+        func key(_ frame: Int) -> (data: Data, base: Int) {
+            if frame >= frames, frame - frames < bank.count / stride {
+                return (bank, (frame - frames) * stride)
+            }
+            return (data, start + max(0, min(frames - 1, frame)) * stride)
+        }
+        let first = key(sample.frame), next = key(sample.next)
+        let alpha = Int((sample.fraction * 4096).rounded())
+        let joint = joints[index]
+        func value(_ i: Int, shift: Int) -> Int {
+            let a = first.data.i8(first.base + i), b = next.data.i8(next.base + i)
+            return (a << shift) + (((b - a) * alpha) >> (12 - shift))
+        }
+        func row(_ r: Int) -> SIMD3<Int> {
+            let i = translations * 3 + joint.rotation * 9 + r * 3
+            return [value(i, shift: 5), value(i+1, shift: 5), value(i+2, shift: 5)]
+        }
+        var result = CombatBone(x: row(0), y: row(1), z: row(2))
+        if joint.translation >= 0 {
+            let i = joint.translation * 3, shift = data.u8(18)
+            result.offset = [value(i, shift: shift), value(i+1, shift: shift), value(i+2, shift: shift)]
+            if joint.translation == 0 { result.offset.y -= data.u8(19) }
+        } else {
+            result.offset = SIMD3<Int>(joint.bind * scale)
+        }
+        return result
+    }
+
+    /// Anim_BonesUpdate copies the hips translation to the torso after
+    /// either mask. Compose only the ancestors used by this contact.
+    func combatBone(_ index: Int, bank: Data, lower: PoseSample, upper: PoseSample?,
+                    position: SIMD3<Float>, heading: Int, pitch: Int, yaw: Int) -> CombatBone {
+        var root = CombatBone.rotation(pitch: 0, yaw: heading)
+        let q = (position * SIMD3<Float>(1,-1,-1) * 4096).rounded(.toNearestOrAwayFromZero)
+        root.offset = SIMD3<Int>(q) &>> 4
+        func compose(_ i: Int) -> CombatBone {
+            if i == 0 { return root }
+            let parent = compose(joints[i].parent)
+            let sample = i <= 10 ? upper ?? lower : lower
+            var local = combatLocal(i, sample, bank: bank)
+            if i == 1 {
+                local.offset = combatLocal(11, lower, bank: bank).offset
+                local = local.appending(.rotation(pitch: pitch >> 1, yaw: yaw))
+            } else if i == 4 || i == 8 {
+                local.raiseArm(pitch >> 1)
+            }
+            return parent.appending(local)
+        }
+        return compose(index)
+    }
+}

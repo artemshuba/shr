@@ -673,19 +673,13 @@ struct CombatRig: Sendable {
                                  inner: BodyVolume(dog, shape: shape))
         }
         body = { BodyVolume($0, shapes: assets.dogCollision) }
-        @Sendable func world(_ player: TownPlayer, _ v: SIMD3<Float>) -> SIMD3<Float> {
-            let s = sin(player.yaw), c = cos(player.yaw)
-            return player.position + [c*v.x - s*v.z, HeroStance.originHeight + v.y, s*v.x + c*v.z]
-        }
         foot = { player, sample in
-            let local = assets.footStrike(sample)
-            let foot = world(player, local.foot)
-            return MeleeLine(hand: foot, direction: simd_normalize(world(player, local.toe) - foot))
+            let strike = assets.footStrike(sample, position: player.position, heading: player.yaw)
+            return MeleeLine(hand: strike.foot, direction: simd_normalize(strike.toe - strike.foot))
         }
         grip = { player, weapon, sample, pitch, twist in
-            let local = assets[weapon].anchors(hero: assets.hero, locomotion: player.sample, from: player.previous,
-                                              blend: player.blend, upper: sample, pitch: pitch, yaw: twist)
-            return (world(player, local.hand), world(player, local.tip))
+            assets[weapon].anchors(hero: assets.hero, locomotion: player.sample, upper: sample,
+                                   position: player.position, heading: player.yaw, pitch: pitch, yaw: twist)
         }
     }
 }

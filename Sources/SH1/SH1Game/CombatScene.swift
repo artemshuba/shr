@@ -47,9 +47,9 @@ package struct CombatScene: Sendable {
     private(set) var target: Int?
     private var switching: AimSwitch?
     private var attackEntryKey = 592
-    private var flexTicks = 0.0
-    private var initialPitch: Float = 0
-    package private(set) var twist: Float = 0
+    private(set) var flex = PlayerFlex()
+    package var twist: Float { Float(flex.yaw) * .pi / 2048 }
+    package var pitch: Float { Float(flex.pitch) * .pi / 2048 }
     var aimRules = AimRules()
     private var targetPitch = 1024
     private var lastPlayerPosition: SIMD3<Float>?
@@ -67,7 +67,6 @@ package struct CombatScene: Sendable {
     private var melee = MeleeSweep()
     package private(set) var dogs: [Groaner]
     package private(set) var weapon = Weapon.handgun
-    package private(set) var pitch: Float = 0
     private(set) var phase = Phase.lowered
     var injury = PlayerInjury()
     var hp: Int { injury.hp }
@@ -253,6 +252,7 @@ package struct CombatScene: Sendable {
     private mutating func beginSwitch(_ player: TownPlayer, reference: Float?, throughAttack: Bool, key: Int = 592) {
         let start = Int((player.yaw * 2048 / .pi).rounded())
         let bearing = Int(((reference ?? player.yaw) * 2048 / .pi).rounded())
+        if !throughAttack { flex.changeTarget() }
         enter(.switching)
         switching = AimSwitch(body: start, aim: bearing, weapon: weapon, throughAttack: throughAttack, key: key)
     }
@@ -362,8 +362,6 @@ package struct CombatScene: Sendable {
         lastEnemyPosition = target.map { dogs[$0].position }
         if target != oldTarget {
             aimTicks = 0
-            initialPitch = pitch
-            flexTicks = 0
         }
     }
 
@@ -372,49 +370,47 @@ package struct CombatScene: Sendable {
         guard aiming else {
             target = nil
             previousHand = nil
-            pitch = 0
-            twist = 0
-            flexTicks = 0
+            if phase == .lowering { flex.lower(delta: step.control) }
+            else { flex = PlayerFlex() }
             return
         }
         let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
         // The original passes the last stored attack position to the gun trace.
         let origin = previousHand ?? rig.grip(player, weapon, overlay, pitch, twist).hand
         let turn = Int(controls.axis(.right, .left))
-        if switching != nil {
+        let switchingBeforePoll = switching != nil
+        if switchingBeforePoll {
             advanceSwitch(step, &player, origin: origin, turn: turn, trace: trace)
         } else {
             updateLock(player, origin: origin, turn: turn, trace: trace)
         }
-        var incline: Float = 0
-        var swivel: Float = 0
         if let i = target, let body = trace.bodies[i] {
-            let delta = body.center - origin
             let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
             if switching == nil && (!aimRules.extraAutoAiming || weapon == .pipe) {
                 player.aim(at: direction, limit: .pi * step.seconds)
             }
-            if weapon != .pipe && simd_length_squared(delta) > 1e-8 {
-                let bearing = switching.flatMap { $0.stage == .attack ? nil : Float($0.aim) * .pi / 2048 } ?? direction.yaw
-                swivel = (bearing - player.yaw).wrapped.clamped(-.pi*0.1875 ... .pi*0.1875)
-                incline = (Float(targetPitch - 1024) * .pi / 2048).clamped(-.pi*0.3125 ... .pi*0.3125)
+            let bearing = Int((direction.yaw * 2048 / .pi).rounded()) & 4095
+            let heading = Int((player.yaw * 2048 / .pi).rounded()) & 4095
+            let state: PlayerFlex.Phase
+            if let switching {
+                switch switching.stage {
+                case .turning: state = switchingBeforePoll ? .switching : .change
+                case .locked: state = switching.ready ? .locked : .aligning
+                default: state = .firing
+                }
+            } else {
+                switch phase {
+                case .raising, .extending: state = .raising
+                case .firing: state = .firing
+                default: state = .locked
+                }
             }
-        }
-        // player_control.c combat flex constants, sampled on the 120 Hz clock.
-        let frame = Int(flexTicks * 25 / 120)
-        let rate = weapon == .handgun ? 20 : 26
-        let wait = weapon == .handgun ? 2 : 3
-        let ramp = max(0, frame + 1 - wait)
-        let limit = Float(ramp * (rate + 2 * ramp + 4)) * 30 / 25 * .pi / 2048
-        if initialPitch == 0 {
-            pitch = incline.clamped(-limit...limit)
-            twist = swivel.clamped(-limit...limit)
+            let angle = switching.flatMap { $0.stage == .attack ? nil : $0.aim } ?? bearing
+            flex.aim(weapon: weapon, phase: state, inclination: targetPitch, direction: angle, body: heading,
+                     aligned: switching?.stage != .turning, delta: step.control)
         } else {
-            let change = Float(frame * (rate + frame)) * 30 / 25 * .pi / 2048
-            pitch = initialPitch + (incline - initialPitch).clamped(-change...change)
-            twist = swivel
+            flex.lower(delta: step.control)
         }
-        flexTicks = min(120, flexTicks + step.frames)
         let grip = rig.grip(player, weapon, overlay, pitch, twist)
         let hand = weapon == .pipe ? grip.hand : GunRay.joint(grip.hand)
         // Preserve the actual sample at the last player poll. Intermediate
@@ -480,8 +476,7 @@ package struct CombatScene: Sendable {
         finisher = nil
         reload = false
         selection = nil
-        pitch = 0
-        twist = 0
+        flex = PlayerFlex()
         previousHand = nil
         target = nil
         trigger.clearHistory()

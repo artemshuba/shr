@@ -169,12 +169,13 @@ struct Motion: Sendable {
                 var weapon = mix(key(upper.sample.frame), key(upper.sample.next), upper.sample.fraction)
                 // Player combat flex. The torso gets half of the vertical
                 // correction and each upper arm gets the other half.
+                let halfPitch = Float(CombatBone.angle(upper.pitch) >> 1) * .pi / 2048
                 if i == 1 && (upper.pitch != 0 || upper.yaw != 0) {
-                    let x = simd_quatf(angle: upper.pitch * 0.5, axis: [1,0,0])
+                    let x = simd_quatf(angle: halfPitch, axis: [1,0,0])
                     let y = simd_quatf(angle: upper.yaw, axis: [0,1,0])
                     weapon.basis = weapon.basis * simd_float3x3(y * x)
                 } else if (i == 4 || i == 8) && upper.pitch != 0 {
-                    let z = simd_quatf(angle: upper.pitch * 0.5, axis: [0,0,1])
+                    let z = simd_quatf(angle: halfPitch, axis: [0,0,1])
                     weapon.basis = simd_float3x3(z) * weapon.basis
                 }
                 transform = mix(transform, weapon, upper.weight)

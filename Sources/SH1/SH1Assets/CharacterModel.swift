@@ -10,7 +10,7 @@ public struct CharacterModel: Sendable {
 
     public let name, texturePath, motionPath: String
     public let atlas: Atlas
-    private let motion: Motion
+    let motion: Motion
     private let points: [Point]
     private let hands: [Int: Range<Int>]
     private let stance: HeroStance?

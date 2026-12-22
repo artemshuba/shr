@@ -3469,3 +3469,100 @@ private func motorControls(_ mask: Int) -> Set<Control> {
         }
     }
 }
+
+// EUR ae9ba34f, func_8007D090 in isolation. Bone writes stubbed, match
+// mode off. field_100 is the incoming poll counter, angles in 1/4096 turn.
+@Test func combatFlexRate() {
+    let raises = [[0,0,30,66,105,152,200,252,315,376,450,520,594,640,640,640],
+                  [0,0,0,-38,-80,-126,-180,-235,-300,-364,-432,-513,-590,-640,-640,-640]]
+    let turns = [[298,273,246,217,186,218,112,74,34,-8,-52,-109,-158,-209,-262,-317,-390],
+                 [-298,-266,-232,-196,-158,-198,-70,-25,22,71,132,186,242,300,360,437,502]]
+    let immediate = [[31,66,105,152,200,258,315], [38,80,129,180,235,300,364]]
+    for (i, gun) in [Weapon.handgun, .shotgun].enumerated() {
+        let sign = i == 0 ? 1 : -1
+        for (n, expected) in raises[i].enumerated() {
+            let pair = PlayerFlex.rotation(gun, x: sign*811, y: sign*785, poll: n, from: 0, immediate: false, delta: 162)
+            #expect(pair.0 == expected && pair.1 == max(-384, min(384, expected)))
+        }
+        for (n, expected) in turns[i].enumerated() {
+            let pair = PlayerFlex.rotation(gun, x: -sign*790, y: -sign*780, poll: n, from: sign*298,
+                                           immediate: true, delta: n == 5 ? 90 : 163)
+            #expect(pair.0 == expected && pair.1 == -sign*384)
+        }
+        for (n, expected) in immediate[i].enumerated() {
+            let pair = PlayerFlex.rotation(gun, x: 607, y: 401, poll: n, from: 0, immediate: true, delta: 163)
+            #expect(pair.0 == expected && pair.1 == expected)
+        }
+
+        // A manual turn snapshots the previous pitch. The active end key
+        // clears the counter. Freeze and the first tail poll are distinct.
+        var flex = PlayerFlex()
+        flex.aim(weapon: gun, phase: .locked, inclination: 1024 + sign*298,
+                 direction: 12, body: 3980, aligned: true, delta: 162)
+        #expect(flex.pitch == sign*298 && flex.yaw == 128)
+        flex.changeTarget()
+        for (n, value) in turns[i].enumerated().dropFirst() {
+            flex.aim(weapon: gun, phase: .switching, inclination: 1024 - sign*790,
+                     direction: 1024 - sign*780, body: 1024, aligned: true, delta: n == 5 ? 90 : 163)
+            #expect(flex.pitch == value && flex.yaw == -sign*384)
+        }
+        flex.aim(weapon: gun, phase: .locked, inclination: 995, direction: 2048, body: 0, aligned: true, delta: 162)
+        #expect(flex.pitch == -29 && flex.yaw == 384)
+        flex.aim(weapon: gun, phase: .locked, inclination: 1053, direction: 0, body: 2048, aligned: true, delta: 162)
+        flex.lower(delta: 0)
+        #expect(flex.pitch == 29 && flex.yaw == -384)
+        for expected in [-371,-358,-345,-332,-319,-306] {
+            flex.lower(delta: 75)
+            #expect(flex.pitch == 0 && flex.yaw == expected)
+        }
+    }
+}
+
+// ae9ba34f EUR. Independent byte sampler of HB_BASE and HB_WEP4/52.
+// Anim_BonesUpdate, libkmath.s 66–189 and 404–511 (GTE shifts, original
+// sine table), Bone_ExtraRotationSet and Vw_MultiplyAndTransformMatrix.
+// Rows hold bank, pitch, yaw, then Q8 origins of 1,4,8,10 and flash.
+// No screen projection, idle smoothing, or floating transform tolerance.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatFlexBones() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let lower = PoseSample(frame: 24, next: 25, fraction: 0.75)
+    let upper = PoseSample(frame: 591, next: 592, fraction: 0.5)
+    let position = SIMD3<Float>(-22031,19,-638777) / 4096
+    let rows = [
+        [4,-640,-384, -1379, -281, 39926, -1361, -360, 39969, -1342, -367, 39894, -1325, -304, 39963, -1292, -265, 40009],
+        [4,-1,0, -1379, -281, 39926, -1377, -368, 39959, -1406, -369, 39887, -1323, -360, 39932, -1259, -373, 39955],
+        [4,0,0, -1379, -281, 39926, -1377, -368, 39959, -1406, -369, 39887, -1323, -360, 39932, -1259, -373, 39955],
+        [4,1,0, -1379, -281, 39926, -1377, -368, 39959, -1406, -369, 39887, -1323, -360, 39932, -1259, -373, 39955],
+        [4,640,384, -1379, -281, 39926, -1380, -358, 39977, -1446, -354, 39936, -1360, -396, 39944, -1311, -444, 39953],
+        [52,640,-384, -1379, -281, 39926, -1436, -350, 39952, -1424, -355, 39876, -1403, -392, 39962, -1391, -456, 40046],
+        [52,-640,384, -1379, -281, 39926, -1336, -362, 39913, -1398, -359, 39866, -1324, -302, 39885, -1238, -241, 39878],
+        [52,-25,384, -1379, -281, 39926, -1358, -370, 39944, -1422, -367, 39899, -1327, -357, 39892, -1225, -367, 39865],
+        [52,22,384, -1379, -281, 39926, -1361, -369, 39946, -1424, -367, 39902, -1329, -361, 39894, -1228, -377, 39868],
+    ]
+    for row in rows {
+        let weapon: Weapon = row[0] == 4 ? .handgun : .shotgun
+        let arm = assets[weapon]
+        var origins = [Int]()
+        var axes = [SIMD3<Int>]()
+        for index in [1,4,8,10] {
+            let bone = assets.hero.motion.combatBone(index, bank: arm.bank, lower: lower, upper: upper,
+                                                      position: position, heading: 731, pitch: row[1], yaw: row[2])
+            origins += [bone.offset.x,bone.offset.y,bone.offset.z]
+            if index != 10 { axes += [bone.x,bone.y,bone.z] }
+        }
+        if row[1] == -25 {
+            #expect(axes == [[-3301,491,2315],[523,4035,-128],[-2321,201,-3324],
+                             [-2102,-2198,2563],[2280,1354,2998],[-2528,3031,578],
+                             [130,-2738,2921],[-2328,2335,2284],[-3260,-1788,-1478]])
+        }
+        let anchors = arm.anchors(hero: assets.hero, locomotion: lower, upper: upper,
+                                  position: position, heading: 731 * .pi / 2048,
+                                  pitch: Float(row[1]) * .pi / 2048, yaw: Float(row[2]) * .pi / 2048)
+        #expect(anchors.hand * 256 == SIMD3<Float>(Float(row[12]),-Float(row[13]),-Float(row[14])))
+        let v = anchors.tip * 256
+        origins += [Int(v.x),Int(-v.y),Int(-v.z)]
+        #expect(origins == Array(row.dropFirst(3)))
+    }
+}
