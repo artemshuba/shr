@@ -6,7 +6,7 @@ import SH1Assets
 /// Select the surfaces and IPD obstacles that are walkable in this location.
 struct TownCollision: Sendable {
     let location: Location
-    private let rayGrids: [IPDRayGrid]
+    let rayGrids: [IPDRayGrid]
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
 

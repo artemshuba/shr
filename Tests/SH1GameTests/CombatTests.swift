@@ -988,6 +988,13 @@ func combatCrashSite() throws {
         dog.advance(time.next(), towards: [0,0,-2], awake: true, canAttack: true,
                     collision: collision, random: &random)
         #expect(dog.sample.next == death && dog.phase == .dying)
+        #expect(dog.collidable)
+        dog.advance(time.next(), towards: [0,0,-2], awake: true, canAttack: true,
+                    collision: collision, random: &random, targeted: true)
+        #expect(dog.collidable && dog.healthQ12 == 0)
+        dog.advance(time.next(), towards: [0,0,-2], awake: true, canAttack: true,
+                    collision: collision, random: &random)
+        #expect(!dog.collidable && dog.healthQ12 == -1)
     }
 }
 
@@ -1112,14 +1119,16 @@ func combatCrashSite() throws {
     }
 }
 
-@Test func combatOuterContact() {
-    // Player radius Q12(0.3) truncates to 1228. Outer radii add.
+@Test func combatOuterContact() throws {
+    // At rest each Q8 radius is truncated separately. Correct by at
+    // most 16 units per update even at deep overlap (collision.c:2393).
+    let street = try combatStreet()
     let harry = ActorCylinder.harry(.zero)
     let dog = ActorCylinder(point: [0.2,0], bottom: 0.2, top: 1.1, radius: 0.14)
-    #expect(abs(dog.push(from: harry).x - (1228.0 / 4096 - 0.06)) < 0.00001)
-    #expect(harry.push(from: dog) == -dog.push(from: harry))
-    let overhead = ActorCylinder(point: [0.2,0], bottom: 1.61, top: 2, radius: 0.14)
-    #expect(overhead.push(from: harry) == .zero)
+    #expect(street.sweep(dog, offset: .zero, actors: [harry]).offset == [256,0,0])
+    #expect(street.sweep(harry, offset: .zero, actors: [dog]).offset == [-256,0,0])
+    let overhead = ActorCylinder(point: [0.2,0], bottom: 1.63, top: 2, radius: 0.14)
+    #expect(street.sweep(overhead, offset: .zero, actors: [harry]).offset == .zero)
 }
 
 private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
@@ -1709,6 +1718,12 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     write(104, 5)
     data[h+108] = 5
     #expect(throws: FormatError.self) { try IPDRayGrid(data) }
+    data[h+108] = 0
+    write(106, 1) // Ending surface offset exceeds the empty LUT.
+    #expect(throws: FormatError.self) { try IPDRayGrid(data) }
+    write(38, 1)
+    write(44, 115)
+    #expect(throws: FormatError.self) { try IPDRayGrid(data) } // Surface 0 is absent.
 }
 
 // ae9ba34 EUR. Isolated combat.c 698–772, Combat_AttackHitLineUpdate
@@ -2713,5 +2728,118 @@ private func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -
         var dormant = GroanerNavigation(tracksPlayer: false)
         dormant.sense(player: [0,0,-3], distance: 12288, angle: 0, noise: 200, eye: 0.5, trace: moving)
         #expect(dormant.detecting && dormant.target == .zero)
+    }
+}
+
+// One 4 m cell. Two-sided wall at X=128, post (640,512) of radius 64
+// and one grass plane at Y=-16. All IPD coordinates here are Q8.
+private func contactStreet() throws -> TownCollision {
+    var data = Data(count: 0x54+112)
+    func words(_ start: Int, _ values: [Int]) {
+        for (i,v) in values.enumerated() {
+            data[0x54+start+2*i] = UInt8(truncatingIfNeeded: v)
+            data[0x54+start+2*i+1] = UInt8(truncatingIfNeeded: v >> 8)
+        }
+    }
+    words(8, [258,257,48,0,60,0,72,0,82,0,1024,257,92,0,2,1,100,0,102,0])
+    words(48, [128,-512,1024,128,-512,0])
+    words(60, [0,-16,0,3,0,0])
+    words(72, [0,4096,1024,256,65535])
+    words(82, [6,640,-384,512,64])
+    words(92, [0,0,2,1,256])
+    let grid = try IPDRayGrid(data)
+    return TownCollision(map: MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: grid.barriers,
+                                       rayGrids: [grid], foliage: nil, location: .opening, batches: [], instances: 0))
+}
+
+// ae9ba34 EUR collision.c:534–690. Isolated func_8006A4A8 using
+// s_CharaCollisionRecord, state 3, map trigger only, no ceiling triggers.
+// GTE MAC12 sign-extends the high half of the negated packed word.
+// Rounded host sin/atan2 and truncated sqrt replace the PS1 math calls.
+// Each row applies Harry, dog 0, dog 1 in order. Units are Q12.
+@Test func combatPinnedActors() throws {
+    let street = try contactStreet()
+    var positions: [SIMD2<Int>] = [[3328,8192],[4880,7408],[4944,8976]]
+    let inputs: [SIMD3<Int>] = [[256,0,300],[-208,0,112],[-208,0,-112]]
+    let expected: [[SIMD2<Int>]] = [
+        [[0,0],[199,-102],[143,67]],
+        [[-31,114],[-105,45],[36,-5]],
+        [[8,50],[-20,-11],[-5,-28]],
+        [[5,-32],[-5,-18],[11,-20]]
+    ]
+    func body(_ i: Int) -> ActorCylinder {
+        let p = positions[i]
+        return ActorCylinder(point: SIMD2<Float>(Float(p.x),-Float(p.y)) / 4096,
+                             bottom: 256.0/4096, top: (256 + (i == 0 ? 6553.0 : 2944.0))/4096,
+                             radius: (i == 0 ? 1228.0 : 704.0)/4096)
+    }
+    for row in expected {
+        for i in positions.indices {
+            let other = [1,2,0].filter { $0 != i }.map(body)
+            let result = street.sweep(body(i), offset: inputs[i], actors: other)
+            let offset = SIMD2(result.offset.x,result.offset.z)
+            #expect(offset == row[i])
+            #expect(result.blocked && result.height == -256 && result.material == 3)
+            positions[i] &+= offset
+        }
+    }
+}
+
+// Same reference. The moving actor clears a 576-unit prone cylinder by
+// one unit, then touches and crosses its top after the 81-unit Y bias.
+@Test func combatCrossingLeap() throws {
+    let street = try contactStreet()
+    let down = ActorCylinder(point: [380.0/256,-489.0/256], bottom: 256.0/4096, top: 832.0/4096, radius: 704.0/4096)
+    for (y,x,z) in [(-752,720,60),(-751,248,148),(-750,248,148)] {
+        let body = ActorCylinder.harry([248.0/256,-Float(y)/4096,-2])
+        let result = street.sweep(body, offset: [720,128,60], actors: [down])
+        #expect(result.offset == SIMD3(x,128,z))
+        #expect(result.blocked == (y >= -751))
+        #expect(result.height == -256)
+    }
+    // Reverse the roles. The leaping dog crosses Harry's quantized
+    // top (-426 Q8). Vertical overlap uses the incoming position.
+    let harry = ActorCylinder.harry([316.0/256,256.0/4096,-2])
+    for (y,x,z) in [(-6736,500,44),(-6735,296,-2),(-6734,296,-2)] {
+        let bottom = -Float(y)/4096
+        let jumper = ActorCylinder(point: [180.0/256,-483.0/256], bottom: bottom, top: bottom + 2944.0/4096,
+                                   radius: 704.0/4096)
+        let r = street.sweep(jumper, offset: [500,40,44], actors: [harry])
+        #expect(r.offset == SIMD3(x,40,z))
+        #expect(r.blocked == (y >= -6735))
+        #expect(r.height == -256)
+    }
+    for (x,dx,dz,stepX,stepZ,height) in [(238,-820,580,-521,580,-256), (470,880,380,492,413,-256),
+                                        (560,0,0,-256,0,-256), (640,0,0,0,0,-6144)] {
+        let body = ActorCylinder.harry([Float(x)/256,256.0/4096,-2])
+        let result = street.sweep(body, offset: [dx,0,dz], actors: [])
+        #expect(result.offset == SIMD3(stepX,0,stepZ))
+        #expect(result.height == height)
+        #expect(result.material == (height == -256 ? 3 : 6))
+    }
+}
+
+// Same C routines with the PAL THRFF03 IPD cell, cylinder 2,
+// driveway slope and concrete / grass split at edge 15.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatStreetSurfaces() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let street = TownCollision(map: try Library(url: URL(fileURLWithPath: path)).map(.opening, loadStory: false))
+    for z in 37119...37122 {
+        let body = ActorCylinder.harry([-2427.0/256,608.0/4096,-Float(z)/256])
+        let r = street.sweep(body, offset: [0,8,128], actors: [])
+        #expect(r.height == -608 && r.material == (z > 37120 ? 3 : 1))
+        #expect(r.offset == SIMD3(0,8,128))
+        let floor = street.streetSurface([-2427*16,z*16])
+        #expect(floor.height == r.height && floor.material == r.material)
+    }
+    let slope = street.sweep(.harry([-2060.0/256,0,-37080.0/256]), offset: [160,8,0], actors: [])
+    #expect(slope.offset == SIMD3(88,8,0))
+    #expect(slope.height == -352 && slope.material == 1)
+    for (z,dx,dz) in [(37380,30,160),(37390,30,144),(37400,30,-16),(37410,22,-193),(37420,20,-257)] {
+        let body = ActorCylinder.harry([-2427.0/256,608.0/4096,-Float(z)/256])
+        let r = street.sweep(body, offset: [30,8,160], actors: [])
+        #expect(r.offset == SIMD3(dx,8,dz))
+        #expect(r.height == -608 && r.material == 3)
     }
 }

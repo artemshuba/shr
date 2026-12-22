@@ -171,7 +171,8 @@ package struct Groaner: Sendable {
     @discardableResult
     mutating func advance(_ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
                           collision: TownCollision, random: inout ShotSpread, actors: [ActorCylinder] = [],
-                          noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil) -> SIMD3<Float>? {
+                          noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
+                          playerCylinder: ActorCylinder? = nil) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
@@ -248,9 +249,19 @@ package struct Groaner: Sendable {
         let goal = lag.signum() * (walk ? 384 : flexing ? 640 : 0)
         let step = (time.delta * (walk ? 1024 : 1536)) >> 12
         flexAngle += min(step, max(-step, goal - flexAngle))
-        let deltaXZ = SIMD2(Float(offsetQ12.x), -Float(offsetQ12.z)) / 4096
-        let next = collision.move(point, deltaXZ)
-        let floor = GroanerMovement.q(-(collision.ground(next) ?? 0))
+        let next: SIMD2<Float>
+        let floor: Int
+        if let cylinder, let playerCylinder {
+            let obstacles = collidable ? actors + [playerCylinder] : []
+            let move = collision.combatMove(cylinder, at: position, offset: offsetQ12, actors: obstacles)
+            next = point + SIMD2(Float(move.offset.x), -Float(move.offset.z)) / 4096
+            floor = move.height
+        } else {
+            // Isolated control/animation replays omit actor contacts.
+            let deltaXZ = SIMD2(Float(offsetQ12.x), -Float(offsetQ12.z)) / 4096
+            next = collision.move(point, deltaXZ)
+            floor = GroanerMovement.q(-(collision.ground(next) ?? 0))
+        }
         let y = movement.settle(y: GroanerMovement.q(-position.y) + offsetQ12.y, floor: floor)
         position = [next.x, -GroanerMovement.metres(y), next.y]
 
@@ -276,15 +287,8 @@ package struct Groaner: Sendable {
         return firstUpdate || time.control > 0
     }
 
-    var collidable: Bool { phase != .dying && phase != .down }
-
-    mutating func resolveContact(_ shape: ActorCylinder, with obstacle: ActorCylinder, collision: TownCollision) {
-        let correction = shape.push(from: obstacle)
-        guard correction != .zero else { return }
-        let next = collision.move(point, correction)
-        position.x = next.x
-        position.z = next.y
-    }
+    // ControlDeath leaves the shape active until target release.
+    var collidable: Bool { healthQ12 >= 0 }
 
     mutating func audio(delta: Int, random: inout ShotSpread, emit: (CombatCue, Int, Int?) -> Void) {
         let motion: GroanerVoice.Motion = switch playback.motion {

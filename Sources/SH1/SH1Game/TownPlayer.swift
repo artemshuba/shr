@@ -46,6 +46,9 @@ package struct TownPlayer: Sendable {
     private var turnStart: Float = 0
     private var chordHeld = false
     private var blocked = false
+    private var fallSpeedQ12 = 0
+    private var lastFloorQ12: Int?
+    private(set) var floorMaterial = 1
 
     init(collision: TownCollision, opening: OpeningTrack? = nil) {
         if let last = opening?.keys.last {
@@ -109,11 +112,24 @@ package struct TownPlayer: Sendable {
         return result
     }
 
-    mutating func resolveContact(with obstacle: ActorCylinder, collision: TownCollision) {
-        let delta = ActorCylinder.harry(position).push(from: obstacle)
-        guard delta != .zero else { return }
-        let next = collision.move(groundPosition, delta)
-        position = [next.x, collision.ground(next) ?? position.y, next.y]
+    @discardableResult
+    mutating func moveInCombat(_ time: CombatStep, heading: Float, speed: Float, actors: [ActorCylinder],
+                               collision: TownCollision) -> Float {
+        fallSpeedQ12 += time.gravityQ12
+        let travel = GroanerMovement.offset((GroanerMovement.q(speed) * time.delta) >> 12,
+                                            along: GroanerMovement.units(heading))
+        let offset = SIMD3(travel.x,(fallSpeedQ12 * time.delta) >> 12,travel.y)
+        let result = collision.combatMove(.harry(position), at: position, offset: offset, actors: actors,
+                                          playerYaw: GroanerMovement.units(yaw))
+        let y = GroanerMovement.q(-position.y)
+        let floor = result.material == 0 ? (lastFloorQ12 ?? y) : result.height
+        lastFloorQ12 = floor
+        floorMaterial = result.material
+        let dy = y + result.offset.y
+        if dy > floor { fallSpeedQ12 = 0 }
+        position += SIMD3(Float(result.offset.x),0,-Float(result.offset.z)) / 4096
+        position.y = -GroanerMovement.metres(min(dy,floor))
+        return simd_length(SIMD2(Float(result.offset.x),Float(result.offset.z))) / 4096
     }
 
     mutating func aim(at direction: SIMD2<Float>, limit: Float = .pi / 120) {
@@ -121,12 +137,20 @@ package struct TownPlayer: Sendable {
         yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)
     }
 
-    mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
+    mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision,
+                         combat: (step: CombatStep, actors: [ActorCylinder])? = nil) {
         headYaw = 0
+        var moved = false
         defer {
-            // Finish settling on a curb even if input stops mid-step.
-            let height = collision.ground([position.x, position.z]) ?? position.y
-            position.y += (height - position.y) * min(1, dt * 22)
+            if let combat {
+                if !moved {
+                    moveInCombat(combat.step, heading: yaw, speed: 0, actors: combat.actors, collision: collision)
+                }
+            } else {
+                // Finish settling on a curb even if input stops mid-step.
+                let height = collision.ground([position.x, position.z]) ?? position.y
+                position.y += (height - position.y) * min(1, dt * 22)
+            }
         }
         let forward = controls.axis(.forward, .backward)
         let side = controls.axis(.stepRight, .stepLeft)
@@ -193,10 +217,18 @@ package struct TownPlayer: Sendable {
         }
         let acceleration: Float = action == .run && speed >= 3.5 ? 0.25 : (target > 3 ? 22.5 : 12)
         speed = speed < target ? min(target, speed + acceleration * dt) : max(target, speed - 24 * dt)
-        let start = SIMD2(position.x,position.z)
-        let direction = SIMD2(sin(yaw+heading), -cos(yaw+heading))
-        let next = collision.move(start, direction * (speed * dt))
-        let distance = simd_distance(start, next)
+        let distance: Float
+        if let combat {
+            distance = moveInCombat(combat.step, heading: yaw+heading, speed: speed, actors: combat.actors, collision: collision)
+            moved = true
+        } else {
+            let start = groundPosition
+            let direction = SIMD2(sin(yaw+heading), -cos(yaw+heading))
+            let next = collision.move(start, direction * (speed * dt))
+            distance = simd_distance(start, next)
+            position.x = next.x
+            position.z = next.y
+        }
         if distance < speed * dt * 0.15 {
             if action == .run && speed > 2 && !blocked { change(.wallStop) }
             blocked = forward > 0
@@ -204,8 +236,6 @@ package struct TownPlayer: Sendable {
         } else if distance > 0.001 {
             blocked = false
         }
-        position.x = next.x
-        position.z = next.y
     }
 }
 
@@ -234,6 +264,8 @@ extension TownPlayer {
     }
 
     mutating func place(at end: SIMD2<Float>, facing angle: Float, collision: TownCollision, blendToIdle: Bool = false) {
+        fallSpeedQ12 = 0
+        lastFloorQ12 = nil
         position = [end.x, collision.ground(end) ?? 0, end.y]
         yaw = angle
         stage(.idle, seconds: 0, collision: collision)

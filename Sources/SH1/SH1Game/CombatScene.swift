@@ -501,9 +501,11 @@ package struct CombatScene: Sendable {
 
     private mutating func updatePlayer(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
                                        collision: TownCollision) {
+        let actors = dogs.filter(\.collidable).map(rig.cylinder)
         if let clip = action {
             actionTicks += step.frames
             if actionTicks < clip.duration {
+                player.moveInCombat(step, heading: player.yaw, speed: 0, actors: actors, collision: collision)
                 if let i = finisher, dogs[i].hp > 0 {
                     let body = rig.body(dogs[i])
                     let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
@@ -529,6 +531,7 @@ package struct CombatScene: Sendable {
             finisher = nil
         }
         if tryFinish(player) {
+            player.moveInCombat(step, heading: player.yaw, speed: 0, actors: actors, collision: collision)
             player.stage(.idle, seconds: 0, collision: collision)
             return
         }
@@ -541,13 +544,9 @@ package struct CombatScene: Sendable {
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         let previous = player.sample.frame
-        player.update(step.seconds, controls: input, running: running && !aiming, collision: collision)
+        player.update(step.seconds, controls: input, running: running && !aiming, collision: collision, combat: (step, actors))
         listenerPlayer = player.position
         footstep(player, previous: previous)
-        for dog in dogs where dog.collidable {
-            player.resolveContact(with: rig.cylinder(dog), collision: collision)
-        }
-        listenerPlayer = player.position
         targeting(step, &player, controls: controls, collision: collision)
     }
 
@@ -616,7 +615,10 @@ package struct CombatScene: Sendable {
             damageUpper = nil
         }
         guard !injury.dead else { return }
-        if !blocked {
+        if blocked {
+            player.moveInCombat(step, heading: player.yaw, speed: 0, actors: dogs.filter(\.collidable).map(rig.cylinder),
+                                collision: collision)
+        } else {
             updatePlayer(step, &player, controls: controls, running: running, collision: collision)
         }
         awake = awake || phase != .lowered || dogs.contains { simd_distance($0.point, player.groundPosition) < 4 }
@@ -629,19 +631,10 @@ package struct CombatScene: Sendable {
             let cylinder = rig.cylinder(dogs[i])
             let bite = dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
                                        collision: collision, random: &behavior, actors: obstacles, noise: Int(noise),
-                                       targeted: target == i, cylinder: cylinder)
+                                       targeted: target == i, cylinder: cylinder, playerCylinder: .harry(player.position))
             if let bite {
                 effects.hit(at: bite, size: 2, owner: -1, anchor: player.position + [0,1.1,0], ground: collision.ground)
                 injury.contact(spread.damageQ12(10), from: i)
-            }
-            if dogs[i].collidable {
-                for j in dogs.indices where j != i && dogs[j].collidable {
-                    let shape = rig.cylinder(dogs[i])
-                    let obstacle = rig.cylinder(dogs[j])
-                    dogs[i].resolveContact(shape, with: obstacle, collision: collision)
-                }
-                let shape = rig.cylinder(dogs[i])
-                dogs[i].resolveContact(shape, with: .harry(player.position), collision: collision)
             }
             let point = dogs[i].position
             dogs[i].audio(delta: delta, random: &audioRandom) { cue, volume, pitch in

@@ -643,15 +643,6 @@ struct ActorCylinder: Sendable {
     static func harry(_ position: SIMD3<Float>) -> Self {
         Self(point: [position.x, position.z], bottom: position.y, top: position.y + 6553.0/4096, radius: 1228.0/4096, inner: .harry(position))
     }
-
-    func push(from other: Self) -> SIMD2<Float> {
-        guard bottom <= other.top, top >= other.bottom else { return .zero }
-        let delta = point - other.point
-        let distance = simd_length(delta)
-        let clearance = radius + other.radius
-        guard distance < clearance && distance > 0 else { return .zero }
-        return delta * ((clearance - distance) / distance)
-    }
 }
 
 struct CombatRig: Sendable {
