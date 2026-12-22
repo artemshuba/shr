@@ -128,7 +128,7 @@ struct Motion: Sendable {
     }
 
     func pose(_ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-              rest: RestLoop? = nil, opening: OpeningTrack? = nil) -> [Transform] {
+              rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
         }
@@ -156,6 +156,10 @@ struct Motion: Sendable {
             var transform = currentRest?[i] ?? sampleJoint(j, sample)
             if let previous, blend < 1 {
                 transform = mix(previousRest?[i] ?? sampleJoint(j, previous), transform, max(0, blend))
+            }
+            // Bone_ExtraRotationSet applies Harry's look offset after the local ANM rotation.
+            if i == 2, headYaw != 0 {
+                transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: headYaw, axis: [0,1,0]))
             }
             world[i] = Transform(basis: parent.basis * transform.basis,
                                  offset: parent.point(transform.offset))

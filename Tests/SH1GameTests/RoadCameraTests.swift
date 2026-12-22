@@ -46,10 +46,55 @@ struct RoadCameraTests {
         #expect(cafe.current?.id == 74)
     }
 
+    @Test func footstepsUseAutomaticZoom() throws {
+        func check(hz: Int) throws {
+            var world = World(map: map)
+            // OPEN.DMS owns the lens even while its borders are fully visible.
+            #expect(world.borderOpacity == 1)
+            #expect(world.fieldOfView(gameplay: 68) == world.opening?.fov)
+            world.finishForExploration()
+            #expect(world.borderOpacity == 0 && world.fieldOfView(gameplay: 68) == 68)
+            let dt = 1 / Double(hz)
+            for _ in 0..<(hz * 4) {
+                world.advance(seconds: dt, controls: [.forward], running: true)
+                if world.inCutscene { break }
+            }
+            try #require(world.activeEvent?.callback == .center)
+            var running = 0
+            for frame in 1...(hz * 48) {
+                world.advance(seconds: dt, controls: [], running: false)
+                let fov = world.fieldOfView(gameplay: world.defaultFOV)
+                // A display frame can also include gameplay ticks after
+                // the event. Check the lens during the last active frame.
+                if !world.inCutscene { break }
+                if frame == 1 { #expect(fov > 50) }
+                if frame >= hz { #expect(abs(fov - 37.463) < 0.001) }
+                if world.visiblePlayer?.action == .run { running += 1 }
+                if running == hz * 2 {
+                    let actor = try #require(world.visiblePlayer)
+                    let delta = world.camera.position - actor.position
+                    // Steady run, before the first bend. The closer framing
+                    // comes from the lens, with the road still driving the eye.
+                    #expect(abs(hypot(delta.x, delta.z) - 3.55) < 0.03)
+                    #expect(abs(world.camera.pitch - 0.234) < 0.005)
+                    var skipped = world
+                    skipped.skipCutscene()
+                    #expect(skipped.borderOpacity == 0 && skipped.fieldOfView(gameplay: 68) == 68)
+                }
+            }
+            #expect(running > hz * 2 && !world.inCutscene)
+            for _ in 0...hz {
+                world.advance(seconds: dt, controls: [], running: false)
+            }
+            #expect(world.borderOpacity == 0 && world.fieldOfView(gameplay: 68) == 68)
+        }
+        for hz in [30, 60, 120] { try check(hz: hz) }
+    }
+
     @Test func displayCadenceDoesNotSteerCamera() {
         func trace(hz: Int) -> [CameraPose] {
             var world = World(map: map)
-            world.skipOpening()
+            world.finishForExploration()
             var poses = [CameraPose]()
             for input: Set<Control> in [[.forward], [.forward,.left], [.stepRight], [.farView], [], [.stepLeft,.stepRight]] {
                 for _ in 0..<hz { world.advance(seconds: 1 / Double(hz), controls: input, running: true) }
@@ -96,4 +141,16 @@ struct RoadCameraTests {
             }
         }
     }
+}
+
+@Test func eventLensUsesPreviousShadeForFraming() {
+    var lens = EventLens()
+    for _ in 0..<60 { lens.advance(active: true, seconds: 1.0 / 120) }
+    #expect(abs(lens.projection - 308) < 0.001)
+    #expect(abs(lens.bottomOffset - 59.0 / 240) < 0.0001)
+    for _ in 0..<61 { lens.advance(active: true, seconds: 1.0 / 120) }
+    #expect(lens.projection == 376 && lens.bottomOffset == 0.5)
+    #expect(abs(lens.guardAngles.y - atan2(Float(255), 376) / 2) < 0.0001)
+    for _ in 0..<120 { lens.advance(active: false, seconds: 1.0 / 120) }
+    #expect(lens.projection == 240 && lens.shade == 0)
 }

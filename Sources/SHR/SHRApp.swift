@@ -73,7 +73,7 @@ struct SHRApp: App {
                     Menu("Field of View") {
                         Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
                         Button("Narrower") { game.adjustFOV(by: -5) }.disabled(game.fov <= 35)
-                    }.disabled(game.inOpening)
+                    }.disabled(game.inCutscene)
                     Divider()
                 }
                 Toggle("Show FPS", isOn: $session.showFPS)

@@ -1,0 +1,209 @@
+import SH1Assets
+import simd
+
+/// EUR game.h, SysWork_StateStepSet / Increment / Reset. Only explicit
+/// fallthrough in the caller can execute another case on this tick.
+struct EventSteps: Sendable, Equatable {
+    enum Level { case main, substep, command }
+
+    private(set) var main = 0
+    private(set) var substep = 0
+    private(set) var command = 0
+    var mainData = 0
+    var substepData = 0
+
+    mutating func set(_ level: Level, to value: Int) {
+        switch level {
+        case .main:
+            main = value
+            mainData = 0
+            set(.substep, to: 0)
+        case .substep:
+            substep = value
+            substepData = 0
+            command = 0
+        case .command:
+            command = value
+        }
+    }
+
+    mutating func increment(_ level: Level = .main) {
+        switch level {
+        case .main: set(.main, to: main + 1)
+        case .substep: set(.substep, to: substep + 1)
+        case .command: command += 1
+        }
+    }
+
+    mutating func reset() { set(.main, to: -1) }
+
+    /// Event_WaitTimer accumulates raw Q12 seconds even if motion is paused.
+    mutating func wait(_ delay: Int, raw: Int, incrementSubstep: Bool = false) {
+        substepData += raw
+        if substepData > delay { increment(incrementSubstep ? .substep : .main) }
+    }
+}
+
+/// One second is 4096 units. Distribute the remainder across simulation
+/// ticks instead of rounding every 120 Hz step to the same integer.
+struct EventClock: Sendable {
+    private var remainder = 0
+    let hz: Int
+
+    init(hz: Int) { self.hz = hz }
+
+    mutating func tick() -> Int {
+        remainder += 4096
+        let elapsed = remainder / hz
+        remainder %= hz
+        return elapsed
+    }
+}
+
+/// The system state owns the selected row even before the first callback tick.
+/// Matches Event_Update, GameState_InGame_Update and SysState_EventCallback_Update.
+struct EventDispatcher: Sendable {
+    enum State: Sendable {
+        case gameplay
+        case selected(MapEvent)
+        case running(MapEvent)
+        case unavailable(MapEvent)
+    }
+
+    private(set) var state = State.gameplay
+    private(set) var flags = Set<Int>()
+    private let entries: [MapEvent]
+    private var actionPending = false
+    private var previousRow: Int?
+
+    // Event_Update consumes a flag-only row in place. An exclusive match
+    // stays latched until the player leaves or another row wins the scan.
+    private mutating func scan(at point: SIMD2<Float>, yaw: Float, action: Bool) {
+        guard let row = next(at: point, yaw: yaw, action: action) else {
+            previousRow = nil
+            return
+        }
+        if row.activation == .exclusive && previousRow == row.row { return }
+        if row.target == .setFlag {
+            setFlag(row.completeFlag)
+            previousRow = nil
+            return
+        }
+        previousRow = row.row
+        state = .selected(row)
+    }
+
+    init(_ entries: [MapEvent]) { self.entries = entries }
+
+    var current: MapEvent? {
+        switch state {
+        case let .selected(row), let .running(row): row
+        case .gameplay, .unavailable: nil
+        }
+    }
+
+    mutating func requestAction() {
+        if case .gameplay = state { actionPending = true }
+    }
+
+    mutating func cancelAction() { actionPending = false }
+
+    mutating func setFlag(_ id: Int) {
+        if id != 0 { flags.insert(id) }
+    }
+
+    /// Selection never executes its target in the same tick. The opening area
+    /// is lit and the current player has no combat or incapacitated states.
+    mutating func beginTick(at position: SIMD2<Float>, yaw: Float,
+                            playerBusy: Bool = false, worldLit: Bool = true) -> MapEvent? {
+        defer { actionPending = false }
+        switch state {
+        case .gameplay:
+            scan(at: position, yaw: yaw, action: actionPending && !playerBusy && worldLit)
+            return nil
+        case let .selected(row), let .running(row):
+            if case .callback = row.target, row.transitionFlags != 0 {
+                setFlag(row.completeFlag)
+            }
+            state = .running(row)
+            return row
+        case .unavailable:
+            return nil
+        }
+    }
+
+    /// A callback with zero transition bits owns its own flag writes. A movie
+    /// sets its flag only after playback finishes or an accepted movie skip.
+    mutating func returnToGameplay(at position: SIMD2<Float>, yaw: Float) {
+        guard case let .running(row) = state else { return }
+        if case .movie = row.target { setFlag(row.completeFlag) }
+        state = .gameplay
+        // Event_Update(true) uses the final actor pose and disables buttons.
+        scan(at: position, yaw: yaw, action: false)
+    }
+
+    /// Keep the first unsupported row available for inspection while allowing
+    /// exploration. Never acknowledge playback or scan past this boundary.
+    mutating func suspendSelection() {
+        if case let .selected(row) = state { state = .unavailable(row) }
+    }
+
+    func next(at position: SIMD2<Float>, yaw: Float, action: Bool) -> MapEvent? {
+        entries.first { event in
+            guard !flags.contains(event.completeFlag),
+                  event.requiredFlag == 0 || flags.contains(event.requiredFlag) else { return false }
+            switch event.trigger {
+            case .tick: return true
+            case _ where event.activation == .button && !action: return false
+            case let .box(center, radii):
+                let delta = position - center
+                return abs(delta.x) <= radii.x && abs(delta.y) <= radii.y
+            case let .strip(center, heading, halfWidth):
+                // Event_CollideObbCheck uses *unsigned* depth in [0,4 m].
+                // Transform renderer Z back to the original axis before rotation.
+                let dx = Int(((position.x - center.x) * 4096).rounded())
+                let dz = Int(((center.y - position.y) * 4096).rounded())
+                let width = halfWidth << 8
+                guard abs(dx) <= width * 2, abs(dz) <= width * 2 else { return false }
+                let angle = -Double(heading) * .pi / 128
+                let s = Int((sin(angle) * 4096).rounded()), c = Int((cos(angle) * 4096).rounded())
+                let depth = (-dx * s + dz * c) >> 12
+                return (0...16384).contains(depth) && abs((dx * c + dz * s) >> 12) <= width
+            case let .facing(center, normal, radius):
+                // Intersect a half-metre reach with the front of the interaction segment.
+                let reach = SIMD2<Float>(sin(yaw), -cos(yaw)) * 0.5
+                let depth = simd_dot(reach, normal)
+                guard depth > 0 else { return false }
+                let t = simd_dot(center - position, normal) / depth
+                return (0...1).contains(t) && simd_distance(position + reach * t, center) <= radius
+            }
+        }
+    }
+}
+
+/// Timed PAL J0 pages in MAP0_S00. Gfx_MapMsg_Draw spends one call on setup.
+/// Drawing the page installs its timer after the countdown phase. Reaching
+/// another page yields until the next call, without carrying excess time.
+struct Dialogue: Sendable {
+    private var index: Int
+    private var remaining: Int?
+    private(set) var text: String?
+
+    init(id: Int) { index = id - 16 }
+
+    mutating func poll(raw: Int, messages: [OpeningTrack.Message]) -> Bool {
+        let page = messages[index]
+        if let remaining {
+            self.remaining = max(0, remaining - raw)
+            guard remaining <= raw else { return false }
+            text = nil
+            self.remaining = nil
+            if page.endsGroup || index + 1 == messages.count { return true }
+            index += 1
+        } else {
+            text = page.text
+            remaining = Int(page.duration * 4096)
+        }
+        return false
+    }
+}

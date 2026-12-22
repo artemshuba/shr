@@ -35,7 +35,6 @@ public final class RenderStage {
         scene.root.addComponent(FrameDriver(tick: tick))
         scene.environment.background = .color(Vector3(0.165, 0.18, 0.19))
         scene.renderSettings.bloom.isEnabled = false
-        scene.renderSettings.shadow.isEnabled = false
         camera = scene.addCamera(position: Vector3(0,0,4), lookAt: .zero, fov: 34, near: 0.01)
         runtime.setScene(scene)
     }

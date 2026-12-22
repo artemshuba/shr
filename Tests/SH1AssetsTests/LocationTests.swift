@@ -16,6 +16,15 @@ import Testing
     #expect(throws: FormatError.self) { try MapChunk(data) }
 }
 
+@Test func invalidOpeningMessagePointers() {
+    var data = Data(repeating: 0, count: 160)
+    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(data) }
+    // The table is in bounds but its first subtitle points outside the map.
+    data[0x34..<0x38] = Data([0xb0, 0xb3, 0x0c, 0x80])
+    data[0x80..<0x84] = Data([0xff, 0xff, 0xff, 0xff])
+    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(data) }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
 func originalMaps() throws {
     let url = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SH_DISC"]))
@@ -36,7 +45,7 @@ func originalMaps() throws {
         #expect(abs(yaw + 57 * .pi / 128) < 0.0001)
         #expect(abs(pitch - 22 * .pi / 128) < 0.0001)
         let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) = switch location {
-        case .opening: (10, 368, 17, 768, 39432, "THRB502H")
+        case .opening: (11, 415, 18, 828, 43528, "THRB502H")
         case .cafe: (2, 84, 7, 48, 4384, "THRCF1")
         case .town: (9, 378, 15, 495, 37260, "THR1201F")
         }
@@ -157,10 +166,10 @@ private func checkBachmanSign(_ map: MapScene) throws {
 }
 
 @Test func openingRejectsTruncatedTracks() {
-    #expect(throws: FormatError.self) { try OpeningTrack(dms: Data(), animation: Data()) }
+    #expect(throws: FormatError.self) { try OpeningTrack(dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data()) }
     var data = Data(repeating: 0, count: 44)
     data[24] = 255
-    #expect(throws: FormatError.self) { try OpeningTrack(dms: data, animation: Data()) }
+    #expect(throws: FormatError.self) { try OpeningTrack(dms: data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data()) }
 }
 
 @Test func rejectsMalformedCameraTables() {
@@ -172,4 +181,38 @@ private func checkBachmanSign(_ map: MapScene) throws {
     bytes[0x3d0+21] = 0
     bytes[0x3d0] = 1
     #expect(throws: FormatError.self) { try CameraZone.decode(bytes) }
+}
+
+@Test func truncatedOpeningEventsAndSound() {
+    #expect(throws: FormatError.self) { try MapEvent.decodeCrashSite(Data(repeating: 0, count: 48)) }
+    #expect(throws: FormatError.self) { try MapSound(bank: Data(repeating: 0, count: 256), cue: .footstep) }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func openingMedia() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let media = try #require(map.media)
+    #expect(media.frames.count == 119)
+    #expect(media.voices.map(\.count) == [55,28,27].map { 44 + $0 * 2016 * 4 })
+    // FFmpeg 7.1 psxstr -> rgb24. Mean red in each 52-line band,
+    // allowing two levels for IDCT, chroma and RGB rounding differences.
+    let checks: [Int: [Double]] = [0: [222.5,218.4,217.7,211.2], 45: [213.1,211.9,211.9,196.6],
+                                   90: [142.9,171.5,179.7,159.1], 118: [254,254,254,254]]
+    for (index, frame) in media.frames.enumerated() {
+        let pixels = try MDEC.decode(frame)
+        #expect(pixels.count == 320*208*4)
+        if let means = checks[index] {
+            for band in 0..<4 {
+                let start = band*16640*4
+                let red = stride(from: start, to: start+16640*4, by: 4).reduce(0) { $0 + Int(pixels[$1]) }
+                #expect(abs(Double(red)/16640 - means[band]) < 2)
+            }
+        }
+    }
+}
+
+@Test func invalidMovieData() {
+    #expect(throws: FormatError.self) { try MDEC.decode(Data()) }
+    #expect(throws: FormatError.self) { try MDEC.decode(Data([0,0,0,56,1,0,2,0,0,0])) }
 }

@@ -22,10 +22,11 @@ extension Data {
 }
 
 // This PAL pressing stores each Mode 2 sector as a literal 16-byte header
-// followed by one ECM record. Skip parity and XA audio, retaining file data only.
+// followed by one ECM record. Keep the data track indexed separately from XA streams.
 struct Sectors {
     let bytes: Data
     private var offsets: [Int] = []
+    private var xaStart: Int?
 
     init(_ image: Data) throws {
         bytes = image
@@ -41,9 +42,35 @@ struct Sectors {
                 p += 18 + (image[p+17] == 2 ? 2052 : 2328)
             }
             try image.check(p, 0)
+            xaStart = p
         } else {
             try image.check(0, count * 2352)
             offsets = (0..<count).map { $0 * 2352 + 24 }
+        }
+    }
+
+    /// Return the XA file/channel/submode/coding header and 2304 payload bytes.
+    /// The ECM stream stores only one copy of the four-byte subheader.
+    func xaReader(through last: Int) throws -> (Int) throws -> Data {
+        let start = offsets.count
+        guard last >= start, last < 270000 else { throw FormatError("Invalid XA bounds.") }
+        var records = [Int]()
+        if var p = xaStart {
+            for _ in start...last {
+                try bytes.check(p, 18)
+                guard bytes[p] == 60, bytes[p+17] == 2 || bytes[p+17] == 3 else {
+                    throw FormatError("Unsupported ECM XA layout. Open an uncompressed PAL BIN instead.")
+                }
+                records.append(bytes[p+17] == 3 ? p+18 : -1)
+                p += 18 + (bytes[p+17] == 2 ? 2052 : 2328)
+            }
+        }
+        return { lba in
+            guard (start...last).contains(lba) else { throw FormatError("XA sector out of range.") }
+            let p = records.isEmpty ? lba*2352 + 20 : records[lba-start]
+            if p < 0 { return Data(repeating: 0, count: 2308) }
+            try bytes.check(p, 2308)
+            return Data(bytes[p..<p+2308])
         }
     }
 
@@ -97,6 +124,17 @@ public struct Library: Sendable {
             .map { String($0.dropFirst(6).dropLast(4)) }
             .filter { $0 != "DUMMY" && $0 != "HERO" }.sorted()
         names = ["HERO"] + models
+    }
+
+    func openingMedia(overlay: Data) throws -> OpeningMedia {
+        // SysState_Fmv_Update uses FILE_XA_ZC_14392 (2308) minus 16.
+        guard let movie = entries["XA/M2_01190.XA"], movie.size == 119 * 256,
+              let dialogue = entries["XA/05_02152.XA"] else {
+            throw FormatError("Missing MAP0_S00 XA streams.")
+        }
+        let frames = movie.size / 256
+        return try OpeningMedia(overlay: overlay, movie: movie.lba, count: frames,
+                                dialogue: dialogue.lba, read: sectors.xaReader(through: movie.lba + frames*10 - 1))
     }
 
     func file(_ path: String) throws -> Data {

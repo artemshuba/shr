@@ -80,9 +80,9 @@ public struct CharacterModel: Sendable {
     }
 
     public func positions(sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-                          stabilizeIdle: Bool = false, opening: OpeningTrack? = nil) -> [SIMD3<Float>] {
+                          stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0) -> [SIMD3<Float>] {
         var pose = motion.pose(sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
-                               opening: name == "HERO" ? opening : nil)
+                               opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0)
         if stabilizeIdle {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
         }

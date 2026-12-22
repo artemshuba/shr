@@ -94,19 +94,25 @@ public struct CollisionGrid: Sendable {
     }
 
     public func move(_ from: Point, _ delta: Point) -> Point {
+        let next = resolveWalls(from, delta, radius: 0.25)
+        return ground(next) == nil ? from : next
+    }
+
+    /// Resolve horizontal contact independently of the caller's floor policy.
+    public func resolveWalls(_ from: Point, _ delta: Point, radius: Float) -> Point {
         var next = from + delta
         for _ in 0..<2 {
             for wall in walls[cell(next)] ?? [] {
                 let diff = wall.separation(next)
                 let distance = simd_length(diff)
-                let clearance = wall.radius + 0.25
+                let clearance = wall.radius + radius
                 if distance < clearance {
                     guard distance > 0.00001 else { return from }
                     next += diff * ((clearance-distance) / distance)
                 }
             }
         }
-        return ground(next) == nil ? from : next
+        return next
     }
 
     /// Keep the camera boom on the character side of buildings and fences.

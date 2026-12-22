@@ -16,11 +16,16 @@ public struct OpeningTrack: Sendable {
         }
     }
     package let keys: [Key]
+    package let messages: [Message]
+    package let events: [MapEvent]
+    package let footstep, concrete, ambience, alley: MapSound
+    package let redirectText: String
+    package let subtitleFont: Atlas
     let animation: Data
     static let firstMapFrame = 676
     package static let searchFrames = 926...972
 
-    init(dms d: Data, animation: Data) throws {
+    init(dms d: Data, animation: Data, overlay: Data, font: Data, bank: Data, baseBank: Data) throws {
         try d.check(0, 44)
         let segment = d.u32(8), hero = d.u32(24), camera = 28
         try d.check(segment, 4)
@@ -61,5 +66,58 @@ public struct OpeningTrack: Sendable {
         // HB_M0S00 is a headerless continuation of HERO's 156-byte keys.
         try animation.check(0, (Self.searchFrames.upperBound - Self.firstMapFrame + 1) * 156)
         self.animation = animation
+        subtitleFont = try Atlas(font)
+        guard subtitleFont.width == 256, subtitleFont.height == 96, subtitleFont.palettes == 1 else {
+            throw FormatError("Invalid PAL FONT16 atlas.")
+        }
+        events = try MapEvent.decodeCrashSite(overlay)
+        messages = try Message.decodeOpening(overlay)
+        // PAL 25 is an untimed page. It waits for the action button.
+        let prompt = try Message.raw(25, in: overlay)
+        guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
+        redirectText = String(prompt.dropLast(3))
+        alley = try MapSound(bank: bank, cue: .alley)
+        concrete = try MapSound(bank: baseBank, cue: .concrete)
+        footstep = try MapSound(bank: bank, cue: .footstep)
+        ambience = try MapSound(bank: bank, cue: .ambience)
+    }
+}
+
+extension OpeningTrack {
+    package struct Message: Sendable {
+        package let text: String
+        package let duration: Double
+        package let endsGroup: Bool
+
+        // SLES-01514 stores absolute PS1 addresses in the MAP0_S00 message table.
+        static func raw(_ id: Int, in overlay: Data) throws -> String {
+            let base = MapEvent.overlayBase
+            try overlay.check(0x34, 4)
+            let table = overlay.u32(0x34) - base
+            try overlay.check(table, (id + 1) * 4)
+            let offset = overlay.u32(table + id * 4) - base
+            try overlay.check(offset, 1)
+            let bytes = overlay[offset...].prefix(256)
+            guard let end = bytes.firstIndex(of: 0),
+                  let text = String(data: bytes[..<end], encoding: .ascii) else {
+                throw FormatError("Invalid map message.")
+            }
+            return text
+        }
+
+        static func decodeOpening(_ overlay: Data) throws -> [Message] {
+            try (16...24).map { id in
+                let raw = try raw(id, in: overlay)
+                guard raw.hasPrefix("{J0("), let close = raw.range(of: ")}"),
+                      let seconds = Double(raw[..<close.lowerBound].dropFirst(4)),
+                      seconds >= 1.0 / 4096, seconds <= Double(Int32.max) / 4096 else {
+                    throw FormatError("Invalid opening message \(id).")
+                }
+                var text = String(raw[close.upperBound...]).replacingOccurrences(of: "\t", with: "")
+                let endsGroup = text.hasSuffix("{E}")
+                if endsGroup { text.removeLast(3) }
+                return Message(text: text, duration: seconds, endsGroup: endsGroup)
+            }
+        }
     }
 }

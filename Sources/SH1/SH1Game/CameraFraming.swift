@@ -8,10 +8,59 @@ import simd
 enum PALCamera {
     static let projection: Float = 240
     static let height: Float = 255
-    static let guardAngles = SIMD2(atan2(320, projection), atan2(height, projection)) / 2
 
     static func fov(projection: Float = projection) -> Float {
         2 * atan(0.5 * height / projection) * 180 / .pi
+    }
+}
+
+/// Screen_CutsceneCameraStateUpdate drives the automatic camera from
+/// the border fade. OPEN.DMS has its own projection and bypasses this lens.
+struct EventLens: Sendable {
+    private(set) var shade: Double = 0
+    private(set) var bottomOffset: Float = 0
+
+    // CutsceneActive suppresses the event zoom during OPEN's border exit.
+    private var openingShade: Int?
+    mutating func returnFromOpening() {
+        openingShade = 4095
+        shade = 1
+        bottomOffset = 0.5
+    }
+
+    // 240 + ((377 - 240) * 4095 >> 12) = 376 at full shade.
+    // Interpolate between endpoints to avoid stepping the zoom at 120 Hz.
+    private static let closeProjection: Float = 376
+    private func blendedProjection(from base: Float) -> Float {
+        openingShade != nil ? base : base + Float(shade) * (Self.closeProjection - base)
+    }
+    var projection: Float { blendedProjection(from: PALCamera.projection) }
+    var guardAngles: SIMD2<Float> {
+        SIMD2(atan2(320, projection), atan2(PALCamera.height, projection)) / 2
+    }
+
+    mutating func advance(active: Bool, seconds: Double, effective: Int? = nil) {
+        // vcSetEvCamRate receives the shade before this tick's update.
+        bottomOffset = Float(shade) * 0.5
+        if let openingShade, !active {
+            let next = max(0, openingShade - (effective ?? Int(seconds * 4096)))
+            self.openingShade = next == 0 ? nil : next
+            shade = Double(next) / 4095
+            return
+        }
+        openingShade = nil
+        let next = shade + (active ? seconds : -seconds)
+        // Avoid keeping a nearly invisible overlay alive for an extra frame.
+        if next < 1e-10 { shade = 0 }
+        else if next > 1 - 1e-10 { shade = 1 }
+        else { shade = next }
+    }
+
+    func fov(gameplay: Float) -> Float {
+        guard openingShade == nil, shade > 0 else { return gameplay }
+        if shade == 1 { return PALCamera.fov(projection: Self.closeProjection) }
+        let base = PALCamera.height * 0.5 / tan(gameplay * .pi / 360)
+        return PALCamera.fov(projection: blendedProjection(from: base))
     }
 }
 
@@ -22,24 +71,25 @@ struct CameraFraming: Sendable {
     private var baseYaw: Float = 0
 
     mutating func frame(_ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone,
-                        farView: Bool, cut: Bool, seconds dt: Float) -> CameraPose {
+                        lens: EventLens, farView: Bool, cut: Bool, seconds dt: Float) -> CameraPose {
         let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
         let feet = SIMD3(subject.center.x, subject.floor, subject.center.y) - eye
         let head = feet + [0,1.7,0]
+        let lowerBound = feet + [0,lens.bottomOffset,0]
         let aim: SIMD2<Float>
         switch zone.view {
         case .fixed(let yaw, let pitch):
             aim = [yaw, pitch]
         case .chase, .settle:
-            let view = watch(subject, from: motion, zone: zone, farView: farView)
+            let view = watch(subject, from: motion, zone: zone, lens: lens, farView: farView)
             let base = basis(for: zone.view, direction: view, moving: subject.speed > 0, cut: cut, dt: dt)
             var local = direction(base.inverse.act(view))
             if !farView {
                 // In the local shot frame, move just enough to keep Harry
                 // inside the guard angles. The head takes priority if cropped.
-                let bottom = direction(base.inverse.act(feet))
+                let bottom = direction(base.inverse.act(lowerBound))
                 let top = direction(base.inverse.act(head))
-                let guardBand = PALCamera.guardAngles
+                let guardBand = lens.guardAngles
                 let offset = (local.x - top.x).wrapped
                 local.x += offset.clamped(-guardBand.x...guardBand.x) - offset
                 let pitch = min(top.y + guardBand.y, max(bottom.y - guardBand.y, local.y))
@@ -64,7 +114,7 @@ struct CameraFraming: Sendable {
     }
 
     private func watch(_ subject: CameraSubject, from motion: CameraMotion,
-                       zone: CameraZone, farView: Bool) -> SIMD3<Float> {
+                       zone: CameraZone, lens: EventLens, farView: Bool) -> SIMD3<Float> {
         let delta = subject.center - motion.eye
         let distance = simd_length(delta)
         var horizontal: SIMD2<Float>
@@ -80,10 +130,10 @@ struct CameraFraming: Sendable {
                 let lead = max(0, (compact ? 4 : 8) - distance)
                 horizontal += (distance > 0 ? delta / distance : [0,-1]) * lead
             }
-            down = motion.height - subject.floor - zone.watchHeight
+            down = motion.height - subject.floor - lens.bottomOffset - zone.watchHeight
         }
         if case .chase = zone.view, zone.limitSky {
-            let horizon = atan2(floor(PALCamera.height / 2), PALCamera.projection)
+            let horizon = atan2(floor(PALCamera.height / 2), lens.projection)
             let minimumPitch = horizon - atan2(5 - motion.height, 13)
             down = max(down, simd_length(horizontal) * tan(minimumPitch))
         }

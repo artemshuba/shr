@@ -60,3 +60,16 @@ func idleBootContacts() throws {
         #expect(half != resting && half != stepping)
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func runningHeadTurn() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let hero = try Library(url: URL(fileURLWithPath: path)).model("HERO")
+    let sample = PoseSample(frame: 32)
+    let straight = hero.positions(sample: sample)
+    let turned = hero.positions(sample: sample, headYaw: .pi / 4)
+    let moved = straight.indices.filter { straight[$0] != turned[$0] }
+    #expect(!moved.isEmpty)
+    let top = try #require(straight.map(\.y).max())
+    #expect(moved.allSatisfy { top - straight[$0].y < 0.4 * 256 })
+}

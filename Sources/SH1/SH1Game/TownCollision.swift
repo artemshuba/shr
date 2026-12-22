@@ -37,6 +37,12 @@ struct TownCollision: Sendable {
 
     func ground(_ point: SIMD2<Float>) -> Float? { grid.ground(point) }
 
+    // Player_ControlFreeze clears the inner radius. If the floor sample is
+    // missing, the map keeps the last floor height and still applies X/Z.
+    func moveScripted(_ from: SIMD2<Float>, _ delta: SIMD2<Float>) -> SIMD2<Float> {
+        grid.resolveWalls(from, delta, radius: 0)
+    }
+
     func move(_ from: SIMD2<Float>, _ delta: SIMD2<Float>) -> SIMD2<Float> { grid.move(from, delta) }
 
     func boomLength(from p: SIMD3<Float>, yaw: Float, pitch: Float, length: Float) -> Float {

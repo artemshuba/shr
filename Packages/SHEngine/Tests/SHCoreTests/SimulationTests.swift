@@ -34,4 +34,6 @@ import Testing
     #expect(grid.ground([3, 3]) == nil)
     #expect(grid.move([0.5, 1], [0.1, 0]) == [0.5, 1])
     #expect(grid.move([0.01, 1], [-0.1, 0]) == [0.01, 1])
+    #expect(grid.resolveWalls([0.5, 1], [0.4, 0], radius: 0) == [0.75, 1])
+    #expect(grid.resolveWalls([0, 1], [-0.1, 0], radius: 0) == [-0.1, 1])
 }

@@ -11,7 +11,11 @@ package final class Stage {
     private var scene: AtomicBase.Scene { output.scene }
     private var camera: Node { output.camera }
     private var runtime: SceneRuntime { output.runtime }
-    private let character: CharacterMesh
+
+    private let harry: CharacterMesh
+    private let cherylActor: CharacterMesh
+    private var cherylModel: CharacterModel?
+    private var cherylHeight: Float = 0
     private var foliage: (MapScene.Foliage, MeshComponent)?
     private var lastAngles: SIMD2<Float>?
     private struct TextureVariant {
@@ -35,14 +39,17 @@ package final class Stage {
 
     package init(tick: @escaping @MainActor (Double) -> Void) throws {
         output = try RenderStage(tick: tick)
-        character = CharacterMesh(parent: output.scene.root)
+        harry = CharacterMesh(parent: output.scene.root)
+        cherylActor = CharacterMesh(parent: output.scene.root)
+        // Original SH1 uses authored lighting without character shadows.
+        scene.renderSettings.shadow.isEnabled = false
         if let metal = runtime.renderer as? MetalRenderer {
             try OpeningFog.register(on: metal)
         }
     }
 
-    private func installPlayer(_ model: CharacterModel, in root: Node) {
-        character.install(uvs: model.uvs, shadowParent: root)
+    private func installActor(_ model: CharacterModel, mesh character: CharacterMesh) {
+        character.install(uvs: model.uvs)
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
         let original = TextureMaterial(diffuse: .generated(image), lightingEnabled: false,
@@ -54,11 +61,16 @@ package final class Stage {
         }
     }
 
-    package func install(_ map: MapScene) {
+    package func install(_ world: World) {
+        let map = world.map
         clearOutdoorFog()
         variants.removeAll()
         mapNode?.removeFromParent()
-        character.clear()
+        harry.clear()
+        cherylActor.clear()
+        cherylModel = map.cheryl
+        // Anchor once at the idle sole, preserving vertical motion thereafter.
+        cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
         opening = map.opening
         supportsLayeredFog = map.location != .cafe && runtime.renderer is MetalRenderer
         streetBarriers = supportsLayeredFog ? map.barriers : nil
@@ -161,7 +173,9 @@ package final class Stage {
             let enabled = mode != .off
             if opening != nil {
                 for material in openingMaterials { material.parameters.vector0.w = enabled ? 1 : 0 }
-                (character.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
+                for mesh in [harry, cherylActor] {
+                    (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
+                }
             } else {
                 scene.renderSettings.fog.isEnabled = enabled
             }
@@ -177,20 +191,29 @@ package final class Stage {
         runtime.requestRender()
     }
 
-    private func posePlayer(_ player: TownPlayer, model: CharacterModel) {
-        let positions = model.positions(sample: player.sample, from: player.previous, blend: player.blend,
-                                        stabilizeIdle: true, opening: opening)
-        character.update(positions: positions, center: player.position - renderOrigin,
-                         yaw: player.yaw, unitsPerMeter: 256, originHeight: HeroStance.originHeight)
+    private func updateActor(_ actor: CharacterMesh, model: CharacterModel, positions: [SIMD3<Float>],
+                             at position: SIMD3<Float>, yaw: Float, height: Float) {
+        if !actor.isVisible { installActor(model, mesh: actor) }
+        actor.update(positions: positions, center: position - renderOrigin, yaw: yaw,
+                     unitsPerMeter: 256, originHeight: height)
     }
 
     package func render(camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
-                        sceneTime: Double = 0) {
-        if let player, let mapNode {
-            if !character.isVisible { installPlayer(hero, in: mapNode) }
-            posePlayer(player, model: hero)
-        } else if character.isVisible {
-            character.clear()
+                        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil) {
+        if let player, mapNode != nil {
+            let positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
+                                           stabilizeIdle: true, opening: opening, headYaw: player.headYaw)
+            updateActor(harry, model: hero, positions: positions, at: player.position,
+                        yaw: player.yaw, height: HeroStance.originHeight)
+        } else if harry.isVisible {
+            harry.clear()
+        }
+        if let cheryl, let model = cherylModel, mapNode != nil {
+            let positions = model.positions(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
+            updateActor(cherylActor, model: model, positions: positions,
+                        at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
+        } else if cherylActor.isVisible {
+            cherylActor.clear()
         }
         let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
         snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))

@@ -60,7 +60,8 @@ struct RoadCamera: Sendable {
     }
 
     @discardableResult
-    mutating func update(_ subject: CameraSubject, seconds dt: Float, farView: Bool = false) -> Bool {
+    mutating func update(_ subject: CameraSubject, seconds dt: Float, farView: Bool = false,
+                         lens: EventLens = EventLens()) -> Bool {
         // vcSetCameraUseWarp supplies the initial distance for fixed shots.
         if roads.current == nil {
             motion.move(to: subject.center - subject.facing * 1.5, height: subject.floor + 1.7,
@@ -82,7 +83,7 @@ struct RoadCamera: Sendable {
         let height = zone.cameraHeight(floor: subject.floor, distance: distance)
         target += (next - target).limited(to: step)
         motion.move(to: target, height: height, cut: cut, seconds: dt)
-        pose = framing.frame(subject, from: motion, zone: zone, farView: farView, cut: cut, seconds: dt)
+        pose = framing.frame(subject, from: motion, zone: zone, lens: lens, farView: farView, cut: cut, seconds: dt)
         return cut
     }
 

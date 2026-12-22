@@ -6,7 +6,7 @@ import Testing
 @testable import SH1Game
 
 @Test func freeCameraHandlesIdleAndConflictingInput() {
-    let empty = MapScene(opening: nil, cameraZones: [], barriers: [], foliage: nil, location: .cafe, batches: [], instances: 0)
+    let empty = MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: [], foliage: nil, location: .cafe, batches: [], instances: 0)
     var world = World(map: empty)
     world.controlHarry(false)
     let start = world.camera.position
@@ -154,7 +154,7 @@ func presentationFollowsUnevenFramesBetweenFixedSteps() throws {
     let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
     let disc = try Library(url: URL(fileURLWithPath: path))
     var world = World(map: try disc.map(.opening))
-    world.skipOpening()
+    world.finishForExploration()
     for _ in 0..<90 {
         world.advance(seconds: 1/60, controls: [.forward], running: false)
     }

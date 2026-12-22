@@ -30,6 +30,7 @@ package struct TownPlayer: Sendable {
 
     package private(set) var position: SIMD3<Float>
     package private(set) var yaw: Float = 0
+    package private(set) var headYaw: Float = 0
     private var travelOffset: Float = 0
     var travelHeading: Float { yaw + travelOffset }
     package private(set) var action = Action.idle
@@ -62,6 +63,15 @@ package struct TownPlayer: Sendable {
         position = [start.x, collision.ground(start) ?? 0, start.y]
     }
 
+    // Player_ControlUnfreeze(true) resets stance at the last DMS transform.
+    mutating func resumeOpening(at key: OpeningTrack.Key) {
+        position = key.position
+        yaw = key.yaw
+        cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
+        transition = PoseBlend()
+        scripted = nil
+    }
+
     mutating func stageOpening(_ key: OpeningTrack.Key, sample: PoseSample, from: PoseSample?, blend: Float) {
         position = key.position
         yaw = key.yaw
@@ -91,11 +101,13 @@ package struct TownPlayer: Sendable {
         result.transition.advance(by: (blend - result.blend) * t)
         result.position += (position - old.position) * t
         result.yaw += (yaw - old.yaw) * t
+        result.headYaw += (headYaw - old.headYaw) * t
         result.speed += (speed - old.speed) * t
         return result
     }
 
     mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
+        headYaw = 0
         defer {
             // Finish settling on a curb even if input stops mid-step.
             let height = collision.ground([position.x, position.z]) ?? position.y
@@ -179,5 +191,63 @@ package struct TownPlayer: Sendable {
         }
         position.x = next.x
         position.z = next.y
+    }
+}
+
+extension TownPlayer {
+    var groundPosition: SIMD2<Float> { [position.x, position.z] }
+
+    /// Scripted movement follows authored waypoints, sampling the same ground and
+    /// animation loops as normal movement, without wall stops or input steering.
+    mutating func stage(_ action: Action, seconds dt: Float, turn: Float = 0, headYaw: Float = 0,
+                        speed: Float = 0, move: SIMD2<Float> = .zero, collision: TownCollision) {
+        change(action)
+        transition.advance(by: dt * 10)
+        cursor.advance(seconds: Double(dt), rate: action.animation.fps, range: action.animation.frames)
+        blocked = false
+        chordHeld = false
+        yaw += turn
+        self.headYaw = headYaw
+        // Scripted steps use the forward heading, including during a turn.
+        self.speed = speed
+        travelOffset = 0
+        position.x += move.x
+        position.z += move.y
+        if let ground = collision.ground(groundPosition) {
+            position.y += (ground - position.y) * min(1, dt * 22)
+        }
+    }
+
+    mutating func place(at end: SIMD2<Float>, facing angle: Float, collision: TownCollision, blendToIdle: Bool = false) {
+        position = [end.x, collision.ground(end) ?? 0, end.y]
+        yaw = angle
+        stage(.idle, seconds: 0, collision: collision)
+        if !blendToIdle { transition = PoseBlend() }
+    }
+}
+
+/// HARRY_BASE_ANIM_INFOS[4...5]. The cutscene controller checks contacts
+/// before Player_AnimUpdate advances the loop. DMS owns translation only.
+struct HarryWalk: Sendable {
+    private var blend = 0
+    private var cursor = PlaybackCursor(frame: 1)
+    private var previousFrame = 1
+
+    var sample: PoseSample {
+        cursor.sample(range: TownPlayer.Action.walk.animation.frames, smooth: true, loopBlend: true)
+    }
+
+    mutating func tick(effective: Int) -> Bool {
+        // Anim_BlendLinear links to active walk at key 1, dropping overshoot.
+        if blend < 4096 {
+            blend += 50 * effective
+            return false
+        }
+        let frame = cursor.frame
+        let contact = (previousFrame < 6 && frame >= 6) || (previousFrame < 18 && frame >= 18)
+        previousFrame = frame
+        let walk = TownPlayer.Action.walk.animation
+        cursor.advance(seconds: Double(effective) / 4096, rate: walk.fps, range: walk.frames)
+        return contact
     }
 }

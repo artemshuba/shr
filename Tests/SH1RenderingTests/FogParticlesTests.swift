@@ -18,12 +18,25 @@ import Testing
         return try #require(frame).rgba8Pixels
     }
 
+    // Character meshes already belong to the scene. Showing actors must
+    // leave the floor geometry alone in all three locations.
+    func showActors(in world: World) throws {
+        stage.install(world)
+        let scene = stage.output.scene
+        let map = try #require(scene.root.children.first { $0.name == world.map.location.rawValue })
+        let count = map.children.count
+        let player = try #require(world.visiblePlayer)
+        stage.render(camera: world.camera, fov: world.defaultFOV, player: player, hero: hero, cheryl: world.cheryl)
+        #expect(map.children.count == count)
+        #expect(!scene.renderSettings.shadow.isEnabled)
+    }
+
     for location in [Location.opening, .town] {
         let map = try disc.map(location)
         var world = World(map: map)
-        world.skipOpening()
-        stage.install(map)
-        stage.render(camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: hero)
+        world.controlHarry(false)
+        world.controlHarry(true)
+        try showActors(in: world)
         try #require(stage.supportsLayeredFog)
         let original = try await pixels(at: 0)
         try stage.setFog(.layered)
@@ -41,9 +54,22 @@ import Testing
         try stage.setFog(.layered)
         let repeated = try await pixels(at: 0)
         #expect(repeated == still)
+        if let cheryl = world.cheryl {
+            var close = world.camera
+            close.position = cheryl.position + [0, 0.8, 3]
+            close.yaw = 0
+            close.pitch = 0
+            stage.render(camera: close, fov: 55, player: nil, hero: hero, cheryl: cheryl)
+            let visible = try await pixels(at: 0)
+            stage.render(camera: close, fov: 55, player: nil, hero: hero)
+            let absent = try await pixels(at: 0)
+            #expect(visible != absent)
+        }
         // Leave the mesh attached when changing maps.
     }
-    stage.install(try disc.map(.cafe))
+    var cafe = World(map: try disc.map(.cafe))
+    cafe.controlHarry(true)
+    try showActors(in: cafe)
     #expect(!stage.supportsLayeredFog)
     #expect(throws: FogParticles.FogError.unavailable) { try stage.setFog(.layered) }
 }

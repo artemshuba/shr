@@ -10,7 +10,7 @@ public enum Location: String, Sendable, CaseIterable {
     var files: [String] {
         switch self {
         case .opening:
-            ["FE02", "FE03", "FF02", "FF03", "FF04", "FF05",
+            ["FE01", "FE02", "FE03", "FF02", "FF03", "FF04", "FF05",
              "0002", "0003", "0004", "0005"].map { "THR" + $0 }
         case .cafe: ["THR0006", "THRFF06"]
         case .town: ["FF", "00", "01"].flatMap { x in ["00", "01", "02"].map { "THR" + x + $0 } }
@@ -43,6 +43,8 @@ public struct MapScene: Sendable {
     }
 
     package let opening: OpeningTrack?
+    package let media: OpeningMedia?
+    package let cheryl: CharacterModel?
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     public let foliage: Foliage?
@@ -79,11 +81,16 @@ extension Library {
             let uvs = try [(128,0), (191,0), (128,63), (191,63)].map { try atlas.uv($0.0, $0.1, 2) }
             foliage = .init(atlas: atlas, sprites: builder.sprites, uvs: uvs)
         }
+        let overlay = try file(location == .opening ? "VIN/MAP0_S00.BIN" : "VIN/MAP0_S01.BIN")
+        let zones = try CameraZone.decode(overlay)
         let opening = location == .opening
-            ? try OpeningTrack(dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM")) : nil
-        let overlay = location == .opening ? "VIN/MAP0_S00.BIN" : "VIN/MAP0_S01.BIN"
-        let zones = try CameraZone.decode(file(overlay))
-        return MapScene(opening: opening, cameraZones: zones, barriers: barriers,
+            ? try OpeningTrack(dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
+                               overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
+                               baseBank: file("1ST/BASE.VAB")) : nil
+        let cheryl = location == .opening ? try model("SRL") : nil
+        if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
+        return MapScene(opening: opening, media: try opening.map { _ in try openingMedia(overlay: overlay) },
+                        cheryl: cheryl, cameraZones: zones, barriers: barriers,
                         foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }

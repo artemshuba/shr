@@ -26,6 +26,30 @@ enum OpeningFog {
         let source = """
         constant uchar depthRamp[128] = {\(ramp.map(String.init).joined(separator: ","))};
 
+        inline float opening_fog(float3 position, constant ShaderMaterialFrame& frame,
+                                 constant ShaderMaterialParameters& params) {
+            // Perspective clip W is forward depth. Interpolate adjacent
+            // entries for continuous movement at native display resolution.
+            float z = (frame.viewProj * float4(position, 1)).w;
+            float sample = clamp(z * 8.0f, 0.0f, 127.0f);
+            int i = int(sample);
+            return mix(float(depthRamp[i]), float(depthRamp[min(i + 1, 127)]),
+                       fract(sample)) * (params.vector0.w / 255.0f);
+        }
+
+        inline float3 opening_color(float3 surface, float3 haze, constant ShaderMaterialFrame& frame) {
+            // The PS1 adds the modulated texture and a Gouraud fog polygon
+            // after quantizing each pass. Average the 16 dither phases instead
+            // of imposing a screen-space pixel grid. In 8-bit units this is
+            // max(c - 4, 0), with white at 31 * 8. TIMs are UNORM RGB555.
+            float3 rgb = saturate((max(surface - 4.0f, 0.0f) + max(haze - 4.0f, 0.0f)) / 248.0f);
+            // Do the PS1 blend in display RGB. Decode exactly once for
+            // Atomic's linear output before its final sRGB conversion.
+            float3 linear = select(pow((rgb + 0.055f) / 1.055f, 2.4f),
+                                   rgb / 12.92f, rgb <= 0.04045f);
+            return atomic_invert_view_transform(linear, frame);
+        }
+
         fragment float4 opening_surface(ShaderMaterialVertex in [[stage_in]],
                                         constant ShaderMaterialFrame& frame [[buffer(1)]],
                                         constant ShaderMaterialParameters& params [[buffer(5)]],
@@ -34,25 +58,9 @@ enum OpeningFog {
             float4 texel = atlas.sample(textureSampler, in.uv);
             if (texel.a < params.vector1.w) discard_fragment();
 
-            // Perspective clip W is forward depth. Interpolate adjacent
-            // entries for continuous movement at native display resolution.
-            float z = (frame.viewProj * float4(in.worldPos, 1)).w;
-            float sample = clamp(z * 8.0f, 0.0f, 127.0f);
-            int i = int(sample);
-            float fog = mix(float(depthRamp[i]), float(depthRamp[min(i + 1, 127)]),
-                            fract(sample)) * (params.vector0.w / 255.0f);
-            // The PS1 adds the modulated texture and a Gouraud fog polygon
-            // after quantizing each pass. Average the 16 dither phases instead
-            // of imposing a screen-space pixel grid. In 8-bit units this is
-            // max(c - 4, 0), with white at 31 * 8. TIMs are UNORM RGB555.
+            float fog = opening_fog(in.worldPos, frame, params);
             float3 surface = texel.rgb * 248.0f * params.vector1.xyz * (1.0f - fog);
-            float3 haze = params.vector0.xyz * fog;
-            float3 rgb = saturate((max(surface - 4.0f, 0.0f) + max(haze - 4.0f, 0.0f)) / 248.0f);
-            // Do the PS1 blend in display RGB. Decode exactly once for
-            // Atomic's linear output before its final sRGB conversion.
-            float3 linear = select(pow((rgb + 0.055f) / 1.055f, 2.4f),
-                                   rgb / 12.92f, rgb <= 0.04045f);
-            return float4(atomic_invert_view_transform(linear, frame), 1.0f);
+            return float4(opening_color(surface, params.vector0.xyz * fog, frame), 1.0f);
         }
         """
         let library = try renderer.device.makeLibrary(source: header + "\n" + source, options: nil)
