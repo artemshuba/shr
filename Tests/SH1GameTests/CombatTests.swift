@@ -636,8 +636,9 @@ private struct RangeFixture {
 
 @Test func combatBiteAndDeath() {
     var f = RangeFixture(distance: 0.55)
-    // Alert, enter windup, play 17 keys at 54 Hz, then 8 at 24 Hz.
-    f.advance(2 + 38 + 39)
+    // Isolated EUR Anim_BlendLinear / Anim_PlayOnce with PAL tracks,
+    // starting windup at t=2. Key 214 at t=47, key 222 at t=88.
+    f.advance(87)
     #expect(f.scene.dogs[0].sample.frame == 221)
     #expect(f.scene.hp == 100)
     f.advance(1)
@@ -651,7 +652,7 @@ private struct RangeFixture {
     #expect(f.scene.hp == 80 && f.scene.injury.health == 327040)
     #expect(f.scene.spatial.map { $0.cue } == [.bite] && f.scene.noise == 32)
     #expect(f.scene.fullBody?.frame == 718 && f.scene.damageBlend < 1)
-    // Host Q12 elapsed from t=81. Link ends at 93, final key 205.
+    // Host Q12 elapsed from t=89. Link ends at 101, final key 213.
     f.advance(10)
     #expect(f.scene.damageBlend < 1 && f.scene.injury.pending == 0)
     f.advance(1)
@@ -968,16 +969,18 @@ func combatCrashSite() throws {
     #expect(stats.healthQ12 == 210 * 4096 + 26962)
     #expect(stats.speedQ12 == (4322 * 3276) >> 12)
     let collision = RangeFixture(distance: 4).collision
-    var time = NativeSteps()
+    // Isolated EUR Anim_BlendLinear and Anim_PlayOnce, PAL +0x254f8.
+    // 16/s front/right entry takes 8 updates. Left uses 32/s (4).
     for (heading, recoil, fall, duration, stunned, death) in [
-        (Float.pi, 19, 39, 147, 78, 0), (-Float.pi / 2, 114, 134, 124, 165, 94),
+        (Float.pi, 19, 39, 151, 78, 0), (-Float.pi / 2, 114, 134, 128, 165, 94),
         (Float.pi / 2, 268, 288, 124, 319, 244)
     ] {
+        var time = NativeSteps()
         var dog = Groaner([0,0], collision: collision, stats: stats)
         dog.hit(damageQ12: stats.healthQ12 - 100 * 4096 - 1, heading: heading)
-        #expect(dog.sample.frame == recoil)
+        #expect(dog.sample.next == recoil && dog.control == .recoil)
         dog.hit(damageQ12: 1, heading: heading)
-        #expect(dog.sample.frame == fall)
+        #expect(dog.sample.next == fall && dog.playback.linking)
         for _ in 1..<duration {
             dog.advance(time.next(), towards: [0,0,-2], awake: true, canAttack: true,
                         collision: collision, random: &random)
@@ -985,9 +988,12 @@ func combatCrashSite() throws {
         #expect(dog.phase == .fall)
         dog.advance(time.next(), towards: [0,0,-2], awake: true, canAttack: true,
                     collision: collision, random: &random)
-        #expect(dog.sample.frame == stunned && dog.hp == 100)
+        #expect(dog.sample.next == stunned && dog.hp == 100 && dog.playback.alpha == 0)
         dog.hit(damageQ12: 100 * 4096, heading: 0)
-        #expect(dog.sample.frame == death && dog.phase == .dying)
+        #expect(dog.phase == .stunned)
+        dog.advance(time.next(), towards: [0,0,-2], awake: true, canAttack: true,
+                    collision: collision, random: &random)
+        #expect(dog.sample.next == death && dog.phase == .dying)
     }
 }
 
@@ -1030,8 +1036,15 @@ func combatCrashSite() throws {
     f.advance(2)
     #expect(f.scene.dogs.map { $0.phase } == [.windup,.circle])
     f.advance(38)
-    #expect(f.scene.dogs.first?.sample.frame == 214)
-    f.advance(35)
+    #expect(f.scene.dogs[0].playback.motion == .windup)
+    f.advance(1)
+    #expect(f.scene.dogs[0].playback.motion == .jump && f.scene.dogs[0].sample.frame == 362)
+    f.advance(5)
+    #expect(f.scene.dogs[0].playback.linking)
+    f.advance(1)
+    #expect(f.scene.dogs[0].sample.frame == 214)
+    // Control requests the jump sound on t=42. Add 1228 Q12 units.
+    f.advance(30)
     #expect(f.scene.spatial.allSatisfy { $0.cue != .leap })
     f.advance(1)
     #expect(f.scene.spatial.contains { $0.cue == .leap })
@@ -1187,7 +1200,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
         let trace = CombatTrace(dogs: [dog], collision: collision) { _ in aimBody([0,0,-2]) }
         return trace.lock(from: .zero, yaw: 0, previous: 0, search: search)?.index
     }
-    for _ in 0..<146 { step(locked: true) }
+    for _ in 0..<151 { step(locked: true) }
     #expect(dog.lowAimPriority && dog.healthQ12 == 0)
     step(locked: true)
     #expect(!dog.lowAimPriority && dog.phase == .dying)
@@ -1516,12 +1529,16 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     tick(15)
     #expect(dog.phase == .chase)
     tick(15)
+    #expect(dog.phase == .patrol && dog.sample.next == 371)
+    tick(15)
+    for _ in 4...60 { tick(3) }
+    #expect(dog.phase == .patrol && dog.playback.linking)
+    tick(3) // The 2/s walk blend is complete. The next poll is t=63.
     #expect(dog.phase == .patrol && dog.sample.frame == 371)
-    tick(15) // first walk update, still outside perception
-    tick(3) // t=4. The shared controller polls at t=5.
+    tick(3)
     #expect(dog.phase == .patrol)
     tick(3)
-    #expect(dog.phase == .chase)
+    #expect(dog.phase == .chase && dog.sample.next == 363)
 }
 
 @Test func combatGroupSpacing() {
@@ -1899,10 +1916,11 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
 // ae9ba34 EUR game_main.c 129–135, 287–295. Synthetic horizontal
 // counts in range, cap at 1052. g_DeltaTime zero freezes the controller.
 // Player_Update -> Player_CombatUpdate -> Groaner_Update. For the arena
-// fixture, begin the windup on update 2, key 214 after ceil(17*4096 /
-// (54*82)) = 16 updates and 222 after a further 17. Start the handgun
-// on update 5. Rows 79/81 last 15+14 updates, followed by two polls.
-// On update 36 both actors see their incoming active keys (594 and 222).
+// fixture, begin the windup on update 2. Isolated EUR Anim_BlendLinear
+// and Anim_PlayOnce yield 346 on update 3, 362 on 18, 214 on 21,
+// then 222 on 38. Start the handgun on update 8. Rows 79/81 last
+// 15+14 updates, followed by two polls. On positive update 39 both
+// actors see their incoming active keys (594 and 222).
 @Test func combatUpdateOrder() {
     let a = CombatStep(vCount: 317), b = CombatStep(vCount: 634)
     let cap = CombatStep(vCount: 2048)
@@ -1916,45 +1934,46 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
         var tick = 0
         // Display cadence only groups the supplied updates. This is not
         // a measurement of the console's wall clock or its frame rate.
-        for _ in 0..<(hz / 3) {
+        for _ in 0..<(44 / (120 / hz)) {
             f.scene.clearSounds()
             for _ in 0..<clock.steps(for: 1 / Double(hz)) {
                 tick += 1
                 let before = f.scene.sounds.count
-                if tick == 5 { f.tap(.attack) }
-                let step: CombatStep = [36,38].contains(tick) ? CombatStep(vCount: 0) : tick == 39 ? b : a
+                if tick == 8 { f.tap(.attack) }
+                let step: CombatStep = [39,41].contains(tick) ? CombatStep(vCount: 0) : tick == 42 ? b : a
                 f.scene.tick(step, player: &f.player, controls: [], running: false, collision: f.collision)
                 let cues = f.scene.sounds.dropFirst(before).map { $0.sample.id }
                 let dog = f.scene.dogs[0]
                 switch tick {
                 case 1: #expect(dog.phase == .chase)
                 case 2: #expect(dog.phase == .windup && dog.hasDetectedPlayer)
-                case 4: #expect(f.scene.phase == .lowered)
-                case 5: #expect(f.scene.phase == .raising && f.scene.upper.frame == 570)
-                case 18: #expect(dog.phase == .leap && dog.sample.frame == 214)
-                case 33: #expect(cues == [1411])
-                case 34: #expect(dog.sample.frame == 221 && f.scene.phase == .priming)
-                case 35,36:
+                case 7: #expect(f.scene.phase == .lowered)
+                case 8: #expect(f.scene.phase == .raising && f.scene.upper.frame == 570)
+                case 18: #expect(dog.phase == .leap && dog.sample.frame == 362)
+                case 21: #expect(dog.phase == .leap && dog.sample.frame == 214)
+                case 34: #expect(cues == [1411])
+                case 37: #expect(dog.sample.frame == 221 && f.scene.phase == .priming)
+                case 38,39:
                     #expect(dog.sample.frame == 222 && f.scene.upper.frame == 594)
                     #expect(f.scene.injury.pending == 0 && f.scene.status.rounds == 15 && cues.isEmpty)
-                case 37,38:
+                case 40,41:
                     // LCG draws 4 and 5 give Q12 multipliers 3719 and 3864.
                     #expect(f.scene.status.rounds == 14 && f.scene.noise == 200)
                     #expect(dog.healthQ12 == 210 * 4096 - 371900 && dog.phase == .leap)
                     #expect(f.scene.injury.pending == 38640 && f.scene.hp == 100)
-                    #expect(cues == (tick == 37 ? [1283,1286,1414] : []))
-                case 39,40:
+                    #expect(cues == (tick == 40 ? [1283,1286,1414] : []))
+                case 42,43:
                     #expect(f.scene.injury.health == 409600 - 2 * 38640 && f.scene.injury.pending == 0)
                     #expect(f.scene.phase == .lowered && f.scene.status.rounds == 14)
-                    #expect(f.scene.noise == (tick == 39 ? 32 : 16))
-                    #expect(f.scene.injury.animation?.blend == (tick == 39 ? 1640 : 2460))
-                    #expect(cues == (tick == 39 ? [1327] : []))
+                    #expect(f.scene.noise == (tick == 42 ? 32 : 16))
+                    #expect(f.scene.injury.animation?.blend == (tick == 42 ? 1640 : 2460))
+                    #expect(cues == (tick == 42 ? [1327] : []))
                 default: break
                 }
             }
             frameCues += f.scene.sounds.map { $0.sample.id }
         }
-        #expect(tick == 40)
+        #expect(tick == 44)
         #expect(Array(frameCues.suffix(4)) == [1283,1286,1414,1327])
     }
 }
@@ -1992,4 +2011,187 @@ func combatPCM() throws {
     check(assets[.shotgun].impact, 6776, -13145, 17991)
     check(assets[.pipe].attack, 3528, 33916, 8473)
     check(assets[.pipe].impact, 6944, -181532, 13889)
+}
+
+// ae9ba34 EUR Groaner_CollisionUpdate, isolated with both setters
+// recording pointer offsets / 20, no rotation. Each span lists the
+// initial row, the second index on its terminal key, and runs of
+// repeated first indices. Overrides record non-successor second indices.
+// Iteration bounds come directly from PAL MAP2_S00 +0x254f8.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatGroanerRows() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let map = try Library(url: URL(fileURLWithPath: path)).file("VIN/MAP2_S00.BIN")
+    let table = try GroanerCollision(map)
+    typealias Rows = GroanerCollision.Rows
+    let spans: [(Int, Int, [Int: Int])] = [
+        (257,273,[:]), (67,83,[73:2]), (120,156,[134:2,154:2]), (217,217,[217:2,222:4]),
+        (273,287,[285:2,286:2]), (85,101,[92:2]), (156,186,[183:2]),
+        (229,229,[229:2,230:4,233:2,234:8,235:2,236:2,237:4]),
+        (51,51,[51:5,52:7,53:4]), (0,30,[:]),
+        (287,300,[287:2,294:2,297:2,298:4,299:2]), (104,120,[109:2]), (188,217,[215:2]),
+        (238,238,[238:2,239:2,240:2,244:2,246:4,250:2]),
+        (30,43,[32:2,37:2,39:3]), (43,43,[:]), (54,54,[57:6,58:3,59:2,60:2,61:6,63:2]),
+        (272,272,[272:2]), (286,286,[286:2]), (300,300,[300:2])
+    ]
+    let overrides = [35:82,76:155,109:286,317:216,328:242,329:243,330:244,331:245]
+    var activeCount = 0, linkCount = 0, seen = Set<Int>()
+    func expand(_ index: Int, _ count: Int) -> [Int] {
+        let (base, _, runs) = spans[index - 1]
+        var result: [Int] = []
+        var row = base
+        while result.count < count {
+            result += Array(repeating: row, count: runs[row] ?? 1)
+            row += 1
+        }
+        return result
+    }
+    func check(_ actual: Rows?, _ first: Int, _ second: Int, _ alpha: Int) throws {
+        if first < 0 {
+            #expect(actual == nil)
+            return
+        }
+        let rows = try #require(actual)
+        #expect(rows.first == first && rows.second == second && rows.alpha == alpha)
+        seen.insert(first)
+        seen.insert(second)
+        // Collision_CharaCollisionSet 48–76. Interpolate signed shorts
+        // before Y conversion. A negative odd midpoint rounds down.
+        let shape = table.shape(rows)
+        let values = [-shape.top,-shape.floor,-shape.bottom,-shape.aim,shape.outerRadius,shape.radius,
+                      shape.offset.x,shape.offset.y,shape.cylinder.x,shape.cylinder.y]
+        let result = values.map { Int($0 * 4096) }
+        let expected = (0..<10).map { field -> Int in
+            let a = map.i16(0x25838 + 20 * first + field * 2)
+            let b = map.i16(0x25838 + 20 * second + field * 2)
+            return a + Int(floor(Double(b - a) * Double(alpha) / 4096))
+        }
+        #expect(result == expected)
+    }
+    for motion in GroanerMotion.allCases {
+        let index = motion.rawValue
+        let p = 0x254f8 + 32 * index
+        let keys = map.u16(p + 28)...map.u16(p + 30)
+        let span = [21:1,22:5,23:11][index] ?? index
+        let first = expand(span, keys.count)
+        for (i,key) in keys.enumerated() {
+            let second = i + 1 == keys.count ? spans[span-1].1 : overrides[key] ?? first[i+1]
+            for t in [0,2048,4095] {
+                try check(Rows.sample(motion, key: key, fraction: t), first[i], second, t)
+            }
+            activeCount += 1
+        }
+        let links: [(Int,Int,Int)]
+        switch span {
+        case 1,5,11:
+            let source = [1:4,5:8,11:14][span]!
+            let count = [1:16,5:26,11:27][span]!
+            links = expand(source, count).enumerated().map { ($0.offset, $0.element, first[0]) }
+        case 9:
+            links = [(5,82,51),(13,100,51),(25,119,51),(100,-1,-1)]
+        case 10:
+            links = [(0,42,0)]
+        case 17:
+            links = expand(9,16).enumerated().map { ($0.offset, $0.element, 54) } + [(100,54,54)]
+        default:
+            let row = index == 13 ? 186 : first[0]
+            links = [(0,row,row)]
+        }
+        for (relative,a,b) in links {
+            for t in [0,2048,4095] {
+                try check(Rows.link(motion, relative: relative, alpha: t), a, b, t)
+            }
+            linkCount += 1
+        }
+    }
+    #expect(activeCount == 433 && linkCount == 174)
+    #expect(Set(0...300).subtracting(seen) == [65,66,84,102,103,187])
+}
+
+// MAP2_S00 sharedFunc_800E384C_2_s00. Decode the loaded high/low
+// address and the indirect call at +0x1a364 on the player's PAL disc.
+// Offsets are relative to the overlay base, independent of symbol names.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatGroanerDispatch() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let map = try Library(url: URL(fileURLWithPath: path)).file("VIN/MAP2_S00.BIN")
+    try map.check(0, 0x25820)
+    let table = (map.u16(0x1a344) << 16) + map.i16(0x1a350) - MapEvent.overlayBase
+    try #require(table == 0x257f8)
+    #expect(map.u16(0x1a346) == 0x3c02 && map.u16(0x1a352) == 0x2442) // lui / addiu v0
+    #expect(map.u32(0x1a34c) == 0x92030002) // unsigned control byte at +2
+    #expect(map.u32(0x1a354) == 0x00031880 && map.u32(0x1a358) == 0x00621821) // index * 4 + base
+    #expect(map.u32(0x1a35c) == 0x8c620000 && map.u32(0x1a364) == 0x0040f809) // lw / jalr
+    let controls: [(Groaner.Control, Int)] = [
+        (.walk,0x1a380), (.run,0x1a83c), (.jump,0x1b1d8), (.circle,0x1b82c), (.recoil,0x1bef4),
+        (.stunFront,0x1bf58), (.stunRight,0x1bf58), (.stunLeft,0x1bf58), (.death,0x1c2d8)
+    ]
+    #expect(map.u32(table) == 0)
+    #expect(Groaner.Control.allCases == controls.map { $0.0 })
+    for (control, offset) in controls {
+        let target = map.u32(table + 4 * control.rawValue) - MapEvent.overlayBase
+        #expect(target == offset)
+    }
+}
+
+// ae9ba34 EUR controls 1–9. No terrain, flag 134 clear, Normal.
+// Timings from isolated Anim_PlayOnce / BlendLinear on the PAL rows.
+// The custom idle wait does not dispatch the null slot.
+@Test func combatGroanerControlTransitions() {
+    let collision = RangeFixture(distance: 1).collision
+    let stats = GroanerStats(healthQ12: 210 * 4096, speedQ12: 4096)
+    var dog = Groaner(.zero, collision: collision, stats: stats, spawn: .patrol)
+    #expect(dog.control == .walk && dog.sample.frame == 371 && dog.playback.rows.first == 54)
+    var time = NativeSteps(), random = ShotSpread()
+    func step(_ distance: Float) {
+        dog.advance(time.next(), towards: [0,0,-distance], awake: true, canAttack: true,
+                    collision: collision, random: &random)
+    }
+    step(2)
+    #expect(dog.control == .run && dog.sample.next == 363)
+    dog = Groaner(.zero, collision: collision, stats: stats)
+    time = NativeSteps()
+    #expect(dog.control == nil)
+    step(1)
+    #expect(dog.control == .run)
+    step(1)
+    #expect(dog.control == .jump && dog.playback.motion == .windup)
+    for _ in 3...175 { step(1) }
+    #expect(dog.control == .jump && dog.playback.key == 242 && dog.attacking)
+    step(1)
+    #expect(dog.control == .jump && dog.playback.motion == .run && dog.playback.linking)
+    step(1)
+    #expect(dog.control == .circle && !dog.attacking && !dog.playback.linking)
+
+    for (angle, control) in [(Float.pi, Groaner.Control.stunFront), (-Float.pi/2,.stunRight), (Float.pi/2,.stunLeft)] {
+        dog = Groaner(.zero, collision: collision, stats: stats)
+        dog.hit(damageQ12: 210 * 4096, heading: angle)
+        #expect(dog.control == control)
+        for _ in 0..<160 where dog.control == control { step(2) }
+        #expect(dog.control == .death && dog.healthQ12 == 0)
+        step(2)
+        #expect(dog.control == .death && dog.healthQ12 == -1)
+    }
+
+    // Front recoil ends at 91. Idle blend from row 82 to 51 until t=151.
+    // With no other RNG consumers, seed 1514 yields its first multiple
+    // of eight on draw 22. Controller polls 32...53 end on t=255.
+    dog = Groaner(.zero, collision: collision, stats: stats)
+    random = ShotSpread()
+    time = NativeSteps()
+    dog.hit(damageQ12: 60 * 4096, heading: .pi)
+    for _ in 1...90 { step(15) }
+    #expect(dog.playback.motion == .recoilFront && dog.control == .recoil)
+    step(15)
+    #expect(dog.playback.rows.first == 82 && dog.playback.rows.second == 51)
+    for _ in 92...150 { step(15) }
+    #expect(dog.playback.linking && dog.playback.motion == .idle)
+    step(15)
+    #expect(!dog.playback.linking && dog.playback.key == 191)
+    for _ in 152...254 { step(15) }
+    #expect(dog.control == .recoil)
+    step(15)
+    #expect(dog.control == .walk && dog.playback.rows.second == 54)
+    step(15)
+    #expect(dog.control == .walk && dog.playback.linking)
 }

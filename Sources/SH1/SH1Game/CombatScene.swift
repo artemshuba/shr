@@ -629,18 +629,14 @@ package struct CombatScene: Sendable {
             let obstacles: [ActorCylinder] = dogs[i].planning(step) ? dogs.indices.compactMap { j in
                 j != i && dogs[j].collidable ? rig.cylinder(dogs[j]) : nil
             } : []
-            // ControlJumpAttack reads the last collision shape and key
-            // before this update moves or animates the Groaner.
-            if dogs[i].phase == .leap {
-                let cylinder = rig.cylinder(dogs[i])
-                if let bite = dogs[i].bite(player: player.position, cylinder: cylinder, collision: collision) {
-                    effects.hit(at: bite, size: 2, owner: -1, anchor: player.position + [0,1.1,0], ground: collision.ground)
-                    injury.contact(spread.damageQ12(10), from: i)
-                }
+            let cylinder = dogs[i].phase == .leap ? rig.cylinder(dogs[i]) : nil
+            let bite = dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
+                                       collision: collision, random: &behavior, actors: obstacles, noise: Int(noise),
+                                       targeted: target == i, cylinder: cylinder)
+            if let bite {
+                effects.hit(at: bite, size: 2, owner: -1, anchor: player.position + [0,1.1,0], ground: collision.ground)
+                injury.contact(spread.damageQ12(10), from: i)
             }
-            dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
-                            collision: collision, random: &behavior, actors: obstacles, noise: Int(noise),
-                            targeted: target == i)
             if dogs[i].collidable {
                 for j in dogs.indices where j != i && dogs[j].collidable {
                     let shape = rig.cylinder(dogs[i])

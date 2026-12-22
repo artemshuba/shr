@@ -15,6 +15,7 @@ package struct GroanerCollision: Sendable {
     init(_ overlay: Data) throws {
         // EUR references at +1db4c (jump), +1dae4 (windup), +1d9ac (run),
         // +1cde0 (idle), +1cf64 (walk) and +1cfc0 (front recoil), relative to 800cb370.
+        try GroanerMotion.validate(overlay)
         let start = 0x25838
         try overlay.check(start, 301 * 20)
         for (reference, row) in [(0x1db4c, 0), (0x1dae4, 30), (0x1d9ac, 43), (0x1cde0, 51), (0x1cf64, 54), (0x1cfc0, 65),
@@ -28,10 +29,10 @@ package struct GroanerCollision: Sendable {
         data = overlay.subdata(in: start..<(start + 301 * 20))
     }
 
-    private func row(_ key: Int) -> Int {
+    private static func row(_ key: Int) -> Int {
         switch key {
         case 0...16: return 257 + min(key, 15)
-        case 39...77: return 120 + min(35, key - 39 - (key >= 54 ? 1 : 0) - (key >= 75 ? 1 : 0))
+        case 39...77: return 120 + key - 39 - (key >= 54 ? 1 : 0) - (key >= 75 ? 1 : 0)
         case 78...93:
             let i = key - 78
             return 217 + (i < 9 ? max(0, min(5, i - 1)) : i - 4)
@@ -46,7 +47,7 @@ package struct GroanerCollision: Sendable {
             if i < 12 { return 287 + max(0, i - 1) - (i >= 9 ? 1 : 0) }
             return 287 + i / 2 + (i >= 16 ? 3 : 4)
         case 268...284: return 101 + key - 265 - (key >= 274 ? 1 : 0)
-        case 288...318: return 186 + min(30, key - 286 - (key >= 316 ? 1 : 0))
+        case 288...318: return 186 + key - 286 - (key >= 316 ? 1 : 0)
         case 319...345:
             let i = key - 319
             if i < 7 { return 238 + i / 2 }
@@ -54,7 +55,7 @@ package struct GroanerCollision: Sendable {
             return 238 + i - 7 - (i >= 20 ? 1 : 0)
         case 94...111:
             let i = key - 94
-            return 273 + min(13, i - (i >= 13 ? 1 : 0) - (i >= 15 ? 1 : 0))
+            return 273 + i - (i >= 13 ? 1 : 0) - (i >= 15 ? 1 : 0)
         case 134...164: return 156 + key - 134 - (key >= 162 ? 1 : 0)
         case 214...243: return key - 214
         case 346...362:
@@ -70,14 +71,93 @@ package struct GroanerCollision: Sendable {
         case 191...206: return 51 + (key >= 196 ? 1 : 0) + (key >= 203 ? 1 : 0)
         case 19...36:
             let i = key - 16
-            return 65 + i - 1 - (i >= 10 ? 1 : 0) - (i >= 20 ? 1 : 0)
+            return 65 + i - 1 - (i >= 10 ? 1 : 0)
         default: return 51
         }
     }
 
+    /// The second collision row is selected independently of the
+    /// second skeleton key. Links use anim.alpha, active rows use time.
+    package struct Rows: Sendable, Equatable {
+        package let first, second, alpha: Int
+
+        private init(_ first: Int, _ second: Int, _ alpha: Int) {
+            self.first = first
+            self.second = second
+            self.alpha = alpha
+        }
+
+        package static func active(_ key: Int, fraction: Int) -> Rows {
+            let first = row(key)
+            let second: Int = switch key {
+            case 15, 130, 164, 243, 284, 362: first + 1
+            case 35, 36, 76, 77, 109, 110, 264, 317, 318: first
+            case 93: 217
+            case 190: 229
+            case 206: 51
+            case 328...331: key - 86
+            case 345: 238
+            case 370: 43
+            case 396: 54
+            default: row(key + 1)
+            }
+            return Rows(first, second, fraction)
+        }
+
+        // Groaner_CollisionUpdate does not write an idle link for any
+        // other saved key. In that case the caller retains the old shape.
+        package static func link(_ motion: GroanerMotion, relative: Int, alpha: Int) -> Rows? {
+            let pair: (Int, Int)
+            switch motion {
+            case .idle:
+                switch relative {
+                case 5: pair = (82, 51)
+                case 13: pair = (100, 51)
+                case 25: pair = (119, 51)
+                default: return nil
+                }
+            case .walk:
+                let start = relative == 100 ? 54 : 51 + (relative >= 5 ? 1 : 0) + (relative >= 12 ? 1 : 0)
+                pair = (start, 54)
+            case .run: pair = (43, 43)
+            case .windup: pair = (30, 30)
+            case .jump: pair = (42, 0)
+            case .recoilFront: pair = (67, 67)
+            case .recoilRight: pair = (85, 85)
+            case .recoilLeft: pair = (104, 104)
+            case .fallFront: pair = (120, 120)
+            case .fallRight: pair = (156, 156)
+            case .fallLeft: pair = (186, 186)
+            case .stunnedFront: pair = (217, 217)
+            case .stunnedRight: pair = (229, 229)
+            case .stunnedLeft: pair = (238, 238)
+            case .flinchFront, .dieFront: pair = (row(78 + relative), 257)
+            case .flinchRight, .dieRight: pair = (row(165 + relative), 273)
+            case .flinchLeft, .dieLeft: pair = (row(319 + relative), 287)
+            case .downFront: pair = (272, 272)
+            case .downRight: pair = (286, 286)
+            case .downLeft: pair = (300, 300)
+            }
+            return Rows(pair.0, pair.1, alpha)
+        }
+
+        package static func sample(_ motion: GroanerMotion, key: Int, fraction: Int) -> Rows {
+            switch motion {
+            case .downFront: Rows(272, 272, fraction)
+            case .downRight: Rows(286, 286, fraction)
+            case .downLeft: Rows(300, 300, fraction)
+            default: active(key, fraction: fraction)
+            }
+        }
+    }
+
     package func shape(_ pose: PoseSample) -> Shape {
-        let a = row(pose.frame) * 20, b = row(pose.next) * 20
-        let t = Int(pose.fraction * 4096)
+        shape(.active(pose.frame, fraction: Int(pose.fraction * 4096)))
+    }
+
+    package func shape(_ rows: Rows) -> Shape {
+        let a = rows.first * 20, b = rows.second * 20
+        let t = rows.alpha
         func q(_ field: Int) -> Float {
             Float((data.i16(a + field) * (4096 - t) + data.i16(b + field) * t) >> 12) / 4096
         }

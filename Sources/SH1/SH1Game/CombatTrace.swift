@@ -17,7 +17,7 @@ struct BodyVolume {
     }
 
     init(_ dog: Groaner, shapes: GroanerCollision) {
-        let shape = shapes.shape(dog.sample)
+        let shape = shapes.shape(dog.playback.rows)
         let offset = SIMD2.forward(dog.yaw) * shape.offset.y + SIMD2.forward(dog.yaw + .pi/2) * shape.offset.x
         center = dog.position + [offset.x, shape.aim, offset.y]
         baseY = dog.position.y
@@ -656,7 +656,7 @@ struct CombatRig: Sendable {
 
     init(_ assets: CombatAssets) {
         cylinder = { dog in
-            let shape = assets.dogCollision.shape(dog.sample)
+            let shape = assets.dogCollision.shape(dog.playback.rows)
             let local = shape.cylinder
             let offset = SIMD2.forward(dog.yaw) * local.y + SIMD2.forward(dog.yaw + .pi/2) * local.x
             return ActorCylinder(point: dog.point + offset, bottom: dog.position.y + shape.floor,
