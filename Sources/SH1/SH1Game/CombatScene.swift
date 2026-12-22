@@ -27,11 +27,12 @@ extension Weapon {
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
 package struct CombatScene: Sendable {
     enum Phase {
-        case lowered, raising, extending, aiming, lowering, firing, swing, heavy, reload
+        case lowered, raising, extending, aiming, lowering, firing, swing, followThrough, heavy, reload
 
         var strike: ClosedRange<Int>? {
             switch self {
             case .swing: 7...11
+            case .followThrough: 5...8
             case .heavy: 12...18
             default: nil
             }
@@ -40,13 +41,33 @@ package struct CombatScene: Sendable {
     package enum Sound: Sendable { case attack(Weapon), reload(Weapon) }
     package var sound: Sound?
     package var impact: Weapon?
+    package struct SpatialCue: Sendable {
+        package let cue: CombatCue
+        package let position: SIMD3<Float>
+        package let volume: Float
+        package let fine: Int
+    }
+    package var spatial: [SpatialCue] = []
+    private var audioRandom = ShotSpread()
     package private(set) var effects = CombatEffects()
     private let rig: CombatRig
     private var spread = ShotSpread()
-    private var target: Int?
+    private var behavior = ShotSpread()
+    private(set) var target: Int?
+    private var lastTurn = 0
+    private var switchTicks = 0
+    private var flexTicks = 0
+    private var initialPitch: Float = 0
+    package private(set) var twist: Float = 0
+    private var freeAim = false
+    private var action: CombatClip?
+    private var actionTicks = 0
+    private var finisher: Int?
+    package var fullBody: PoseSample? { action?.pose(actionTicks) }
+    package var reacting: Bool { action != nil && finisher == nil }
     private var aimTicks = 0
     private var previousHand: SIMD3<Float>?
-    private var previousPipe: PipeLine?
+    private var previousLine: MeleeLine?
     package private(set) var dogs: [Groaner]
     package private(set) var weapon = Weapon.handgun
     package private(set) var pitch: Float = 0
@@ -59,6 +80,7 @@ package struct CombatScene: Sendable {
     private var aim = false
     private var attack = false
     private var queued = false
+    private var chain = false
     private var reload = false
     private var held = 0
     private var connected = false
@@ -71,9 +93,12 @@ package struct CombatScene: Sendable {
         set { magazines[weapon.rawValue] = newValue }
     }
 
-    init(collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5,-146], [-8,-143]]) {
+    init(collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5,-146], [-8,-143]],
+         stats: GroanerStats? = nil) {
         self.rig = rig
-        dogs = spawns.map { Groaner($0, collision: collision) }
+        var random = ShotSpread()
+        dogs = spawns.map { Groaner($0, collision: collision, stats: stats ?? GroanerStats(random: &random)) }
+        behavior = random
     }
 
     package var status: CombatStatus {
@@ -97,6 +122,7 @@ package struct CombatScene: Sendable {
         case .firing: return CombatClip(594...604, pistol ? 25 : 22)
         case .reload: return pistol ? CombatClip(605...658, 30) : CombatClip(605...641, 17)
         case .swing: return CombatClip(637...659, 20)
+        case .followThrough: return CombatClip(614...634, 16)
         case .heavy: return CombatClip(584...613, 25)
         }
     }
@@ -110,7 +136,7 @@ package struct CombatScene: Sendable {
         let sum = clip.keys.lowerBound + clip.keys.upperBound
         return PoseSample(frame: sum - pose.frame, next: sum - pose.next, fraction: pose.fraction)
     }
-    package var fall: PoseSample? { hp == 0 ? CombatClip(418...456, 20).pose(deathTicks) : nil }
+    package var fall: PoseSample? { hp == 0 ? CombatClip(678...713, 10).pose(deathTicks) : nil }
 
     mutating func key(_ key: CombatKey, down: Bool) {
         switch key {
@@ -118,7 +144,8 @@ package struct CombatScene: Sendable {
             if down { selection = value }
         case .aim: aim = down
         case .attack:
-            if down && !attack { queued = true }
+            if down && !attack && action == nil && phase != .swing { queued = true }
+            if !down && attack && phase == .swing && (642..<648).contains(upper.frame) { chain = true }
             attack = down
             if !down { held = 0 }
         case .reload:
@@ -128,24 +155,35 @@ package struct CombatScene: Sendable {
 
     mutating func stop() {
         aim = false
+        lastTurn = 0
+        freeAim = false
         attack = false
         queued = false
         reload = false
+        chain = false
         selection = nil
         held = 0
     }
 
     private mutating func enter(_ next: Phase) {
         phase = next
+        chain = false
         ticks = 0
         connected = false
-        previousPipe = nil
+        previousLine = nil
         if next != .firing { aimTicks = 0 }
     }
 
     private mutating func updateWeapon() {
         if attack { held += 1 }
+        // SteelPipe tap accepts a second press during keys 642...647.
+        // Transfer at 648, resetting the hit latch for the second arc.
+        if phase == .swing && held >= 20 && (642..<648).contains(upper.frame) { chain = true }
         ticks += 1
+        if phase == .swing && chain && upper.frame >= 648 {
+            enter(.followThrough)
+            return
+        }
         if phase == .reload && ticks == clip.tick(atOffset: weapon == .handgun ? 37 : 23) {
             // Key 605 + field_9, reached at 30 or 17 frames per second.
             sound = .reload(weapon)
@@ -174,6 +212,7 @@ package struct CombatScene: Sendable {
             }
         }
         let wantsAttack = attack || queued
+        if switchTicks > 0 && (aim || wantsAttack) { return }
         if (reload || (wantsAttack && rounds == 0)) && rounds < weapon.capacity {
             reload = false
             enter(.reload)
@@ -203,27 +242,75 @@ package struct CombatScene: Sendable {
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         guard aiming else {
             target = nil
+            freeAim = false
+            lastTurn = 0
             previousHand = nil
             pitch = 0
+            twist = 0
+            switchTicks = 0
+            flexTicks = 0
             return
         }
         let trace = CombatTrace(bodies: dogs.map { $0.hp > 0 ? rig.body($0) : nil }, collision: collision)
-        let grip = rig.grip(player, weapon, overlay, pitch)
+        let grip = rig.grip(player, weapon, overlay, pitch, twist)
         // The original passes the last stored attack position to the gun trace.
         let origin = previousHand ?? grip.hand
-        let manual = controls.contains(.left) || controls.contains(.right)
-        target = manual ? nil : trace.lock(from: origin, yaw: player.yaw, previous: target)
+        let turn = Int(controls.axis(.right, .left))
+        let change = phase == .aiming && lastTurn != turn && turn != 0 && target != nil
+        if phase == .aiming { lastTurn = turn }
+        let oldTarget = target
+        if turn == 0 { freeAim = false }
+        if let target, trace.bodies[target] == nil { switchTicks = 0 }
+        if !freeAim && switchTicks == 0 {
+            target = trace.lock(from: origin, yaw: player.yaw, previous: target,
+                                turn: change ? turn : 0, prone: Set(dogs.indices.filter { dogs[$0].prone }))
+            if change {
+                if target == nil { freeAim = true }
+                else { switchTicks = 1 }
+            }
+        }
+        if target != oldTarget {
+            aimTicks = 0
+            initialPitch = pitch
+            flexTicks = 0
+        }
         var incline: Float = 0
+        var swivel: Float = 0
         var aim = SIMD3<Float>(sin(player.yaw), 0, -cos(player.yaw))
         if let i = target, let body = trace.bodies[i] {
             let delta = body.center - origin
-            player.aim(at: SIMD2(body.center.x - player.position.x, body.center.z - player.position.z))
+            let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
+            let error = abs((direction.yaw - player.yaw).wrapped)
+            if switchTicks > 0 {
+                // AimTargetLockSwitch persists outside the acquisition cone.
+                let speed = Float(12 + 3 * (1 + (switchTicks - 1) * 25 / 120))
+                let step = min(4095, speed * 4096 / 25) * .pi / 2048 / 16 * 25 / 120
+                player.aim(at: direction, limit: error < .pi / 16 ? .pi : step)
+                switchTicks = error < .pi / 16 ? 0 : switchTicks + 1
+            } else {
+                player.aim(at: direction)
+            }
             if weapon != .pipe && simd_length_squared(delta) > 1e-8 {
+                swivel = (direction.yaw - player.yaw).wrapped.clamped(-.pi*0.1875 ... .pi*0.1875)
                 aim = simd_normalize(delta)
                 incline = atan2(aim.y,simd_length(SIMD2(aim.x,aim.z))).clamped(-.pi*0.3125 ... .pi*0.3125)
             }
         }
-        pitch += (incline - pitch) * 0.12
+        // player_control.c combat flex constants, sampled on the 120 Hz clock.
+        let frame = flexTicks * 25 / 120
+        let rate = weapon == .handgun ? 20 : 26
+        let wait = weapon == .handgun ? 2 : 3
+        let ramp = max(0, frame + 1 - wait)
+        let limit = Float(ramp * (rate + 2 * ramp + 4)) * 30 / 25 * .pi / 2048
+        if initialPitch == 0 {
+            pitch = incline.clamped(-limit...limit)
+            twist = swivel.clamped(-limit...limit)
+        } else {
+            let change = Float(frame * (rate + frame)) * 30 / 25 * .pi / 2048
+            pitch = initialPitch + (incline - initialPitch).clamped(-change...change)
+            twist = swivel
+        }
+        flexTicks = min(120, flexTicks + 1)
         previousHand = grip.hand
         if phase == .aiming && target != nil { aimTicks += 1 }
         if effects.flash != nil { effects.follow(grip.tip) }
@@ -234,54 +321,164 @@ package struct CombatScene: Sendable {
             let hits = spread.fire(weapon: weapon, aim: aim, ticks: aimTicks, distance: distance,
                                    trace: trace, from: origin)
             for hit in hits {
-                dogs[hit.index].hit(damageQ12: hit.damage)
+                dogs[hit.index].hit(damageQ12: hit.damage, heading: player.yaw)
                 effects.hit(at: hit.point, size: weapon == .shotgun ? 2 : 3,
-                            owner: hit.index, anchor: trace.bodies[hit.index]?.center ?? hit.point)
+                            owner: hit.index, anchor: trace.bodies[hit.index]?.center ?? hit.point,
+                            ground: collision.ground)
                 impact = weapon
                 hitTicks = 22
             }
             connected = true
         } else if let window = phase.strike, window.contains(upper.frame - clip.keys.lowerBound) {
-            let line = PipeLine(hand: grip.hand, direction: simd_normalize(grip.tip - grip.hand))
+            let line = MeleeLine(hand: grip.hand, direction: simd_normalize(grip.tip - grip.hand))
             for (i, body) in trace.bodies.enumerated() {
-                guard let body, let point = line.strike(body, previous: previousPipe, heavy: phase == .heavy),
+                guard let body, let point = line.strike(body, previous: previousLine, attack: phase == .heavy ? .heavy : .pipe),
                       !collision.obstructed(from: grip.hand, to: point) else { continue }
-                dogs[i].hit(damageQ12: spread.damageQ12(phase == .swing ? 70 : 90))
-                effects.hit(at: point, size: phase == .swing ? 3 : 4, owner: i, anchor: body.center)
+                let swing = line.hand + line.direction - ((previousLine?.hand ?? line.hand) +
+                                                         (previousLine?.direction ?? line.direction))
+                let horizontal = SIMD2(swing.x, swing.z)
+                let baseDamage = phase == .heavy ? 90 : phase == .followThrough ? 50 : 70
+                dogs[i].hit(damageQ12: spread.damageQ12(baseDamage),
+                            heading: simd_length_squared(horizontal) > 0.0001 ? horizontal.yaw : player.yaw)
+                effects.hit(at: point, size: phase == .heavy ? 4 : 3, owner: i, anchor: body.center, ground: collision.ground)
                 impact = weapon
                 hitTicks = 22
                 connected = true
             }
-            previousPipe = line
+            previousLine = line
         }
     }
 
+    // PAL MAP0_S00 status_2 210...213, matched to the active (odd)
+    // playback entry by func_8007FB94. The attacker's yaw is relative to Harry.
+    static func reaction(_ heading: Float) -> CombatClip {
+        let angle = heading.wrapped
+        if angle >= .pi / 4 && angle < 3 * .pi / 4 { return CombatClip(777...789, 15) }
+        if angle >= 3 * .pi / 4 || angle < -3 * .pi / 4 { return CombatClip(718...732, 15) }
+        if angle >= -3 * .pi / 4 && angle < -.pi / 4 { return CombatClip(758...770, 15) }
+        return CombatClip(737...751, 15)
+    }
+
+    private mutating func startAction(_ clip: CombatClip, victim: Int? = nil) {
+        enter(.lowered)
+        action = clip
+        actionTicks = 0
+        finisher = victim
+        pitch = 0
+        twist = 0
+        switchTicks = 0
+        previousHand = nil
+        target = nil
+        freeAim = false
+        lastTurn = 0
+        queued = false
+        held = 0
+    }
+
+    // func_8007F95C. NPC slot order matters. Tap kicks, four held
+    // action polls stomp. An aimed firearm always takes precedence.
+    private mutating func tryFinish(_ player: TownPlayer, collision: TownCollision) -> Bool {
+        guard queued, phase == .lowered || (phase == .aiming && weapon == .pipe),
+              !aim || weapon == .pipe else { return false }
+        for i in dogs.indices where dogs[i].prone && dogs[i].hp > 0 {
+            let body = rig.body(dogs[i])
+            let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
+            let angle = (delta.yaw - player.yaw).wrapped
+            guard simd_length_squared(delta) < 0.85 * 0.85, abs(dogs[i].position.y - player.position.y) < 0.3,
+                  angle >= -1023 * Float.pi / 2048, angle < 1280 * Float.pi / 2048,
+                  !collision.obstructed(from: player.position + [0,0.3,0], to: body.center) else { continue }
+            if attack && held + 1 < 20 { held += 1; return true }
+            startAction(attack ? CombatClip(485...502, 20) : CombatClip(457...484, 20), victim: i)
+            return true
+        }
+        return false
+    }
+
+    private mutating func updatePlayer(_ player: inout TownPlayer, controls: Set<Control>, running: Bool,
+                                       collision: TownCollision) {
+        if let clip = action {
+            actionTicks += 1
+            if actionTicks < clip.duration {
+                if let i = finisher, dogs[i].hp > 0 {
+                    let body = rig.body(dogs[i])
+                    let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
+                    player.aim(at: delta, limit: 8.5 * .pi / 180 * 25 / 120)
+                    let stomp = clip.keys.lowerBound == 485
+                    let window = stomp ? 8...13 : 13...20
+                    let pose = clip.pose(actionTicks)
+                    if window.contains(pose.frame - clip.keys.lowerBound), dogs[i].prone {
+                        let line = rig.foot(player, pose)
+                        defer { previousLine = line }
+                        guard let point = line.strike(body, previous: previousLine, attack: stomp ? .stomp : .kick),
+                              !collision.obstructed(from: line.hand, to: point) else { return }
+                        dogs[i].hit(damageQ12: spread.damageQ12(1000), heading: player.yaw)
+                        effects.hit(at: point, size: stomp ? 3 : 2, owner: i, anchor: body.center, ground: collision.ground)
+                        spatial.append(SpatialCue(cue: .finish, position: body.center, volume: 0.75, fine: 0))
+                        hitTicks = 22
+                    }
+                }
+                return
+            }
+            action = nil
+            finisher = nil
+        }
+        if tryFinish(player, collision: collision) {
+            player.stage(.idle, seconds: 0, collision: collision)
+            return
+        }
+        updateWeapon()
+        let aiming = phase != .lowered && phase != .lowering && phase != .reload
+        let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
+        player.update(1 / 120, controls: input, running: running && !aiming, collision: collision)
+        for dog in dogs where dog.collidable {
+            player.resolveContact(with: rig.cylinder(dog), collision: collision)
+        }
+        targeting(&player, controls: controls, collision: collision)
+    }
+
     mutating func tick(player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision) {
-        effects.advance { i in
-            i == -1 ? player.position + [0,0.65,0] : rig.body(dogs[i]).center
+        effects.advance(ground: collision.ground) { i in
+            i == -1 ? player.position + [0,1.1,0] : rig.body(dogs[i]).center
         }
         hitTicks = max(0, hitTicks - 1)
         hurtTicks = max(0, hurtTicks - 1)
-        guard hp > 0 else { deathTicks += 1; return }
-        updateWeapon()
-        let aiming = phase != .lowered && phase != .lowering && phase != .reload
-        player.update(1 / 120, controls: controls, running: running && !aiming, collision: collision)
-        targeting(&player, controls: controls, collision: collision)
-        let origin = player.groundPosition
-        awake = awake || aiming || dogs.contains { simd_distance($0.point, origin) < 4 }
-        for i in dogs.indices {
-            var separation = SIMD2<Float>.zero
-            for j in dogs.indices where j != i && dogs[j].hp > 0 {
-                let delta = dogs[i].point - dogs[j].point
-                let length = simd_length(delta)
-                if length > 0 && length < 0.85 { separation += delta * ((0.85 - length) * 6 / length) }
+        guard hp > 0 else {
+            if deathTicks < 35 * 12 { deathTicks += 1 }
+            if deathTicks == 12 * 12 || deathTicks == 32 * 12 {
+                spatial.append(SpatialCue(cue: deathTicks == 144 ? .collapse : .ground,
+                                          position: player.position, volume: 0.5, fine: 0))
             }
-            let damage = dogs[i].advance(towards: origin, awake: awake, separation: separation, collision: collision)
-            if damage > 0 {
-                let bite = player.position + [0,0.65,0]
-                effects.hit(at: bite, size: 2, owner: -1, anchor: bite)
-                healthQ12 = max(0, healthQ12 - spread.damageQ12(damage))
-                if hp == 0 { player.stage(.idle, seconds: 0, collision: collision) }
+            return
+        }
+        updatePlayer(&player, controls: controls, running: running, collision: collision)
+        awake = awake || phase != .lowered || dogs.contains { simd_distance($0.point, player.groundPosition) < 4 }
+        for i in dogs.indices {
+            // charaGroupFlags[3] admits just one Groaner until landing or interruption.
+            let canAttack = !dogs.contains { $0.attacking } && !reacting && hp > 0
+            dogs[i].advance(towards: player.position, awake: awake, canAttack: canAttack,
+                            collision: collision, random: &behavior)
+            if dogs[i].collidable {
+                for j in dogs.indices where j != i && dogs[j].collidable {
+                    let shape = rig.cylinder(dogs[i])
+                    let obstacle = rig.cylinder(dogs[j])
+                    dogs[i].resolveContact(shape, with: obstacle, collision: collision)
+                }
+                let shape = rig.cylinder(dogs[i])
+                dogs[i].resolveContact(shape, with: .harry(player.position), collision: collision)
+            }
+            let point = dogs[i].position
+            dogs[i].audio(random: &audioRandom) { cue, volume, fine in
+                spatial.append(SpatialCue(cue: cue, position: point, volume: volume, fine: fine))
+            }
+            guard dogs[i].phase == .leap else { continue }
+            let cylinder = rig.cylinder(dogs[i])
+            if let bite = dogs[i].bite(player: player.position, cylinder: cylinder, collision: collision) {
+                effects.hit(at: bite, size: 2, owner: -1, anchor: player.position + [0,1.1,0], ground: collision.ground)
+                // Player damage processing doubles the rolled amount on MAP0_S00.
+                healthQ12 = max(0, healthQ12 - 2 * spread.damageQ12(10))
+                spatial.append(SpatialCue(cue: .bite, position: player.position, volume: 0.125, fine: 0))
+                startAction(Self.reaction(dogs[i].yaw - player.yaw))
+                player.stage(.idle, seconds: 0, collision: collision)
                 hurtTicks = 30
             }
         }

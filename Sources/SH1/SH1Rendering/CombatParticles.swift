@@ -17,7 +17,7 @@ final class CombatParticles {
         // Approximate that in the forward pass with a dark red alpha mask.
         var pixels = atlas.rgba
         for y in 0..<256 {
-            for x in 64..<224 {
+            for x in 0..<224 {
                 let i = (y * atlas.atlasWidth + x) * 4
                 guard pixels[i+3] != 0 else { continue }
                 pixels[i+3] = UInt8(min(255, Int(pixels[i+1]) * 2))
@@ -55,7 +55,7 @@ final class CombatParticles {
     }
 
     func update(_ effects: CombatEffects, eye: V, origin: V, yaw: Float, pitch: Float, fog: Bool) {
-        let visible = effects.flash != nil || !effects.sprites.isEmpty
+        let visible = effects.flash != nil || !effects.sprites.isEmpty || !effects.stains.isEmpty
         guard visible || active else { return }
         active = visible
         let right = V(cos(yaw),0,sin(yaw))
@@ -77,6 +77,24 @@ final class CombatParticles {
                 Self.quad(&bright, top: end, bottom: center, across: across, column: 7, row: 4, palette: 3,
                           tint: [0.375,0.375,0.125], mirror: f.mirrored)
             }
+        }
+        // Default blood colour maps both victims to CLUT 0. The pattern
+        // selects one of two columns and eight UV orientations. Rotate the
+        // local axes to keep the UV samples inside the half-texel inset.
+        for stain in effects.stains {
+            let point = stain.point - origin + [0,0.003,0]
+            let delta = abs(point.x - eye.x) + abs(point.z - eye.z)
+            guard delta <= 20 else { continue }
+            let fade = fog ? max(0, min(1, (12 - simd_distance(point, eye)) / 9)) : 1
+            guard fade > 0 else { continue }
+            let r = stain.radius * sqrt(fade)
+            let x = V(r,0,0), z = V(0,0,r)
+            let swap = stain.pattern & 2 != 0
+            let axis = swap ? -x : z
+            let up = stain.pattern & 4 == 0 ? axis : -axis
+            let mirrored = ((stain.pattern & 7).nonzeroBitCount & 1) != 0
+            Self.quad(&dark, top: point + up, bottom: point - up, across: swap ? -z : x,
+                      column: stain.column, row: stain.row, palette: 0, tint: V(repeating: 1), mirror: mirrored)
         }
         for sprite in effects.sprites {
             let point = sprite.point - origin

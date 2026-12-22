@@ -28,6 +28,7 @@ final class LocationSession {
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
     @ObservationIgnored private var impactAudio: AVAudioPlayer?
+    @ObservationIgnored private var spatialAudio: [AVAudioPlayer] = []
     @ObservationIgnored private var weaponAudio: AVAudioPlayer?
     private(set) var keys = Set<Control>()
     var enhanced: Bool {
@@ -159,6 +160,7 @@ final class LocationSession {
         voice?.stop()
         weaponAudio?.stop()
         impactAudio?.stop()
+        spatialAudio.removeAll()
         world.reset()
         if controlling && world.openingAmbience { ambience?.play() }
         try? setFog(.original)
@@ -172,6 +174,7 @@ final class LocationSession {
         guard enabled != controlling else { return }
         stopMoving()
         voice?.stop()
+        spatialAudio.removeAll()
         world.controlHarry(enabled)
         if world.spottedCheryl { discardMovie() }
         controlling = world.controlling
@@ -229,6 +232,22 @@ final class LocationSession {
         }
         let wasPlaying = world.openingAmbience
         world.advance(seconds: seconds, controls: keys, running: running)
+        if let combat = world.combat, let assets = world.combatAssets {
+            spatialAudio.removeAll { !$0.isPlaying }
+            for event in combat.spatial {
+                guard let wave = assets.cues[event.cue], let sound = try? AVAudioPlayer(data: wave) else { continue }
+                let delta = event.position - world.camera.position
+                let range = max(0.01, sqrt(delta.x * delta.x + delta.z * delta.z))
+                sound.pan = (delta.x * cos(world.camera.yaw) + delta.z * sin(world.camera.yaw)) / range
+                sound.volume = event.volume * min(1, 5 / range)
+                if event.fine != 0 {
+                    sound.enableRate = true
+                    sound.rate = pow(2, Float(event.fine) / 1536)
+                }
+                sound.play()
+                spatialAudio.append(sound)
+            }
+        }
         if let cue = world.combat?.sound, let assets = world.combatAssets {
             let wave: Data? = switch cue {
             case .attack(let weapon): assets[weapon].attack

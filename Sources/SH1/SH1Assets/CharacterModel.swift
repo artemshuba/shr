@@ -84,6 +84,10 @@ public struct CharacterModel: Sendable {
             ? HeroStance(motion: motion, points: corners) : nil
     }
 
+    package func groanerPositions(sample: PoseSample, flex: Float) -> [SIMD3<Float>] {
+        vertices(pose: motion.pose(sample, groanerFlex: flex))
+    }
+
     public func positions(frame: Int) -> [SIMD3<Float>] {
         positions(sample: PoseSample(frame: frame))
     }
@@ -95,9 +99,11 @@ public struct CharacterModel: Sendable {
     }
 
     func skeleton(sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
-                  opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil) -> [Transform] {
+                  opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
+                  mapBank: Data? = nil) -> [Transform] {
         var pose = motion.pose(sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
-                               opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper)
+                               opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
+                               mapBank: mapBank)
         if stabilizeIdle {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
         }

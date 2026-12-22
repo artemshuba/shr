@@ -216,7 +216,7 @@ package final class Stage {
         if let combat, let model = combatAssets?.dog {
             for (index, dog) in combat.dogs.enumerated() {
                 if enemies.count == index { enemies.append(CharacterMesh(parent: scene.root)) }
-                updateActor(enemies[index], model: model, positions: model.positions(sample: dog.sample),
+                updateActor(enemies[index], model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
                             at: dog.position, yaw: dog.yaw, height: dogHeight)
             }
         }
@@ -230,14 +230,18 @@ package final class Stage {
             let positions: [SIMD3<Float>]
             if let combat, let weapon, let arm = combatAssets?[weapon] {
                 let running = player.action == .run || player.action == .runLeft || player.action == .runRight
-                let pose = arm.vertices(hero: hero, locomotion: player.sample, from: player.previous,
-                                        blend: player.blend, upper: combat.overlay, weight: 1, pitch: combat.pitch,
-                                        running: running && combat.overlay == nil)
+                let action = combat.fullBody
+                let pose = arm.vertices(hero: hero, locomotion: action ?? player.sample,
+                                        from: action == nil ? player.previous : nil,
+                                        blend: action == nil ? player.blend : 1, upper: combat.overlay,
+                                        weight: 1, pitch: combat.pitch, yaw: combat.twist,
+                                        running: running && combat.overlay == nil && action == nil,
+                                        mapBank: combat.reacting ? combatAssets?.mapBank : nil)
                 positions = pose.hero
                 updateActor(item, model: arm.model, positions: pose.item, at: player.position,
                             yaw: player.yaw, height: HeroStance.originHeight)
-            } else if let fall = combat?.fall {
-                positions = hero.positions(sample: fall)
+            } else if let fall = combat?.fall, let combatAssets {
+                positions = combatAssets.deathPose(fall)
             } else {
                 positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
                                            stabilizeIdle: true, opening: opening, headYaw: player.headYaw)

@@ -2,6 +2,27 @@ import Foundation
 import SHCore
 import simd
 
+/// EUR g_Vab_InfoTable, indexed by SFX id minus 1280.
+package enum CombatCue: Int, Sendable, CaseIterable {
+    case finish = 1316, collapse = 1318, ground = 1319, bite = 1327
+    case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
+
+    var tone: (index: Int, note: Int) {
+        switch self {
+        case .finish: (14, 62)
+        case .collapse: (0, 48)
+        case .ground: (1, 49)
+        case .bite: (10, 58)
+        case .growl: (0, 48)
+        case .hurt: (3, 51)
+        case .chase: (4, 52)
+        case .leap: (6, 54)
+        case .step: (8, 25)
+        case .fall: (9, 56)
+        }
+    }
+}
+
 package enum Weapon: Int, CaseIterable, Sendable {
     case handgun, shotgun, pipe
 }
@@ -9,7 +30,7 @@ package enum Weapon: Int, CaseIterable, Sendable {
 struct WeaponLayer {
     let bank: Data
     let sample: PoseSample
-    let weight, pitch: Float
+    let weight, pitch, yaw: Float
 }
 
 /// The same skeleton drives HERO and the PLM attached to HarryBone_RightHand.
@@ -21,10 +42,10 @@ package struct Armament: Sendable {
     package let impact: Data
     let weapon: Weapon
 
-    private func layer(_ upper: PoseSample?, weight: Float, pitch: Float) -> WeaponLayer? {
+    private func layer(_ upper: PoseSample?, weight: Float, pitch: Float, yaw: Float) -> WeaponLayer? {
         let keys = 568..<(568 + bank.count / 156)
         guard let upper, keys.contains(upper.frame), keys.contains(upper.next) else { return nil }
-        return WeaponLayer(bank: bank, sample: upper, weight: weight, pitch: pitch)
+        return WeaponLayer(bank: bank, sample: upper, weight: weight, pitch: pitch, yaw: yaw)
     }
 
     private var tip: SIMD3<Float> {
@@ -36,18 +57,20 @@ package struct Armament: Sendable {
     }
 
     package func anchors(hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-                         upper: PoseSample?, pitch: Float) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
+                         upper: PoseSample?, pitch: Float, yaw: Float = 0) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
         let pose = hero.skeleton(sample: locomotion, from: from, blend: blend, stabilizeIdle: true,
-                                 upper: layer(upper, weight: 1, pitch: pitch))
+                                 upper: layer(upper, weight: 1, pitch: pitch, yaw: yaw))
         let scale = SIMD3<Float>(1,-1,-1) / 256
         return (pose[10].offset * scale, pose[10].point(tip) * scale)
     }
 
     package func vertices(hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-                          upper: PoseSample?, weight: Float, pitch: Float, running: Bool = false) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
+                          upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
+                          mapBank: Data? = nil) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
         guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == 568 else { return ([], []) }
-        let layer = layer(upper, weight: weight, pitch: pitch)
-        let pose = hero.skeleton(sample: locomotion, from: from, blend: blend, stabilizeIdle: true, upper: layer)
+        let layer = layer(upper, weight: weight, pitch: pitch, yaw: yaw)
+        let pose = hero.skeleton(sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil,
+                                 upper: layer, mapBank: mapBank)
         return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
     }
 }
@@ -55,16 +78,60 @@ package struct Armament: Sendable {
 package struct CombatAssets: Sendable {
     package let dog: CharacterModel
     package let hero: CharacterModel
+    package let cues: [CombatCue: Data]
+    package let mapBank: Data
     package let dogCollision: GroanerCollision
     package let effects: Atlas
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
+    package func footStrike(_ sample: PoseSample) -> (foot: SIMD3<Float>, toe: SIMD3<Float>) {
+        let foot = hero.skeleton(sample: sample, from: nil, blend: 1, stabilizeIdle: false)[17]
+        let scale = SIMD3<Float>(1,-1,-1) / 256
+        return (foot.offset * scale, foot.point([0,60,134]) * scale)
+    }
+
+    package func deathPose(_ sample: PoseSample) -> [SIMD3<Float>] {
+        hero.vertices(pose: hero.skeleton(sample: sample, from: nil, blend: 1, stabilizeIdle: false, mapBank: mapBank))
+    }
+
     package init(_ library: Library) throws {
+        let ambient = try library.file("SND/MAP200.VAB")
+        let standard = try library.file("1ST/BASE.VAB")
+        cues = try Dictionary(uniqueKeysWithValues: CombatCue.allCases.map { cue in
+            let program = cue == .finish ? 0 : cue.rawValue < 1400 ? 1 : 3
+            let sound = try MapSound(bank: program == 3 ? ambient : standard,
+                                     program: program, toneIndex: cue.tone.index, note: cue.tone.note)
+            return (cue, sound.wave)
+        })
         dog = try library.model("DOG")
         hero = try CharacterModel(name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
                                   texture: library.file("CHARA/HERO.TIM"), motion: library.file("ANIM/HB_BASE.ANM"),
                                   texturePath: "CHARA/HERO.TIM", motionPath: "ANIM/HB_BASE.ANM", combatHands: true)
+        // PAL MAP0_S00 header has one more word than the named fields in
+        // map.h. Verify both the status remap and the actual playback keys.
+        let overlay = try library.file("VIN/MAP0_S00.BIN")
+        mapBank = try library.file("ANIM/HB_M0S00.ANM")
+        try overlay.check(0, 0x40)
+        let clips = Int(overlay.u32(0x38)) - MapEvent.overlayBase
+        let remap = Int(overlay.u32(0x3c)) - MapEvent.overlayBase
+        try overlay.check(clips, 12 * 16)
+        try overlay.check(remap, 40 * 8)
+        try mapBank.check(0, (790 - OpeningTrack.firstMapFrame) * 156)
+        guard overlay.u16(remap + 10) == 202, overlay.u8(remap + 8) == 78,
+              overlay.u16(clips + 60) == 678, overlay.u16(clips + 62) == 713,
+              overlay.u32(clips + 56) == 10 * 4096 else {
+            throw FormatError("Unknown MAP0_S00 death animation.")
+        }
+        for (i, start) in [718, 737, 758, 777].enumerated() {
+            let record = clips + (5 + 2*i) * 16
+            guard (0..<40).contains(where: { overlay.u16(remap + $0*8 + 2) == 210 + i &&
+                                              overlay.u8(remap + $0*8) == 80 + 2*i }),
+                  overlay.u16(record + 12) == start, overlay.u16(record + 14) == 732 + i*19,
+                  overlay.u32(record + 8) == 15 * 4096 else {
+                throw FormatError("Unknown MAP0_S00 torso damage animation.")
+            }
+        }
         dogCollision = try GroanerCollision(library.file("VIN/MAP2_S00.BIN"))
         effects = try Atlas(library.file("TIM/BLD.TIM"))
         guard effects.width == 256, effects.height == 256, effects.palettes == 16 else {

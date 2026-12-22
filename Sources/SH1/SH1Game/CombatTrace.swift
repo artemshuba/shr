@@ -63,9 +63,15 @@ struct CombatTrace {
         return (index, point)
     }
 
-    /// func_8005CD38, daylight mode 0. Keep a valid lock. The initial
-    /// sort compares absolute world angles, even after filtering by facing.
-    func lock(from origin: SIMD3<Float>, yaw: Float, previous: Int?) -> Int? {
+    // func_8005CD38. Modes 1 and 2 search on either side of the current
+    // target within 2/3 turn. Mode 0 ranks by absolute world bearing.
+    func lock(from origin: SIMD3<Float>, yaw: Float, previous: Int?, turn: Int = 0,
+              prone: Set<Int> = []) -> Int? {
+        let switching = turn != 0 && previous != nil
+        let reference = previous.flatMap { bodies[$0] }.map { body in
+            SIMD2(body.center.x - origin.x, body.center.z - origin.z).yaw
+        } ?? yaw
+        let cone = Float(switching ? 2730 : 569) * .pi / 2048
         var best: Int?
         var priority = Float.infinity
         for (i, candidate) in bodies.enumerated() {
@@ -73,10 +79,13 @@ struct CombatTrace {
             let delta = body.center - origin
             let bearing = SIMD2(delta.x, delta.z).yaw
             guard simd_length_squared(delta) <= 100,
-                  abs((bearing - yaw).wrapped) <= 569 * Float.pi / 2048 else { continue }
-            if previous == i { return i }
-            if abs(bearing) < priority && first(from: origin, along: delta)?.index == i {
-                priority = abs(bearing)
+                  abs((bearing - yaw).wrapped) <= cone else { continue }
+            if !switching && previous == i { return i }
+            let relative = (bearing - reference).wrapped
+            if switching && (previous == i || relative * Float(turn) < 0) { continue }
+            let score = abs(switching ? relative : bearing) + (prone.contains(i) ? 2 * Float.pi : 0)
+            if score < priority && first(from: origin, along: delta)?.index == i {
+                priority = score
                 best = i
             }
         }
@@ -85,28 +94,47 @@ struct CombatTrace {
 }
 
 /// Four swept samples between consecutive hand transforms, as in Combat_AttackUpdate.
-struct PipeLine {
+struct MeleeLine {
+    enum Attack {
+        case pipe, heavy, kick, stomp, bite
+
+        var limits: (min: Float, max: Float, size: SIMD3<Float>) {
+            switch self {
+            case .pipe: (-0.1, 1, [0.4,0.5,0.3])
+            case .heavy: (-0.1, 1, [0.4,0.2,0.3])
+            case .kick: (0, 0.5, [0.2,0.3,0.4])
+            case .stomp: (0, 0.1, [0.2,0.3,0.4])
+            case .bite: (0.1, 0.4, [0.3,0.3,0])
+            }
+        }
+    }
+
     let hand, direction: SIMD3<Float>
 
-    func strike(_ body: BodyVolume, previous: PipeLine?, heavy: Bool) -> SIMD3<Float>? {
+    func strike(_ body: BodyVolume, previous: MeleeLine?, attack: Attack) -> SIMD3<Float>? {
         let old = previous ?? self
+        let limits = attack.limits
+        let span = limits.max - limits.min
         for step in 1...4 {
             let t = Float(step) / 4
             let start = old.hand + t * (hand - old.hand)
-            let axis = simd_normalize(old.direction + t * (direction - old.direction))
-            let base = start - axis * 0.1
+            let blended = old.direction + t * (direction - old.direction)
+            guard simd_length_squared(blended) > 1e-8 else { continue }
+            let axis = simd_normalize(blended)
+            let base = start + axis * limits.min
             let length = simd_length(SIMD2(axis.x,axis.z))
             let along = length > 0 ? SIMD2(axis.x,axis.z) / length : [0,-1]
             let side = SIMD2(-along.y,along.x)
             let delta = SIMD2(body.center.x - base.x,body.center.z - base.z)
-            let y = axis.y * 1.1, z = length * 1.1
-            let height: Float = heavy ? 0.2 : 0.5
+            let y = axis.y * span, z = length * span
+            let height = limits.size.y
             let dy = abs(y) < height ? height * 0.5 : 0
-            let dz: Float = z < 0.3 ? 0.15 : 0
+            let dz: Float = z < limits.size.z ? limits.size.z * 0.5 : 0
             let lo = max(body.bottom, base.y + min(0,y) - dy)
             let hi = min(body.top, base.y + max(0,y) + dy)
             guard lo <= hi else { continue }
-            let x = simd_dot(delta,side).clamped(-0.2...0.2)
+            let half = limits.size.x * 0.5
+            let x = simd_dot(delta,side).clamped(-half...half)
             let depth = simd_dot(delta,along).clamped(-dz...(z + dz))
             let closest = side * x + along * depth
             if simd_distance_squared(delta,closest) <= body.radius * body.radius {
@@ -121,9 +149,13 @@ struct PipeLine {
 struct ShotSpread: Sendable {
     private var seed: UInt32 = 1514
 
-    mutating func randomQ12() -> Int {
+    mutating func rand16() -> Int {
         seed = seed &* 1664525 &+ 1013904223
-        let r = Int(seed >> 17)
+        return Int(seed >> 17)
+    }
+
+    mutating func randomQ12() -> Int {
+        let r = rand16()
         return (((r * 2) ^ r) >> 3) & 4095
     }
 
@@ -165,27 +197,66 @@ struct ShotSpread: Sendable {
     }
 }
 
+/// The outer cylinder uses bottomExtent, not the hit box's height.
+/// Both actors have CharaCollisionState_Npc, so the two radii add.
+struct ActorCylinder: Sendable {
+    let point: SIMD2<Float>
+    let bottom, top, radius: Float
+
+    static func harry(_ position: SIMD3<Float>) -> Self {
+        Self(point: [position.x, position.z], bottom: position.y, top: position.y + 1.6, radius: 0.3)
+    }
+
+    func push(from other: Self) -> SIMD2<Float> {
+        guard bottom <= other.top, top >= other.bottom else { return .zero }
+        let delta = point - other.point
+        let distance = simd_length(delta)
+        let clearance = radius + other.radius
+        guard distance < clearance && distance > 0 else { return .zero }
+        return delta * ((clearance - distance) / distance)
+    }
+}
+
 struct CombatRig: Sendable {
     typealias Grip = (hand: SIMD3<Float>, tip: SIMD3<Float>)
+    let cylinder: @Sendable (Groaner) -> ActorCylinder
     let body: @Sendable (Groaner) -> BodyVolume
-    let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float) -> Grip
+    let foot: @Sendable (TownPlayer, PoseSample) -> MeleeLine
+    let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip
 
     init(body: @escaping @Sendable (Groaner) -> BodyVolume,
-         grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float) -> Grip) {
+         foot: @escaping @Sendable (TownPlayer, PoseSample) -> MeleeLine,
+         grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip) {
+        cylinder = { dog in
+            ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14)
+        }
+        self.foot = foot
         self.body = body
         self.grip = grip
     }
 
     init(_ assets: CombatAssets) {
+        cylinder = { dog in
+            let shape = assets.dogCollision.shape(dog.sample)
+            let local = shape.cylinder
+            let offset = SIMD2.forward(dog.yaw) * local.y + SIMD2.forward(dog.yaw + .pi/2) * local.x
+            return ActorCylinder(point: dog.point + offset, bottom: dog.position.y + shape.floor,
+                                 top: dog.position.y + shape.top, radius: shape.outerRadius)
+        }
         body = { BodyVolume($0, shapes: assets.dogCollision) }
-        grip = { player, weapon, sample, pitch in
+        @Sendable func world(_ player: TownPlayer, _ v: SIMD3<Float>) -> SIMD3<Float> {
+            let s = sin(player.yaw), c = cos(player.yaw)
+            return player.position + [c*v.x - s*v.z, HeroStance.originHeight + v.y, s*v.x + c*v.z]
+        }
+        foot = { player, sample in
+            let local = assets.footStrike(sample)
+            let foot = world(player, local.foot)
+            return MeleeLine(hand: foot, direction: simd_normalize(world(player, local.toe) - foot))
+        }
+        grip = { player, weapon, sample, pitch, twist in
             let local = assets[weapon].anchors(hero: assets.hero, locomotion: player.sample, from: player.previous,
-                                              blend: player.blend, upper: sample, pitch: pitch)
-            func world(_ v: SIMD3<Float>) -> SIMD3<Float> {
-                let s = sin(player.yaw), c = cos(player.yaw)
-                return player.position + [c*v.x - s*v.z, HeroStance.originHeight + v.y, s*v.x + c*v.z]
-            }
-            return (world(local.hand), world(local.tip))
+                                              blend: player.blend, upper: sample, pitch: pitch, yaw: twist)
+            return (world(player, local.hand), world(player, local.tip))
         }
     }
 }

@@ -11,6 +11,24 @@ func combatBanks() throws {
     let disc = try Library(url: URL(fileURLWithPath: path))
     let assets = try CombatAssets(disc)
     let hero = assets.hero
+    #expect(assets.cues.count == CombatCue.allCases.count)
+    #expect(assets.cues.values.allSatisfy { $0.count > 44 })
+    #expect(assets.deathPose(PoseSample(frame: 678)) != assets.deathPose(PoseSample(frame: 713)))
+    let reactions = [718,737,758,777].map { assets.deathPose(PoseSample(frame: $0)) }
+    #expect(Set(reactions).count == 4)
+    // A real right-foot sweep must reach a prone body. Use the same
+    // standing ground offset and axis convention as the game.
+    let f = RangeFixture(distance: 1)
+    let rig = CombatRig(assets)
+    let body = BodyVolume(center: f.player.position + [0,0.2,0.5], bottom: 0, top: 0.3, radius: 0.14)
+    for window in [470...477, 493...498] {
+        let attack: MeleeLine.Attack = window.lowerBound == 470 ? .kick : .stomp
+        let hit = window.contains { key in
+            let foot = rig.foot(f.player, PoseSample(frame: key))
+            return foot.strike(body, previous: nil, attack: attack) != nil
+        }
+        #expect(hit)
+    }
     let shape = assets.dogCollision.shape(PoseSample(frame: 363))
     #expect(shape.top == 3031.0 / 4096 && shape.radius == 573.0 / 4096)
     #expect(shape.offset == SIMD2<Float>(81,491) / 4096)
@@ -43,18 +61,21 @@ private struct RangeFixture {
     var player: TownPlayer
     var scene: CombatScene
 
-    init(distance: Float, blocked: Bool = false) {
+    init(distance: Float, blocked: Bool = false, health: Int = 210, second: SIMD2<Float> = [-25,-143]) {
         let wall = StreetBarrier(start: [-10,-148], end: [-3,-148], radius: 0.1, height: 2)
         collision = TownCollision(map: MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [],
                                                barriers: blocked ? [wall] : [], foliage: nil, location: .opening,
                                                batches: [], instances: 0))
         let rig = CombatRig(body: { dog in
-            BodyVolume(center: dog.position + [0,0.6,0], bottom: 0.3, top: 0.8, radius: 0.25)
-        }, grip: { player, _, _, _ in
+            BodyVolume(center: [dog.position.x,0.6,dog.position.z], bottom: 0.3, top: 0.8, radius: 0.25)
+        }, foot: { player, _ in
+            MeleeLine(hand: player.position + [0,0.4,0.4], direction: [0,0,1])
+        }, grip: { player, _, _, _, _ in
             let hand = player.position + [0,0.8,0]
             return (hand, hand + [0,-0.2,0.75])
         })
-        scene = CombatScene(collision: collision, rig: rig, spawns: [[-5.5,-146], [-25,-143]])
+        scene = CombatScene(collision: collision, rig: rig, spawns: [[-5.5,-146], second],
+                            stats: GroanerStats(healthQ12: health * 4096, speedQ12: 4096))
         player = TownPlayer(collision: collision)
         player.place(at: scene.dogs[0].point - [0, distance], facing: .pi, collision: collision)
     }
@@ -64,10 +85,11 @@ private struct RangeFixture {
         scene.key(key, down: false)
     }
 
-    mutating func advance(_ ticks: Int) {
+    mutating func advance(_ ticks: Int, controls: Set<Control> = []) {
         for _ in 0..<ticks {
             scene.sound = nil
-            scene.tick(player: &player, controls: [], running: false, collision: collision)
+            scene.spatial.removeAll()
+            scene.tick(player: &player, controls: controls, running: false, collision: collision)
         }
     }
 }
@@ -132,10 +154,9 @@ private struct RangeFixture {
         #expect(f.scene.dogs[0].hp == 210)
         f.advance(1)
         #expect(f.scene.upper.frame == (heavy ? 596 : 644))
-        // The slow swing lands after the bite on tick 80. The bite
-        // consumes the first damage roll, so the heavy hit uses the second.
-        #expect(f.scene.hp == (heavy ? 90 : 100))
-        let damage = heavy ? 90 * 3904 : 70 * 4128
+        // The stationary synthetic cylinder cannot reach a metre away.
+        #expect(f.scene.hp == 100)
+        let damage = (heavy ? 90 : 70) * 4128
         #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - damage)
         f.advance(30)
         #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - damage)
@@ -180,19 +201,32 @@ private struct RangeFixture {
 }
 
 @Test func combatBiteAndDeath() {
-    var f = RangeFixture(distance: 0.9)
+    var f = RangeFixture(distance: 0.55)
     // Alert, enter windup, play 17 keys at 54 Hz, then 8 at 24 Hz.
     f.advance(2 + 38 + 39)
     #expect(f.scene.dogs[0].sample.frame == 221)
     #expect(f.scene.hp == 100)
     f.advance(1)
     #expect(f.scene.dogs[0].sample.frame == 222)
-    #expect(f.scene.hp == 90)
+    #expect(f.scene.hp == 80)
     f.advance(10)
-    #expect(f.scene.hp == 90)
-    f.advance(2400)
+    #expect(f.scene.hp == 80)
+    #expect(f.scene.fullBody?.frame == 719)
+    f.advance(109)
+    #expect(f.scene.reacting && f.scene.fullBody?.frame == 732)
+    f.advance(1)
+    #expect(f.scene.fullBody == nil)
+    for _ in 0..<12000 where f.scene.hp > 0 { f.advance(1) }
+    #expect(f.scene.fall?.frame == 678)
+    f.advance(143)
+    #expect(f.scene.spatial.isEmpty)
+    f.advance(1)
+    #expect(f.scene.spatial.map { $0.cue } == [.collapse])
+    f.advance(240)
+    #expect(f.scene.spatial.map { $0.cue } == [.ground])
+    f.advance(36)
     #expect(f.scene.hp == 0)
-    #expect(f.scene.fall?.frame == 456)
+    #expect(f.scene.fall?.frame == 713)
     f.tap(.attack)
     f.advance(80)
     #expect(f.scene.status.rounds == 15)
@@ -217,9 +251,19 @@ func combatCrashSite() throws {
     #expect(world.blackOpacity == 0 && !world.inCutscene && world.cheryl == nil)
     var slowDisplay = world
     slowDisplay.combatKey(.attack, down: true)
-    for _ in 0..<150 { slowDisplay.advance(seconds: 1.0 / 30, controls: [], running: false) }
+    for _ in 0..<450 { slowDisplay.advance(seconds: 1.0 / 30, controls: [], running: false) }
     world.combatKey(.attack, down: true)
-    for _ in 0..<300 { world.advance(seconds: 1.0 / 60, controls: [], running: false) }
+    var interrupted = false
+    for _ in 0..<900 {
+        world.advance(seconds: 1.0 / 60, controls: [], running: false)
+        if let combat = world.combat, combat.reacting {
+            interrupted = true
+            #expect(combat.overlay == nil && combat.target == nil)
+        }
+    }
+    #expect(interrupted)
+    #expect(world.combat?.effects.stains.isEmpty == false)
+    #expect(world.combat?.effects.stains == slowDisplay.combat?.effects.stains)
     #expect(world.combat?.status.enemies == 0)
     #expect(world.combat?.status == slowDisplay.combat?.status)
     #expect(world.combat?.upper == slowDisplay.combat?.upper)
@@ -227,7 +271,8 @@ func combatCrashSite() throws {
     world.reset()
     #expect(world.combat?.status.enemies == 2 && world.combat?.status.rounds == 15)
     #expect(world.visiblePlayer?.position == spawn)
-    for _ in 0..<200 {
+    #expect(world.combat?.effects.stains.isEmpty == true)
+    for _ in 0..<300 {
         world.advance(seconds: 1.0 / 60, controls: [.forward], running: true)
         #expect(!world.inCutscene && world.cheryl == nil)
     }
@@ -279,6 +324,34 @@ func combatCrashSite() throws {
     #expect(pair.lock(from: [0,0.5,9], yaw: 0, previous: nil) == nil)
 }
 
+@Test func combatFloorBlood() {
+    // func_800611C0 (ae9ba34), Q12 age 408 per tile, radius capped at size << 5.
+    var mark = CombatEffects.Stain(point: .zero, pattern: 8, size: 12, age: 407.0/4096)
+    #expect(mark.column == 0 && mark.row == 0)
+    mark.age = 408.0/4096
+    #expect(mark.row == 1 && mark.radius == 96.0/4096)
+    mark.age = 409.0/4096
+    #expect(mark.row == 1)
+    mark.age = 1632.0/4096
+    #expect(mark.radius == 384.0/4096)
+    mark.age = 3264.0/4096
+    #expect(mark.row == 7 && mark.radius == 384.0/4096)
+
+    let impact = SIMD3<Float>(0,1,0)
+    var flat = CombatEffects()
+    flat.hit(at: impact, size: 2, owner: 0, anchor: impact, ground: { _ in 0 })
+    var edge = flat
+    #expect(flat.stains.isEmpty)
+    var taps = 0
+    for _ in 0..<240 {
+        flat.advance(ground: { _ in 0 }, center: { _ in impact })
+        edge.advance(ground: { _ in taps += 1; return taps == 4 ? Float(-0.21) : 0 }, center: { _ in impact })
+    }
+    #expect(taps == 4 && edge.stains.isEmpty)
+    #expect(flat.sprites.isEmpty && flat.stains.count == 1)
+    #expect(flat.stains.first?.point.y == 0 && flat.stains.first?.row == 7)
+}
+
 @Test func combatEffectsLifetime() {
     var f = RangeFixture(distance: 2)
     f.tap(.attack)
@@ -301,4 +374,143 @@ func combatCrashSite() throws {
     #expect(miss.scene.effects.flash?.shotgun == true)
     #expect(miss.scene.effects.sprites.count == 5)
     #expect(miss.scene.effects.sprites.allSatisfy { $0.smoke })
+}
+
+// ae9ba34 EUR Groaner_Init, sharedFunc_800E33DC_2_s00, Groaner_ControlStun.
+// Use the first three LCG outputs (26962, 19794, 15330) at Normal, flag 134 clear.
+@Test func combatDirectionalKnockdown() {
+    var random = ShotSpread()
+    let stats = GroanerStats(random: &random)
+    #expect(stats.healthQ12 == 210 * 4096 + 26962)
+    #expect(stats.speedQ12 == (4322 * 3276) >> 12)
+    let collision = RangeFixture(distance: 4).collision
+    for (heading, recoil, fall, duration, stunned, death) in [
+        (Float.pi, 19, 39, 147, 78, 0), (-Float.pi / 2, 114, 134, 124, 165, 94),
+        (Float.pi / 2, 268, 288, 124, 319, 244)
+    ] {
+        var dog = Groaner([0,0], collision: collision, stats: stats)
+        dog.hit(damageQ12: stats.healthQ12 - 100 * 4096 - 1, heading: heading)
+        #expect(dog.sample.frame == recoil)
+        dog.hit(damageQ12: 1, heading: heading)
+        #expect(dog.sample.frame == fall)
+        for _ in 1..<duration {
+            dog.advance(towards: [0,0,-2], awake: true, canAttack: true,
+                        collision: collision, random: &random)
+        }
+        #expect(dog.phase == .fall)
+        dog.advance(towards: [0,0,-2], awake: true, canAttack: true,
+                    collision: collision, random: &random)
+        #expect(dog.sample.frame == stunned && dog.hp == 100)
+        dog.hit(damageQ12: 100 * 4096, heading: 0)
+        #expect(dog.sample.frame == death && dog.phase == .dying)
+    }
+}
+
+@Test func combatFinishingWindows() {
+    for stomp in [false, true] {
+        var f = RangeFixture(distance: 0.6, health: 165)
+        f.tap(.attack)
+        f.advance(270)
+        #expect(f.scene.dogs[0].phase == .stunned)
+        #expect(f.scene.dogs[0].hp > 0)
+        f.scene.key(.attack, down: true)
+        if !stomp { f.scene.key(.attack, down: false) }
+        f.advance(stomp ? 20 : 1)
+        #expect(f.scene.fullBody?.frame == (stomp ? 485 : 457))
+        f.scene.key(.attack, down: false)
+        // weapon_data.c, 20 keys/s. Stomp starts at offset 8, kick at 13.
+        f.advance((stomp ? 8 : 13) * 6 - 1)
+        #expect(f.scene.dogs[0].hp > 0)
+        f.advance(1)
+        #expect(f.scene.dogs[0].hp == 0)
+        #expect(f.scene.spatial.contains { $0.cue == .finish })
+        #expect(f.scene.status.rounds == 14)
+    }
+}
+
+@Test func combatJumpExclusionAndTiming() {
+    var f = RangeFixture(distance: 1, second: [-5,-146])
+    f.advance(2)
+    #expect(f.scene.dogs.map { $0.phase } == [.windup,.chase])
+    f.advance(38)
+    #expect(f.scene.dogs.first?.sample.frame == 214)
+    f.advance(35)
+    #expect(f.scene.spatial.allSatisfy { $0.cue != .leap })
+    f.advance(1)
+    #expect(f.scene.spatial.contains { $0.cue == .leap })
+    for _ in 0..<240 {
+        f.advance(1)
+        #expect(f.scene.dogs.filter { $0.attacking }.count <= 1)
+    }
+    #expect(f.scene.hp == 100)
+}
+
+@Test func combatAimSwitch() {
+    // The second target is 90 degrees to Harry's right, outside
+    // mode 0's 50 degrees but inside the mode 1/2 search.
+    var f = RangeFixture(distance: 5, second: [-10.5,-151])
+    f.scene.key(.aim, down: true)
+    f.advance(80)
+    #expect(f.scene.target == 0)
+    f.advance(1, controls: [.right])
+    #expect(f.scene.target == 1)
+    f.advance(80)
+    #expect(f.scene.target == 1)
+    #expect(abs((f.player.yaw + .pi/2).wrapped) < 0.001)
+    f.advance(1, controls: [.left])
+    #expect(f.scene.target == 0)
+    f.advance(80)
+    #expect(abs((f.player.yaw - .pi).wrapped) < 0.001)
+}
+
+@Test func combatTorsoDirections() {
+    #expect(CombatScene.reaction(0).keys == 737...751)
+    #expect(CombatScene.reaction(.pi/4).keys == 777...789)
+    #expect(CombatScene.reaction(.pi).keys == 718...732)
+    #expect(CombatScene.reaction(-.pi/2).keys == 758...770)
+}
+
+@Test func combatPipeChain() {
+    // SteelPipe branch in player_control.c. Accept 642..<648, switch at
+    // 648. Weapon animation row 25 runs at 16 Hz with contact at key 619.
+    for key in [641, 642, 647, 648] {
+        var f = RangeFixture(distance: 1)
+        f.tap(.select(.pipe))
+        f.tap(.attack)
+        f.advance(33 + (key - 637) * 6)
+        #expect(f.scene.upper.frame == key)
+        f.tap(.attack)
+        f.advance((648 - key) * 6)
+        if key == 641 || key == 648 {
+            #expect(f.scene.upper.frame == 648)
+            f.advance(6)
+            #expect(f.scene.upper.frame == 649)
+        } else {
+            #expect(f.scene.upper.frame == 614)
+            f.advance(37)
+            let first = 210 * 4096 - 70 * 4128
+            #expect(f.scene.dogs[0].healthQ12 == first)
+            f.advance(1)
+            #expect(f.scene.upper.frame == 619)
+            #expect(f.scene.dogs[0].healthQ12 == first - 50 * 3904)
+        }
+    }
+}
+
+@Test func combatOuterContact() {
+    // Collision at 0.30 + 0.14 m regardless of the inner hit radius.
+    let harry = ActorCylinder.harry(.zero)
+    let dog = ActorCylinder(point: [0.2,0], bottom: 0.2, top: 1.1, radius: 0.14)
+    #expect(abs(dog.push(from: harry).x - 0.24) < 0.00001)
+    #expect(harry.push(from: dog) == -dog.push(from: harry))
+    let overhead = ActorCylinder(point: [0.2,0], bottom: 1.61, top: 2, radius: 0.14)
+    #expect(overhead.push(from: harry) == .zero)
+}
+
+@Test func combatPronePriority() {
+    let center = BodyVolume(center: [0,0.2,-4], bottom: 0, top: 0.3, radius: 0.14)
+    let side = BodyVolume(center: [1,0.6,-4], bottom: 0.2, top: 0.8, radius: 0.14)
+    let trace = CombatTrace(bodies: [center,side], collision: RangeFixture(distance: 4).collision)
+    #expect(trace.lock(from: [0,1,0], yaw: 0, previous: nil, prone: [0]) == 1)
+    #expect(trace.lock(from: [0,1,0], yaw: 0, previous: 0, prone: [0]) == 0)
 }

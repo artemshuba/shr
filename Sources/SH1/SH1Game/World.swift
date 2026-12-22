@@ -305,6 +305,7 @@ package struct World: Sendable {
         alleySoundPan = nil
         combat?.sound = nil
         combat?.impact = nil
+        combat?.spatial.removeAll(keepingCapacity: true)
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
         let dt = Float(clock.step)

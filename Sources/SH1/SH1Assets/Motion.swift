@@ -128,15 +128,18 @@ struct Motion: Sendable {
     }
 
     func pose(_ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-              rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil) -> [Transform] {
+              rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
+              mapBank: Data? = nil, groanerFlex: Float = 0) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
         }
         func sampleJoint(_ joint: Joint, _ pose: PoseSample) -> Transform {
-            if let opening, stride == 156, OpeningTrack.searchFrames.contains(pose.frame),
-               OpeningTrack.searchFrames.contains(pose.next) {
+            let search = OpeningTrack.searchFrames.contains(pose.frame) && OpeningTrack.searchFrames.contains(pose.next)
+            if let bank = mapBank ?? (search ? opening?.animation : nil), stride == 156,
+               min(pose.frame, pose.next) >= OpeningTrack.firstMapFrame,
+               max(pose.frame, pose.next) - OpeningTrack.firstMapFrame < bank.count / stride {
                 func key(_ frame: Int) -> Transform {
-                    local(joint, at: (frame - OpeningTrack.firstMapFrame) * stride, in: opening.animation)
+                    local(joint, at: (frame - OpeningTrack.firstMapFrame) * stride, in: bank)
                 }
                 return mix(key(pose.frame), key(pose.next), pose.fraction)
             }
@@ -164,10 +167,21 @@ struct Motion: Sendable {
                     local(j, at: (frame - 568) * stride, in: upper.bank)
                 }
                 var weapon = mix(key(upper.sample.frame), key(upper.sample.next), upper.sample.fraction)
-                if i == 1 && upper.pitch != 0 {
-                    weapon.basis = simd_float3x3(simd_quatf(angle: upper.pitch, axis: [1,0,0])) * weapon.basis
+                // Player combat flex. The torso gets half of the vertical
+                // correction and each upper arm gets the other half.
+                if i == 1 && (upper.pitch != 0 || upper.yaw != 0) {
+                    let x = simd_quatf(angle: upper.pitch * 0.5, axis: [1,0,0])
+                    let y = simd_quatf(angle: upper.yaw, axis: [0,1,0])
+                    weapon.basis = weapon.basis * simd_float3x3(y * x)
+                } else if (i == 4 || i == 8) && upper.pitch != 0 {
+                    let z = simd_quatf(angle: upper.pitch * 0.5, axis: [0,0,1])
+                    weapon.basis = simd_float3x3(z) * weapon.basis
                 }
                 transform = mix(transform, weapon, upper.weight)
+            }
+            if groanerFlex != 0 && (i == 1 || i == 3 || i == 4) {
+                let yaw = i == 1 ? groanerFlex : groanerFlex / 4
+                transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: yaw, axis: [0,1,0]))
             }
             // Bone_ExtraRotationSet applies Harry's look offset after the local ANM rotation.
             if i == 2, headYaw != 0 {

@@ -106,9 +106,15 @@ package struct TownPlayer: Sendable {
         return result
     }
 
-    mutating func aim(at direction: SIMD2<Float>) {
+    mutating func resolveContact(with obstacle: ActorCylinder, collision: TownCollision) {
+        let delta = ActorCylinder.harry(position).push(from: obstacle)
+        guard delta != .zero else { return }
+        let next = collision.move(groundPosition, delta)
+        position = [next.x, collision.ground(next) ?? position.y, next.y]
+    }
+
+    mutating func aim(at direction: SIMD2<Float>, limit: Float = .pi / 120) {
         guard action != .aboutFace else { return }
-        let limit = Float.pi / 120
         yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)
     }
 

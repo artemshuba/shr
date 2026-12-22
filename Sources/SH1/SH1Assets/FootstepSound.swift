@@ -1,6 +1,6 @@
 import Foundation
 
-/// Map and weapon VABs, program 0. Tone and note from EUR g_Vab_InfoTable.
+/// Map, enemy and weapon VABs. Tone and note from EUR g_Vab_InfoTable.
 package struct MapSound: Sendable {
     package let samples: [Int16]
     package let sampleRate: Int
@@ -11,13 +11,16 @@ package struct MapSound: Sendable {
         try self.init(bank: bank, toneIndex: cue.rawValue, note: 0, cue: cue)
     }
 
-    init(bank: Data, toneIndex: Int, note: Int, cue: Cue? = nil) throws {
+    init(bank: Data, program: Int = 0, toneIndex: Int, note: Int, cue: Cue? = nil) throws {
         try bank.check(0, 0x820)
         let programs = bank.u16(18)
-        let tone = 0x820 + toneIndex * 32
+        guard (0..<programs).contains(program), (0..<16).contains(toneIndex) else {
+            throw FormatError("Invalid VAB program or tone.")
+        }
+        let tone = 0x820 + program * 512 + toneIndex * 32
         let sizes = 0x820 + programs * 512
         try bank.check(sizes, 512)
-        guard bank.starts(with: "pBAV".utf8), (1...128).contains(programs), toneIndex >= 0, toneIndex < 16, bank.u8(32) > toneIndex else {
+        guard bank.starts(with: "pBAV".utf8), (1...128).contains(programs), bank.u8(32 + 16 * program) > toneIndex else {
             throw FormatError("Invalid VAB header.")
         }
         let sound = bank.u16(tone + 22)
