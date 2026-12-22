@@ -1,0 +1,58 @@
+import AtomicBase
+import Foundation
+import SHCore
+
+/// Runs just before Atomic submits the scene, once per display update.
+@MainActor
+private final class FrameDriver: Component {
+    weak var node: Node?
+    let tick: @MainActor (Double) -> Void
+
+    init(tick: @escaping @MainActor (Double) -> Void) {
+        self.tick = tick
+    }
+
+    func update(deltaTime: Float) {
+        tick(Double(deltaTime))
+    }
+}
+
+/// Atomic runtime and camera shared by game-specific scene adapters.
+@MainActor
+public final class RenderStage {
+    public let runtime: SceneRuntime
+    public let scene = AtomicBase.Scene()
+    public let camera: Node
+
+    public init(tick: @escaping @MainActor (Double) -> Void) throws {
+        runtime = try SceneRuntime()
+        if let metal = runtime.renderer as? MetalRenderer {
+            // Keep the main thread available for input while Metal waits for a drawable.
+            metal.postponesBusyFrames = true
+        }
+        runtime.renderLoop.updatesOncePerFrame = true
+        runtime.renderLoop.appliesSceneRenderSettings = true
+        scene.root.addComponent(FrameDriver(tick: tick))
+        scene.environment.background = .color(Vector3(0.165, 0.18, 0.19))
+        scene.renderSettings.bloom.isEnabled = false
+        scene.renderSettings.shadow.isEnabled = false
+        camera = scene.addCamera(position: Vector3(0,0,4), lookAt: .zero, fov: 34, near: 0.01)
+        runtime.setScene(scene)
+    }
+
+    public func present(camera pose: CameraPose, origin: SIMD3<Float>, fov: Float) {
+        let p = pose.position - origin, yaw = pose.yaw, pitch = pose.pitch
+        if let lens = camera.getComponent(CameraComponent.self), lens.fieldOfViewDegrees != fov {
+            lens.fieldOfViewDegrees = fov
+        }
+        camera.position = Vector3(p.x, p.y, p.z)
+        camera.lookAt(target: Vector3(p.x + sin(yaw)*cos(pitch), p.y - sin(pitch), p.z - cos(yaw)*cos(pitch)))
+        runtime.requestRender()
+    }
+
+    public func renderImage(size: CGSize, shaderTime: Float? = nil) async -> RenderedImage? {
+        runtime.renderer.applySceneRenderSettings(scene.renderSettings)
+        return await runtime.renderer.renderImage(scene: scene, camera: camera, size: size,
+            options: RenderImageOptions(shaderTimeOverride: shaderTime))
+    }
+}

@@ -1,27 +1,82 @@
+import AppKit
 import SwiftUI
-import DiscKit
+import SH1Assets
+import SHRendering
 
 @main
 struct SHRApp: App {
     @State private var session = Session()
+    private let isBundled = Bundle.main.bundleURL.pathExtension == "app"
+
+    init() {
+        // The SwiftPM executable runs without an app bundle.
+        if !isBundled {
+            NSApplication.shared.setActivationPolicy(.regular)
+        }
+    }
+
     var body: some SwiftUI.Scene {
-        Window("SHR  ·  Atomic", id: "shr") {
+        Window("SHR", id: "shr") {
             RootView(session: session)
-                .frame(minWidth: 850, minHeight: 580)
+                .frame(minWidth: 640, minHeight: 360)
                 .preferredColorScheme(.dark)
                 .onAppear {
-                    guard let disc = startupDisc() else { return }
+                    // WindowServer rejects activation before the first window exists.
+                    if !isBundled {
+                        DispatchQueue.main.async {
+                            NSApp.windows.first(where: { $0.canBecomeMain })?.orderFrontRegardless()
+                            NSApp.activate()
+                        }
+                    }
+                    guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
                     let args = CommandLine.arguments
-                    let initial: Location? = args.contains("--town") ? .town : (args.contains("--cafe") ? .cafe : nil)
-                    session.open(disc, initial: initial)
+                    session.open(disc, initial: args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening)
                 }
         }
-        .defaultSize(width: 1060, height: 760)
+        .defaultSize(width: 1280, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open Disc Image…") { session.choose() }.keyboardShortcut("o")
                 Button("Save Frame…") { session.export() }.keyboardShortcut("s")
-                    .disabled(session.content == nil || session.loading)
+                    .disabled(session.game == nil || session.loading)
+            }
+            CommandMenu("Game") {
+                Button("Restart Scene") { session.game?.reset() }
+                    .keyboardShortcut("r")
+                    .disabled(session.game == nil || session.loading)
+                Menu("Location") {
+                    ForEach(Location.allCases, id: \.self) { place in
+                        Button(place.rawValue) { session.select(place) }
+                            .disabled(place == session.game?.map.location)
+                    }
+                }
+                .disabled(session.game == nil || session.loading)
+                if let game = session.game {
+                    Toggle("Free Camera", isOn: Binding(get: { !game.controlling },
+                                                       set: { game.controlHarry(!$0) }))
+                        .disabled(session.loading)
+                }
+            }
+            CommandMenu("Graphics") {
+                if let game = session.game {
+                    Picker("Fog", selection: Binding(get: { game.fog }, set: { mode in
+                        do { try game.setFog(mode) }
+                        catch { session.error = error.localizedDescription }
+                    })) {
+                        Text("Original").tag(FogMode.original)
+                        if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
+                        Text("Off").tag(FogMode.off)
+                    }.pickerStyle(.menu)
+                    if game.stage.hasEnhancedTextures {
+                        Toggle("Enhanced Textures", isOn: Bindable(game).enhanced)
+                    }
+                    Menu("Field of View") {
+                        Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
+                        Button("Narrower") { game.adjustFOV(by: -5) }.disabled(game.fov <= 35)
+                    }.disabled(game.inOpening)
+                    Divider()
+                }
+                Toggle("Show FPS", isOn: $session.showFPS)
             }
         }
     }
@@ -34,13 +89,26 @@ struct SHRApp: App {
 
         // Resolve a project-local image before probing a saved path in a
         // protected folder. Even a file existence check can prompt on macOS.
-        let bundle = Bundle.main.bundleURL
-        let root = bundle.pathExtension == "app" ? bundle.deletingLastPathComponent() : URL.currentDirectory()
-        let folder = root.appendingPathComponent("LocalDiscs", isDirectory: true)
+        var roots: [URL]
+        if isBundled {
+            roots = [Bundle.main.bundleURL.deletingLastPathComponent()]
+        } else {
+            // Xcode's working directory is in DerivedData, outside the package.
+            let packageRoot = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            roots = [URL.currentDirectory(), packageRoot]
+        }
+        // The shared Xcode scheme runs the app from DerivedData.
+        if let root = ProcessInfo.processInfo.environment["SHR_PROJECT_ROOT"], root.hasPrefix("/") {
+            roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
+        }
         let last = UserDefaults.standard.string(forKey: "lastDisc").map { URL(fileURLWithPath: $0) }
-        let images = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
-                                                     options: .skipsHiddenFiles)) ?? []
-        if let local = Library.localImage(in: images, last: last) { return local }
+        for root in roots {
+            let folder = root.appendingPathComponent("LocalDiscs", isDirectory: true)
+            let images = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                         options: .skipsHiddenFiles)) ?? []
+            if let local = Library.localImage(in: images, last: last) { return local }
+        }
         guard let last, files.fileExists(atPath: last.path) else { return nil }
         return last
     }

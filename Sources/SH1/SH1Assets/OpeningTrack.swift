@@ -1,0 +1,65 @@
+import Foundation
+import simd
+
+/// PAL MAP0_S00. OPEN.DMS has one continuous camera shot and one actor.
+public struct OpeningTrack: Sendable {
+    package struct Key: Sendable {
+        package let position, eye, target: SIMD3<Float>
+        package let yaw, projection: Float
+
+        package init(position: SIMD3<Float>, eye: SIMD3<Float>, target: SIMD3<Float>, yaw: Float, projection: Float) {
+            self.position = position
+            self.eye = eye
+            self.target = target
+            self.yaw = yaw
+            self.projection = projection
+        }
+    }
+    package let keys: [Key]
+    let animation: Data
+    static let firstMapFrame = 676
+    package static let searchFrames = 926...972
+
+    init(dms d: Data, animation: Data) throws {
+        try d.check(0, 44)
+        let segment = d.u32(8), hero = d.u32(24), camera = 28
+        try d.check(segment, 4)
+        try d.check(hero, 16)
+        guard d.u8(1) == 1, d.u8(2) == 1, d.u16(segment) == 0, d.u16(segment+2) == 73,
+              d[hero+4..<hero+8].elementsEqual("HERO".utf8),
+              d.u16(camera) == 73, d.u8(camera+2) == 0 else {
+            throw FormatError("Unexpected OPEN.DMS tracks.")
+        }
+        let count = d.u16(hero), holds = d.u32(hero+8), actor = d.u32(hero+12), lens = d.u32(camera+12)
+        try d.check(holds, d.u8(hero+2)*6)
+        try d.check(actor, count*12)
+        try d.check(lens, 73*16)
+        func origin(_ p: Int) -> Float { Float(Int32(bitPattern: UInt32(d.u32(p)))) }
+        let base = SIMD3(origin(12), origin(16), origin(20))
+        func point(_ p: Int) -> SIMD3<Float> {
+            let v = SIMD3(Float(d.i16(p)), Float(d.i16(p+2)), Float(d.i16(p+4)))
+            return (base + v) * SIMD3<Float>(1,-1,-1) / 256
+        }
+        var indices = Array(0...72)
+        var last = -1
+        for i in 0..<d.u8(hero+2) {
+            let p = holds + i*6
+            let a = d.u16(p), b = d.u16(p+2), key = d.u16(p+4)
+            guard a > last, a <= b, b < indices.count, key == indices[a] else {
+                throw FormatError("Invalid OPEN.DMS hold.")
+            }
+            for j in a...b { indices[j] = key }
+            for j in (b+1)..<indices.count { indices[j] -= b-a }
+            last = b
+        }
+        keys = try indices.enumerated().map { frame, index in
+            let a = actor + index*12, c = lens + frame*16
+            guard index < count, d.i16(c+14) > 0 else { throw FormatError("Invalid OPEN.DMS key.") }
+            return Key(position: point(a), eye: point(c), target: point(c+6),
+                       yaw: Float(d.i16(a+8)) * .pi / 2048, projection: Float(d.i16(c+14)))
+        }
+        // HB_M0S00 is a headerless continuation of HERO's 156-byte keys.
+        try animation.check(0, (Self.searchFrames.upperBound - Self.firstMapFrame + 1) * 156)
+        self.animation = animation
+    }
+}

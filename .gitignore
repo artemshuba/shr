@@ -2,6 +2,7 @@
 .swiftpm/
 .DS_Store
 *.app/
+xcuserdata/
 
 # Private disc images and extracted assets
 /LocalDiscs/

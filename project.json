@@ -1,0 +1,56 @@
+{
+  "name": "SHR",
+  "options": {
+    "deploymentTarget": { "macOS": "27.0" }
+  },
+  "packages": {
+    "SHR": { "path": "." }
+  },
+  "settings": {
+    "base": {
+      "SWIFT_VERSION": "6.0",
+      "OTHER_SWIFT_FLAGS": "$(inherited) -package-name shr",
+      "CODE_SIGN_STYLE": "Manual",
+      "CODE_SIGN_IDENTITY": "-",
+      "GENERATE_INFOPLIST_FILE": true
+    }
+  },
+  "targets": {
+    "SHRApp": {
+      "type": "application",
+      "productName": "SHR",
+      "platform": "macOS",
+      "sources": ["Sources/SHR"],
+      "dependencies": [{ "package": "SHR", "product": "SH1" }],
+      "settings": {
+        "PRODUCT_NAME": "SHR",
+        "PRODUCT_BUNDLE_IDENTIFIER": "local.atomic.shr",
+        "MARKETING_VERSION": "0.1",
+        "CURRENT_PROJECT_VERSION": "1",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.games"
+      }
+    },
+    "SHRTests": {
+      "type": "bundle.unit-test",
+      "platform": "macOS",
+      "sources": ["Tests"],
+      "dependencies": [{ "package": "SHR", "product": "SH1" }],
+      "settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "local.atomic.shr.tests"
+      }
+    }
+  },
+  "schemes": {
+    "SHR macOS": {
+      "build": { "targets": { "SHRApp": "all" } },
+      "run": {
+        "config": "Debug",
+        "environmentVariables": { "SHR_PROJECT_ROOT": "$(SRCROOT)" },
+        "commandLineArguments": { "--cafe": false, "--town": false }
+      },
+      "test": { "config": "Debug", "targets": ["SHRTests"] },
+      "profile": { "config": "Release" },
+      "archive": { "config": "Release" }
+    }
+  }
+}

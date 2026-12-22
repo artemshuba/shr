@@ -1,0 +1,213 @@
+import AtomicBase
+import Foundation
+import SHCore
+import SHRendering
+import SH1Assets
+import SH1Game
+
+@MainActor
+package final class Stage {
+    package let output: RenderStage
+    private var scene: AtomicBase.Scene { output.scene }
+    private var camera: Node { output.camera }
+    private var runtime: SceneRuntime { output.runtime }
+    private let character: CharacterMesh
+    private var foliage: (MapScene.Foliage, MeshComponent)?
+    private var lastAngles: SIMD2<Float>?
+    private struct TextureVariant {
+        let part: MeshComponent
+        let original, enhanced: TextureMaterial
+    }
+    private var variants: [TextureVariant] = []
+    package var hasEnhancedTextures: Bool { !variants.isEmpty }
+
+    private var openingMaterials: [ShaderMaterial] = []
+    private var particles: FogParticles?
+    private var streetBarriers: [StreetBarrier]?
+    package private(set) var supportsLayeredFog = false
+    private var fogMode = FogMode.original
+    private var snow: Snowfall?
+    private var opening: OpeningTrack?
+    private var mapNode: Node?
+    // Keep the café's 270 m disc offset out of the view-projection transform.
+    // Losing low bits here can bury even a biased decal in the wall or floor.
+    private var renderOrigin = SIMD3<Float>.zero
+
+    package init(tick: @escaping @MainActor (Double) -> Void) throws {
+        output = try RenderStage(tick: tick)
+        character = CharacterMesh(parent: output.scene.root)
+        if let metal = runtime.renderer as? MetalRenderer {
+            try OpeningFog.register(on: metal)
+        }
+    }
+
+    private func installPlayer(_ model: CharacterModel, in root: Node) {
+        character.install(uvs: model.uvs, shadowParent: root)
+        let atlas = model.atlas
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let original = TextureMaterial(diffuse: .generated(image), lightingEnabled: false,
+                                       opacityThreshold: 0.4, cullMode: .none)
+        if opening != nil {
+            character.material = OpeningFog.material(original, image: image, enabled: fogMode != .off)
+        } else {
+            character.material = original
+        }
+    }
+
+    package func install(_ map: MapScene) {
+        clearOutdoorFog()
+        variants.removeAll()
+        mapNode?.removeFromParent()
+        character.clear()
+        opening = map.opening
+        supportsLayeredFog = map.location != .cafe && runtime.renderer is MetalRenderer
+        streetBarriers = supportsLayeredFog ? map.barriers : nil
+        let root = Node(name: map.location.rawValue)
+        renderOrigin = switch map.location {
+        case .opening: [0, 0, -160]
+        case .cafe: [0, 0, -270]
+        case .town: .zero
+        }
+        camera.getComponent(CameraComponent.self)?.near = map.location == .town ? 0.01 : 0.05
+        let environment = MapEnvironment(location: map.location)
+        let cafe = map.location == .cafe ? CafeTextures() : nil
+        for batch in map.batches {
+            let atlas = batch.atlas
+            let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+            // LM packets already have CCW winding after import. A street sign
+            // has separate coplanar faces for its lettering and plain backing.
+            let diffuse = TextureReference.generated(image)
+            let original = TextureMaterial(diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
+                                           opacityThreshold: 0.4, cullMode: .back)
+            let street = opening.map { _ in OpeningFog.material(original, image: image, enabled: true) }
+            if let street { openingMaterials.append(street) }
+            for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)] where !corners.isEmpty {
+                let groups = cafe == nil ? [(.original, corners)] : CafeTextures.groups(corners, batch: batch)
+                for (surface, group) in groups {
+                    let node = Node(name: batch.texture)
+                    let mesh = Mesh(vertices: group.map {
+                        let v = $0.position - renderOrigin
+                        return Vertex(position: Vector3(v.x,v.y,v.z), color: environment.light,
+                                      uv: Vector2($0.uv.x,$0.uv.y), uv1: surface.coordinates($0, atlas: atlas))
+                    })
+                    let part = MeshComponent(mesh: mesh)
+                    part.depthBias = bias
+                    part.material = street ?? original
+                    if let detail = cafe?[surface] {
+                        let enhanced = TextureMaterial(diffuse: diffuse, lightmapTexture: detail,
+                            lightLayerWeights: [CafeTextures.weight], lightingEnabled: false,
+                            usesVertexColor: true, opacityThreshold: 0.4, cullMode: .back)
+                        variants.append(TextureVariant(part: part, original: original, enhanced: enhanced))
+                    }
+                    node.addComponent(part)
+                    root.addChild(node)
+                }
+            }
+        }
+        foliage = nil
+        lastAngles = nil
+        if let layer = map.foliage {
+            let node = Node(name: "Tree crowns")
+            let a = layer.atlas
+            let texture = TextureAsset(width: a.atlasWidth, height: a.atlasHeight, bytes: a.rgba)
+            let vertices = layer.sprites.flatMap { _ in
+                [0,1,2,2,1,3].map { i in
+                    Vertex(position: .zero, color: Vector3(1,1,1), uv: Vector2(layer.uvs[i].x, layer.uvs[i].y))
+                }
+            }
+            let part = MeshComponent(mesh: Mesh(vertices: vertices))
+            let original = TextureMaterial(diffuse: .generated(texture), lightingEnabled: false,
+                                           opacityThreshold: 0.45, cullMode: .none)
+            let street = opening.map { _ in OpeningFog.material(original, image: texture, enabled: true) }
+            if let street { openingMaterials.append(street) }
+            part.material = street ?? original
+            node.addComponent(part)
+            root.addChild(node)
+            foliage = (layer, part)
+        }
+        snow = map.location == .opening ? Snowfall(parent: root) : nil
+        scene.root.addChild(root)
+        mapNode = root
+        scene.environment.background = .color(environment.background)
+        scene.renderSettings.fog = environment.fog
+    }
+
+    private func clearOutdoorFog() {
+        particles?.detach()
+        openingMaterials.removeAll()
+        supportsLayeredFog = false
+        streetBarriers = nil
+        fogMode = .original
+    }
+
+    package func setFog(_ mode: FogMode) throws {
+        guard mode != fogMode else { return }
+        if mode == .layered {
+            guard supportsLayeredFog, let metal = runtime.renderer as? MetalRenderer else {
+                throw FogParticles.FogError.unavailable
+            }
+            let fog = try particles ?? FogParticles(renderer: metal)
+            particles = fog
+            if let streetBarriers {
+                try fog.prepareStreet(barriers: streetBarriers, origin: renderOrigin)
+                self.streetBarriers = nil
+            }
+            let tint: SIMD3<Float> = opening != nil ? [0.35, 0.35, 0.39] : [0.57, 0.60, 0.63]
+            fog.attach(to: camera, tint: tint)
+        } else {
+            particles?.detach()
+        }
+        if (fogMode == .off) != (mode == .off) {
+            let enabled = mode != .off
+            if opening != nil {
+                for material in openingMaterials { material.parameters.vector0.w = enabled ? 1 : 0 }
+                (character.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
+            } else {
+                scene.renderSettings.fog.isEnabled = enabled
+            }
+        }
+        fogMode = mode
+        runtime.requestRender()
+    }
+
+    package func setEnhancedTextures(_ enabled: Bool) {
+        for variant in variants {
+            variant.part.material = enabled ? variant.enhanced : variant.original
+        }
+        runtime.requestRender()
+    }
+
+    private func posePlayer(_ player: TownPlayer, model: CharacterModel) {
+        let positions = model.positions(sample: player.sample, from: player.previous, blend: player.blend,
+                                        stabilizeIdle: true, opening: opening)
+        character.update(positions: positions, center: player.position - renderOrigin,
+                         yaw: player.yaw, unitsPerMeter: 256, originHeight: HeroStance.originHeight)
+    }
+
+    package func render(camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
+                        sceneTime: Double = 0) {
+        if let player, let mapNode {
+            if !character.isVisible { installPlayer(hero, in: mapNode) }
+            posePlayer(player, model: hero)
+        } else if character.isVisible {
+            character.clear()
+        }
+        let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
+        snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
+        if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
+            lastAngles = SIMD2(yaw, pitch)
+            let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
+            let up = SIMD3<Float>(sin(yaw)*sin(pitch), cos(pitch), -cos(yaw)*sin(pitch))
+            part.mesh.mutateVertices { vertices in
+                for (i, sprite) in layer.sprites.enumerated() {
+                    let x = right * sprite.halfWidth, y = up * sprite.halfHeight
+                    for (k, offset) in [y,x,-x,-x,x,-y].enumerated() {
+                        let v = sprite.center - renderOrigin + offset
+                        vertices[i*6+k].position = Vector3(v.x,v.y,v.z)
+                    }
+                }
+            }
+        }
+        output.present(camera: pose, origin: renderOrigin, fov: fov)
+    }
+}

@@ -1,0 +1,29 @@
+# SH Engine
+
+A local Swift 6.4 package for macOS 27. It exposes two libraries that games can consume separately.
+
+- **SHCore** provides the simulation clock, animation playback and blending, timeline, camera poses, control axes and static collision queries. It has no target dependencies.
+- **SHRendering** uses SHCore and AtomicBase for scene updates, camera presentation, character meshes, contact shadows and layered fog.
+
+The manifest resolves Atomic from `../../../Atomic/main` relative to this directory. The package needs no game data. Each game owns its file formats, scripts, camera rules and visual presets. Window management and physical input belong to the host app.
+
+## Build and test
+
+From this directory, run `swift build --target SHCore` to build the simulation library alone. Use `swift build` for both libraries and `swift test` for both test suites.
+
+## Use from SHR
+
+Add the local dependency to the host package and select the products needed by each target.
+
+```swift
+.package(path: "Packages/SHEngine")
+```
+
+```swift
+.target(name: "Game", dependencies: [
+    .product(name: "SHCore", package: "SHEngine"),
+    .product(name: "SHRendering", package: "SHEngine")
+])
+```
+
+Advance one simulation clock per world. Pass the delta returned by `advance(_:)` to `steps(for:)` once per simulated frame, then update all actors and the camera together for each step. Use `fraction` to interpolate the last two states for presentation. During scripted playback, advance the timeline with the frame delta and skip fixed steps for paused systems.
