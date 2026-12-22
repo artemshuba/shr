@@ -18,7 +18,7 @@ package struct CombatStatus: Equatable, Sendable {
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
 package struct CombatScene: Sendable {
     enum Phase {
-        case lowered, raising, extending, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
+        case lowered, raising, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
 
         var strike: MeleeSweep.Attack? {
             switch self {
@@ -47,6 +47,7 @@ package struct CombatScene: Sendable {
     private(set) var target: Int?
     private var switching: AimSwitch?
     private var attackEntryKey = 592
+    private var directShot = false
     private(set) var flex = PlayerFlex()
     package var twist: Float { Float(flex.yaw) * .pi / 2048 }
     package var pitch: Float { Float(flex.pitch) * .pi / 2048 }
@@ -63,7 +64,7 @@ package struct CombatScene: Sendable {
     package private(set) var damageUpper: PoseSample?
     package var damageBlend: Float { Float(injury.animation?.blend ?? 4096) / 4096 }
     private var aimTicks = 0.0
-    private var previousHand: SIMD3<Float>?
+    private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
     package private(set) var dogs: [Groaner]
     package private(set) var weapon = Weapon.handgun
@@ -72,7 +73,12 @@ package struct CombatScene: Sendable {
     var hp: Int { injury.hp }
     private var presentationTime = 0.0
     var ammunition = CombatAmmunition()
-    private var ticks = 0.0
+    private var entered = false
+    private(set) var track: WeaponTrack?
+    private var base = PoseSample(frame: 503)
+    private var splitBase = false
+    private var strikeOffset: Int?
+    private var swingSoundPlayed = false
     private var awake = false
     private(set) var noise: UInt8 = 0
     private var feet = PlayerFootsteps()
@@ -82,7 +88,6 @@ package struct CombatScene: Sendable {
     private var chain = false
     private var reload = false
     private var gunFired = false
-    private var dryFire = false
     private var reloadSoundPlayed = false
     private var hitTicks = 0
     private var hurtTicks = 0
@@ -105,36 +110,9 @@ package struct CombatScene: Sendable {
                      reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
     }
 
-    private var clip: CombatClip {
-        let pistol = weapon == .handgun
-        switch phase {
-        case .lowered: return CombatClip(568...568, 1)
-        case .raising:
-            if weapon == .pipe { return CombatClip(568...579, 45) }
-            return CombatClip(570...579, pistol ? 35 : 40)
-        case .extending, .switching, .priming: return CombatClip(582...592, pistol ? 40 : 30)
-        case .aiming: return weapon == .pipe ? CombatClip(579...579, 1) : CombatClip(592...592, 1)
-        case .lowering:
-            if weapon == .pipe { return CombatClip(568...579, 40) }
-            return CombatClip(570...592, pistol ? 30 : 20)
-        case .firing: return CombatClip(dryFire ? 601...604 : 594...604, pistol ? 25 : 22)
-        case .reload: return pistol ? CombatClip(605...658, 30) : CombatClip(605...641, 17)
-        case .swing: return CombatClip(637...659, 20)
-        case .followThrough: return CombatClip(614...634, 16)
-        case .heavy: return CombatClip(584...613, 25)
-        }
-    }
-
-    // Walk, run, step, turn and idle share the lower animation clock until aim starts.
-    package var overlay: PoseSample? { phase == .lowered ? nil : upper }
-
-    package var upper: PoseSample {
-        if let key = switching?.key { return PoseSample(frame: key, next: key, fraction: 0) }
-        let pose = clip.pose(ticks)
-        guard phase == .lowering else { return pose }
-        let sum = clip.keys.lowerBound + clip.keys.upperBound
-        return PoseSample(frame: sum - pose.frame, next: sum - pose.next, fraction: pose.fraction)
-    }
+    package var overlay: PoseSample? { phase == .lowered ? nil : track?.sample }
+    package var upper: PoseSample { track?.sample ?? base }
+    package var torsoPose: PoseSample? { overlay ?? (splitBase ? base : nil) }
     package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
 
     mutating func key(_ key: CombatKey, down: Bool) {
@@ -165,53 +143,144 @@ package struct CombatScene: Sendable {
         // transfer requires a held button or a new press.
         if next == .reload { trigger.consume() }
         chain = false
-        ticks = 0
+        entered = true
+        swingSoundPlayed = false
         gunFired = false
-        dryFire = false
         reloadSoundPlayed = false
         melee = MeleeSweep()
         if next != .firing && next != .priming { aimTicks = 0 }
     }
 
-    private mutating func updateWeapon(_ step: CombatStep) {
-        // SteelPipe tap accepts a second press during keys 642...647.
-        // Transfer at 648, resetting the hit latch for the second arc.
-        if phase == .swing && trigger.pulse != nil && (642..<648).contains(upper.frame) { chain = true }
-        // Upper-body control reads the previous key before animation.
-        // Check for crossing rather than equality at the sound threshold.
-        let reloadComplete = phase == .reload && upper.frame == clip.keys.upperBound
-        if phase == .reload && !reloadSoundPlayed && upper.frame >= (weapon == .handgun ? 642 : 628) {
-            play(.reload(weapon), at: listenerPlayer, volume: 128)
-            noise = 32
-            reloadSoundPlayed = true
-        }
-        let before = ticks
-        ticks += step.frames
-        if phase == .swing && chain && upper.frame >= 648 {
-            enter(.followThrough)
-            return
-        }
-        if let strike = phase.strike, before < clip.tick(atOffset: strike.window.lowerBound),
-           ticks >= clip.tick(atOffset: strike.window.lowerBound) {
-            noise = 64
-            play(.attack(weapon), at: listenerPlayer, volume: 128)
-        }
-        let entryKey = phase == .firing ? 604 : (phase == .reload ? 588 : 592)
+    // The lower controller runs first, before an attack changes the
+    // upper state. If moving, the motor keeps its own locomotion row.
+    private func stance(locked: Bool, prior: WeaponTrack?) -> PlayerMotor.Stance {
+        let row: WeaponTrack.Row?
         switch phase {
-        case .switching, .priming: return
-        case .lowered, .aiming: break
+        case .lowered: row = nil
+        case .raising: row = locked ? .locked : .ready
+        case .aiming:
+            if weapon != .pipe && !locked && track?.row == .freeShot {
+                row = .recover
+            } else {
+                row = prior?.row ?? .ready
+            }
+        case .lowering: row = .lower
+        case .priming, .firing:
+            row = directShot ? .shot : .freeShot
+        case .switching: row = switching?.stage == .attack ? .shot : prior?.row ?? .ready
+        case .reload: row = .reload
+        case .swing: row = .light
+        case .followThrough: row = track?.row == .follow && track?.linking == false ? .follow : .light
+        case .heavy: row = .heavy
+        }
+        let restart = entered && (phase == .priming || phase == .swing || phase == .heavy || phase == .reload)
+        return PlayerMotor.Stance(weapon: weapon, phase: phase, locked: locked, lowerRow: row,
+                                  upperLinked: track?.linking != true, restart: restart,
+                                  follow: row == .follow ? track : nil)
+    }
+
+    private mutating func playRow(_ row: WeaponTrack.Row, delta: Int, restart: Bool = false) {
+        if track?.row != row || restart {
+            track = WeaponTrack(row, weapon: weapon, key: upper.frame, alpha: track?.alpha ?? 0)
+        }
+        track?.advance(delta)
+    }
+
+    private mutating func fire(delta: Int) {
+        enter(.firing)
+        if rounds == 0 { track?.seek(601) }
+        track?.advance(delta)
+    }
+
+    private mutating func updateWeapon(_ step: CombatStep) {
+        let start = entered
+        entered = false
+        strikeOffset = nil
+        // Controls read the incoming key. A change of state selects a
+        // link on the next player update, then both masks advance.
+        switch phase {
+        case .lowered: track = nil
+        case .raising:
+            let row: WeaponTrack.Row = target == nil ? .ready : .locked
+            guard track?.row == row && track?.finished == true else {
+                playRow(row, delta: step.delta)
+                return
+            }
+            enter(.aiming)
+        case .switching: return
+        case .priming:
+            guard switching == nil else { return }
+            // Without a lock, Unk36 includes the forward motion before
+            // the 594 hit window. Unk30 starts directly at that window.
+            let row: WeaponTrack.Row = directShot ? .shot : .freeShot
+            if !start, track?.row == row, track?.linking == false, upper.frame >= 594 {
+                fire(delta: step.delta)
+            } else {
+                playRow(row, delta: step.delta, restart: start)
+            }
+            return
+        case .firing:
+            if track?.finished == true { enter(.aiming) }
+            else { track?.advance(step.delta) }
+            return
+        case .swing, .followThrough, .heavy:
+            let row: WeaponTrack.Row = phase == .heavy ? .heavy : phase == .swing ? .light : .follow
+            if !start, let track, track.row == row, !track.linking {
+                let key = track.key
+                if phase == .swing && trigger.pulse != nil && (642..<648).contains(key) { chain = true }
+                if phase == .swing && chain && key >= 648 {
+                    enter(.followThrough)
+                    playRow(.follow, delta: step.delta)
+                    entered = false
+                    return
+                }
+                if track.finished {
+                    self.track = WeaponTrack(.ready, weapon: weapon, key: 579)
+                    self.track?.seek(579)
+                    enter(.aiming)
+                    return
+                }
+                let offset = key - track.start
+                if let strike = phase.strike, strike.window.contains(offset) {
+                    strikeOffset = offset
+                    if !swingSoundPlayed {
+                        noise = 64
+                        play(.attack(weapon), at: listenerPlayer, volume: 128)
+                        swingSoundPlayed = true
+                    }
+                }
+            }
+            playRow(row, delta: step.delta, restart: start)
+            return
+        case .aiming:
+            if target == nil && weapon != .pipe && (track?.row == .freeShot || track?.row == .recover ||
+                                                    track?.row == .change || track?.row == .locked || track?.row == .shot) {
+                playRow(.recover, delta: step.delta)
+            }
         case .reload:
-            guard reloadComplete else { return }
+            if track?.row == .reload && !reloadSoundPlayed && upper.frame >= (weapon == .handgun ? 642 : 628) {
+                play(.reload(weapon), at: listenerPlayer, volume: 128)
+                noise = 32
+                reloadSoundPlayed = true
+            }
+            guard track?.row == .reload && track?.finished == true else {
+                playRow(.reload, delta: step.delta)
+                return
+            }
             ammunition.refill(weapon)
+            track = WeaponTrack(.ready, weapon: weapon, key: 588)
+            track?.seek(588)
+            track?.advance(step.delta)
             target = nil
             enter(.aiming)
         case .lowering:
-            guard ticks >= clip.duration || trigger.requested || aim || reload || selection != nil else { return }
+            guard selection != nil || track?.row == .lower && track?.finished == true else {
+                playRow(.lower, delta: step.delta)
+                return
+            }
+            track?.advance(step.delta)
             enter(.lowered)
-        default:
-            guard ticks >= clip.duration else { return }
-            if phase == .raising && weapon != .pipe { enter(.extending); return }
-            enter(.aiming)
+            if selection == nil { return }
         }
 
         if let selection {
@@ -219,31 +288,38 @@ package struct CombatScene: Sendable {
             if weapon != selection {
                 weapon = selection
                 reload = false
+                track = nil
                 enter(.lowered)
             }
         }
         let wantsAttack = trigger.requested
-        // R is an arena shortcut. Automatic reload requires that the
-        // weapon is already raised. Raising itself fills without a cue.
-        if (reload || (phase == .aiming && wantsAttack && rounds == 0)) && ammunition.canReload(weapon) {
+        if phase == .aiming && !aim && !wantsAttack && !reload {
+            enter(.lowering)
+            return
+        }
+        // R is an arena shortcut. Automatic reload needs an empty
+        // raised gun. A new raise itself fills silently.
+        if reload && ammunition.canReload(weapon) {
             reload = false
             enter(.reload)
             return
         }
         reload = false
-        if !aim && !wantsAttack {
-            if phase != .lowered { enter(.lowering) }
-        } else if phase == .lowered {
-            ammunition.refill(weapon)
-            enter(.raising)
-        } else if wantsAttack {
+        if phase == .lowered {
+            if aim || wantsAttack {
+                ammunition.refill(weapon)
+                enter(.raising)
+            }
+        } else if wantsAttack && track?.finished == true {
             if weapon == .pipe {
                 guard let choice = trigger.choice else { return }
                 trigger.consume()
                 enter(choice == .hold ? .heavy : .swing)
+            } else if rounds == 0 && ammunition.canReload(weapon) {
+                enter(.reload)
             } else {
                 trigger.consume()
-                attackEntryKey = entryKey
+                attackEntryKey = upper.frame
                 enter(.priming)
             }
         }
@@ -268,6 +344,7 @@ package struct CombatScene: Sendable {
         let priorKey = state.key
         state.step(target: bearing, extra: aimRules.extraAutoAiming, delta: step.control)
         switching = state
+        track = state.track
         if !aimRules.extraAutoAiming {
             player.aim(at: .forward(Float(state.body) * .pi / 2048), limit: .pi)
         }
@@ -278,10 +355,8 @@ package struct CombatScene: Sendable {
             trigger.consume()
             enter(.aiming)
         case .fire:
-            enter(.firing)
-            // The request reads 594 before Anim_PlayOnce advances the
-            // hand by one controller update on the same tick.
-            ticks = Double(step.control * 120) / 4096
+            directShot = true
+            fire(delta: step.control)
         case .locked where state.ready && priorKey == 592:
             // A held turn is polled in AimTargetLock on the following
             // update. CombatStateUpdate can accept fire on this one.
@@ -313,14 +388,14 @@ package struct CombatScene: Sendable {
         if let target, trace.bodies[target] == nil {
             self.target = nil
         }
-        let startsAttack = ticks == 0 && (phase == .priming || phase.strike != nil)
+        let startsAttack = entered && (phase == .priming || phase.strike != nil)
         let search: AimRules.Search?
         if startsAttack {
             search = aimRules.attack(weapon)
         } else if phase == .aiming && weapon != .pipe && turn != 0 && target != nil {
             search = aimRules.change(turn)
-        } else if weapon != .pipe && (phase == .raising || phase == .extending) {
-            let firstRaise = ticks == 0 && phase == .raising
+        } else if weapon != .pipe && (phase == .raising) {
+            let firstRaise = entered && phase == .raising
             search = firstRaise || target != nil ? aimRules.raise : nil
         } else if phase == .aiming, let target,
                   lastPlayerPosition != player.position || lastEnemyPosition != dogs[target].position {
@@ -336,7 +411,7 @@ package struct CombatScene: Sendable {
                                   search: search, reference: reference)
             switch search {
             case .side:
-                if lock != nil { beginSwitch(player, reference: reference, throughAttack: false) }
+                if lock != nil { beginSwitch(player, reference: reference, throughAttack: false, key: upper.frame) }
                 target = lock?.index
             case .nearest where phase == .priming && lock != nil && lock?.index != target:
                 // PlayerFlag_Unk9 carries an attack through the switch.
@@ -344,11 +419,7 @@ package struct CombatScene: Sendable {
                 beginSwitch(player, reference: reference, throughAttack: true, key: attackEntryKey)
                 target = lock?.index
             case .nearest where phase == .priming:
-                // The same Unk30 blend and active-key gate apply when
-                // firing without a target or at an existing lock.
-                let start = Int((player.yaw * 2048 / .pi).rounded())
-                switching = AimSwitch(body: start, aim: start, weapon: weapon, throughAttack: true, key: attackEntryKey)
-                switching?.requestAttack()
+                directShot = lock != nil || attackEntryKey == 580
                 target = lock?.index
             case .cone where phase == .aiming:
                 // A moved lock can be lost, but cannot jump to another slot.
@@ -369,14 +440,21 @@ package struct CombatScene: Sendable {
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         guard aiming else {
             target = nil
-            previousHand = nil
+            // Player_CombatUpdate 7787–7813 stores the right foot below
+            // Aim and the right hand while reloading. The next lock
+            // search reads this coordinate before updating the bones.
+            if phase == .reload {
+                previousAttackOrigin = rig.grip(player, weapon, torsoPose, 0, 0).hand
+            } else {
+                previousAttackOrigin = rig.restingFoot(player, weapon)
+            }
             if phase == .lowering { flex.lower(delta: step.control) }
             else { flex = PlayerFlex() }
             return
         }
         let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
         // The original passes the last stored attack position to the gun trace.
-        let origin = previousHand ?? rig.grip(player, weapon, overlay, pitch, twist).hand
+        let origin = previousAttackOrigin ?? rig.grip(player, weapon, torsoPose, pitch, twist).hand
         let turn = Int(controls.axis(.right, .left))
         let switchingBeforePoll = switching != nil
         if switchingBeforePoll {
@@ -400,22 +478,24 @@ package struct CombatScene: Sendable {
                 }
             } else {
                 switch phase {
-                case .raising, .extending: state = .raising
+                case .raising: state = .raising
                 case .firing: state = .firing
                 default: state = .locked
                 }
             }
             let angle = switching.flatMap { $0.stage == .attack ? nil : $0.aim } ?? bearing
-            flex.aim(weapon: weapon, phase: state, inclination: targetPitch, direction: angle, body: heading,
-                     aligned: switching?.stage != .turning, delta: step.control)
+            if phase != .raising || !entered {
+                flex.aim(weapon: weapon, phase: state, inclination: targetPitch, direction: angle, body: heading,
+                         aligned: switching?.stage != .turning, delta: step.control)
+            }
         } else {
             flex.lower(delta: step.control)
         }
-        let grip = rig.grip(player, weapon, overlay, pitch, twist)
+        let grip = rig.grip(player, weapon, torsoPose, pitch, twist)
         let hand = weapon == .pipe ? grip.hand : GunRay.joint(grip.hand)
         // Preserve the actual sample at the last player poll. Intermediate
         // locomotion and presentation ticks must not move the ray origin.
-        if switching == nil || ticks == 0 || step.control > 0 { previousHand = hand }
+        if switching == nil || entered || step.control > 0 { previousAttackOrigin = hand }
         if phase == .aiming && target != nil { aimTicks += step.frames }
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !gunFired else { return }
@@ -426,7 +506,6 @@ package struct CombatScene: Sendable {
                 // three before the animation advances on this same poll.
                 play(.empty(weapon), at: listenerPlayer, volume: 128)
                 noise = 32
-                dryFire = true
                 return
             }
             play(.attack(weapon), at: listenerPlayer, volume: 128)
@@ -452,8 +531,8 @@ package struct CombatScene: Sendable {
             for i in dogs.indices where damage[i] > 0 {
                 dogs[i].hit(damageQ12: damage[i], heading: player.yaw)
             }
-        } else if let strike = phase.strike,
-                  let hit = melee.advance(strike, offset: upper.frame - clip.keys.lowerBound,
+        } else if let strike = phase.strike, let strikeOffset,
+                  let hit = melee.advance(strike, offset: strikeOffset,
                                               player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
             for contact in hit.contacts {
                 let i = contact.index
@@ -471,13 +550,16 @@ package struct CombatScene: Sendable {
 
     private mutating func resetAction() {
         enter(.lowered)
+        track = nil
+        splitBase = false
+        strikeOffset = nil
         action = nil
         actionTicks = 0
         finisher = nil
         reload = false
         selection = nil
         flex = PlayerFlex()
-        previousHand = nil
+        previousAttackOrigin = nil
         target = nil
         trigger.clearHistory()
     }
@@ -536,10 +618,14 @@ package struct CombatScene: Sendable {
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         let material = player.floorMaterial
         let grounded = player.grounded
-        let stance = PlayerMotor.Stance(weapon: weapon, phase: phase, locked: aiming && target != nil)
+        let stance = stance(locked: aiming && target != nil, prior: player.locomotion?.weaponTrack)
+        base = player.sample
         player.updateCombat(step, controls: input, running: running && !aiming, stance: stance, health: injury.health,
                             contacts: feet.runStepCount, actors: actors, collision: collision)
         if let motor = player.motor {
+            base = motor.torso.sample
+            splitBase = motor.legs.weaponTrack == nil && (motor.torso.status != motor.legs.status ||
+                        motor.torso.time != motor.legs.time || motor.torso.alpha != motor.legs.alpha)
             if motor.skipFirstContact { feet.skipFirstContact() }
             for event in feet.advance(motor.legs.contact, material: material, wall: motor.wall.material,
                                       grounded: grounded, random: &stepRandom) {
@@ -580,7 +666,7 @@ package struct CombatScene: Sendable {
             let first = injury.receive(heading: heading, changingGait: player.changingGait)
             if first || injury.dead {
                 damageFrom = from
-                damageUpper = overlay
+                damageUpper = torsoPose
                 resetAction()
                 player.stage(.idle, seconds: 0, collision: collision)
                 hurtTicks = 30

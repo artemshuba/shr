@@ -1,0 +1,71 @@
+import SHCore
+import SH1Assets
+
+/// An entry in HARRY_WEAPON_ANIM_INFOS. Row numbers are local to the
+/// equipped bank. Even statuses link from the current key, odd ones play.
+struct WeaponTrack: Sendable {
+    enum Row: Sendable {
+        case ready, locked, change, shot, freeShot, reload, recover, lower
+        case light, follow, heavy
+    }
+    let row: Row
+    let weapon: Weapon
+    private(set) var key, time, alpha: Int
+    private(set) var linking = true
+
+    init(_ row: Row, weapon: Weapon, key: Int, alpha: Int = 0) {
+        self.row = row
+        self.weapon = weapon
+        self.key = key
+        self.time = key * 4096
+        self.alpha = alpha
+    }
+
+    private var clip: (active: Int, start: Int, end: Int, rate: Int) {
+        let handgun = weapon == .handgun
+        return switch row {
+        case .ready where weapon == .pipe: (57,568,579,45)
+        case .ready: (57,570,579,handgun ? 35 : 40)
+        case .locked: (65,570,592,60)
+        case .change: (59,582,592,handgun ? 40 : 30)
+        case .shot: (61,594,604,handgun ? 25 : 22)
+        case .freeShot: (73,582,604,handgun ? 25 : 22)
+        case .reload: (63,605,handgun ? 658 : 641,handgun ? 30 : 17)
+        case .recover: (69,592,580,handgun ? -35 : -40)
+        case .lower where weapon == .pipe: (65,579,568,-40)
+        case .lower: (67,579,570,handgun ? -35 : -40)
+        case .light: (63,637,659,20)
+        case .follow: (61,614,634,16)
+        case .heavy: (59,584,613,25)
+        }
+    }
+
+    var start: Int { clip.start }
+    var end: Int { clip.end }
+    var status: Int { clip.active - (linking ? 1 : 0) }
+    var finished: Bool { !linking && key == end }
+    var sample: PoseSample {
+        if linking { return PoseSample(frame: key, next: start, fraction: Float(alpha) / 4096) }
+        return PoseSample(frame: key, next: min(max(start,end), key+1), fraction: Float(time & 4095) / 4096)
+    }
+
+    mutating func seek(_ frame: Int) {
+        key = frame
+        time = frame * 4096
+        alpha = 0
+        linking = false
+    }
+
+    mutating func advance(_ delta: Int) {
+        guard delta > 0 else { return }
+        if linking {
+            alpha += 100 * delta
+            time = (alpha >= 2048 ? start : key) * 4096
+            if alpha >= 4096 { seek(start) }
+        } else {
+            time += clip.rate * delta
+            time = max(min(start,end) * 4096, min(max(start,end) * 4096, time))
+            key = time >> 12
+        }
+    }
+}

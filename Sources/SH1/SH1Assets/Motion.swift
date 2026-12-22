@@ -143,11 +143,15 @@ struct Motion: Sendable {
                 }
                 return mix(key(pose.frame), key(pose.next), pose.fraction)
             }
-            let p = start + min(max(0, pose.frame), frames-1)*stride
-            let q = start + min(max(0, pose.next), frames-1)*stride
-            let first = local(joint, at: p)
-            if pose.fraction == 0 || p == q { return first }
-            return mix(first, local(joint, at: q), pose.fraction)
+            func key(_ frame: Int) -> Transform {
+                if let upper, stride == 156, frame >= frames, frame - frames < upper.bank.count / stride {
+                    return local(joint, at: (frame - frames) * stride, in: upper.bank)
+                }
+                return local(joint, at: start + min(max(0, frame), frames-1) * stride)
+            }
+            let first = key(pose.frame)
+            if pose.fraction == 0 || pose.frame == pose.next { return first }
+            return mix(first, key(pose.next), pose.fraction)
         }
         let currentRest = rest?.locals(sample)
         let previousRest = previous.flatMap { rest?.locals($0) }
@@ -160,13 +164,10 @@ struct Motion: Sendable {
             if let previous, blend < 1 {
                 transform = mix(previousRest?[i] ?? sampleJoint(j, previous), transform, max(0, blend))
             }
-            // The weapon bank starts after HB_BASE frame 567. Keep root
-            // translation and legs on the locomotion track during attacks.
+            // ANM 0 is the animated root here. Its translation comes
+            // from the lower track even when a link crosses banks.
             if let upper, stride == 156, (1...10).contains(i) {
-                func key(_ frame: Int) -> Transform {
-                    local(j, at: (frame - 568) * stride, in: upper.bank)
-                }
-                var weapon = mix(key(upper.sample.frame), key(upper.sample.next), upper.sample.fraction)
+                var weapon = sampleJoint(j, upper.sample)
                 // Player combat flex. The torso gets half of the vertical
                 // correction and each upper arm gets the other half.
                 let halfPitch = Float(CombatBone.angle(upper.pitch) >> 1) * .pi / 2048

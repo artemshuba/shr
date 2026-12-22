@@ -75,6 +75,7 @@ struct PlayerLocomotion: Sendable {
             }
         }
 
+        var turning: Bool { self == .turnLeft || self == .turnRight }
         var running: Bool { self == .run || self == .runLeft || self == .runRight }
 
         var effort: PlayerExhaustion.Effort {
@@ -89,6 +90,7 @@ struct PlayerLocomotion: Sendable {
 
     private(set) var exhaustion = PlayerExhaustion()
     private(set) var motion = Motion.idle
+    private(set) var weaponTrack: WeaponTrack?
     private(set) var linking = true
     private(set) var key = 503
     private(set) var alpha = 0
@@ -105,9 +107,10 @@ struct PlayerLocomotion: Sendable {
         linking = !standing
     }
 
-    var status: Int { changingGait ? 0 : motion.rawValue * 2 + (linking ? 0 : 1) }
+    var status: Int { weaponTrack?.status ?? (changingGait ? 0 : motion.rawValue * 2 + (linking ? 0 : 1)) }
 
     var sample: PoseSample {
+        if let weaponTrack { return weaponTrack.sample }
         let keys = motion.track.keys
         if linking {
             return PoseSample(frame: key, next: destination, fraction: Float(alpha)/4096)
@@ -117,6 +120,12 @@ struct PlayerLocomotion: Sendable {
     }
 
     func presented(from old: Self, fraction: Float) -> PoseSample {
+        if let track = weaponTrack {
+            if track.linking || old.status != track.status { return track.sample }
+            let cursor = Float(old.time) + Float(time - old.time) * fraction
+            let k = Int(cursor) >> 12
+            return PoseSample(frame: k, next: min(max(track.start,track.end), k+1), fraction: cursor / 4096 - Float(k))
+        }
         let keys = motion.track.keys
         if linking || old.linking || motion != old.motion {
             let from = old.linking || motion != old.motion ? old.key : key
@@ -134,13 +143,31 @@ struct PlayerLocomotion: Sendable {
     }
 
     mutating func select(_ next: Motion, gaitKey: Int? = nil, restart: Bool = false) {
-        guard motion != next || restart else { return }
+        guard motion != next || restart || weaponTrack != nil else { return }
+        weaponTrack = nil
         self.gaitKey = gaitKey
         motion = next
         linking = true
     }
 
+    mutating func equip(_ row: WeaponTrack.Row, weapon: Weapon, restart: Bool = false, copy: WeaponTrack? = nil) {
+        guard weaponTrack?.row != row || weaponTrack?.weapon != weapon || restart else { return }
+        weaponTrack = copy ?? WeaponTrack(row, weapon: weapon, key: key, alpha: alpha)
+        motion = .idle
+        gaitKey = nil
+        linking = true
+    }
+
     private mutating func animate(delta: Int, health: Int) {
+        if var track = weaponTrack {
+            track.advance(delta)
+            key = track.key
+            time = track.time
+            alpha = track.alpha
+            linking = track.linking
+            weaponTrack = track
+            return
+        }
         let track = motion.track
         let first = track.keys.lowerBound
         if linking {
@@ -165,6 +192,21 @@ struct PlayerLocomotion: Sendable {
             }
             key = time >> 12
         }
+    }
+
+    // A turn selects an upper state on this update. Its animation
+    // starts one update later. Walk/run links explicitly share the lower
+    // clock, including the authored mid-stride destination.
+    mutating func follow(_ lower: Self, prior: Motion, delta: Int, health: Int) {
+        let continuingIdle = motion == .idle && lower.motion == .idle && weaponTrack == nil
+        let separate = prior.turning || lower.motion.turning || motion.turning || continuingIdle
+        if lower.weaponTrack != nil || lower.changingGait || !separate {
+            self = lower
+            return
+        }
+        exhaustion = lower.exhaustion
+        select(prior)
+        animate(delta: delta, health: health)
     }
 
     mutating func advance(from incoming: Motion, to outgoing: Motion, delta: Int, health: Int,

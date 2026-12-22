@@ -124,19 +124,16 @@ struct AimSwitch: Sendable {
 
     private(set) var stage = Stage.turning
     private(set) var body, aim: Int
-    private(set) var key: Int
+    private(set) var track: WeaponTrack
+    var key: Int { track.key }
     private var updates = 0
-    private var linked = false
-    private var time = 0
-    private let rate: Int
     private let throughAttack: Bool
 
     init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int = 592) {
         self.body = body & 4095
         self.aim = aim & 4095
-        self.key = key
+        self.track = WeaponTrack(.change, weapon: weapon, key: key)
         self.throughAttack = throughAttack
-        rate = weapon == .handgun ? 40 : 30
     }
 
     // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
@@ -156,7 +153,7 @@ struct AimSwitch: Sendable {
             // The sign is applied before the arithmetic shift.
             aim = (aim + ((error.signum() * min(4095, 15 * delta)) >> 4)) & 4095
         } else {
-            if (linked && key == 592) || abs(offset) < 128 {
+            if (!track.linking && key == 592) || abs(offset) < 128 {
                 body = target
                 aim = target
                 return true
@@ -176,8 +173,8 @@ struct AimSwitch: Sendable {
             if key == 594 {
                 stage = .fire
             } else {
-                time += 100 * delta
-                if time >= 4096 { key = 594 }
+                if track.row != .shot { track = WeaponTrack(.shot, weapon: track.weapon, key: key) }
+                track.advance(delta)
             }
             return
         }
@@ -186,24 +183,12 @@ struct AimSwitch: Sendable {
         if stage == .turning, steer(to: target & 4095, extra: extra, delta: delta), key == 592 {
             stage = throughAttack ? .attack : .locked
         }
-        if !linked {
-            time += 100 * delta
-            if time >= 4096 {
-                linked = true
-                time = 0
-                key = 582
-            }
-        } else {
-            time = min(10 * 4096, time + rate * delta)
-            key = 582 + (time >> 12)
-        }
-        if stage == .attack { time = 0 }
+        track.advance(delta)
     }
 
-    var ready: Bool { stage == .locked && linked && key == 592 }
+    var ready: Bool { stage == .locked && track.finished }
 
     mutating func requestAttack() {
         stage = .attack
-        time = 0
     }
 }

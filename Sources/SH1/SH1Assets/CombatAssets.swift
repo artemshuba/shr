@@ -62,7 +62,7 @@ package struct Armament: Sendable {
     let weapon: Weapon
 
     private func layer(_ upper: PoseSample?, weight: Float, pitch: Float, yaw: Float) -> WeaponLayer? {
-        let keys = 568..<(568 + bank.count / 156)
+        let keys = 0..<(568 + bank.count / 156)
         guard let upper, keys.contains(upper.frame), keys.contains(upper.next) else { return nil }
         return WeaponLayer(bank: bank, sample: upper, weight: weight, pitch: pitch, yaw: yaw)
     }
@@ -87,14 +87,16 @@ package struct Armament: Sendable {
                           upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
                           mapBank: Data? = nil) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
         guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == 568 else { return ([], []) }
-        let layer = layer(upper, weight: weight, pitch: pitch, yaw: yaw)
+        let crossesBanks = max(locomotion.frame, locomotion.next) >= 568 && mapBank == nil
+        let layer = layer(upper ?? (crossesBanks ? locomotion : nil), weight: weight, pitch: pitch, yaw: yaw)
         let pose = hero.skeleton(sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil,
                                  upper: layer, mapBank: mapBank)
         return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
     }
 }
 
-package struct CombatAssets: Sendable {
+/// Immutable disc resources shared by World snapshots, the rig and the renderer.
+package final class CombatAssets: Sendable {
     package let dog: CharacterModel
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
@@ -104,8 +106,8 @@ package struct CombatAssets: Sendable {
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
-    package func footStrike(_ sample: PoseSample, position: SIMD3<Float>, heading: Float) -> (foot: SIMD3<Float>, toe: SIMD3<Float>) {
-        let foot = hero.motion.combatBone(17, bank: Data(), lower: sample, upper: nil, position: position,
+    package func footStrike(_ sample: PoseSample, position: SIMD3<Float>, heading: Float, weapon: Weapon? = nil) -> (foot: SIMD3<Float>, toe: SIMD3<Float>) {
+        let foot = hero.motion.combatBone(17, bank: weapon.map { self[$0].bank } ?? Data(), lower: sample, upper: nil, position: position,
                                           heading: CombatBone.angle(heading), pitch: 0, yaw: 0)
         return (foot.world(), foot.world([0,60,134]))
     }
@@ -175,7 +177,8 @@ package struct CombatAssets: Sendable {
         }
         let base = try library.file("ANIM/HB_BASE.ANM")
         let motion = try Motion(base)
-        guard motion.frames == 568, motion.stride == 156, motion.joints.count == 18, dog.frameCount >= 397 else {
+        guard motion.frames == 568, motion.stride == 156, motion.joints.count == 18,
+              motion.joints.dropFirst().allSatisfy({ $0.rotation >= 0 }), dog.frameCount >= 397 else {
             throw FormatError("Unexpected PAL combat rig.")
         }
         weapons = try Weapon.allCases.map { weapon in

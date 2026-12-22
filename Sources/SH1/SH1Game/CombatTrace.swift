@@ -649,6 +649,7 @@ struct CombatRig: Sendable {
     typealias Grip = (hand: SIMD3<Float>, tip: SIMD3<Float>)
     let cylinder: @Sendable (Groaner) -> ActorCylinder
     let body: @Sendable (Groaner) -> BodyVolume
+    let restingFoot: @Sendable (TownPlayer, Weapon) -> SIMD3<Float>
     let foot: @Sendable (TownPlayer, PoseSample) -> MeleeLine
     let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip
 
@@ -659,6 +660,7 @@ struct CombatRig: Sendable {
             ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14, inner: body(dog))
         }
         self.foot = foot
+        restingFoot = { player, _ in foot(player, player.sample).hand }
         self.body = body
         self.grip = grip
     }
@@ -673,6 +675,9 @@ struct CombatRig: Sendable {
                                  inner: BodyVolume(dog, shape: shape))
         }
         body = { BodyVolume($0, shapes: assets.dogCollision) }
+        restingFoot = { player, weapon in
+            assets.footStrike(player.sample, position: player.position, heading: player.yaw, weapon: weapon).foot
+        }
         foot = { player, sample in
             let strike = assets.footStrike(sample, position: player.position, heading: player.yaw)
             return MeleeLine(hand: strike.foot, direction: simd_normalize(strike.toe - strike.foot))

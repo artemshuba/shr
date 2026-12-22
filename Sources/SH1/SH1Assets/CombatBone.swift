@@ -96,9 +96,13 @@ extension Motion {
         var root = CombatBone.rotation(pitch: 0, yaw: heading)
         let q = (position * SIMD3<Float>(1,-1,-1) * 4096).rounded(.toNearestOrAwayFromZero)
         root.offset = SIMD3<Int>(q) &>> 4
-        func compose(_ i: Int) -> CombatBone {
-            if i == 0 { return root }
-            let parent = compose(joints[i].parent)
+        var path: UInt64 = 0
+        var next = index
+        while next > 0 {
+            path |= 1 << next
+            next = joints[next].parent
+        }
+        for i in order where path & (1 << i) != 0 {
             let sample = i <= 10 ? upper ?? lower : lower
             var local = combatLocal(i, sample, bank: bank)
             if i == 1 {
@@ -107,8 +111,8 @@ extension Motion {
             } else if i == 4 || i == 8 {
                 local.raiseArm(pitch >> 1)
             }
-            return parent.appending(local)
+            root = root.appending(local)
         }
-        return compose(index)
+        return root
     }
 }

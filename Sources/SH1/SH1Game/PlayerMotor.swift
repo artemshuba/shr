@@ -10,6 +10,10 @@ struct PlayerMotor: Sendable {
         var weapon = Weapon.handgun
         var phase = CombatScene.Phase.lowered
         var locked = false
+        var lowerRow: WeaponTrack.Row?
+        var upperLinked = true
+        var restart = false
+        var follow: WeaponTrack?
         var armed: Bool { phase != .lowered && phase != .lowering }
         var ready: Bool {
             phase == .lowered || phase == .aiming || phase == .reload || phase == .firing
@@ -50,6 +54,8 @@ struct PlayerMotor: Sendable {
     private var jumpStarted = false
     private(set) var wall = PlayerWall()
     private(set) var legs = PlayerLocomotion(standing: true)
+    private(set) var torso = PlayerLocomotion(standing: true)
+    private var torsoMotion = Motion.idle
     private(set) var state = Motion.idle
     private(set) var speed = 0
     private(set) var runDistance = 0
@@ -95,6 +101,11 @@ struct PlayerMotor: Sendable {
         skipFirstContact = false
         input.read(controls, running: running, linking: legs.changingGait)
         let obstacle = wall.probe(at: position, heading: heading, speed: speed, in: collision)
+        if stance.phase.strike != nil && state != .idle {
+            state = .idle
+            starting = false
+            stopping = false
+        }
         let prior = state
         let key = legs.key
         let brake = 1638 * dt / 136
@@ -122,7 +133,7 @@ struct PlayerMotor: Sendable {
                     state = input.turn < 0 ? .quickLeft : .quickRight
                 }
             }
-            if state == .idle && !stance.armed && !legs.linking {
+            if state == .idle && !stance.armed && stance.lowerRow == nil && !legs.linking {
                 if input.turn != 0 && (legs.motion == .idle || legs.motion == .exhausted) {
                     legs.select(input.turn > 0 ? .turnRight : .turnLeft)
                 } else if input.turn == 0 && (legs.motion == .turnLeft || legs.motion == .turnRight) {
@@ -139,7 +150,7 @@ struct PlayerMotor: Sendable {
                 speed = Int(Int16(truncatingIfNeeded: scaled)) * 136 / dt
             }
             if speed == 0 || input.turn != 0 { headingOffset = 0 }
-            if stance.phase == .aiming { contactStatus = 57 }
+            if stance.phase == .aiming && stance.lowerRow == nil { contactStatus = 57 }
 
         case .walk, .back:
             let forward = prior == .walk
@@ -297,10 +308,17 @@ struct PlayerMotor: Sendable {
         let soundMotion = state == .idle && [.idle,.exhausted,.turnLeft,.turnRight].contains(legs.motion)
             ? legs.motion : state
         legs.advance(from: prior, to: soundMotion, delta: dt, health: health, phase: stance.phase, contactStatus: contactStatus)
+        torso.follow(legs, prior: torsoMotion, delta: dt, health: health)
+        torsoMotion = soundMotion
     }
 
     private mutating func idle(_ stance: Stance, health: Int) -> Bool {
-        if starting || legs.resetIdle || (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {
+        if let row = stance.lowerRow {
+            legs.equip(row, weapon: stance.weapon, restart: stance.restart, copy: stance.follow)
+            guard !legs.linking, stance.upperLinked, stance.phase.strike == nil else { return false }
+            return legs.status >= 58 || legs.key == 579
+        }
+        if legs.weaponTrack != nil || starting || legs.resetIdle || (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {
             let tired = !stance.armed && legs.exhaustion.tired(health: health)
             legs.select(tired ? .exhausted : .idle, restart: true)
         }

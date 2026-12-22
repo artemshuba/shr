@@ -12,7 +12,7 @@ public struct CharacterModel: Sendable {
     public let atlas: Atlas
     let motion: Motion
     private let points: [Point]
-    private let hands: [Int: Range<Int>]
+    let hands: [Int: Range<Int>]
     private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }

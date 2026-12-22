@@ -234,7 +234,7 @@ package final class Stage {
                 let pose = arm.vertices(hero: hero, locomotion: action ?? player.sample,
                                         from: action == nil ? player.previous : combat.damageFrom,
                                         blend: action == nil ? player.blend : combat.damageBlend,
-                                        upper: combat.damageUpper ?? combat.overlay,
+                                        upper: combat.damageUpper ?? (action == nil ? combat.torsoPose : nil),
                                         weight: combat.reacting ? 1 - combat.damageBlend : 1,
                                         pitch: combat.pitch, yaw: combat.twist,
                                         running: running && combat.overlay == nil && action == nil,
