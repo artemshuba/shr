@@ -24,6 +24,72 @@ extension Weapon {
     }
 }
 
+/// Player_Controller samples once per nonzero player update. The two
+/// decisions survive one more poll. Aimed firearms bypass the filter.
+struct AttackHistory: Sendable {
+    enum Choice: Sendable { case tap, hold, fire }
+    private(set) var held = 0
+    private(set) var attacking = 0
+    private(set) var shooting = 0
+
+    mutating func poll(down: Bool, aimedGun: Bool) -> Choice? {
+        if aimedGun {
+            // The PAL action mask (Cross) shifts out on the next melee poll.
+            shooting = down ? 1 << 14 : 0
+            attacking = shooting
+            return down ? .fire : nil
+        }
+        held = (held << 1 & 31) | (down ? 1 : 0)
+        attacking = (attacking << 1 & 3) | (held & 15 == 15 ? 1 : 0)
+        shooting = (shooting << 1 & 3) | (held != 0 && held & 17 == 0 ? 1 : 0)
+        if shooting != 0 { held = 0 }
+        if attacking != 0 { return .hold }
+        return shooting != 0 ? .tap : nil
+    }
+}
+
+/// Combat Test lets Space raise a weapon and attack with one press.
+/// Keep that request through the raise, but never queue a second swing
+/// outside the key window. A tap between samples gets one held sample.
+private struct CombatTrigger: Sendable {
+    private var history = AttackHistory()
+    private var unpolled = false
+    private var down = false
+    private var queued = false
+    private var buffered: AttackHistory.Choice?
+    private(set) var pulse: AttackHistory.Choice?
+    var requested: Bool { queued || down }
+    var choice: AttackHistory.Choice? { buffered ?? pulse }
+
+    mutating func set(_ pressed: Bool, queue: Bool) {
+        if pressed && !down {
+            unpolled = true
+            if queue { queued = true }
+        }
+        down = pressed
+    }
+
+    mutating func sample(poll: Bool, aimedGun: Bool) {
+        pulse = nil
+        guard poll else { return }
+        pulse = history.poll(down: down || unpolled, aimedGun: aimedGun)
+        unpolled = false
+        if queued && buffered == nil { buffered = pulse }
+    }
+
+    mutating func consume() {
+        buffered = nil
+        queued = false
+    }
+
+    mutating func clearHistory() {
+        consume()
+        unpolled = false
+        pulse = nil
+        history = AttackHistory()
+    }
+}
+
 /// AimTargetLockSwitch on the player update clock. The angle to the
 /// target and Harry's body yaw are distinct, in 4096 units per turn.
 struct AimSwitch: Sendable {
@@ -176,11 +242,9 @@ package struct CombatScene: Sendable {
     private var stepRandom = ShotSpread()
     private var noiseClock = 0
     private var aim = false
-    private var attack = false
-    private var queued = false
+    private var trigger = CombatTrigger()
     private var chain = false
     private var reload = false
-    private var held = 0
     private var gunFired = false
     private var hitTicks = 0
     private var hurtTicks = 0
@@ -243,10 +307,7 @@ package struct CombatScene: Sendable {
             if down { selection = value }
         case .aim: aim = down
         case .attack:
-            if down && !attack && action == nil && phase != .swing { queued = true }
-            if !down && attack && phase == .swing && (642..<648).contains(upper.frame) { chain = true }
-            attack = down
-            if !down { held = 0 }
+            trigger.set(down, queue: action == nil && phase != .swing)
         case .reload:
             if down { reload = true }
         }
@@ -255,12 +316,10 @@ package struct CombatScene: Sendable {
     mutating func stop() {
         if switching != nil { enter(.lowering) }
         aim = false
-        attack = false
-        queued = false
+        trigger = CombatTrigger()
         reload = false
         chain = false
         selection = nil
-        held = 0
     }
 
     private mutating func enter(_ next: Phase) {
@@ -275,10 +334,9 @@ package struct CombatScene: Sendable {
     }
 
     private mutating func updateWeapon() {
-        if attack { held += 1 }
         // SteelPipe tap accepts a second press during keys 642...647.
         // Transfer at 648, resetting the hit latch for the second arc.
-        if phase == .swing && held >= 20 && (642..<648).contains(upper.frame) { chain = true }
+        if phase == .swing && trigger.pulse != nil && (642..<648).contains(upper.frame) { chain = true }
         ticks += 1
         if phase == .swing && chain && upper.frame >= 648 {
             enter(.followThrough)
@@ -297,7 +355,7 @@ package struct CombatScene: Sendable {
         case .switching, .priming: return
         case .lowered, .aiming: break
         case .lowering:
-            guard ticks >= clip.duration || queued || aim || reload || selection != nil else { return }
+            guard ticks >= clip.duration || trigger.requested || aim || reload || selection != nil else { return }
             enter(.lowered)
         default:
             guard ticks >= clip.duration else { return }
@@ -314,7 +372,7 @@ package struct CombatScene: Sendable {
                 enter(.lowered)
             }
         }
-        let wantsAttack = attack || queued
+        let wantsAttack = trigger.requested
         if (reload || (wantsAttack && rounds == 0)) && rounds < weapon.capacity {
             reload = false
             enter(.reload)
@@ -326,13 +384,12 @@ package struct CombatScene: Sendable {
         } else if phase == .lowered {
             enter(.raising)
         } else if wantsAttack {
-            // The original input history tests four consecutive held bits.
-            // Approximate four 25 Hz polls on our fixed simulation clock.
-            if weapon == .pipe && attack && held < 20 { return }
-            queued = false
             if weapon == .pipe {
-                enter(attack ? .heavy : .swing)
+                guard let choice = trigger.choice else { return }
+                trigger.consume()
+                enter(choice == .hold ? .heavy : .swing)
             } else {
+                trigger.consume()
                 attackEntryKey = entryKey
                 enter(.priming)
             }
@@ -370,7 +427,7 @@ package struct CombatScene: Sendable {
         case .lost:
             target = nil
             targetPitch = 1024
-            queued = false
+            trigger.consume()
             enter(.aiming)
         case .fire:
             enter(.firing)
@@ -380,10 +437,10 @@ package struct CombatScene: Sendable {
         case .locked where state.ready && priorKey == 592:
             // A held turn is polled in AimTargetLock on the following
             // update. CombatStateUpdate can accept fire on this one.
-            if (attack || queued) && rounds > 0 {
+            if trigger.requested && rounds > 0 {
                 let lock = trace.lock(from: origin, yaw: player.yaw, previous: target,
                                       search: aimRules.attack(weapon))
-                queued = false
+                trigger.consume()
                 if let lock, lock.index != target {
                     beginSwitch(player, reference: Float(state.aim) * .pi / 2048, throughAttack: true)
                     target = lock.index
@@ -578,17 +635,16 @@ package struct CombatScene: Sendable {
         twist = 0
         previousHand = nil
         target = nil
-        queued = false
-        held = 0
+        trigger.clearHistory()
     }
 
     private mutating func tryFinish(_ player: TownPlayer) -> Bool {
-        guard queued, phase == .lowered || phase == .aiming,
+        guard trigger.requested, phase == .lowered || phase == .aiming,
               let move = FinishingMove.select(from: player.position, yaw: player.yaw,
                                               changingGait: player.changingGait,
                                               aimedGun: weapon != .pipe && (aim || phase == .aiming),
-                                              held: attack, dogs: dogs, body: rig.body) else { return false }
-        if attack && held + 1 < 20 { held += 1; return true }
+                                              held: trigger.choice == .hold, dogs: dogs, body: rig.body) else { return false }
+        guard trigger.choice != nil else { return true }
         startAction(move.clip, victim: move.slot)
         return true
     }
@@ -629,8 +685,7 @@ package struct CombatScene: Sendable {
         }
         // Player_Update masks action input during the walk/run link.
         if player.changingGait && phase == .lowered {
-            queued = false
-            held = 0
+            trigger.clearHistory()
         } else {
             updateWeapon()
         }
@@ -680,10 +735,12 @@ package struct CombatScene: Sendable {
             return
         }
         noiseClock += 25
-        if noiseClock >= 120 {
+        let poll = noiseClock >= 120
+        if poll {
             noiseClock -= 120
             noise >>= 1
         }
+        trigger.sample(poll: poll, aimedGun: weapon != .pipe && phase != .lowered && phase != .lowering)
         updatePlayer(&player, controls: controls, running: running, collision: collision)
         awake = awake || phase != .lowered || dogs.contains { simd_distance($0.point, player.groundPosition) < 4 }
         for i in dogs.indices {

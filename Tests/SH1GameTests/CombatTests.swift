@@ -171,6 +171,76 @@ private struct RangeFixture {
     #expect(f.scene.phase == .lowered)
 }
 
+// ae9ba34 EUR Player_Controller 8631–8654. C fragment with PAL Cross
+// (0x4000) and zeroed globals. Each triple is the state *after* a poll,
+// in hold / attack / shoot order. A set tap bit clears the five-bit word
+// even on the next press. The aimed firearm path skips all three shifts.
+@Test func combatActionPolls() {
+    func replay(_ pattern: String) -> [SIMD3<Int>] {
+        var input = AttackHistory()
+        return pattern.map { key in
+            _ = input.poll(down: key == "1", aimedGun: false)
+            return [input.held, input.attacking, input.shooting]
+        }
+    }
+    let start: [SIMD3<Int>] = [[1,0,0],[3,0,0],[7,0,0]]
+    let decay: [SIMD3<Int>] = [[30,2,0],[28,0,0],[24,0,0],[16,0,0],[0,0,0]]
+    #expect(replay("111000") == start + [[0,0,1],[0,0,2],[0,0,0]])
+    #expect(replay("111100000") == start + [[15,1,0]] + decay)
+    #expect(replay("1111100000") == start + [[15,1,0],[31,3,0]] + decay)
+    #expect(replay("1011100100") == [[1,0,0],[0,0,1],[0,0,2],[1,0,0],[3,0,0],
+                                    [0,0,1],[0,0,2],[1,0,0],[0,0,1],[0,0,2]])
+    var input = AttackHistory()
+    #expect(input.poll(down: true, aimedGun: false) == nil)
+    #expect(input.poll(down: true, aimedGun: true) == .fire)
+    #expect(input.held == 1 && input.attacking == 0x4000 && input.shooting == 0x4000)
+    #expect(input.poll(down: false, aimedGun: false) == .tap)
+    #expect(input.attacking == 0 && input.shooting == 1)
+}
+
+// The nominal adapter polls at ceil(n * 120/25). In the ready state
+// the fourth true sample selects a heavy attack even if released that
+// tick. An off sample instead reads 1110, which selects a light attack.
+// Weapon table offsets count from the first active animation key.
+@Test func combatAttackChoice() {
+    for polls in 3...5 {
+        for start in [48, 52] { // after poll 10 or immediately before poll 11
+            var f = RangeFixture(distance: 10)
+            f.tap(.select(.pipe))
+            f.scene.key(.aim, down: true)
+            f.advance(start)
+            #expect(f.scene.phase == .aiming)
+            f.scene.key(.attack, down: true)
+            f.advance(67 - start) // polls 11, 12 and 13 at 53, 58 and 63
+            #expect(f.scene.phase == .aiming)
+            if polls == 3 { f.scene.key(.attack, down: false) }
+            f.advance(1)
+            let light = polls == 3
+            #expect(f.scene.phase == (light ? .swing : .heavy))
+            #expect(f.scene.upper.frame == (light ? 637 : 584))
+            if polls == 5 { f.advance(4) } // poll 15 at 72
+            f.scene.key(.attack, down: false)
+            f.advance((light ? 42 : 58) - (polls == 5 ? 4 : 0) - 1)
+            #expect(f.scene.upper.frame == (light ? 643 : 595) && f.scene.sound == nil)
+            f.advance(1)
+            #expect(f.scene.upper.frame == (light ? 644 : 596))
+            if case .attack(.pipe) = f.scene.sound {} else { Issue.record("Missing pipe cue") }
+            f.advance(1)
+            #expect(f.scene.sound == nil)
+        }
+
+        // The same poll history while raising must survive until key 579.
+        var raising = RangeFixture(distance: 10)
+        raising.tap(.select(.pipe))
+        raising.scene.key(.attack, down: true)
+        let release = polls == 3 ? 19 : (polls == 4 ? 20 : 24)
+        raising.advance(release)
+        raising.scene.key(.attack, down: false)
+        raising.advance(33 - release)
+        #expect(raising.scene.phase == (polls == 3 ? .swing : .heavy))
+    }
+}
+
 @Test func combatPipeWindows() {
     for heavy in [false, true] {
         var f = RangeFixture(distance: 1)
@@ -532,25 +602,37 @@ func combatCrashSite() throws {
     }
 }
 
+// Player_UpperBodyMainUpdate 4302–4326 reads attack before shoot.
+// After tick 270 the next four nominal polls are 274, 279, 284, 288.
 @Test func combatFinishingWindows() {
-    for stomp in [false, true] {
+    for polls in [1,3,4,5] {
+        let stomp = polls >= 4
         var f = RangeFixture(distance: 0.6, health: 165)
         f.tap(.attack)
         f.advance(270)
         #expect(f.scene.dogs[0].phase == .stunned)
         #expect(f.scene.dogs[0].hp > 0)
         f.scene.key(.attack, down: true)
-        if !stomp { f.scene.key(.attack, down: false) }
-        f.advance(stomp ? 20 : 1)
+        // The keyboard adapter retains a tap shorter than a poll.
+        if polls == 1 { f.scene.key(.attack, down: false) }
+        f.advance(polls == 1 ? 8 : 17)
+        #expect(f.scene.fullBody == nil)
+        if polls == 3 { f.scene.key(.attack, down: false) }
+        f.advance(1)
         #expect(f.scene.fullBody?.frame == (stomp ? 485 : 457))
+        if polls == 5 { f.advance(5) }
         f.scene.key(.attack, down: false)
         // weapon_data.c, 20 keys/s. Stomp starts at offset 8, kick at 13.
-        f.advance((stomp ? 8 : 13) * 6 - 1)
+        f.advance((stomp ? 8 : 13) * 6 - 1 - (polls == 5 ? 5 : 0))
+        #expect(f.scene.fullBody?.frame == (stomp ? 492 : 469))
         #expect(f.scene.dogs[0].hp > 0)
         f.advance(1)
+        #expect(f.scene.fullBody?.frame == (stomp ? 493 : 470))
         #expect(f.scene.dogs[0].hp == 0)
         #expect(f.scene.spatial.contains { $0.cue == .finish })
         #expect(f.scene.status.rounds == 14)
+        f.advance(1)
+        #expect(!f.scene.spatial.contains { $0.cue == .finish })
     }
 }
 
@@ -599,17 +681,26 @@ func combatCrashSite() throws {
 }
 
 @Test func combatPipeChain() {
-    // SteelPipe branch in player_control.c. Accept 642..<648, switch at
-    // 648. Weapon animation row 25 runs at 16 Hz with contact at key 619.
-    for key in [641, 642, 647, 648] {
+    // Player 2781–2784, 3200–3235, pre-animation keys. At t=33
+    // the active row begins at 637. A one-poll press produces two
+    // subsequent tap bits. A bit at 641 survives into the window if
+    // the next poll reads 642. Only the signal at 642..<648 can chain.
+    for (press, keys, chains) in [(53, [641,641], false), (58, [641,642], true),
+                                  (63, [642,643], true), (92, [647,648], true),
+                                  (96, [648,649], false)] {
         var f = RangeFixture(distance: 1)
         f.tap(.select(.pipe))
         f.tap(.attack)
-        f.advance(33 + (key - 637) * 6)
-        #expect(f.scene.upper.frame == key)
-        f.tap(.attack)
-        f.advance((648 - key) * 6)
-        if key == 641 || key == 648 {
+        f.advance(press - 1)
+        f.scene.key(.attack, down: true)
+        f.advance(1)
+        f.scene.key(.attack, down: false)
+        let poll = press * 25 / 120
+        #expect([1,2].map { 637 + (((poll + $0) * 120 + 24) / 25 - 34) / 6 } == keys)
+        f.advance(98 - press)
+        #expect(f.scene.upper.frame == 647)
+        f.advance(1)
+        if !chains {
             #expect(f.scene.upper.frame == 648)
             f.advance(6)
             #expect(f.scene.upper.frame == 649)
@@ -817,6 +908,8 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     f.advance(1)
     #expect(f.scene.fullBody == nil && f.scene.phase == .lowered)
     f.tap(.attack)
+    f.advance(6) // 278, before the release poll
+    #expect(f.scene.fullBody == nil)
     f.advance(1)
     #expect(f.scene.fullBody?.frame == 457)
 }
