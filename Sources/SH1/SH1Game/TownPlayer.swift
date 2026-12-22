@@ -49,6 +49,7 @@ package struct TownPlayer: Sendable {
     private var fallSpeedQ12 = 0
     private var lastFloorQ12: Int?
     private(set) var floorMaterial = 1
+    var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
     private(set) var locomotion: PlayerLocomotion?
 
     init(collision: TownCollision, opening: OpeningTrack? = nil) {
@@ -276,6 +277,7 @@ extension TownPlayer {
     mutating func place(at end: SIMD2<Float>, facing angle: Float, collision: TownCollision, blendToIdle: Bool = false) {
         fallSpeedQ12 = 0
         lastFloorQ12 = nil
+        floorMaterial = 1
         locomotion = nil
         position = [end.x, collision.ground(end) ?? 0, end.y]
         yaw = angle

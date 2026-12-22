@@ -749,7 +749,7 @@ func combatCrashSite() throws {
     for _ in 0..<125 {
         steps.advance(seconds: 1.0/120, controls: [.forward], running: false)
         if let step = steps.combat?.spatial.first(where: { $0.cue == .concrete }) {
-            contacts.append(steps.visiblePlayer?.sample.frame ?? -1)
+            contacts.append(steps.visiblePlayer?.locomotion?.contact.key ?? -1)
             #expect(step.volume == 0.25)
             #expect((0...31).contains(Int(steps.combat?.noise ?? 255)))
         }
@@ -760,7 +760,7 @@ func combatCrashSite() throws {
     for _ in 0..<80 {
         run.advance(seconds: 1.0/120, controls: [.forward], running: true)
         if let step = run.combat?.spatial.first(where: { $0.cue == .concrete }) {
-            runContacts.append(run.visiblePlayer?.sample.frame ?? -1)
+            runContacts.append(run.visiblePlayer?.locomotion?.contact.key ?? -1)
             #expect(step.volume == 0.5 && step.fine >= 161)
             #expect((96...159).contains(Int(run.combat?.noise ?? 0)))
         }
@@ -1563,23 +1563,27 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
 
 @Test func combatFootstepNoise() {
     var f = RangeFixture(distance: 15)
-    var contacts = [Int]()
-    for _ in 0..<125 {
+    var contacts = [[Int]]()
+    for tick in 1...125 {
         f.advance(1, controls: [.right])
         if let step = f.scene.spatial.first(where: { $0.cue == .concrete }) {
-            contacts.append(f.player.sample.frame)
+            contacts.append([tick, f.player.locomotion?.contact.key ?? -1, Int(f.scene.noise), step.fine])
             #expect(step.volume == 24.0/256)
-            // 26962 and 19794 both reduce to pitch 2. sd_call.c
-            // converts that to fine pitch 10 and field_10C retains 2.
-            #expect(f.scene.noise == 2 && step.fine == 10)
         }
     }
-    #expect(contacts == [200,204])
+    // EUR func_8007B924, two draws per update, seed 1514. Three updates
+    // of blend then 15 keys/s with floor(t * 4096 / 120) elapsed time.
+    #expect(contacts == [[61,200,0,127],[92,204,252,107]])
     f.tap(.attack)
-    f.advance(79)
-    #expect(f.scene.noise == 200)
-    f.advance(5)
-    #expect(f.scene.noise == 100)
+    for _ in 1...90 {
+        f.advance(1)
+        if f.scene.sound == .attack(.handgun) { break }
+    }
+    #expect(f.scene.sound == .attack(.handgun))
+    for value: UInt8 in [200,100,50,25,12,6,3,1,0] {
+        #expect(f.scene.noise == value)
+        f.advance(1)
+    }
 }
 
 @Test func combatImpactDuringPursuit() {
@@ -2011,7 +2015,10 @@ func combatPCM() throws {
         (.leap,11452,-193940,13103), (.step,1792,-338890,16010), (.fall,12012,-368387,11316),
         (.collapse,4844,-947,11671), (.ground,5544,497557,11671), (.breath,14000,-15088,11671),
         (.bite,2800,22028,11671),
-        (.concrete,1540,1983,7989), (.finish,4228,-412597,11639)
+        (.concrete,1540,1983,7989), (.finish,4228,-412597,11639),
+        (.grass,3556,258364,9948), (.floor4,5908,-65245,10993), (.stumble,4564,-10261,19068),
+        (.floor9,3304,25602,8398), (.stumbleMetal,4508,3929,15127),
+        (.floor8,4760,18656,26895), (.metal,1596,-283,8000)
     ]
     for (cue,count,sum,rate) in cues {
         let sample = try #require(assets.cues[cue])
@@ -2907,16 +2914,18 @@ func combatStreetSurfaces() throws {
                 expected: [[Int]]) {
         var legs = PlayerLocomotion(exhaustion: PlayerExhaustion(timer: timer))
         var heard = [Int]()
+        var feet = PlayerFootsteps()
+        var random = ShotSpread()
         for tick in 1...end {
             legs.advance(.idle, delta: 164, health: hp, phase: .lowered)
-            if legs.breath { heard.append(tick) }
+            if feet.advance(legs.contact, material: 1, random: &random).contains(where: { $0.cue == .breath }) { heard.append(tick) }
             if let row = expected.first(where: { $0[0] == tick }) {
                 let state = [tick,legs.exhaustion.timer,legs.status,legs.key,legs.alpha,legs.keyRate,legs.time & 4095]
                 #expect(state == row)
             }
             let previous = legs.sample
             legs.advance(.idle, delta: 0, health: hp, phase: .lowered)
-            #expect(!legs.breath && legs.sample == previous)
+            #expect(legs.sample == previous)
         }
         #expect(heard == breaths)
     }
@@ -2960,4 +2969,76 @@ func combatStreetSurfaces() throws {
     let distant = CombatSound(.cue(.breath), at: .zero, volume: 64, player: .zero,
                               camera: CameraPose(position: [0,0,30], yaw: 0, pitch: 0))
     #expect(distant.mix.volume == 64 && distant.sample.trim == -40)
+}
+
+// EUR ae9ba34, isolated Player_FootstepSfxGet, Player_FootstepSfxPlay,
+// func_8007B924 and func_80071620. MAP0_S00, seed 1514, no audio output.
+// Positive updates halve field_10C before each injected control frame.
+// The wall type is a separate input from the floor under Harry.
+@Test func combatMaterialContacts() {
+    var random = ShotSpread()
+    var feet = PlayerFootsteps()
+    var heard = [[Int]]()
+    var noise: UInt8 = 0
+    var decay = [Int]()
+    func play(_ motion: PlayerLocomotion.Motion, _ keys: ClosedRange<Int>, wall: Int = 0,
+              floor: (Int) -> Int) {
+        for k in keys {
+            let frame = PlayerFootsteps.Frame(motion: motion, status: 2 * motion.rawValue + 1, key: k)
+            noise >>= 1
+            for event in feet.advance(frame, material: floor(k), wall: wall, random: &random) {
+                noise = event.noise
+                heard.append([k,event.cue.rawValue,event.pitch ?? 999,event.gain,Int(noise)])
+            }
+            if motion == .turnRight { decay.append(Int(noise)) }
+        }
+    }
+    play(.turnRight,199...205) { _ in 1 }
+    play(.walk,1...8) { $0 < 6 ? 1 : 3 }
+    play(.walk,16...19) { _ in 6 }
+    play(.wallLeft,160...168) { _ in 1 }
+    play(.stumble,170...178,wall: 10) { _ in 10 }
+    play(.stumbleLeft,337...349,wall: 3) { _ in 3 }
+    #expect(decay == [0,242,121,60,30,241,120])
+    #expect(heard == [
+        [200,1311,-14,24,242],[204,1311,-15,24,241],[6,1312,4,64,20],[18,1332,1,64,17],
+        [161,1311,38,128,102],[164,1311,77,128,141],[166,1311,49,128,113],
+        [171,1332,61,128,125],[173,1333,999,128,64],[174,1332,62,128,126],[176,1332,63,128,127],
+        [340,1314,999,128,64],[341,1312,6,64,22],[343,1312,14,64,30],[346,1312,44,128,108]
+    ])
+    #expect(noise == 13 && feet.runStepCount == 0)
+    #expect([0,1,3,4,6,7,8,9,10,11].map { PlayerFootsteps.sound(on: $0).rawValue }
+            == [1311,1311,1312,1313,1332,1311,1330,1331,1332,1332])
+    for material in [1,10] {
+        var other = PlayerFootsteps()
+        // Crossing 173 and 174 together emits the step before the impact.
+        let hit = other.advance(.init(motion: .stumble, status: 23, key: 174),
+                                material: material, wall: 11-material, random: &random)
+        #expect(hit.map { $0.cue } == (material == 1 ? [.concrete,.stumbleMetal] : [.metal,.stumble]))
+        #expect(hit.last?.noise == 64)
+    }
+}
+
+// Same source, every key of three forward loops, then
+// Player_MovementStateReset and two active idle updates.
+@Test func combatRunContacts() {
+    var random = ShotSpread()
+    var feet = PlayerFootsteps()
+    var events = [[Int]]()
+    for _ in 0..<3 {
+        for k in 26...45 {
+            let frame = PlayerFootsteps.Frame(motion: .run, status: 7, key: k)
+            for event in feet.advance(frame, material: 8, random: &random) {
+                #expect(event.cue == .floor8 && event.gain == 128)
+                events.append([k,event.pitch ?? -1,Int(event.noise),feet.runStepCount])
+            }
+        }
+    }
+    #expect(events == [[31,39,103,1],[41,44,108,2],[31,49,113,3],[41,79,143,4],[31,50,114,5],[41,42,106,6]])
+    let link = PlayerFootsteps.Frame(motion: .idle, status: 52, key: 45)
+    let idle = PlayerFootsteps.Frame(motion: .idle, status: 53, key: 503)
+    #expect(feet.advance(link, material: 4, random: &random).isEmpty)
+    #expect(feet.runStepCount == 0)
+    #expect(feet.advance(idle, material: 4, random: &random) == [.init(.floor4,24,-7,9)])
+    #expect(feet.advance(idle, material: 4, random: &random).isEmpty)
 }

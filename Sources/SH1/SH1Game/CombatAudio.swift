@@ -23,10 +23,11 @@ package struct CombatSound: Sendable, Equatable {
         // EUR g_Vab_InfoTable.volumeMin for the selected banks.
         var trim: Int {
             switch id {
-            case 1296: -50
-            case 1318, 1320: -40
-            case 1319: -60
-            case 1413: -30
+            case 1296, 1313: -50
+            case 1312, 1318, 1320: -40
+            case 1319, 1332: -60
+            case 1330: -80
+            case 1331, 1413: -30
             default: 0
             }
         }

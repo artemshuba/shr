@@ -76,6 +76,7 @@ package struct CombatScene: Sendable {
     private var ticks = 0.0
     private var awake = false
     private(set) var noise: UInt8 = 0
+    private var feet = PlayerFootsteps()
     private var stepRandom = ShotSpread()
     private var aim = false
     private var trigger = CombatTrigger()
@@ -543,34 +544,18 @@ package struct CombatScene: Sendable {
         }
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
-        let previous = player.sample.frame
+        let material = player.floorMaterial
+        let grounded = player.grounded
         let move = PlayerLocomotion.Input(step: step, actors: actors, phase: phase, health: injury.health)
         player.update(step.seconds, controls: input, running: running && !aiming, collision: collision, combat: move)
+        if let frame = player.locomotion?.contact {
+            for event in feet.advance(frame, material: material, grounded: grounded, random: &stepRandom) {
+                play(.cue(event.cue), at: listenerPlayer, volume: event.gain, pitch: event.pitch)
+                noise = event.noise
+            }
+        }
         listenerPlayer = player.position
-        footstep(player, previous: previous)
-        if player.locomotion?.breath == true {
-            play(.cue(.breath), at: player.position, volume: 64)
-            noise = 0
-        }
         targeting(step, &player, controls: controls, collision: collision)
-    }
-
-    // Player_FootstepSfxPlay and sd_call.c. The contact also emits a
-    // short hearing signal. Do not tie detection to audio playback.
-    private mutating func footstep(_ player: TownPlayer, previous: Int) {
-        let frame = player.sample.frame
-        guard frame != previous else { return }
-        let running: Bool, quiet: Bool
-        switch frame {
-        case 6, 18, 52, 63, 209, 211: (running, quiet) = (false, false)
-        case 83, 93, 108, 118, 187, 191, 200, 204: (running, quiet) = (false, true)
-        case 31, 41, 125, 131, 139, 145: (running, quiet) = (true, false)
-        default: return
-        }
-        let pitch = running ? 32 + stepRandom.rand16() % 64 : stepRandom.rand16() % 32 - 16
-        // field_10C is u8, even for signed turn and sidestep pitches.
-        noise = UInt8(truncatingIfNeeded: pitch + (running ? 64 : (quiet ? 0 : 16)))
-        play(.cue(.concrete), at: player.position, volume: running ? 128 : (quiet ? 24 : 64), pitch: pitch)
     }
 
     mutating func tick(_ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision,
@@ -608,7 +593,7 @@ package struct CombatScene: Sendable {
         let poll = step.control > 0
         // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
         if hurtCue { noise = 32 }
-        else if poll { noise >>= 1 }
+        else { noise >>= 1 }
         trigger.sample(poll: poll, aimedGun: weapon != .pipe && phase != .lowered && phase != .lowering)
         let blocked = injury.animation != nil
         if let cue = injury.advance(delta: delta) {

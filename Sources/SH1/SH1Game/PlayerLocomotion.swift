@@ -102,8 +102,7 @@ struct PlayerLocomotion: Sendable {
     private(set) var time = 503 * 4096
     private(set) var keyRate = 10 * 4096
     private var resetIdle = false
-    private var breathPlayed = false
-    private(set) var breath = false
+    private(set) var contact = PlayerFootsteps.Frame(motion: .idle, status: 53, key: 503)
 
     init(exhaustion: PlayerExhaustion = PlayerExhaustion()) { self.exhaustion = exhaustion }
 
@@ -167,7 +166,6 @@ struct PlayerLocomotion: Sendable {
     }
 
     mutating func advance(_ action: TownPlayer.Action, delta: Int, health: Int, phase: CombatScene.Phase) {
-        breath = false
         guard delta > 0 else { return }
         let incoming = motion.running
         let canRest = phase == .lowered
@@ -194,11 +192,7 @@ struct PlayerLocomotion: Sendable {
         let effort: PlayerExhaustion.Effort = attacking ? .moving : motion.effort
         exhaustion.update(delta: delta, wasRunning: incoming, effort: effort, activeRun: status >= 7 && !linking)
         resetIdle = status == 55 && !exhaustion.tired(health: health)
-        // Player_UpperBodyUpdate calls func_80071620 before Player_AnimUpdate.
-        if status == 55 && canRest {
-            breath = key >= 551 && !breathPlayed
-            breathPlayed = key >= 551
-        }
+        contact = PlayerFootsteps.Frame(motion: motion, status: status, key: key, armed: phase != .lowered)
         animate(delta: delta, health: health)
     }
 }
