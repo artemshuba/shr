@@ -37,7 +37,7 @@ package struct TownPlayer: Sendable {
     package private(set) var speed: Float = 0
     private var transition = PoseBlend()
     private var gaitLink = false
-    var changingGait: Bool { gaitLink && transition.weight < 1 }
+    var changingGait: Bool { motor?.legs.changingGait ?? (gaitLink && transition.weight < 1) }
     package var previous: PoseSample? { locomotion == nil ? transition.previous : nil }
     package var blend: Float { transition.weight }
     private var scripted: PoseSample?
@@ -50,7 +50,8 @@ package struct TownPlayer: Sendable {
     private var lastFloorQ12: Int?
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
-    private(set) var locomotion: PlayerLocomotion?
+    private(set) var motor: PlayerMotor?
+    var locomotion: PlayerLocomotion? { motor?.legs }
 
     init(collision: TownCollision, opening: OpeningTrack? = nil) {
         if let last = opening?.keys.last {
@@ -109,7 +110,7 @@ package struct TownPlayer: Sendable {
         result.transition.advance(by: (blend - result.blend) * t)
         if let locomotion {
             result.scripted = locomotion.presented(from: old.locomotion ?? PlayerLocomotion(), fraction: t)
-            result.locomotion = locomotion
+            result.motor = motor
         }
         result.position += (position - old.position) * t
         result.yaw += (yaw - old.yaw) * t
@@ -118,12 +119,34 @@ package struct TownPlayer: Sendable {
         return result
     }
 
+    mutating func updateCombat(_ time: CombatStep, controls: Set<Control>, running: Bool, stance: PlayerMotor.Stance,
+                               health: Int, contacts: Int, actors: [ActorCylinder], collision: TownCollision) {
+        guard time.delta > 0 else { return }
+        headYaw = 0
+        var motion = motor ?? PlayerMotor()
+        let start = GroanerMovement.units(yaw)
+        motion.update(time, controls: controls, running: running, stance: stance, position: position,
+                      facing: start, grounded: grounded, health: health, contacts: contacts, collision: collision)
+        action = motion.action
+        // Keep yaw continuous for presentation across the 4095 -> 0 seam.
+        let angle = start + GroanerMovement.signed(motion.yaw - start)
+        yaw = Float(angle) * .pi / 2048
+        travelOffset = Float(motion.headingOffset) * .pi / 2048
+        let point = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
+        let grade = collision.streetSurface(point).slope
+        let velocity = motion.adjustedSpeed(slope: grade)
+        speed = GroanerMovement.metres(velocity)
+        if let lift = motion.lift { fallSpeedQ12 = lift }
+        let travel = GroanerMovement.offset((velocity * time.delta) >> 12, along: motion.heading)
+        let offset = moveInCombat(time, travel: travel, actors: actors, collision: collision)
+        motion.record(offset)
+        motor = motion
+    }
+
     @discardableResult
-    mutating func moveInCombat(_ time: CombatStep, heading: Float, speed: Float, actors: [ActorCylinder],
-                               collision: TownCollision) -> Float {
+    mutating func moveInCombat(_ time: CombatStep, travel: SIMD2<Int> = .zero, actors: [ActorCylinder],
+                               collision: TownCollision) -> SIMD3<Int> {
         fallSpeedQ12 += time.gravityQ12
-        let travel = GroanerMovement.offset((GroanerMovement.q(speed) * time.delta) >> 12,
-                                            along: GroanerMovement.units(heading))
         let offset = SIMD3(travel.x,(fallSpeedQ12 * time.delta) >> 12,travel.y)
         let result = collision.combatMove(.harry(position), at: position, offset: offset, actors: actors,
                                           playerYaw: GroanerMovement.units(yaw))
@@ -135,7 +158,7 @@ package struct TownPlayer: Sendable {
         if dy > floor { fallSpeedQ12 = 0 }
         position += SIMD3(Float(result.offset.x),0,-Float(result.offset.z)) / 4096
         position.y = -GroanerMovement.metres(min(dy,floor))
-        return simd_length(SIMD2(Float(result.offset.x),Float(result.offset.z))) / 4096
+        return result.offset
     }
 
     mutating func aim(at direction: SIMD2<Float>, limit: Float = .pi / 120) {
@@ -143,20 +166,12 @@ package struct TownPlayer: Sendable {
         yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)
     }
 
-    mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision,
-                         combat: PlayerLocomotion.Input? = nil) {
+    mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
         headYaw = 0
-        var moved = false
         defer {
-            if let combat {
-                if !moved {
-                    moveInCombat(combat.step, heading: yaw, speed: 0, actors: combat.actors, collision: collision)
-                }
-            } else {
-                // Finish settling on a curb even if input stops mid-step.
-                let height = collision.ground([position.x, position.z]) ?? position.y
-                position.y += (height - position.y) * min(1, dt * 22)
-            }
+            // Finish settling on a curb even if input stops mid-step.
+            let height = collision.ground([position.x, position.z]) ?? position.y
+            position.y += (height - position.y) * min(1, dt * 22)
         }
         let forward = controls.axis(.forward, .backward)
         let side = controls.axis(.stepRight, .stepLeft)
@@ -186,13 +201,8 @@ package struct TownPlayer: Sendable {
 
         elapsed += dt
         transition.advance(by: dt * 10)
-        if let combat {
-            if locomotion == nil { locomotion = PlayerLocomotion() }
-            locomotion?.advance(action, delta: combat.step.delta, health: combat.health, phase: combat.phase)
-        } else {
-            let animation = action.animation
-            cursor.advance(seconds: Double(dt), rate: animation.fps, range: animation.frames)
-        }
+        let animation = action.animation
+        cursor.advance(seconds: Double(dt), rate: animation.fps, range: animation.frames)
         travelOffset = 0
         if action == .aboutFace {
             yaw = turnStart + .pi * min(1, elapsed * 3)
@@ -209,7 +219,7 @@ package struct TownPlayer: Sendable {
         case .run: target = 5; steering = 4
         case .back: target = 1.15; steering = -4; heading = .pi
         case .stepLeft, .stepRight:
-            let phase = (locomotion?.key ?? cursor.frame) - action.animation.frames.lowerBound
+            let phase = cursor.frame - action.animation.frames.lowerBound
             target = (5...16).contains(phase) ? 1.25 : 0
             heading = side * .pi / 2
             steering = 3
@@ -228,18 +238,12 @@ package struct TownPlayer: Sendable {
         }
         let acceleration: Float = action == .run && speed >= 3.5 ? 0.25 : (target > 3 ? 22.5 : 12)
         speed = speed < target ? min(target, speed + acceleration * dt) : max(target, speed - 24 * dt)
-        let distance: Float
-        if let combat {
-            distance = moveInCombat(combat.step, heading: yaw+heading, speed: speed, actors: combat.actors, collision: collision)
-            moved = true
-        } else {
-            let start = groundPosition
-            let direction = SIMD2(sin(yaw+heading), -cos(yaw+heading))
-            let next = collision.move(start, direction * (speed * dt))
-            distance = simd_distance(start, next)
-            position.x = next.x
-            position.z = next.y
-        }
+        let start = groundPosition
+        let direction = SIMD2(sin(yaw+heading), -cos(yaw+heading))
+        let next = collision.move(start, direction * (speed * dt))
+        let distance = simd_distance(start, next)
+        position.x = next.x
+        position.z = next.y
         if distance < speed * dt * 0.15 {
             if action == .run && speed > 2 && !blocked { change(.wallStop) }
             blocked = forward > 0
@@ -257,6 +261,7 @@ extension TownPlayer {
     /// animation loops as normal movement, without wall stops or input steering.
     mutating func stage(_ action: Action, seconds dt: Float, turn: Float = 0, headYaw: Float = 0,
                         speed: Float = 0, move: SIMD2<Float> = .zero, collision: TownCollision) {
+        motor = nil
         change(action)
         transition.advance(by: dt * 10)
         cursor.advance(seconds: Double(dt), rate: action.animation.fps, range: action.animation.frames)
@@ -278,7 +283,7 @@ extension TownPlayer {
         fallSpeedQ12 = 0
         lastFloorQ12 = nil
         floorMaterial = 1
-        locomotion = nil
+        motor = nil
         position = [end.x, collision.ground(end) ?? 0, end.y]
         yaw = angle
         stage(.idle, seconds: 0, collision: collision)

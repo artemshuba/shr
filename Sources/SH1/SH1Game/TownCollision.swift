@@ -139,7 +139,8 @@ extension TownCollision {
                     guard triggers & (1 << shape.trigger) != 0 else { continue }
                     guard ignoringFloors ? shape.surfaceSides != 3 : shape.solid else { continue }
                     ray.test(start: shape.start, end: shape.end, radius: shape.radius,
-                             object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0)
+                             object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0,
+                             split: shape.split, material: shape.material)
                 }
             }
 

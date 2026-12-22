@@ -488,7 +488,7 @@ package struct CombatScene: Sendable {
     }
 
     private mutating func tryFinish(_ player: TownPlayer) -> Bool {
-        guard trigger.requested, phase == .lowered || phase == .aiming,
+        guard trigger.requested, phase == .lowered || phase == .aiming, player.motor?.canReady != false,
               let move = FinishingMove.select(from: player.position, yaw: player.yaw,
                                               changingGait: player.changingGait,
                                               aimedGun: weapon != .pipe && (aim || phase == .aiming),
@@ -506,7 +506,7 @@ package struct CombatScene: Sendable {
         if let clip = action {
             actionTicks += step.frames
             if actionTicks < clip.duration {
-                player.moveInCombat(step, heading: player.yaw, speed: 0, actors: actors, collision: collision)
+                player.moveInCombat(step, actors: actors, collision: collision)
                 if let i = finisher, dogs[i].hp > 0 {
                     let body = rig.body(dogs[i])
                     let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
@@ -532,27 +532,32 @@ package struct CombatScene: Sendable {
             finisher = nil
         }
         if tryFinish(player) {
-            player.moveInCombat(step, heading: player.yaw, speed: 0, actors: actors, collision: collision)
+            player.moveInCombat(step, actors: actors, collision: collision)
             player.stage(.idle, seconds: 0, collision: collision)
             return
         }
-        // Player_Update masks action input during the walk/run link.
-        if player.changingGait && phase == .lowered {
-            trigger.clearHistory()
-        } else {
-            updateWeapon(step)
-        }
+        let changingGait = player.changingGait
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         let material = player.floorMaterial
         let grounded = player.grounded
-        let move = PlayerLocomotion.Input(step: step, actors: actors, phase: phase, health: injury.health)
-        player.update(step.seconds, controls: input, running: running && !aiming, collision: collision, combat: move)
-        if let frame = player.locomotion?.contact {
-            for event in feet.advance(frame, material: material, grounded: grounded, random: &stepRandom) {
+        let stance = PlayerMotor.Stance(weapon: weapon, phase: phase, locked: aiming && target != nil)
+        player.updateCombat(step, controls: input, running: running && !aiming, stance: stance, health: injury.health,
+                            contacts: feet.runStepCount, actors: actors, collision: collision)
+        if let motor = player.motor {
+            if motor.skipFirstContact { feet.skipFirstContact() }
+            for event in feet.advance(motor.legs.contact, material: material, wall: motor.wall.material,
+                                      grounded: grounded, random: &stepRandom) {
                 play(.cue(event.cue), at: listenerPlayer, volume: event.gain, pitch: event.pitch)
                 noise = event.noise
             }
+        }
+        // Player_CombatStateUpdate accepts an initial raise only after
+        // returning to a walking or stationary upper state, outside both links.
+        if phase == .lowered && (changingGait || player.motor?.canReady == false) {
+            trigger.clearHistory()
+        } else {
+            updateWeapon(step)
         }
         listenerPlayer = player.position
         targeting(step, &player, controls: controls, collision: collision)
@@ -606,7 +611,7 @@ package struct CombatScene: Sendable {
         }
         guard !injury.dead else { return }
         if blocked {
-            player.moveInCombat(step, heading: player.yaw, speed: 0, actors: dogs.filter(\.collidable).map(rig.cylinder),
+            player.moveInCombat(step, actors: dogs.filter(\.collidable).map(rig.cylinder),
                                 collision: collision)
         } else {
             updatePlayer(step, &player, controls: controls, running: running, collision: collision)

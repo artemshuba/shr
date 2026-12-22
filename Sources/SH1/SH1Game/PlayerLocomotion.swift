@@ -34,13 +34,6 @@ struct PlayerExhaustion: Sendable {
 /// Anim_BlendLinear keeps that key until the end of the link. At the
 /// midpoint only the animation time, used by the skeleton, changes.
 struct PlayerLocomotion: Sendable {
-    struct Input {
-        let step: CombatStep
-        let actors: [ActorCylinder]
-        let phase: CombatScene.Phase
-        let health: Int
-    }
-
     enum Motion: Int {
         case walk = 2, run, back, stepLeft, stepRight, runLeft, runRight
         case wallRight, wallLeft, stumble, turnLeft, turnRight, quickRight, quickLeft
@@ -101,17 +94,23 @@ struct PlayerLocomotion: Sendable {
     private(set) var alpha = 0
     private(set) var time = 503 * 4096
     private(set) var keyRate = 10 * 4096
-    private var resetIdle = false
+    private(set) var resetIdle = false
+    private(set) var gaitKey: Int?
+    var changingGait: Bool { gaitKey != nil }
+    private var destination: Int { gaitKey ?? motion.track.keys.lowerBound }
     private(set) var contact = PlayerFootsteps.Frame(motion: .idle, status: 53, key: 503)
 
-    init(exhaustion: PlayerExhaustion = PlayerExhaustion()) { self.exhaustion = exhaustion }
+    init(exhaustion: PlayerExhaustion = PlayerExhaustion(), standing: Bool = false) {
+        self.exhaustion = exhaustion
+        linking = !standing
+    }
 
-    var status: Int { motion.rawValue * 2 + (linking ? 0 : 1) }
+    var status: Int { changingGait ? 0 : motion.rawValue * 2 + (linking ? 0 : 1) }
 
     var sample: PoseSample {
         let keys = motion.track.keys
         if linking {
-            return PoseSample(frame: key, next: keys.lowerBound, fraction: Float(alpha)/4096)
+            return PoseSample(frame: key, next: destination, fraction: Float(alpha)/4096)
         }
         let next = key < keys.upperBound ? key+1 : motion.loops ? keys.lowerBound : key
         return PoseSample(frame: key, next: next, fraction: Float(time & 4095)/4096)
@@ -123,7 +122,7 @@ struct PlayerLocomotion: Sendable {
             let from = old.linking || motion != old.motion ? old.key : key
             let a = old.linking ? Float(old.alpha) / 4096 : 0
             let b = linking ? Float(alpha) / 4096 : 1
-            return PoseSample(frame: from, next: keys.lowerBound, fraction: a + (b-a)*fraction)
+            return PoseSample(frame: from, next: gaitKey ?? old.gaitKey ?? destination, fraction: a + (b-a)*fraction)
         }
         let span = keys.count * 4096
         let travel = time < old.time ? time + span - old.time : time - old.time
@@ -134,8 +133,9 @@ struct PlayerLocomotion: Sendable {
         return state.sample
     }
 
-    private mutating func select(_ next: Motion) {
-        guard motion != next else { return }
+    mutating func select(_ next: Motion, gaitKey: Int? = nil, restart: Bool = false) {
+        guard motion != next || restart else { return }
+        self.gaitKey = gaitKey
         motion = next
         linking = true
     }
@@ -144,11 +144,13 @@ struct PlayerLocomotion: Sendable {
         let track = motion.track
         let first = track.keys.lowerBound
         if linking {
-            keyRate = track.blend * 4096
-            alpha += track.blend * delta
-            time = (alpha >= 2048 ? first : key) * 4096
+            let rate = changingGait ? 10 : track.blend
+            keyRate = rate * 4096
+            alpha += rate * delta
+            time = (alpha >= 2048 ? destination : key) * 4096
             if alpha >= 4096 {
-                key = first
+                key = destination
+                gaitKey = nil
                 alpha = 0
                 linking = false
             }
@@ -165,34 +167,15 @@ struct PlayerLocomotion: Sendable {
         }
     }
 
-    mutating func advance(_ action: TownPlayer.Action, delta: Int, health: Int, phase: CombatScene.Phase) {
+    mutating func advance(from incoming: Motion, to outgoing: Motion, delta: Int, health: Int,
+                          phase: CombatScene.Phase, contactStatus: Int? = nil) {
         guard delta > 0 else { return }
-        let incoming = motion.running
-        let canRest = phase == .lowered
-        switch action {
-        case .idle:
-            if canRest && exhaustion.tired(health: health) {
-                select(.exhausted)
-            } else if motion != .exhausted || resetIdle || !canRest {
-                select(.idle)
-            }
-        case .walk: select(.walk)
-        case .run: select(.run)
-        case .back: select(.back)
-        case .stepLeft: select(.stepLeft)
-        case .stepRight: select(.stepRight)
-        case .runLeft: select(.runLeft)
-        case .runRight: select(.runRight)
-        case .turnLeft: select(.turnLeft)
-        case .turnRight: select(.turnRight)
-        case .aboutFace: select(.quickRight)
-        case .wallStop: select(.wallRight)
-        }
         let attacking = phase == .reload || phase.strike != nil || phase == .firing
-        let effort: PlayerExhaustion.Effort = attacking ? .moving : motion.effort
-        exhaustion.update(delta: delta, wasRunning: incoming, effort: effort, activeRun: status >= 7 && !linking)
+        let effort: PlayerExhaustion.Effort = attacking ? .moving : outgoing.effort
+        exhaustion.update(delta: delta, wasRunning: incoming.running, effort: effort, activeRun: status >= 7 && !linking)
         resetIdle = status == 55 && !exhaustion.tired(health: health)
-        contact = PlayerFootsteps.Frame(motion: motion, status: status, key: key, armed: phase != .lowered)
+        contact = PlayerFootsteps.Frame(motion: outgoing, status: contactStatus ?? status, key: key,
+                                        armed: phase != .lowered)
         animate(delta: delta, health: health)
     }
 }

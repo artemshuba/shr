@@ -93,9 +93,13 @@ package struct IPDRayGrid: Sendable {
             let split = Split(axis: [direction(p), direction(p+2)], length: d.i16(p+4),
                               left: side0, right: side1)
             let trigger = ((d.u16(p) >> 14) << 2) | (d.u16(p+2) >> 14)
+            // func_8006E78C reads surface 0 first. Surface 1 overwrites
+            // the material even when both sides are present.
+            let surfaceID = side1 == 255 ? side0 : side1
+            let material = surfaceID == 255 ? 0 : floors[surfaceID].material
             result.append(Shape(start: point(vertices+a*6), end: point(vertices+b*6),
                                 radius: 0, trigger: trigger, solid: left || right,
-                                split: split, material: 0, disabled: false))
+                                split: split, material: material, disabled: false))
         }
         for i in 0..<cylinders {
             let p = posts+i*10

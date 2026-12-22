@@ -786,6 +786,8 @@ struct CombatRay {
         let object: Object
         let distance: Int
         let point: SIMD3<Float>
+        let height, material: Int
+        let normal: SIMD2<Int>
     }
 
     let from, delta: SIMD3<Int>
@@ -822,14 +824,17 @@ struct CombatRay {
 
     private var nearest: Int { hit?.distance ?? Int(Int16.max) }
 
-    private mutating func record(_ object: Object, _ distance: Int, _ point: SIMD3<Int>) {
+    private mutating func record(_ object: Object, _ distance: Int, _ point: SIMD3<Int>,
+                                 height: Int = 0, material: Int = 0, normal: SIMD2<Int> = .zero) {
         hit = Hit(object: object, distance: distance,
-                  point: SIMD3(Float(point.x), -Float(point.y), -Float(point.z)) / 256)
+                  point: SIMD3(Float(point.x), -Float(point.y), -Float(point.z)) / 256,
+                  height: height, material: material, normal: normal)
     }
 
     // Split edges use opposite sign bits, so a vertex exactly on
     // the ray belongs to only one side. Interpolate from vertex 1.
-    mutating func test(start: SIMD3<Int>, end: SIMD3<Int>, radius: Int, object: Object, surfaceSides: Int = 0) {
+    mutating func test(start: SIMD3<Int>, end: SIMD3<Int>, radius: Int, object: Object,
+                       surfaceSides: Int = 0, split: IPDRayGrid.Split? = nil, material: Int = 1) {
         let low = max(from.y, from.y + delta.y)
         if radius > 0 {
             guard low > start.y else { return }
@@ -838,7 +843,10 @@ struct CombatRay {
             let distance = p.along - Int(sqrt(Double(radius * radius - p.side * p.side)))
             guard distance <= length, distance < nearest else { return }
             let contact = sample(distance * 4096 / length)
-            if contact.y >= start.y { record(object, distance, contact) }
+            if contact.y >= start.y {
+                record(object, distance, contact, height: start.y, material: material,
+                       normal: [contact.x - start.x, contact.z - start.z])
+            }
             return
         }
 
@@ -856,8 +864,14 @@ struct CombatRay {
         var point = end &+ (((start &- end) &* t) &>> 12)
         let y = from.y + delta.y * distance / length
         guard y >= point.y else { return }
+        let height = point.y
         point.y = y
-        record(object, distance, point)
+        // The ray reports the interpolated top of the edge as well as
+        // the point struck. Only two-sided edges flip their normal.
+        let axis = split?.axis ?? SIMD2(start.x - end.x, start.z - end.z)
+        let twoSided = split.map { $0.left != 255 && $0.right != 255 } ?? true
+        let normal = twoSided && b.side > a.side ? SIMD2(-axis.y,axis.x) : SIMD2(axis.y,-axis.x)
+        record(object, distance, point, height: height, material: material, normal: normal)
     }
 
     // Collision_HitAlphaGet measures distance to a finite segment.

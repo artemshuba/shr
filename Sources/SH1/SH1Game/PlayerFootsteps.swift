@@ -32,6 +32,9 @@ struct PlayerFootsteps: Sendable {
     private var sfxActive = false
     private(set) var runStepCount = 0
 
+    // The walk-to-run link to key 36 starts after the first footfall.
+    mutating func skipFirstContact() { first = true }
+
     // Player_FootstepSfxGet, MAP0_S00. Floors 2 and 5 belong to other banks.
     static func sound(on material: Int) -> CombatCue {
         switch material {

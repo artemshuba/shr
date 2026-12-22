@@ -1,0 +1,338 @@
+import SHCore
+import SH1Assets
+
+/// Digital controls and Player_LowerBodyUpdate for the opening encounter.
+/// Speeds and distances are Q12. One turn is 4096 units, native +Y is down.
+struct PlayerMotor: Sendable {
+    typealias Motion = PlayerLocomotion.Motion
+
+    struct Stance {
+        var weapon = Weapon.handgun
+        var phase = CombatScene.Phase.lowered
+        var locked = false
+        var armed: Bool { phase != .lowered && phase != .lowering }
+        var ready: Bool {
+            phase == .lowered || phase == .aiming || phase == .reload || phase == .firing
+        }
+        var attacking: Bool { phase.strike != nil || phase == .firing }
+    }
+
+    private struct Input: Sendable {
+        private var up = 0, leftTap = 0, rightTap = 0
+        private var leftHeld = false, rightHeld = false
+        var forward: Bool { up != 0 }
+        var chord: Bool { leftTap != 0 && rightTap != 0 }
+        var back = false, run = false
+        var turn = 0, side = 0
+
+        mutating func read(_ controls: Set<Control>, running: Bool, linking: Bool) {
+            if linking { up = 0; leftTap = 0; rightTap = 0 }
+            let vertical = controls.axis(.forward,.backward)
+            up = ((up << 1) & 3) | (vertical > 0 ? 1 : 0)
+            back = vertical < 0
+            let left = controls.contains(.stepLeft)
+            let right = controls.contains(.stepRight)
+            leftTap = ((leftTap << 1) & 63) | (left && !leftHeld ? 1 : 0)
+            rightTap = ((rightTap << 1) & 63) | (right && !rightHeld ? 1 : 0)
+            leftHeld = left
+            rightHeld = right
+            turn = Int(controls.axis(.right,.left))
+            side = Int(controls.axis(.stepRight,.stepLeft))
+            run = running
+        }
+    }
+
+    private var input = Input()
+    private var starting = false
+    private var stopping = false
+    private var stopOnRight = false
+    private var turnStart = 0
+    private var jumpStarted = false
+    private(set) var wall = PlayerWall()
+    private(set) var legs = PlayerLocomotion(standing: true)
+    private(set) var state = Motion.idle
+    private(set) var speed = 0
+    private(set) var runDistance = 0
+    private(set) var headingOffset = 0
+    private(set) var yaw = 0
+    var heading: Int { (yaw + headingOffset) & 4095 }
+    private(set) var lift: Int?
+    private(set) var skipFirstContact = false
+
+    var canReady: Bool {
+        guard !legs.changingGait else { return false }
+        switch state {
+        case .idle, .walk, .back, .stepLeft, .stepRight, .turnLeft, .turnRight, .exhausted: return true
+        default: return false
+        }
+    }
+
+    var action: TownPlayer.Action {
+        switch state {
+        case .idle, .look, .exhausted, .turnLeft, .turnRight:
+            return legs.motion == .turnLeft ? .turnLeft : (legs.motion == .turnRight ? .turnRight : .idle)
+        case .walk: return .walk
+        case .back, .jumpBack: return .back
+        case .stepLeft: return .stepLeft
+        case .stepRight: return .stepRight
+        case .run: return .run
+        case .runLeft: return .runLeft
+        case .runRight: return .runRight
+        case .quickLeft, .quickRight: return .aboutFace
+        case .wallLeft, .wallRight, .stopLeft, .stopRight, .stumble, .stumbleLeft, .stumbleRight: return .wallStop
+        }
+    }
+
+    /// The lower control state changes first. Except for the special
+    /// walk/run links, the new animation starts on the next update.
+    mutating func update(_ step: CombatStep, controls: Set<Control>, running: Bool, stance: Stance,
+                         position: SIMD3<Float>, facing: Int, grounded: Bool, health: Int,
+                         contacts: Int, collision: TownCollision) {
+        let dt = step.delta
+        guard dt > 0 else { return }
+        yaw = facing & 4095
+        lift = nil
+        skipFirstContact = false
+        input.read(controls, running: running, linking: legs.changingGait)
+        let obstacle = wall.probe(at: position, heading: heading, speed: speed, in: collision)
+        let prior = state
+        let key = legs.key
+        let brake = 1638 * dt / 136
+        let accel = 3072 * dt / 136
+        var turnRate = 0
+        var contactStatus: Int?
+        if starting && state != .idle { legs.select(state, restart: true) }
+
+        switch prior {
+        case .idle, .exhausted, .turnLeft, .turnRight, .look:
+            let resting = idle(stance, health: health)
+            reduce(brake * (stance.armed ? 1 : 2))
+            if resting && (speed == 0 || stance.armed) {
+                if input.forward { state = input.run && !stance.armed && obstacle == .clear ? .run : .walk }
+                else if input.back {
+                    if !(stance.attacking || stance.phase == .reload) || speed == 0 {
+                        state = input.run && !stance.armed ? .jumpBack : .back
+                    }
+                } else if input.side != 0 && !stance.locked {
+                    let right = input.side > 0
+                    let sideWall = wall.probe(at: position, heading: heading + input.side * 1024, speed: speed, in: collision)
+                    let fast = input.run && !stance.armed && sideWall == .clear
+                    state = right ? (fast ? .runRight : .stepRight) : (fast ? .runLeft : .stepLeft)
+                } else if input.chord && !stance.locked && !stance.attacking && stance.phase != .reload {
+                    state = input.turn < 0 ? .quickLeft : .quickRight
+                }
+            }
+            if state == .idle && !stance.armed && !legs.linking {
+                if input.turn != 0 && (legs.motion == .idle || legs.motion == .exhausted) {
+                    legs.select(input.turn > 0 ? .turnRight : .turnLeft)
+                } else if input.turn == 0 && (legs.motion == .turnLeft || legs.motion == .turnRight) {
+                    legs.select(.idle)
+                }
+            }
+            turnRate = stance.attacking || stance.phase == .reload ? 0 : (input.run ? 10 : 7)
+            // Player_CharaRotate observes the newly selected state even
+            // on the first update, before the backward link begins.
+            if state == .back { turnRate = -turnRate }
+            if stance.phase == .aiming && !stance.locked && input.turn != 0 {
+                let rotation = turnRate * input.turn * dt
+                let scaled = stance.weapon == .pipe ? (rotation * 0xD2F) >> 10 : -(rotation * 0x87F0) >> 14
+                speed = Int(Int16(truncatingIfNeeded: scaled)) * 136 / dt
+            }
+            if speed == 0 || input.turn != 0 { headingOffset = 0 }
+            if stance.phase == .aiming { contactStatus = 57 }
+
+        case .walk, .back:
+            let forward = prior == .walk
+            if !(forward ? input.forward : input.back) { stopping = true }
+            let coast = stance.armed || stance.phase == .lowering
+            if stopping && !coast { reduce(2 * brake) }
+            else { approach(forward ? 5734 : 4710, by: key >= 2 ? brake : 0, braking: 2 * brake) }
+            let left = forward ? 10 : 56
+            let right = forward ? 21 : 66
+            let first = key == left || key == left + 1
+            let second = key == right || key == right + 1
+            if stopping {
+                if !coast || first || second { state = .idle }
+            } else if input.run && !stance.armed {
+                if forward && obstacle == .clear && (first || second) {
+                    state = .run
+                    legs.select(.run, gaitKey: first ? 36 : 26)
+                    skipFirstContact = first
+                } else if !forward && (second || key == 46 || key == 47) && !coast {
+                    state = .jumpBack
+                }
+            }
+            if state == prior && input.chord && !stance.locked && !stance.attacking && !legs.changingGait {
+                state = input.turn < 0 ? .quickLeft : .quickRight
+            }
+            turnRate = (forward || stance.locked) ? 5 : 4
+            if state == .back { turnRate = -turnRate }
+            headingOffset = forward ? 0 : 2048
+
+        case .run:
+            // Map_SpeedZoneTypeGet returns Normal before reading the THR
+            // zone table on MAP0_S00, even inside a Fast rectangle.
+            approach(16384, by: speed < 14336 ? accel : dt >> 2, braking: brake)
+            if grounded && (key == 33 || key == 43) { lift = -5120 }
+            if legs.status == 7 {
+                if obstacle != .clear && runDistance >= 40960 {
+                    state = obstacle == .high ? .stumble : (stopOnRight ? .wallRight : .wallLeft)
+                } else if obstacle != .clear || !input.run || !input.forward {
+                    if obstacle == .clear && !input.forward && contacts >= 5 && speed >= 12800 {
+                        if key == 33 || key == 34 || key == 43 || key == 44 {
+                            stopOnRight = key >= 43
+                            state = stopOnRight ? .wallRight : .wallLeft
+                        }
+                    } else if key == 30 || key == 31 || key == 41 || key == 42 {
+                        state = .walk
+                        legs.select(.walk, gaitKey: key < 40 ? 8 : 20)
+                    }
+                }
+            }
+            turnRate = 4
+            headingOffset = 0
+
+        case .stepLeft, .stepRight:
+            let right = state == .stepRight
+            let direction = right ? 1 : -1
+            let k = key - (right ? 100 : 75)
+            if speed > 5120 { speed = max(5120,speed - brake) }
+            else { speed = min(5120,max(0,speed + (k < 0 ? 0 : (k < 12 ? brake : -brake)))) }
+            if !legs.linking && k >= 17 {
+                if input.side != direction { state = .idle }
+                else if input.run && !stance.armed && obstacle == .clear && stance.phase != .lowering {
+                    state = right ? .runRight : .runLeft
+                }
+            }
+            if input.chord && !stance.attacking {
+                state = input.turn < 0 || (!right && input.turn == 0) ? .quickLeft : .quickRight
+            }
+            turnRate = 3
+            headingOffset = direction * 1024
+
+        case .runLeft, .runRight:
+            let right = state == .runRight
+            let direction = right ? 1 : -1
+            approach(13000, by: accel, braking: brake)
+            if grounded && (right ? key == 139 || key == 145 : key == 125 || key == 132) { lift = -4096 }
+            if obstacle != .clear && runDistance >= 40960 {
+                if obstacle == .high { state = right ? .stumbleRight : .stumbleLeft }
+                else { state = right ? .stopRight : .stopLeft }
+            } else if obstacle != .clear || !input.run || input.side != direction {
+                if obstacle == .clear && contacts >= 5 && speed >= 12800 && key >= (right ? 144 : 129) {
+                    state = right ? .stopRight : .stopLeft
+                } else if !legs.linking && key >= (right ? 147 : 132) { state = .idle }
+            }
+            turnRate = 4
+            headingOffset = direction * 1024
+
+        case .wallLeft, .wallRight:
+            reduce(brake >> 1)
+            if !legs.linking && key >= (prior == .wallLeft ? 168 : 158) { state = .idle }
+            turnRate = 4
+
+        case .stumble:
+            reduce(2 * brake / 3)
+            if wall.distance <= 2048 { reduce(4 * brake) }
+            if !legs.linking && key == 179 { state = .idle }
+
+        case .stopLeft, .stopRight, .stumbleLeft, .stumbleRight:
+            let right = state == .stopRight || state == .stumbleRight
+            let hit = state == .stumbleLeft || state == .stumbleRight
+            if hit {
+                reduce(brake >> 2)
+                if wall.distance < 1393 { speed = 0 }
+            } else {
+                reduce(brake >> 1)
+                turnRate = 2
+            }
+            let end = hit ? (right ? 378 : 349) : (right ? 364 : 335)
+            if !legs.linking && key >= end { state = .idle }
+            headingOffset = state == .idle ? 0 : (right ? 1024 : -1024)
+
+        case .quickLeft, .quickRight:
+            reduce(2048 * dt / 136)
+            headingOffset = 0
+            let right = state == .quickRight
+            if starting { turnStart = yaw }
+            if !legs.linking {
+                let difference = abs(turnStart - yaw)
+                if abs(difference - 2048) < (dt * 24 >> 4) {
+                    yaw = (turnStart + 2048) & 4095
+                    speed = 5734
+                    if key >= (right ? 213 : 226) {
+                        let fast = input.run && !stance.armed
+                        if input.forward { state = fast ? .run : .walk }
+                        else if input.back { state = fast ? .jumpBack : .back }
+                        else if input.side > 0 { state = fast ? .runRight : .stepRight }
+                        else if input.side < 0 { state = fast ? .runLeft : .stepLeft }
+                        else if key >= (right ? 216 : 229) { state = .idle }
+                    }
+                } else {
+                    yaw = (yaw + ((dt * (right ? 24 : -24)) >> 4)) & 4095
+                }
+            }
+
+        case .jumpBack:
+            if key < 245 {
+                if !jumpStarted { lift = -8192 }
+                jumpStarted = true
+                speed = 9216
+            } else {
+                reduce(2 * brake)
+            }
+            if !legs.linking && key == 246 {
+                state = .idle
+                if grounded { lift = 0 }
+            }
+            headingOffset = 2048
+        }
+
+        yaw = (yaw + ((turnRate * input.turn * dt) >> 4)) & 4095
+        starting = state != prior && !legs.changingGait
+        if state != prior {
+            jumpStarted = false
+            stopping = false
+        }
+        let soundMotion = state == .idle && [.idle,.exhausted,.turnLeft,.turnRight].contains(legs.motion)
+            ? legs.motion : state
+        legs.advance(from: prior, to: soundMotion, delta: dt, health: health, phase: stance.phase, contactStatus: contactStatus)
+    }
+
+    private mutating func idle(_ stance: Stance, health: Int) -> Bool {
+        if starting || legs.resetIdle || (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {
+            let tired = !stance.armed && legs.exhaustion.tired(health: health)
+            legs.select(tired ? .exhausted : .idle, restart: true)
+        }
+        return stance.ready && (!legs.linking || stance.armed)
+    }
+
+    private mutating func reduce(_ value: Int) {
+        speed = max(0, speed - value)
+    }
+
+    private mutating func approach(_ cap: Int, by acceleration: Int, braking: Int) {
+        if speed > cap { speed = max(cap,speed - braking) }
+        else { speed = min(cap,max(0,speed + acceleration)) }
+    }
+
+    // Player_PositionUpdate adjusts each component twice by the slope
+    // cosine, then recomputes the signed magnitude before displacement.
+    func adjustedSpeed(slope: SIMD2<Int>) -> Int {
+        let v = GroanerMovement.offset(speed, along: heading)
+        func adjust(_ value: Int, _ gradient: Int) -> Int {
+            let c = CombatAngles.sine(1024 + (abs(gradient) >> 3))
+            return (((value * c) >> 12) * c) >> 12
+        }
+        let x = adjust(v.x,slope.x), z = adjust(v.y,slope.y)
+        let magnitude = Int(Double(x*x + z*z).squareRoot())
+        return speed < 0 ? -magnitude : magnitude
+    }
+
+    mutating func record(_ offset: SIMD3<Int>) {
+        if state.running {
+            let x = offset.x, y = offset.y, z = offset.z
+            runDistance += Int(Double(x*x + y*y + z*z).squareRoot())
+        } else { runDistance = 0 }
+    }
+}
