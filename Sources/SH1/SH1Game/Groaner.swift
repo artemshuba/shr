@@ -150,6 +150,9 @@ package struct Groaner: Sendable {
     private let maxSpeed: Float
     var point: SIMD2<Float> { [position.x, position.z] }
     var attacking: Bool { phase == .windup || phase == .leap || phase == .land }
+    // groaner.c sets CharaFlag_Unk2 on knockdown and clears it on
+    // grounded death, before ControlDeath retires the target slot.
+    var lowAimPriority: Bool { phase == .fall || phase == .stunned || phase == .flinch }
     var prone: Bool { phase == .fall || phase == .stunned || phase == .flinch || phase == .dying || phase == .down }
 
     private var clip: CombatClip {
@@ -269,7 +272,11 @@ package struct Groaner: Sendable {
     }
 
     mutating func advance(towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
-                          collision: TownCollision, random: inout ShotSpread, actors: [ActorCylinder] = [], noise: Int = 0) {
+                          collision: TownCollision, random: inout ShotSpread, actors: [ActorCylinder] = [],
+                          noise: Int = 0, targeted: Bool = false) {
+        if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
+            healthQ12 = -1
+        }
         var previousYaw = yaw
         let target = SIMD2(player.x, player.z)
         if struck { navigation.target = target }

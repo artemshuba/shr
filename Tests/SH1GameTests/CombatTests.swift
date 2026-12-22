@@ -134,7 +134,21 @@ private struct RangeFixture {
     for (distance, wall) in [(Float(6), true), (13, false)] {
         var f = RangeFixture(distance: distance, blocked: wall)
         f.tap(.attack)
-        f.advance(80)
+        f.advance(69)
+        if wall {
+            #expect(f.scene.target == nil && f.scene.phase == .firing)
+        } else {
+            // At 13 m the raise cone misses but the 7+7 m attack search
+            // succeeds. Player 4465 enters Unk29 before spending a round.
+            // SHR samples row 81 at 40 keys/s, 11 keys = 33 local ticks.
+            #expect(f.scene.target == 0 && f.scene.phase == .switching)
+            #expect(f.scene.upper.frame == 582 && f.scene.status.rounds == 15)
+            #expect(f.scene.sound == nil)
+            f.advance(32)
+            #expect(f.scene.upper.frame == 592 && f.scene.status.rounds == 15)
+            f.advance(1)
+            #expect(f.scene.phase == .firing && f.scene.upper.frame == 594)
+        }
         #expect(f.scene.status.rounds == 14)
         #expect(f.scene.dogs.allSatisfy { $0.hp == 210 })
     }
@@ -294,8 +308,16 @@ func combatCrashSite() throws {
     #expect(walking.visiblePlayer?.action == .walk && walking.combat?.overlay == nil)
     walking.advance(seconds: 1.0 / 60, controls: [.forward], running: true)
     #expect(walking.visiblePlayer?.action == .run && walking.combat?.overlay == nil)
+    // Player_Update masks aim during the gait link. Check the last
+    // blocked sample and first accepted step using SHR's blend clock.
     walking.combatKey(.aim, down: true)
-    walking.advance(seconds: 1.0 / 60, controls: [.forward], running: false)
+    #expect(walking.visiblePlayer?.changingGait == true)
+    for _ in 0..<12 where walking.visiblePlayer?.changingGait == true {
+        walking.advance(seconds: 1.0 / 120, controls: [.forward], running: true)
+        #expect(walking.combat?.overlay == nil)
+    }
+    #expect(walking.visiblePlayer?.changingGait == false)
+    walking.advance(seconds: 1.0 / 120, controls: [.forward], running: false)
     #expect(walking.combat?.overlay != nil)
     #expect(world.blackOpacity == 0 && !world.inCutscene && world.cheryl == nil)
     var slowDisplay = world
@@ -364,13 +386,13 @@ func combatCrashSite() throws {
     let farther = BodyVolume(center: [0,0.5,-7], bottom: 0.3, top: 0.8, radius: 0.25)
     let trace = CombatTrace(bodies: [farther, body], collision: collision)
     #expect(trace.first(from: [0,0.5,0], along: [0,0,-12])?.index == 1)
-    #expect(trace.lock(from: [0,0.5,0], yaw: 0, previous: nil) == 1)
-    #expect(trace.lock(from: [0,0.5,0], yaw: .pi / 3, previous: 1) == nil)
+    #expect(trace.lock(from: [0,0.5,0], yaw: 0, previous: nil, search: AimRules().raise)?.index == 1)
+    #expect(trace.lock(from: [0,0.5,0], yaw: .pi / 3, previous: 1, search: AimRules().raise)?.index == nil)
     let near = BodyVolume(center: [1,0.5,-2], bottom: 0.3, top: 0.8, radius: 0.25)
     let pair = CombatTrace(bodies: [near, body], collision: collision)
-    #expect(pair.lock(from: [0,0.5,0], yaw: 0, previous: nil) == 1)
-    #expect(pair.lock(from: [0,0.5,0], yaw: 0, previous: 0) == 0)
-    #expect(pair.lock(from: [0,0.5,9], yaw: 0, previous: nil) == nil)
+    #expect(pair.lock(from: [0,0.5,0], yaw: 0, previous: nil, search: AimRules().raise)?.index == 1)
+    #expect(pair.lock(from: [0,0.5,0], yaw: 0, previous: 0, search: AimRules().raise)?.index == 0)
+    #expect(pair.lock(from: [0,0.5,9], yaw: 0, previous: nil, search: AimRules().raise)?.index == nil)
 }
 
 @Test func combatFloorBlood() {
@@ -556,12 +578,237 @@ func combatCrashSite() throws {
     #expect(overhead.push(from: harry) == .zero)
 }
 
+private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
+    BodyVolume(center: point, bottom: point.y - 0.1, top: point.y + 0.1, radius: 0.1)
+}
+
+// ae9ba34 EUR, func_8005CD38 and player_control.c 3861, 4436.
+// Q6 ranges 320 and floor(sqrt(2 * 64²)) = 90. The second actor
+// lies behind the 3 m centre. Its rise equals the truncated planar
+// range, so ratan2(90, -90) = 1536. The first has zero bearing error.
+@Test func combatForwardSearch() {
+    let rules = AimRules(extraAutoAiming: false)
+    let origin: SIMD3<Float> = [-5.5, 0.5, -146]
+    let actors = [aimBody(origin + [0,0,-5]), aimBody(origin + [1,90.0/64,-1])]
+    let straight = AimLock(index: 0, pitch: 1024)
+    let near = AimLock(index: 1, pitch: 1536)
+    for blocked in [false, true] {
+        let trace = CombatTrace(bodies: actors, collision: RangeFixture(distance: 5, blocked: blocked).collision)
+        #expect(trace.lock(from: origin, yaw: 0, previous: nil, search: rules.raise) == (blocked ? near : straight))
+        #expect(trace.lock(from: origin, yaw: 0, previous: nil, search: rules.attack(.pipe)) == near)
+        #expect(trace.lock(from: origin, yaw: 0, previous: 0, search: rules.attack(.pipe)) == straight)
+    }
+
+    // Existing arena rig faces +Z. At the first simulation tick mode 0
+    // favours 135° over 180°, while mode 4 favours the actor straight ahead.
+    for extra in [false, true] {
+        var f = RangeFixture(distance: 5, second: [-6.5,-150])
+        f.scene.aimRules.extraAutoAiming = extra
+        f.scene.key(.aim, down: true)
+        f.advance(1)
+        #expect(f.scene.target == (extra ? 1 : 0))
+    }
+    var pipe = RangeFixture(distance: 5, second: [-6.5,-150])
+    pipe.tap(.select(.pipe))
+    pipe.tap(.attack)
+    pipe.advance(1)
+    #expect(pipe.scene.target == nil)
+    for _ in 0..<50 where pipe.scene.phase == .raising { pipe.advance(1) }
+    #expect(pipe.scene.phase == .swing && pipe.scene.target == 1)
+}
+
+// ae9ba34 EUR, Utils 194–396, groaner.c 278, 972–1013. A zero-health
+// slot survives ControlDeath while targeted. Releasing it writes -1.
+@Test func combatLockLifetime() {
+    let collision = RangeFixture(distance: 4).collision
+    let search = AimRules().raise
+    let origin: SIMD3<Float> = [-5.5, 0.5, -146]
+    for q6 in 639...641 {
+        let body = aimBody(origin + [0,0,-Float(q6)/64])
+        let trace = CombatTrace(bodies: [body], collision: collision)
+        #expect(trace.lock(from: origin, yaw: 0, previous: nil, search: search)?.index == (q6 <= 640 ? 0 : nil))
+    }
+    let wall = RangeFixture(distance: 4, blocked: true).collision
+    let covered = CombatTrace(bodies: [aimBody(origin + [0,0,-4])], collision: wall)
+    #expect(covered.lock(from: origin, yaw: 0, previous: nil, search: search) == nil)
+    #expect(covered.lock(from: origin, yaw: 0, previous: 0, search: search) == AimLock(index: 0, pitch: 1024))
+
+    let tied = CombatTrace(bodies: [aimBody([-1,0,-4]), aimBody([1,0,-4])], collision: collision)
+    #expect(tied.lock(from: .zero, yaw: 0, previous: nil, search: search)?.index == 0)
+    let fallen = CombatTrace(bodies: tied.bodies, collision: collision, flagged: [0])
+    #expect(fallen.lock(from: .zero, yaw: 0, previous: nil, search: search)?.index == 1)
+
+    var random = ShotSpread()
+    var dog = Groaner([0,0], collision: collision, stats: GroanerStats(healthQ12: 4096, speedQ12: 4096))
+    dog.hit(damageQ12: 4096, heading: .pi)
+    func step(locked: Bool) {
+        dog.advance(towards: [0,0,-2], awake: true, canAttack: false,
+                    collision: collision, random: &random, targeted: locked)
+    }
+    func selected() -> Int? {
+        let trace = CombatTrace(dogs: [dog], collision: collision) { _ in aimBody([0,0,-2]) }
+        return trace.lock(from: .zero, yaw: 0, previous: 0, search: search)?.index
+    }
+    for _ in 0..<146 { step(locked: true) }
+    #expect(dog.lowAimPriority && dog.healthQ12 == 0)
+    step(locked: true)
+    #expect(!dog.lowAimPriority && dog.phase == .dying)
+    step(locked: true)
+    #expect(dog.healthQ12 == 0 && selected() == 0)
+    step(locked: false)
+    #expect(dog.healthQ12 == -1 && selected() == nil)
+    step(locked: true)
+    #expect(dog.healthQ12 == -1)
+}
+
+// ae9ba34 EUR player_control.c 2885, 3682, 3730, 3861, 4436.
+// The SDK truncates the constants. Use 30°, 45°, 60° and 135°
+// probes away from ratan2 table rounding, and exact Q6 axial distances.
+@Test func combatAimEnvironment() {
+    let arena = RangeFixture(distance: 6).collision
+    #expect(AimRules().extraAutoAiming)
+    for dark in [true, false] {
+        for extra in [true, false] {
+            let rules = AimRules(extraAutoAiming: extra, dark: dark)
+            func visible(_ search: AimRules.Search, _ point: SIMD3<Float>) -> Bool {
+                let trace = CombatTrace(bodies: [aimBody(point)], collision: arena)
+                return trace.lock(from: .zero, yaw: 0, previous: nil, search: search, reference: 0) != nil
+            }
+            #expect(visible(rules.raise, [0,0,-2]))
+            #expect(visible(rules.raise, [0,0,-4]) == !dark)
+            #expect(visible(rules.raise, [1.73,0,-1]) == !extra)
+            #expect(visible(rules.raise, [1,0,-1]))
+            #expect(visible(rules.moved, [1,0,-1.73]) == !dark)
+            #expect(visible(rules.moved, [0,0,-3]))
+            #expect(visible(rules.moved, [0,0,-3.015625]) == !dark)
+            #expect(visible(rules.sustained, [1,0,-1]))
+            #expect(!visible(rules.sustained, [1.73,0,-1]))
+            for sign in [-1, 1] {
+                let side = rules.change(sign)
+                let x = Float(sign)
+                #expect(visible(side, [x,0,-1]))
+                #expect(!visible(side, [-x,0,-1]))
+                #expect(visible(side, [x,0,1]) == !dark)
+                #expect(visible(side, [x,0,-4]) == !dark)
+            }
+            #expect(visible(rules.attack(.handgun), [0,0,-5]) == !dark)
+            #expect(visible(rules.attack(.shotgun), [0,0,-4]))
+            #expect(visible(rules.attack(.pipe), [0,0,-3]) == !dark)
+            var f = RangeFixture(distance: 4)
+            f.scene.aimRules = rules
+            f.scene.key(.aim, down: true)
+            f.advance(1)
+            #expect(f.scene.target == (dark ? nil : 0))
+        }
+    }
+    // func_8005D50C. The second bearing is 14°, the third 27°.
+    // The third is within 20° of the second, but outside the first.
+    let trace = CombatTrace(bodies: [aimBody([0,0,-6]), aimBody([1,0,-4]),
+                                     aimBody([1,0,-2]), aimBody([0,1,-1])], collision: arena)
+    #expect(trace.refine(0, from: .zero) == AimLock(index: 1, pitch: 1024))
+}
+
+// ae9ba34 EUR func_8007F95C, Math_Distance2dCheck. Relative yaw
+// probes rotate Harry rather than quantizing the target direction.
+// u16(error + 1023) < 2303 admits -1023 through +1279 inclusive.
+@Test func combatFinisherSelection() {
+    let arena = RangeFixture(distance: 4).collision
+    let stats = GroanerStats(healthQ12: 165 * 4096, speedQ12: 4096)
+    var first = Groaner([0,-0.75], collision: arena, stats: stats)
+    var second = Groaner([0,-0.5], collision: arena, stats: stats)
+    second.hit(damageQ12: 80 * 4096, heading: 0)
+    func select(_ distance: Int = 3072, height: Int = 0, angle: Int = 0,
+                gait: Bool = false, gun: Bool = false, hold: Bool = false) -> FinishingMove? {
+        FinishingMove.select(from: [0,Float(height)/4096,0], yaw: -Float(angle) * .pi / 2048,
+                             changingGait: gait, aimedGun: gun, held: hold, dogs: [first, second]) { dog in
+            // Deliberately offset the box and lift its centre above the height gate.
+            aimBody([0,1,-Float(distance)/4096 + (dog.point.y + 0.75)])
+        }
+    }
+    let kick = FinishingMove(slot: 0, action: .kick)
+    #expect(select() == FinishingMove(slot: 1, action: .kick))
+    first.hit(damageQ12: 80 * 4096, heading: 0)
+    #expect(select() == kick)
+    #expect(select(hold: true) == FinishingMove(slot: 0, action: .stomp))
+    #expect(select(gait: true) == nil)
+    #expect(select(gun: true) == nil)
+    second.hit(damageQ12: 85 * 4096, heading: 0)
+    for distance in 3480...3482 {
+        #expect(select(distance) == (distance <= 3481 ? kick : nil))
+    }
+    for sign in [-1, 1] {
+        for height in 1227...1229 {
+            #expect(select(height: sign * height) == (height < 1228 ? kick : nil))
+        }
+    }
+    for angle in [-1024,-1023,-1022,1278,1279,1280] {
+        #expect(select(angle: angle) == (angle == -1024 || angle == 1280 ? nil : kick))
+    }
+
+    // The local gait blend supplies the lockout signal to Combat Test.
+    var f = RangeFixture(distance: 0.6, health: 165)
+    f.tap(.attack)
+    f.advance(270)
+    f.player.stage(.walk, seconds: 0, collision: arena)
+    f.player.stage(.run, seconds: 0.05, collision: arena)
+    #expect(f.player.changingGait)
+    f.tap(.attack)
+    f.scene.tick(player: &f.player, controls: [.forward], running: true, collision: arena)
+    #expect(f.scene.fullBody == nil && f.scene.phase == .lowered)
+    f.player.stage(.run, seconds: 0.05, collision: arena)
+    #expect(!f.player.changingGait)
+    f.advance(1)
+    #expect(f.scene.fullBody == nil && f.scene.phase == .lowered)
+    f.tap(.attack)
+    f.advance(1)
+    #expect(f.scene.fullBody?.frame == 457)
+}
+
+// ae9ba34 EUR Utils 230–249, Player 3653–3719. With the reference
+// at +135°, -135° is +90° away across the seam. Mirror for left.
+// Exercise both signs separately from SHR's animation clock.
+@Test func combatSwitchGate() {
+    let rules = AimRules()
+    let arena = RangeFixture(distance: 4).collision
+    for sign in [-1, 1] {
+        let x = Float(sign)
+        let actors = [aimBody([x,0,1]), aimBody([-x,0,1]), aimBody([x,0,0])]
+        let trace = CombatTrace(bodies: actors, collision: arena)
+        let start = x * .pi * 0.75
+        let side = trace.lock(from: .zero, yaw: start, previous: 0,
+                              search: rules.change(sign), reference: start)
+        #expect(side == AimLock(index: 1, pitch: 1024))
+        let reverse = trace.lock(from: .zero, yaw: start, previous: 0,
+                                 search: rules.change(-sign), reference: start)
+        #expect(reverse == AimLock(index: 2, pitch: 1024))
+
+        // Regression on the local 120 Hz clock. A held direction is
+        // sampled again once Unk29 ends, even without a new key edge.
+        var f = RangeFixture(distance: 5, second: [-5.5 - x * 5,-151])
+        let controls: Set<Control> = [sign > 0 ? .right : .left]
+        f.scene.key(.aim, down: true)
+        f.advance(80)
+        f.advance(1, controls: controls)
+        #expect(f.scene.target == 1 && f.scene.phase == .switching)
+        var shot = f
+        shot.tap(.attack)
+        shot.advance(32)
+        #expect(shot.scene.status.rounds == 15 && shot.scene.upper.frame == 592)
+        shot.advance(1)
+        #expect(shot.scene.status.rounds == 14 && shot.scene.phase == .firing)
+        f.advance(32, controls: controls)
+        #expect(f.scene.target == 1)
+        f.advance(1, controls: controls)
+        #expect(f.scene.target == nil)
+    }
+}
+
 @Test func combatPronePriority() {
     let center = BodyVolume(center: [0,0.2,-4], bottom: 0, top: 0.3, radius: 0.14)
     let side = BodyVolume(center: [1,0.6,-4], bottom: 0.2, top: 0.8, radius: 0.14)
-    let trace = CombatTrace(bodies: [center,side], collision: RangeFixture(distance: 4).collision)
-    #expect(trace.lock(from: [0,1,0], yaw: 0, previous: nil, prone: [0]) == 1)
-    #expect(trace.lock(from: [0,1,0], yaw: 0, previous: 0, prone: [0]) == 0)
+    let trace = CombatTrace(bodies: [center,side], collision: RangeFixture(distance: 4).collision, flagged: [0])
+    #expect(trace.lock(from: [0,1,0], yaw: 0, previous: nil, search: AimRules().raise)?.index == 1)
+    #expect(trace.lock(from: [0,1,0], yaw: 0, previous: 0, search: AimRules().raise)?.index == 0)
 }
 
 @Test func combatPursuitRays() {

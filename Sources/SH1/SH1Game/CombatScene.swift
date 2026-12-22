@@ -27,7 +27,7 @@ extension Weapon {
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
 package struct CombatScene: Sendable {
     enum Phase {
-        case lowered, raising, extending, aiming, lowering, firing, swing, followThrough, heavy, reload
+        case lowered, raising, extending, aiming, switching, lowering, firing, swing, followThrough, heavy, reload
 
         var strike: ClosedRange<Int>? {
             switch self {
@@ -54,12 +54,13 @@ package struct CombatScene: Sendable {
     private var spread = ShotSpread()
     private var behavior = ShotSpread()
     private(set) var target: Int?
-    private var lastTurn = 0
-    private var switchTicks = 0
     private var flexTicks = 0
     private var initialPitch: Float = 0
     package private(set) var twist: Float = 0
-    private var freeAim = false
+    var aimRules = AimRules()
+    private var targetPitch = 1024
+    private var lastPlayerPosition: SIMD3<Float>?
+    private var lastEnemyPosition: SIMD3<Float>?
     private var action: CombatClip?
     private var actionTicks = 0
     private var finisher: Int?
@@ -117,7 +118,7 @@ package struct CombatScene: Sendable {
         case .raising:
             if weapon == .pipe { return CombatClip(568...579, 45) }
             return CombatClip(570...579, pistol ? 35 : 40)
-        case .extending: return CombatClip(582...592, pistol ? 40 : 30)
+        case .extending, .switching: return CombatClip(582...592, pistol ? 40 : 30)
         case .aiming: return weapon == .pipe ? CombatClip(579...579, 1) : CombatClip(592...592, 1)
         case .lowering:
             if weapon == .pipe { return CombatClip(568...579, 40) }
@@ -158,8 +159,6 @@ package struct CombatScene: Sendable {
 
     mutating func stop() {
         aim = false
-        lastTurn = 0
-        freeAim = false
         attack = false
         queued = false
         reload = false
@@ -216,7 +215,6 @@ package struct CombatScene: Sendable {
             }
         }
         let wantsAttack = attack || queued
-        if switchTicks > 0 && (aim || wantsAttack) { return }
         if (reload || (wantsAttack && rounds == 0)) && rounds < weapon.capacity {
             reload = false
             enter(.reload)
@@ -235,10 +233,66 @@ package struct CombatScene: Sendable {
             if weapon == .pipe {
                 enter(attack ? .heavy : .swing)
             } else {
-                rounds -= 1
                 enter(.firing)
-                sound = .attack(weapon)
             }
+        }
+    }
+
+    private mutating func updateLock(_ player: TownPlayer, origin: SIMD3<Float>,
+                                     turn: Int, trace: CombatTrace) {
+        let oldTarget = target
+        if let target, trace.bodies[target] == nil {
+            self.target = nil
+            if phase == .switching {
+                queued = false
+                enter(.aiming)
+            }
+        }
+        let startsAttack = ticks == 0 && (phase == .firing || phase.strike != nil)
+        let search: AimRules.Search?
+        if startsAttack {
+            search = aimRules.attack(weapon)
+        } else if phase == .aiming && weapon != .pipe && turn != 0 && target != nil {
+            search = aimRules.change(turn)
+        } else if weapon != .pipe && (phase == .raising || phase == .extending) {
+            let firstRaise = ticks == 0 && phase == .raising
+            search = firstRaise || target != nil ? aimRules.raise : nil
+        } else if phase == .aiming, let target,
+                  lastPlayerPosition != player.position || lastEnemyPosition != dogs[target].position {
+            search = aimRules.moved
+        } else {
+            search = nil
+        }
+        if let search {
+            let reference = target.flatMap { trace.bodies[$0] }.map {
+                (SIMD2($0.center.x, $0.center.z) - player.groundPosition).yaw
+            }
+            let lock = trace.lock(from: origin, yaw: player.yaw, previous: target,
+                                  search: search, reference: reference)
+            switch search {
+            case .side:
+                if lock != nil { enter(.switching) }
+                target = lock?.index
+            case .nearest where phase == .firing && lock != nil && lock?.index != target:
+                // PlayerFlag_Unk9 carries an attack through the switch.
+                // Neither a round nor an attack sound is due on this tick.
+                queued = true
+                enter(.switching)
+                target = lock?.index
+            case .cone where phase == .aiming:
+                // A moved lock can be lost, but cannot jump to another slot.
+                if lock?.index != target { target = nil }
+            default:
+                target = lock?.index
+            }
+            targetPitch = lock?.pitch ?? 1024
+        }
+        lastPlayerPosition = player.position
+        lastEnemyPosition = target.map { dogs[$0].position }
+        if target != oldTarget {
+            aimTicks = 0
+            initialPitch = pitch
+            flexTicks = 0
         }
     }
 
@@ -246,38 +300,17 @@ package struct CombatScene: Sendable {
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         guard aiming else {
             target = nil
-            freeAim = false
-            lastTurn = 0
             previousHand = nil
             pitch = 0
             twist = 0
-            switchTicks = 0
             flexTicks = 0
             return
         }
-        let trace = CombatTrace(bodies: dogs.map { $0.hp > 0 ? rig.body($0) : nil }, collision: collision)
-        let grip = rig.grip(player, weapon, overlay, pitch, twist)
+        let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
         // The original passes the last stored attack position to the gun trace.
-        let origin = previousHand ?? grip.hand
-        let turn = Int(controls.axis(.right, .left))
-        let change = phase == .aiming && lastTurn != turn && turn != 0 && target != nil
-        if phase == .aiming { lastTurn = turn }
-        let oldTarget = target
-        if turn == 0 { freeAim = false }
-        if let target, trace.bodies[target] == nil { switchTicks = 0 }
-        if !freeAim && switchTicks == 0 {
-            target = trace.lock(from: origin, yaw: player.yaw, previous: target,
-                                turn: change ? turn : 0, prone: Set(dogs.indices.filter { dogs[$0].prone }))
-            if change {
-                if target == nil { freeAim = true }
-                else { switchTicks = 1 }
-            }
-        }
-        if target != oldTarget {
-            aimTicks = 0
-            initialPitch = pitch
-            flexTicks = 0
-        }
+        let origin = previousHand ?? rig.grip(player, weapon, overlay, pitch, twist).hand
+        updateLock(player, origin: origin, turn: Int(controls.axis(.right, .left)), trace: trace)
+        let grip = rig.grip(player, weapon, overlay, pitch, twist)
         var incline: Float = 0
         var swivel: Float = 0
         var aim = SIMD3<Float>(sin(player.yaw), 0, -cos(player.yaw))
@@ -285,19 +318,18 @@ package struct CombatScene: Sendable {
             let delta = body.center - origin
             let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
             let error = abs((direction.yaw - player.yaw).wrapped)
-            if switchTicks > 0 {
+            if phase == .switching {
                 // AimTargetLockSwitch persists outside the acquisition cone.
-                let speed = Float(12 + 3 * (1 + (switchTicks - 1) * 25 / 120))
+                let speed = Float(12 + 3 * (1 + ticks * 25 / 120))
                 let step = min(4095, speed * 4096 / 25) * .pi / 2048 / 16 * 25 / 120
                 player.aim(at: direction, limit: error < .pi / 16 ? .pi : step)
-                switchTicks = error < .pi / 16 ? 0 : switchTicks + 1
             } else {
                 player.aim(at: direction)
             }
             if weapon != .pipe && simd_length_squared(delta) > 1e-8 {
                 swivel = (direction.yaw - player.yaw).wrapped.clamped(-.pi*0.1875 ... .pi*0.1875)
                 aim = simd_normalize(delta)
-                incline = atan2(aim.y,simd_length(SIMD2(aim.x,aim.z))).clamped(-.pi*0.3125 ... .pi*0.3125)
+                incline = (Float(targetPitch - 1024) * .pi / 2048).clamped(-.pi*0.3125 ... .pi*0.3125)
             }
         }
         // player_control.c combat flex constants, sampled on the 120 Hz clock.
@@ -320,6 +352,18 @@ package struct CombatScene: Sendable {
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !connected else { return }
         if phase == .firing {
+            rounds -= 1
+            sound = .attack(weapon)
+            // The alternate firing search refines the shot direction only.
+            // It does not replace the persistent lock or the torso pitch.
+            if !aimRules.extraAutoAiming, let target,
+               let base = trace.lock(from: origin, yaw: player.yaw, previous: target,
+                                     search: aimRules.sustained),
+               let shot = trace.refine(base.index, from: origin), let victim = trace.bodies[shot.index] {
+                let yaw = SIMD2(victim.center.x - origin.x, victim.center.z - origin.z).yaw
+                let elevation = Float(shot.pitch - 1024) * .pi / 2048
+                aim = [sin(yaw) * cos(elevation), sin(elevation), -cos(yaw) * cos(elevation)]
+            }
             noise = 200
             effects.shoot(at: grip.tip, direction: aim, shotgun: weapon == .shotgun)
             let distance = target.map { simd_distance(player.position,dogs[$0].position) }
@@ -379,32 +423,21 @@ package struct CombatScene: Sendable {
         finisher = victim
         pitch = 0
         twist = 0
-        switchTicks = 0
         previousHand = nil
         target = nil
-        freeAim = false
-        lastTurn = 0
         queued = false
         held = 0
     }
 
-    // func_8007F95C. NPC slot order matters. Tap kicks, four held
-    // action polls stomp. An aimed firearm always takes precedence.
-    private mutating func tryFinish(_ player: TownPlayer, collision: TownCollision) -> Bool {
-        guard queued, phase == .lowered || (phase == .aiming && weapon == .pipe),
-              !aim || weapon == .pipe else { return false }
-        for i in dogs.indices where dogs[i].prone && dogs[i].hp > 0 {
-            let body = rig.body(dogs[i])
-            let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
-            let angle = (delta.yaw - player.yaw).wrapped
-            guard simd_length_squared(delta) < 0.85 * 0.85, abs(dogs[i].position.y - player.position.y) < 0.3,
-                  angle >= -1023 * Float.pi / 2048, angle < 1280 * Float.pi / 2048,
-                  !collision.obstructed(from: player.position + [0,0.3,0], to: body.center) else { continue }
-            if attack && held + 1 < 20 { held += 1; return true }
-            startAction(attack ? CombatClip(485...502, 20) : CombatClip(457...484, 20), victim: i)
-            return true
-        }
-        return false
+    private mutating func tryFinish(_ player: TownPlayer) -> Bool {
+        guard queued, phase == .lowered || phase == .aiming,
+              let move = FinishingMove.select(from: player.position, yaw: player.yaw,
+                                              changingGait: player.changingGait,
+                                              aimedGun: weapon != .pipe && (aim || phase == .aiming),
+                                              held: attack, dogs: dogs, body: rig.body) else { return false }
+        if attack && held + 1 < 20 { held += 1; return true }
+        startAction(move.clip, victim: move.slot)
+        return true
     }
 
     private mutating func updatePlayer(_ player: inout TownPlayer, controls: Set<Control>, running: Bool,
@@ -437,11 +470,17 @@ package struct CombatScene: Sendable {
             action = nil
             finisher = nil
         }
-        if tryFinish(player, collision: collision) {
+        if tryFinish(player) {
             player.stage(.idle, seconds: 0, collision: collision)
             return
         }
-        updateWeapon()
+        // Player_Update masks action input during the walk/run link.
+        if player.changingGait && phase == .lowered {
+            queued = false
+            held = 0
+        } else {
+            updateWeapon()
+        }
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         let previous = player.sample.frame
@@ -501,7 +540,8 @@ package struct CombatScene: Sendable {
                 j != i && dogs[j].collidable ? rig.cylinder(dogs[j]) : nil
             } : []
             dogs[i].advance(towards: player.position, awake: awake, canAttack: canAttack,
-                            collision: collision, random: &behavior, actors: obstacles, noise: Int(noise))
+                            collision: collision, random: &behavior, actors: obstacles, noise: Int(noise),
+                            targeted: target == i)
             if dogs[i].collidable {
                 for j in dogs.indices where j != i && dogs[j].collidable {
                     let shape = rig.cylinder(dogs[i])

@@ -36,6 +36,8 @@ package struct TownPlayer: Sendable {
     package private(set) var action = Action.idle
     package private(set) var speed: Float = 0
     private var transition = PoseBlend()
+    private var gaitLink = false
+    var changingGait: Bool { gaitLink && transition.weight < 1 }
     package var previous: PoseSample? { transition.previous }
     package var blend: Float { transition.weight }
     private var scripted: PoseSample?
@@ -85,6 +87,7 @@ package struct TownPlayer: Sendable {
 
     private mutating func change(_ next: Action) {
         guard action != next else { return }
+        gaitLink = (action == .walk && next == .run) || (action == .run && next == .walk)
         transition = PoseBlend(from: sample, weight: 0)
         elapsed = 0
         action = next
