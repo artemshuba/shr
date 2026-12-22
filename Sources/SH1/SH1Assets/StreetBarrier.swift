@@ -10,6 +10,10 @@ package struct IPDRayGrid: Sendable {
         package let radius: Int
         package let trigger: Int
         package let solid: Bool
+        /// Bit 0/1 records a surface on that side of a split edge.
+        /// Movement probes reject two-sided floor seams and consider
+        /// even default-material posts. Weapon rays use solid instead.
+        package let surfaceSides: Int
     }
 
     package let base: SIMD2<Int>
@@ -53,16 +57,18 @@ package struct IPDRayGrid: Sendable {
             let p = edges+i*10
             let a = d.u8(p+6), b = d.u8(p+7)
             guard a < count, b < count else { throw FormatError("Invalid street collision edge.") }
-            let left = try surface(d.u8(p+8)), right = try surface(d.u8(p+9))
+            let side0 = d.u8(p+8), side1 = d.u8(p+9)
+            let left = try surface(side0), right = try surface(side1)
+            let sides = (side0 == 255 ? 0 : 1) | (side1 == 255 ? 0 : 2)
             let trigger = ((d.u16(p) >> 14) << 2) | (d.u16(p+2) >> 14)
             result.append(Shape(start: point(vertices+a*6), end: point(vertices+b*6),
-                                radius: 0, trigger: trigger, solid: left || right))
+                                radius: 0, trigger: trigger, solid: left || right, surfaceSides: sides))
         }
         for i in 0..<cylinders {
             let p = posts+i*10
             let center = point(p+2), radius = d.i16(p+8)
             result.append(Shape(start: center, end: center, radius: radius,
-                                trigger: d.u8(p+1) & 15, solid: radius > 0 && solid(d.u8(p) & 31)))
+                                trigger: d.u8(p+1) & 15, solid: radius > 0 && solid(d.u8(p) & 31), surfaceSides: 0))
         }
         shapes = result
         cellSize = d.i16(h+28)

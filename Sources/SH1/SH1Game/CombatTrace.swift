@@ -4,7 +4,7 @@ import SH1Assets
 import simd
 
 /// Inner hit volume. The continuous segment helper also serves navigation.
-struct BodyVolume {
+struct BodyVolume: Sendable {
     let center: SIMD3<Float>
     let bottom, top, radius, baseY: Float
 
@@ -22,7 +22,10 @@ struct BodyVolume {
     }
 
     init(_ dog: Groaner, shapes: GroanerCollision) {
-        let shape = shapes.shape(dog.playback.rows)
+        self.init(dog, shape: shapes.shape(dog.playback.rows))
+    }
+
+    init(_ dog: Groaner, shape: GroanerCollision.Shape) {
         let offset = GroanerMovement.rotate(shape.offset, by: dog.movement.yaw)
         center = dog.position + [offset.x, shape.aim, offset.y]
         baseY = dog.position.y
@@ -631,9 +634,14 @@ struct ShotSpread: Sendable {
 struct ActorCylinder: Sendable {
     let point: SIMD2<Float>
     let bottom, top, radius: Float
+    var inner: BodyVolume?
+
+    var outer: BodyVolume {
+        BodyVolume(center: [point.x,0,point.y], bottom: bottom, top: top, radius: radius)
+    }
 
     static func harry(_ position: SIMD3<Float>) -> Self {
-        Self(point: [position.x, position.z], bottom: position.y, top: position.y + 1.6, radius: 0.3)
+        Self(point: [position.x, position.z], bottom: position.y, top: position.y + 6553.0/4096, radius: 1228.0/4096, inner: .harry(position))
     }
 
     func push(from other: Self) -> SIMD2<Float> {
@@ -657,7 +665,7 @@ struct CombatRig: Sendable {
          foot: @escaping @Sendable (TownPlayer, PoseSample) -> MeleeLine,
          grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip) {
         cylinder = { dog in
-            ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14)
+            ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14, inner: body(dog))
         }
         self.foot = foot
         self.body = body
@@ -670,7 +678,8 @@ struct CombatRig: Sendable {
             let local = shape.cylinder
             let offset = GroanerMovement.rotate(local, by: dog.movement.yaw)
             return ActorCylinder(point: dog.point + offset, bottom: dog.position.y + shape.floor,
-                                 top: dog.position.y + shape.top, radius: shape.outerRadius)
+                                 top: dog.position.y + shape.top, radius: shape.outerRadius,
+                                 inner: BodyVolume(dog, shape: shape))
         }
         body = { BodyVolume($0, shapes: assets.dogCollision) }
         @Sendable func world(_ player: TownPlayer, _ v: SIMD3<Float>) -> SIMD3<Float> {
@@ -697,35 +706,46 @@ struct PursuitTrace {
     let origin: SIMD3<Float>
     let collision: TownCollision
     let actors: [ActorCylinder]
+    var player: ActorCylinder?
 
-    private func firstActor(_ delta: SIMD3<Float>) -> Float? {
-        var first: Float?
-        for actor in actors {
-            let body = BodyVolume(center: [actor.point.x,0,actor.point.y], bottom: actor.bottom,
-                                  top: actor.top, radius: actor.radius)
-            if let t = body.contact(from: origin, along: delta), t < (first ?? 2) { first = t }
+    private func first(from: SIMD3<Float>, along delta: SIMD3<Float>, outer: Bool) -> CombatRay.Object? {
+        guard var ray = CombatRay(from: from, along: delta) else { return nil }
+        collision.traceStreet(&ray, ignoringFloors: outer)
+        for (i, actor) in actors.enumerated() {
+            ray.test(outer ? actor.outer : actor.inner ?? actor.outer, index: i)
         }
-        return first
+        if let player { ray.test(outer ? player.outer : player.inner ?? player.outer, index: actors.count) }
+        return ray.hit?.object
     }
 
+    // Los_NpcToPlayerHitCheck probes 409 Q12 units above the floor.
     func wallToPlayer(_ offset: SIMD2<Float>) -> Bool {
-        let ray = SIMD3(offset.x, 0.1, offset.y)
-        return collision.obstructed(from: origin, to: origin + ray * (firstActor(ray) ?? 1))
+        let ray = SIMD3(offset.x, 409.0 / 4096, offset.y)
+        if case .street = first(from: origin, along: ray, outer: true) { return true }
+        return false
+    }
+
+    // func_8006FD90 starts at box.offsetY. Preserve the subtraction
+    // of the NPC offset in the original vertical delta, including sign.
+    func sightBlocked(to player: SIMD3<Float>, eyeHeight: Float) -> Bool {
+        let from = origin + SIMD3(0,eyeHeight,0)
+        var delta = player - origin
+        delta.y += 4505.0 / 4096 + eyeHeight
+        if case .street = first(from: from, along: delta, outer: false) { return true }
+        return false
     }
 
     private func step(_ angle: Int, _ distance: Int) -> SIMD2<Int> {
-        let a = Float(angle & 4095) * .pi / 2048
-        let x = Int((4096 * sin(a)).rounded()), z = Int((4096 * cos(a)).rounded())
-        return [(distance * x) >> 12, (distance * z) >> 12]
+        GroanerMovement.offset(distance, along: angle)
     }
 
     private func blocked(_ step: SIMD2<Int>) -> Bool {
         let ray = SIMD3<Float>(Float(step.x), 0, -Float(step.y)) / 4096
-        return firstActor(ray) != nil || collision.obstructed(from: origin, to: origin + ray)
+        return first(from: origin, along: ray, outer: true) != nil
     }
 
-    func blocked(yaw: Float, distance: Int) -> Bool {
-        blocked(step(Int((yaw * 2048 / .pi).rounded()), distance))
+    func blocked(yaw: Int, distance: Int) -> Bool {
+        blocked(step(yaw, distance))
     }
 
     // Los_CharaHeadingAngleGet with a full turn. Compare the squared Q6
@@ -742,7 +762,7 @@ struct PursuitTrace {
             let d = dx * dx + dz * dz
             if approach ? d < score : d > score {
                 score = d
-                best = angle
+                best = GroanerMovement.signed(angle)
             }
         }
         return best
@@ -750,8 +770,7 @@ struct PursuitTrace {
 
     // func_8006F99C uses a signed short for the exponentially wider probes.
     // Always consume all 15 draws, even when the first ray is clear.
-    func fallback(yaw: Float, distance: Int, random: inout ShotSpread) -> Int? {
-        let base = Int((yaw * 2048 / .pi).rounded())
+    func fallback(yaw base: Int, distance: Int, random: inout ShotSpread) -> Int? {
         var best = -1
         for i in 0..<15 {
             let jitter = random.rand16() & 63
@@ -760,7 +779,7 @@ struct PursuitTrace {
             if best != -1 && abs(best) < abs(delta) { continue }
             if !blocked(step(base + delta, distance)) { best = delta }
         }
-        return best == -1 ? nil : (base + best) & 4095
+        return best == -1 ? nil : GroanerMovement.signed(base + best)
     }
 }
 
@@ -819,7 +838,7 @@ struct CombatRay {
 
     // Split edges use opposite sign bits, so a vertex exactly on
     // the ray belongs to only one side. Interpolate from vertex 1.
-    mutating func test(start: SIMD3<Int>, end: SIMD3<Int>, radius: Int, object: Object) {
+    mutating func test(start: SIMD3<Int>, end: SIMD3<Int>, radius: Int, object: Object, surfaceSides: Int = 0) {
         let low = max(from.y, from.y + delta.y)
         if radius > 0 {
             guard low > start.y else { return }
@@ -835,6 +854,11 @@ struct CombatRay {
         guard low >= min(start.y,end.y) else { return }
         let a = project(end), b = project(start)
         guard (a.side < 0) != (b.side < 0) else { return }
+        if surfaceSides != 0 {
+            // func_8006E78C, GTE NCLIP with a zero first vertex.
+            let side = a.along * b.side - a.side * b.along >= 0 ? 1 : 2
+            guard surfaceSides & side == 0 else { return }
+        }
         let t = a.side * 4096 / (a.side - b.side)
         let distance = a.along + (((b.along - a.along) * t) >> 12)
         guard distance >= 0, distance <= length, distance < nearest else { return }

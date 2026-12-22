@@ -44,80 +44,6 @@ struct GroanerStats: Sendable {
     }
 }
 
-/// MAP2_S00 Groaner controls. Sample random decisions at nominal PAL
-/// cadence and integrate the resulting motion on the host simulation clock.
-struct GroanerNavigation: Sendable {
-    var target = SIMD2<Float>.zero
-    var bearing: Float = 0
-    var timer = 0
-    var walkingTurn = false
-
-    // Math_Vector2MagCalcSafeQ6 shifts both components before squaring.
-    static func range(_ offset: SIMD2<Float>) -> Float {
-        let x = Int((offset.x * 4096).rounded()) >> 6
-        let z = Int((-offset.y * 4096).rounded()) >> 6
-        return floor(sqrt(Float(x*x + z*z))) / 64
-    }
-
-    // +0x25820 holds three (minimum, bonus) Q12 pairs. Daylight uses
-    // entry 2. func_8006FD90 squares the directional weight for count 1.
-    static func detects(distance: Float, relative: Float, noise: Int, wall: Bool) -> Bool {
-        let d = Int(distance * 4096)
-        if ((2457 * noise) >> 12) > (d >> 8) { return true }
-        let units = min(2048, Int((abs(relative.wrapped) * 2048 / .pi).rounded()))
-        let weight = 4096 - 2 * units
-        return !wall && d <= 3 * 4096 + 4 * ((weight * weight) >> 12)
-    }
-
-    mutating func plan(trace: PursuitTrace, point: SIMD2<Float>, yaw: Float, offset: SIMD2<Float>,
-                       distance: Float, wall: Bool, circling: Bool, random: inout ShotSpread) {
-        if !circling && distance * 4096 < Float(16384 + random.rand16() % 16384) && !wall {
-            bearing = offset.yaw
-            return
-        }
-        let probe = 3686 - random.rand16() % 921
-        let hit = trace.blocked(yaw: yaw, distance: probe)
-        if circling {
-            guard timer == 0 || random.rand16() & 31 == 0 || (hit && timer >= 0) else { return }
-        } else {
-            guard timer == 0 || (timer > 0 && hit && (wall || distance * 4096 < Float(probe))) ||
-                random.rand16() & 31 == 0 else { return }
-        }
-        let reach: Int
-        if circling { reach = 6144 - random.rand16() % 1536 }
-        else if hit { reach = probe + random.rand16() % (probe >> 2) }
-        else { reach = 6144 + random.rand16() % 1536 }
-        let angle = trace.heading(to: target - point, distance: reach, approach: !circling, random: &random)
-            ?? trace.fallback(yaw: yaw, distance: (circling ? reach : probe) * 3 / 4, random: &random)
-        bearing = Float(angle ?? 0) * .pi / 2048
-        if hit { timer = -(1536 + random.rand16() % 1536) }
-        else if circling { timer = 3072 + random.rand16() % 3072 }
-        else { timer = 1536 + random.rand16() % 4608 }
-    }
-
-    mutating func patrol(trace: PursuitTrace, point: SIMD2<Float>, yaw: Float, random: inout ShotSpread) {
-        guard !walkingTurn else { return }
-        let angle: Int?
-        if trace.blocked(yaw: yaw, distance: 3481) {
-            angle = trace.fallback(yaw: yaw, distance: 3481, random: &random)
-        } else {
-            let away = point - target
-            // The original compares signed PS1 X/Z before weighting the shorter axis.
-            let d = away.x > -away.y ? abs(away.x) + abs(away.y)/2 : abs(away.x)/2 + abs(away.y)
-            guard d * 4096 > Float(8192 + random.rand16() % 16384),
-                  abs((yaw - away.yaw).wrapped) < Float(512 + random.rand16() % 64) * .pi / 2048 else { return }
-            let jitter = SIMD2(Float(random.rand16() % 4096 - 2048), Float(2048 - random.rand16() % 4096)) / 4096
-            angle = trace.heading(to: jitter - away, distance: 3481, approach: true, random: &random)
-        }
-        bearing = angle.map { Float($0) * .pi / 2048 } ?? -yaw
-        walkingTurn = true
-    }
-
-    mutating func elapse(_ step: Int) {
-        timer = timer < 0 ? min(timer + step, 0) : max(timer - step, 0)
-    }
-}
-
 package struct Groaner: Sendable {
     enum Phase {
         case idle, patrol, chase, windup, leap, land, circle, recoil, fall, stunned, flinch, dying, down
@@ -131,9 +57,8 @@ package struct Groaner: Sendable {
     var hp: Int { (healthQ12 + 4095) >> 12 }
     private(set) var phase = Phase.idle
     private(set) var side = Side.front
-    private var ticks = 0.0
-    private var navigation = GroanerNavigation()
-    private var runningAlert = false  // GroanerFlag_10, persists through the jump
+    private var firstUpdate = true
+    private(set) var navigation = GroanerNavigation()
     private(set) var hasDetectedPlayer = false
     private(set) var playback = GroanerPlayback()
     private var jumpCue = false
@@ -143,7 +68,7 @@ package struct Groaner: Sendable {
     private var voice = GroanerVoice()
     private var struck = false
     private let speedLimitQ12: Int
-    private let maxSpeed: Float
+    private let baseSpeedQ12: Int
     var point: SIMD2<Float> { [position.x, position.z] }
     var attacking: Bool { phase == .windup || phase == .leap || phase == .land }
     // groaner.c sets CharaFlag_Unk2 on knockdown and clears it on
@@ -182,7 +107,7 @@ package struct Groaner: Sendable {
         position = [point.x, collision.ground(point) ?? 0, point.y]
         healthQ12 = stats.healthQ12
         speedLimitQ12 = (stats.speedQ12 * 14745) >> 12
-        maxSpeed = Float(speedLimitQ12) / 4096
+        baseSpeedQ12 = stats.speedQ12
         if spawn == .patrol {
             // Groaner_Init, stateStep 3. Start directly on the walk loop.
             phase = .patrol
@@ -194,19 +119,18 @@ package struct Groaner: Sendable {
     private mutating func enter(_ next: Phase) {
         let previous = phase
         phase = next
-        ticks = 0
+        firstUpdate = true
+        navigation.changedControl()
         switch next {
         case .patrol:
-            navigation.walkingTurn = false
-            runningAlert = false
+            navigation.running = false
             playback.begin(.walk, relative: previous == .chase ? 100 : nil)
         case .chase:
             if previous == .idle || previous == .patrol {
-                runningAlert = true
+                navigation.running = true
                 playback.begin(.run, direct: previous == .idle)
             }
         case .circle:
-            navigation.timer = 0
             if previous == .land { playback.begin(.run, direct: true) }
         case .windup:
             playback.begin(.windup)
@@ -229,7 +153,6 @@ package struct Groaner: Sendable {
     mutating func hit(damageQ12: Int, heading: Float, impulse: SIMD3<Float> = .zero) {
         guard healthQ12 > 0 else { return }
         struck = true
-        hasDetectedPlayer = true
         let reaction = movement.hit(from: heading, impulse: impulse, prone: prone)
         healthQ12 = max(0, healthQ12 - damageQ12)
         // sharedFunc_800E33DC_2_s00. A fallen Groaner retains the side
@@ -238,7 +161,7 @@ package struct Groaner: Sendable {
             if phase == .stunned && healthQ12 > 0 { enter(.flinch) }
             return
         }
-        if healthQ12 > 100 * 4096 && runningAlert { return }
+        if healthQ12 > 100 * 4096 && navigation.running { return }
         let previous = side
         side = reaction
         if healthQ12 <= 100 * 4096 { enter(.fall) }
@@ -250,7 +173,6 @@ package struct Groaner: Sendable {
                           collision: TownCollision, random: inout ShotSpread, actors: [ActorCylinder] = [],
                           noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
-        let dt = time.seconds
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
         }
@@ -258,9 +180,17 @@ package struct Groaner: Sendable {
         let target = SIMD2(player.x, player.z)
         if struck { navigation.target = target }
         let offset = target - point
-        let distance = GroanerNavigation.range(offset)
+        let distance = GroanerMovement.q(GroanerNavigation.range(offset))
+        let bearing = CombatAngles.angle(GroanerMovement.q(offset.x), GroanerMovement.q(-offset.y))
         let decide = planning(time)
-        ticks += time.frames
+        firstUpdate = false
+        let trace = PursuitTrace(origin: position, collision: collision, actors: actors, player: .harry(player))
+        if control != nil {
+            let eye = (cylinder?.inner?.center.y ?? (position.y + 0.5)) - position.y
+            navigation.sense(player: player, distance: distance, angle: bearing - movement.yaw,
+                             noise: noise, eye: eye, trace: trace)
+            if navigation.detecting { hasDetectedPlayer = true }
+        }
         let key = playback.key
         var contact: SIMD3<Float>?
         var extra = SIMD2<Int>.zero
@@ -270,74 +200,28 @@ package struct Groaner: Sendable {
                 navigation.target = target
                 // The arena gives both dogs an initial destination. Only a
                 // confirmed sighting or sound latches CharaFlag_Hit.
-                navigation.bearing = offset.yaw
-                movement.yaw = GroanerMovement.units(offset.yaw)
+                navigation.bearing = bearing
+                movement.yaw = bearing
                 previousYaw = movement.yaw
                 enter(.chase)
             }
-        case .walk, .run, .circle:
+        case .walk:
+            navigation.walk(&movement, trace: trace, speed: baseSpeedQ12, delta: time.delta, decide: decide, random: &random)
+            if decide && !playback.linking && navigation.tracksPlayer && navigation.detecting { enter(.chase) }
+        case .run, .circle:
             if movement.reacting { break }
-            let walking = phase == .patrol
-            let circling = phase == .circle
-            var detected = false
-            var wall = false
-            if decide {
-                let trace = PursuitTrace(origin: position, collision: collision, actors: actors + [.harry(player)])
-                wall = trace.wallToPlayer(offset)
-                detected = GroanerNavigation.detects(distance: distance, relative: offset.yaw - yaw,
-                                                      noise: noise, wall: wall)
-                if detected {
-                    hasDetectedPlayer = true
-                    navigation.target = target
-                }
-                if walking {
-                    navigation.patrol(trace: trace, point: point, yaw: yaw, random: &random)
-                } else {
-                    navigation.plan(trace: trace, point: point, yaw: yaw, offset: offset, distance: distance,
-                                    wall: wall, circling: circling, random: &random)
-                }
-            }
-            if walking {
-                if navigation.walkingTurn {
-                    let delta = (navigation.bearing - yaw).wrapped
-                    let step = Float.pi * dt / 3
-                    movement.yaw += GroanerMovement.units(delta.clamped(-step...step))
-                    if abs(delta) <= step { navigation.walkingTurn = false }
-                }
-                movement.approach(GroanerMovement.q(maxSpeed * (0.5 / 3.6)), acceleration: 24576, delta: time.delta)
-                if detected && !playback.linking { enter(.chase) }
-                break
-            }
-            navigation.elapse(time.delta)
-            movement.steer(to: GroanerMovement.units(navigation.bearing), passes: circling ? 2 : 3, delta: time.delta)
-            let delta = (navigation.bearing - yaw).wrapped
-            let turn = delta / (2 * .pi) - 227.0 / 4096
-            let penalty: Float = circling ? (navigation.timer < 0 ? turn : 0) : max(0, turn)
-            let limit = maxSpeed * (1 - 1.5 * penalty)
-            movement.approach(GroanerMovement.q(limit), acceleration: 38912, delta: time.delta)
-            guard decide else { break }
-            if circling {
-                let elapsed = Float(ticks) / 120
-                let timeChance: Float = elapsed > 7.5 ? 0.5 : elapsed > 6 ? 0.25 + 0.375 * (elapsed - 6) : 0
-                let rangeChance: Float = distance > 5.25 ? 0.5 : distance > 3.5 ? 0.25 + 1.75 * (distance - 3.5) / 4 : 0
-                if Float(random.rand16() & 4095) < 4096 * (timeChance + rangeChance) { enter(.chase) }
-            } else {
-                let attackRoll = distance <= 3 &&
-                    (distance < 1.5 || (random.rand16() & 4095) > Int(distance * 4096 / 3) >> 2)
-                if attackRoll && !wall && canAttack && abs((offset.yaw - yaw).wrapped) < .pi / 6 &&
-                    abs(position.y - player.y) < 0.8 {
-                    enter(.windup)
-                } else if distance < 1.2 && (!canAttack || random.rand16() & 15 == 0) {
-                    enter(.circle)
-                } else if !detected && (distance > 12 || (random.rand16() & 127 == 0 && distance > 6)) {
-                    enter(.patrol)
-                }
+            let wall = decide && phase == .chase && trace.wallToPlayer(offset)
+            navigation.run(&movement, trace: trace, circle: phase == .circle, toPlayer: bearing, distance: distance,
+                           wall: wall, speedLimit: speedLimitQ12, delta: time.delta, decide: decide, random: &random)
+            if decide, let next = navigation.next(distance: distance, angle: GroanerMovement.signed(bearing - movement.yaw),
+                                                  height: GroanerMovement.q(player.y - position.y), wall: wall,
+                                                  canAttack: canAttack, random: &random) {
+                enter(next)
             }
         case .jump:
             let motion = playback.motion
             let launching = motion == .jump && !movement.launched
-            movement.jump(time, motion: motion, key: key, bearing: GroanerMovement.units(offset.yaw),
-                          distance: GroanerMovement.q(distance),
+            movement.jump(time, motion: motion, key: key, bearing: bearing, distance: distance,
                           height: GroanerMovement.q(position.y) - GroanerMovement.q(player.y), innerRadius: 942)
             if launching { jumpCue = true }
             if let cylinder { contact = bite(player: player, cylinder: cylinder, collision: collision) }
@@ -389,7 +273,7 @@ package struct Groaner: Sendable {
 
     func planning(_ time: CombatStep) -> Bool {
         guard phase == .patrol || phase == .chase || phase == .circle || phase == .recoil else { return false }
-        return ticks == 0 || time.control > 0
+        return firstUpdate || time.control > 0
     }
 
     var collidable: Bool { phase != .dying && phase != .down }

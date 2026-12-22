@@ -93,7 +93,7 @@ struct TownCollision: Sendable {
 extension TownCollision {
     /// ray.c 279–522. Walk the longer axis in cell units, visiting the
     /// adjacent cell on the correct side of each minor-axis crossing.
-    func traceStreet(_ ray: inout CombatRay, triggers: Int = 1) {
+    func traceStreet(_ ray: inout CombatRay, triggers: Int = 1, ignoringFloors: Bool = false) {
         // Standalone simulation fixtures supply outlines without an IPD.
         if rayGrids.isEmpty {
             for (id, wall) in barriers.enumerated() {
@@ -136,9 +136,10 @@ extension TownCollision {
                 for i in grid.offsets[cell]..<grid.offsets[cell+1] {
                     let id = grid.indices[i]
                     let shape = grid.shapes[id]
-                    guard shape.solid, triggers & (1 << shape.trigger) != 0 else { continue }
+                    guard triggers & (1 << shape.trigger) != 0 else { continue }
+                    guard ignoringFloors ? shape.surfaceSides != 3 : shape.solid else { continue }
                     ray.test(start: shape.start, end: shape.end, radius: shape.radius,
-                             object: .street(chunk: chunk, shape: id))
+                             object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0)
                 }
             }
 

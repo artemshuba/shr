@@ -623,10 +623,10 @@ package struct CombatScene: Sendable {
         for i in dogs.indices {
             // charaGroupFlags[3] admits just one Groaner until landing or interruption.
             let canAttack = !dogs.contains { $0.attacking } && injury.protection == nil
-            let obstacles: [ActorCylinder] = dogs[i].planning(step) ? dogs.indices.compactMap { j in
+            let obstacles: [ActorCylinder] = dogs.indices.compactMap { j in
                 j != i && dogs[j].collidable ? rig.cylinder(dogs[j]) : nil
-            } : []
-            let cylinder = dogs[i].phase == .leap ? rig.cylinder(dogs[i]) : nil
+            }
+            let cylinder = rig.cylinder(dogs[i])
             let bite = dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
                                        collision: collision, random: &behavior, actors: obstacles, noise: Int(noise),
                                        targeted: target == i, cylinder: cylinder)
