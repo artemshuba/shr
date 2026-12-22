@@ -12,6 +12,7 @@ public struct CharacterModel: Sendable {
     public let atlas: Atlas
     private let motion: Motion
     private let points: [Point]
+    private let hands: [Int: Range<Int>]
     private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
@@ -19,7 +20,7 @@ public struct CharacterModel: Sendable {
     public var triangles: Int { points.count / 3 }
 
     init(name: String, geometry d: Data, texture: Data, motion bytes: Data,
-         texturePath: String, motionPath: String) throws {
+         texturePath: String, motionPath: String, attachment: Int? = nil, combatHands: Bool = false) throws {
         self.name = name
         self.texturePath = texturePath
         self.motionPath = motionPath
@@ -30,6 +31,7 @@ public struct CharacterModel: Sendable {
         guard d.u16(0) == 0x630, (1...128).contains(count) else { throw FormatError("Invalid ILM header.") }
         try d.check(table, count*16)
         try d.check(sequence, count)
+        var variants = [Int: Range<Int>]()
         var slots = [Point?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
         for item in 0..<count {
@@ -37,7 +39,7 @@ public struct CharacterModel: Sendable {
             guard id < count else { throw FormatError("Invalid ILM object order.") }
             let o = table + id*16
             let label = String(decoding: d[o..<o+8].prefix { $0 != 0 }, as: UTF8.self)
-            guard let joint = Int(label.prefix(2)), motion.joints.indices.contains(joint) else {
+            guard let joint = attachment ?? Int(label.prefix(2)), motion.joints.indices.contains(joint) else {
                 throw FormatError("Unknown joint for \(label).")
             }
             let base = d.u8(o+9), header = d.u32(o+12)
@@ -55,7 +57,12 @@ public struct CharacterModel: Sendable {
                 slots[base+i] = Point(joint: joint, local: local)
             }
             // Alternate weapon grips are mutually exclusive with the relaxed hands.
-            if name == "HERO", ["06LHAND2", "10RHAND2", "10RHAND3", "10RHAND4"].contains(label) { continue }
+            if name == "HERO", (17...22).contains(id) {
+                if combatHands {
+                    if id == 22 { continue } // Hunting rifle only.
+                } else if id != 17 && id != 19 { continue }
+            }
+            let first = corners.count
             for i in 0..<faces {
                 let p = packets + i*20
                 let palette = (d.u16(p+2) >> 6) & 511
@@ -67,7 +74,9 @@ public struct CharacterModel: Sendable {
                     coords.append(try atlas.uv(d.u8(uv), d.u8(uv+1), palette))
                 }
             }
+            if combatHands && (17...21).contains(id) { variants[id] = first..<corners.count }
         }
+        hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
         points = corners
         uvs = coords
@@ -81,11 +90,29 @@ public struct CharacterModel: Sendable {
 
     public func positions(sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
                           stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0) -> [SIMD3<Float>] {
+        vertices(pose: skeleton(sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
+                                opening: opening, headYaw: headYaw))
+    }
+
+    func skeleton(sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
+                  opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil) -> [Transform] {
         var pose = motion.pose(sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
-                               opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0)
+                               opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper)
         if stabilizeIdle {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
         }
-        return points.map { pose[$0.joint].point($0.local) * SIMD3<Float>(1,-1,-1) }
+        return pose
+    }
+
+    func vertices(pose: [Transform], weapon: Weapon? = nil, running: Bool = false) -> [SIMD3<Float>] {
+        var result = points.map { pose[$0.joint].point($0.local) * SIMD3<Float>(1,-1,-1) }
+        // Keep UVs and vertex count fixed while swapping ILM submeshes.
+        // Player_AnimUpdate Switch0/Switch1, WorldGfx_CharaMeshSwap.
+        let left = running ? 18 : 17
+        let right = weapon == nil ? 19 : (weapon == .pipe ? 20 : 21)
+        for (id, range) in hands where id != left && id != right {
+            for i in range { result[i] = .zero }
+        }
+        return result
     }
 }

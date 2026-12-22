@@ -13,6 +13,12 @@ package final class Stage {
     private var runtime: SceneRuntime { output.runtime }
 
     private let harry: CharacterMesh
+    private let item: CharacterMesh
+    private var equipped: Weapon?
+    private var combatAssets: CombatAssets?
+    private var enemies = [CharacterMesh]()
+    private var combatParticles: CombatParticles?
+    private var dogHeight: Float = 0
     private let cherylActor: CharacterMesh
     private var cherylModel: CharacterModel?
     private var cherylHeight: Float = 0
@@ -40,6 +46,7 @@ package final class Stage {
     package init(tick: @escaping @MainActor (Double) -> Void) throws {
         output = try RenderStage(tick: tick)
         harry = CharacterMesh(parent: output.scene.root)
+        item = CharacterMesh(parent: output.scene.root)
         cherylActor = CharacterMesh(parent: output.scene.root)
         // Original SH1 uses authored lighting without character shadows.
         scene.renderSettings.shadow.isEnabled = false
@@ -68,6 +75,11 @@ package final class Stage {
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
+        item.clear()
+        equipped = nil
+        enemies.forEach { $0.clear() }
+        combatAssets = world.combatAssets
+        dogHeight = -(combatAssets?.dog.positions(frame: 191).map { $0.y }.min() ?? 0) / 256
         cherylModel = map.cheryl
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
@@ -137,6 +149,7 @@ package final class Stage {
             root.addChild(node)
             foliage = (layer, part)
         }
+        combatParticles = combatAssets.map { CombatParticles(parent: root, atlas: $0.effects) }
         snow = map.location == .opening ? Snowfall(parent: root) : nil
         scene.root.addChild(root)
         mapNode = root
@@ -173,7 +186,7 @@ package final class Stage {
             let enabled = mode != .off
             if opening != nil {
                 for material in openingMaterials { material.parameters.vector0.w = enabled ? 1 : 0 }
-                for mesh in [harry, cherylActor] {
+                for mesh in [harry, cherylActor, item] + enemies {
                     (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
                 }
             } else {
@@ -199,10 +212,36 @@ package final class Stage {
     }
 
     package func render(camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
-                        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil) {
+                        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil) {
+        if let combat, let model = combatAssets?.dog {
+            for (index, dog) in combat.dogs.enumerated() {
+                if enemies.count == index { enemies.append(CharacterMesh(parent: scene.root)) }
+                updateActor(enemies[index], model: model, positions: model.positions(sample: dog.sample),
+                            at: dog.position, yaw: dog.yaw, height: dogHeight)
+            }
+        }
+        let weapon = player != nil && combat?.fall == nil ? combat?.weapon : nil
+        if equipped != weapon {
+            item.clear()
+            equipped = weapon
+        }
         if let player, mapNode != nil {
-            let positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
+            let hero = combatAssets?.hero ?? hero
+            let positions: [SIMD3<Float>]
+            if let combat, let weapon, let arm = combatAssets?[weapon] {
+                let running = player.action == .run || player.action == .runLeft || player.action == .runRight
+                let pose = arm.vertices(hero: hero, locomotion: player.sample, from: player.previous,
+                                        blend: player.blend, upper: combat.overlay, weight: 1, pitch: combat.pitch,
+                                        running: running && combat.overlay == nil)
+                positions = pose.hero
+                updateActor(item, model: arm.model, positions: pose.item, at: player.position,
+                            yaw: player.yaw, height: HeroStance.originHeight)
+            } else if let fall = combat?.fall {
+                positions = hero.positions(sample: fall)
+            } else {
+                positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
                                            stabilizeIdle: true, opening: opening, headYaw: player.headYaw)
+            }
             updateActor(harry, model: hero, positions: positions, at: player.position,
                         yaw: player.yaw, height: HeroStance.originHeight)
         } else if harry.isVisible {
@@ -216,6 +255,9 @@ package final class Stage {
             cherylActor.clear()
         }
         let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
+        if let combat {
+            combatParticles?.update(combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
+        }
         snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
         if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
             lastAngles = SIMD2(yaw, pitch)

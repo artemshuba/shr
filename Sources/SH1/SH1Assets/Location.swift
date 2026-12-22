@@ -56,7 +56,7 @@ public struct MapScene: Sendable {
 }
 
 extension Library {
-    public func map(_ location: Location) throws -> MapScene {
+    public func map(_ location: Location, loadStory: Bool = true) throws -> MapScene {
         let global = try ModelBank(file("BG/THR_GLB.PLM"), base: 0)
         var builder = MapBuilder(library: self)
         var barriers = [StreetBarrier]()
@@ -87,9 +87,9 @@ extension Library {
             ? try OpeningTrack(dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
                                overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
                                baseBank: file("1ST/BASE.VAB")) : nil
-        let cheryl = location == .opening ? try model("SRL") : nil
+        let cheryl = loadStory && location == .opening ? try model("SRL") : nil
         if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
-        return MapScene(opening: opening, media: try opening.map { _ in try openingMedia(overlay: overlay) },
+        return MapScene(opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
                         cheryl: cheryl, cameraZones: zones, barriers: barriers,
                         foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }

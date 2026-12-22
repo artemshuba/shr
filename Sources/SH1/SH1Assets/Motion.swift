@@ -128,7 +128,7 @@ struct Motion: Sendable {
     }
 
     func pose(_ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-              rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0) -> [Transform] {
+              rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
         }
@@ -156,6 +156,18 @@ struct Motion: Sendable {
             var transform = currentRest?[i] ?? sampleJoint(j, sample)
             if let previous, blend < 1 {
                 transform = mix(previousRest?[i] ?? sampleJoint(j, previous), transform, max(0, blend))
+            }
+            // The weapon bank starts after HB_BASE frame 567. Keep root
+            // translation and legs on the locomotion track during attacks.
+            if let upper, stride == 156, (1...10).contains(i) {
+                func key(_ frame: Int) -> Transform {
+                    local(j, at: (frame - 568) * stride, in: upper.bank)
+                }
+                var weapon = mix(key(upper.sample.frame), key(upper.sample.next), upper.sample.fraction)
+                if i == 1 && upper.pitch != 0 {
+                    weapon.basis = simd_float3x3(simd_quatf(angle: upper.pitch, axis: [1,0,0])) * weapon.basis
+                }
+                transform = mix(transform, weapon, upper.weight)
             }
             // Bone_ExtraRotationSet applies Harry's look offset after the local ANM rotation.
             if i == 2, headYaw != 0 {

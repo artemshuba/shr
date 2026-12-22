@@ -96,7 +96,17 @@ package struct World: Sendable {
         return (actor, mouse.apply(to: view, player: actor, collision: collision, fraction: t))
     }
 
-    package init(map: MapScene) {
+    package let combatAssets: CombatAssets?
+    package private(set) var combat: CombatScene?
+
+    package mutating func combatKey(_ key: CombatKey, down: Bool) {
+        if controlling { combat?.key(key, down: down) }
+    }
+
+    package mutating func stopCombatInput() { combat?.stop() }
+
+    package init(map: MapScene, combatAssets: CombatAssets? = nil) {
+        self.combatAssets = combatAssets
         self.map = map
         roadCamera = RoadCamera(zones: map.cameraZones)
         collision = TownCollision(map: map)
@@ -114,13 +124,14 @@ package struct World: Sendable {
         confirmPrompt = false
         alleySoundPan = nil
         pursuit = CherylPursuit()
-        openingAmbience = false
+        combat = combatAssets.map { CombatScene(collision: collision, rig: CombatRig($0)) }
+        openingAmbience = combat != nil
         voiceCue = nil
         lastRunKey = nil
         cheryl = nil
         revealing = false
-        black = map.opening == nil ? 0 : 4095
-        events = EventDispatcher(map.opening?.events ?? [])
+        black = map.opening == nil || combat != nil ? 0 : 4095
+        events = EventDispatcher(combat == nil ? map.opening?.events ?? [] : [])
         script = nil
         confirmPrompt = false
         harryFootstepPan = nil
@@ -252,6 +263,7 @@ package struct World: Sendable {
     package mutating func controlHarry(_ enabled: Bool) {
         guard enabled != controlling else { return }
         finishForExploration()
+        stopCombatInput()
         events.cancelAction()
         controlling = enabled
         if enabled { startFollowing() }
@@ -291,6 +303,8 @@ package struct World: Sendable {
         footstepPan = nil
         voiceCue = nil
         alleySoundPan = nil
+        combat?.sound = nil
+        combat?.impact = nil
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
         let dt = Float(clock.step)
@@ -400,7 +414,11 @@ package struct World: Sendable {
                     else { script = .footsteps(scene) }
                 case nil:
                     if !spottedCheryl { cheryl?.advance(raw: raw) }
-                    player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
+                    if combat != nil {
+                        combat?.tick(player: &player, controls: controls, running: running, collision: collision)
+                    } else {
+                        player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
+                    }
                     // Event_Update tested the pre-movement pose. The callback
                     // sees the actor left by the rest of the selection tick.
                     prepareSelection()

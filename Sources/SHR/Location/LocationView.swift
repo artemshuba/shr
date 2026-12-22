@@ -1,6 +1,8 @@
 import AtomicBase
 import Carbon.HIToolbox
 import SHCore
+import SH1Assets
+import SH1Game
 import SwiftUI
 
 struct LocationView: View {
@@ -37,6 +39,11 @@ struct LocationView: View {
                             .resizable()
                             .scaledToFit()
                     }.allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let status = session.combatStatus, session.controlling {
+                    CombatHUD(status: status).allowsHitTesting(false)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -97,11 +104,26 @@ struct LocationView: View {
             kVK_ANSI_D: .right, kVK_ANSI_Q: .stepLeft, kVK_ANSI_E: .stepRight,
             kVK_ANSI_F: .farView
         ]
+        let combat: [Int: CombatKey] = [
+            kVK_ANSI_1: .select(.handgun), kVK_ANSI_2: .select(.shotgun), kVK_ANSI_3: .select(.pipe),
+            kVK_ANSI_Z: .aim, kVK_Space: .attack, kVK_ANSI_R: .reload
+        ]
         movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak session, weak host] event in
             guard let session else { return event }
             if event.type == .flagsChanged {
                 session.running = event.modifierFlags.contains(.shift)
                 return event
+            }
+            if session.controlling, session.combatStatus != nil, let key = combat[Int(event.keyCode)] {
+                if event.type == .keyUp {
+                    session.combatKey(key, down: false)
+                    return event
+                }
+                guard event.window?.isKeyWindow == true, !(event.window?.firstResponder is NSTextView),
+                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                      host?.loading == false else { return event }
+                if !event.isARepeat { session.combatKey(key, down: true) }
+                return nil
             }
             let skip = session.inCutscene && event.keyCode == kVK_Space
             let interact = session.controlling && event.keyCode == kVK_Return
@@ -127,5 +149,32 @@ struct LocationView: View {
             if !event.isARepeat { session.key(key, down: true) }
             return nil
         }
+    }
+}
+
+private struct CombatHUD: View {
+    let status: CombatStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 16) {
+                Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
+                Text("\(String(describing: status.weapon).capitalized) \(status.rounds.map(String.init) ?? "")")
+                Text("Groaners \(status.enemies)")
+                if status.hit { Text("Hit").foregroundStyle(.yellow) }
+                if status.reloading { Text("Reloading…") }
+            }
+            .font(.system(.body, design: .monospaced, weight: .semibold))
+            if status.hp == 0 || status.enemies == 0 {
+                Text(status.hp == 0 ? "You died   ·   ⌘R  Restart" : "Area clear   ·   ⌘R  Restart")
+            } else {
+                Text("1  Handgun    2  Shotgun    3  Pipe     ·     Z  Aim    Space  Attack    R  Reload    ⌘R  Restart")
+                    .font(.caption).foregroundStyle(.white.opacity(0.82))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 6))
+        .padding(16)
     }
 }

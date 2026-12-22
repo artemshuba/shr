@@ -26,6 +26,9 @@ final class LocationSession {
     @ObservationIgnored private var firstTick = true
     @ObservationIgnored var running = false
     private(set) var controlling: Bool
+    private(set) var combatStatus: CombatStatus?
+    @ObservationIgnored private var impactAudio: AVAudioPlayer?
+    @ObservationIgnored private var weaponAudio: AVAudioPlayer?
     private(set) var keys = Set<Control>()
     var enhanced: Bool {
         didSet { stage.setEnhancedTextures(enhanced) }
@@ -70,6 +73,7 @@ final class LocationSession {
         stage.install(world)
         enhanced = stage.hasEnhancedTextures
         if enhanced { stage.setEnhancedTextures(true) }
+        if world.openingAmbience { ambience?.play() }
         prepareMovie()
         render()
     }
@@ -153,7 +157,10 @@ final class LocationSession {
             ambience?.currentTime = 0
         }
         voice?.stop()
+        weaponAudio?.stop()
+        impactAudio?.stop()
         world.reset()
+        if controlling && world.openingAmbience { ambience?.play() }
         try? setFog(.original)
         fov = world.defaultFOV
         firstTick = true
@@ -199,7 +206,15 @@ final class LocationSession {
         } else { keys.remove(key) }
     }
 
-    func stopMoving() { keys.removeAll(); running = false }
+    func combatKey(_ key: CombatKey, down: Bool) {
+        world.combatKey(key, down: down)
+    }
+
+    func stopMoving() {
+        keys.removeAll()
+        running = false
+        world.stopCombatInput()
+    }
 
     func tick(seconds: Double) {
         guard continuous else { return }
@@ -214,6 +229,22 @@ final class LocationSession {
         }
         let wasPlaying = world.openingAmbience
         world.advance(seconds: seconds, controls: keys, running: running)
+        if let cue = world.combat?.sound, let assets = world.combatAssets {
+            let wave: Data? = switch cue {
+            case .attack(let weapon): assets[weapon].attack
+            case .reload(let weapon): assets[weapon].reload
+            }
+            if let wave {
+                weaponAudio = try? AVAudioPlayer(data: wave)
+                weaponAudio?.volume = 0.5
+                weaponAudio?.play()
+            }
+        }
+        if let weapon = world.combat?.impact, let assets = world.combatAssets {
+            impactAudio = try? AVAudioPlayer(data: assets[weapon].impact)
+            impactAudio?.volume = weapon == .pipe ? 0.45 : 0.75
+            impactAudio?.play()
+        }
         if world.openingAmbience && !wasPlaying { ambience?.play() }
         if let cue = world.voiceCue, let media = map.media {
             voice = try? AVAudioPlayer(data: media.voices[cue])
@@ -246,6 +277,8 @@ final class LocationSession {
 
     func render() {
         presentMovie()
+        let status = world.combat?.status
+        if combatStatus != status { combatStatus = status }
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
         let playing = world.inCutscene
@@ -263,7 +296,7 @@ final class LocationSession {
         guard world.movieFrame == nil else { return }
         let frame = world.presentation
         stage.render(camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
-                     player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl)
+                     player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {

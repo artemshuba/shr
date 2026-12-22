@@ -22,7 +22,7 @@ final class Session {
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
-    func open(_ url: URL, initial: Location = .opening) {
+    func open(_ url: URL, initial: Location = .opening, combat: Bool = false) {
         guard !loading else { return }
         game?.stopMoving()
         loading = true
@@ -30,7 +30,7 @@ final class Session {
             do {
                 let (disc, hero, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)
-                    return (disc, try disc.model("HERO"), World(map: try disc.map(initial)))
+                    return (disc, try disc.model("HERO"), try Self.load(disc, initial, combat: combat))
                 }.value
                 let stage = try self.stage ?? Stage { [weak owner = self] seconds in owner?.tick(seconds: seconds) }
                 self.stage = stage
@@ -46,15 +46,22 @@ final class Session {
         }
     }
 
-    func select(_ location: Location) {
-        guard let library, let hero, let stage, location != game?.map.location, !loading else { return }
+    private nonisolated static func load(_ disc: Library, _ location: Location, combat: Bool) throws -> World {
+        let practice = location == .opening && combat
+        return try World(map: disc.map(location, loadStory: !practice),
+                         combatAssets: practice ? CombatAssets(disc) : nil)
+    }
+
+    func select(_ location: Location, combat: Bool = false) {
+        guard let library, let hero, let stage, !loading,
+              location != game?.map.location || combat != (game?.combatStatus != nil) else { return }
         game?.stopMoving()
         loading = true
         Task {
             defer { loading = false }
             do {
                 let world = try await Task.detached(priority: .userInitiated) {
-                    World(map: try library.map(location))
+                    try Self.load(library, location, combat: combat)
                 }.value
                 game = LocationSession(world: world, hero: hero, stage: stage)
             } catch { self.error = error.localizedDescription }

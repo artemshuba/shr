@@ -106,6 +106,12 @@ package struct TownPlayer: Sendable {
         return result
     }
 
+    mutating func aim(at direction: SIMD2<Float>) {
+        guard action != .aboutFace else { return }
+        let limit = Float.pi / 120
+        yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)
+    }
+
     mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
         headYaw = 0
         defer {

@@ -30,7 +30,8 @@ struct SHRApp: App {
                     }
                     guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
                     let args = CommandLine.arguments
-                    session.open(disc, initial: args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening)
+                    session.open(disc, initial: args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening,
+                                 combat: args.contains("--combat"))
                 }
         }
         .defaultSize(width: 1280, height: 720)
@@ -44,10 +45,13 @@ struct SHRApp: App {
                 Button("Restart Scene") { session.game?.reset() }
                     .keyboardShortcut("r")
                     .disabled(session.game == nil || session.loading)
+                Button("Combat Test") { session.select(.opening, combat: true) }
+                    .keyboardShortcut("b")
+                    .disabled(session.game == nil || session.loading || session.game?.combatStatus != nil)
                 Menu("Location") {
                     ForEach(Location.allCases, id: \.self) { place in
                         Button(place.rawValue) { session.select(place) }
-                            .disabled(place == session.game?.map.location)
+                            .disabled(place == session.game?.map.location && session.game?.combatStatus == nil)
                     }
                 }
                 .disabled(session.game == nil || session.loading)
