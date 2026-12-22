@@ -40,6 +40,7 @@ package struct World: Sendable {
         return nil
     }
     private var lens = EventLens()
+    private var combatClock = CombatClock()
     private var eventClock = EventClock(hz: World.hz)
     private var skipRequested = false
     private var black = 0
@@ -123,6 +124,7 @@ package struct World: Sendable {
         previousStep = nil
         lens = EventLens()
         clock = SimulationClock(hz: World.hz)
+        combatClock = CombatClock()
         eventClock = EventClock(hz: World.hz)
         skipRequested = false
         confirmPrompt = false
@@ -309,9 +311,7 @@ package struct World: Sendable {
         footstepPan = nil
         voiceCue = nil
         alleySoundPan = nil
-        combat?.sound = nil
-        combat?.impact = nil
-        combat?.spatial.removeAll(keepingCapacity: true)
+        combat?.clearSounds()
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
         let dt = Float(clock.step)
@@ -422,7 +422,9 @@ package struct World: Sendable {
                 case nil:
                     if !spottedCheryl { cheryl?.advance(raw: raw) }
                     if combat != nil {
-                        combat?.tick(player: &player, controls: controls, running: running, collision: collision)
+                        let ear = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+                        combat?.tick(combatClock.next(raw: raw), player: &player, controls: controls, running: running,
+                                     collision: collision, camera: ear)
                     } else {
                         player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
                     }

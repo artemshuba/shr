@@ -4,6 +4,7 @@ import Foundation
 package struct MapSound: Sendable {
     package let samples: [Int16]
     package let sampleRate: Int
+    private let noteOffset: Int
 
     enum Cue: Int { case footstep = 2, alley = 3, concrete = 7, ambience = 13 }
 
@@ -31,11 +32,10 @@ package struct MapSound: Sendable {
         let count = bank.u16(sizes + sound * 2) * 8
         try bank.check(offset, count)
         let center = bank.u8(tone + 4), shift = bank.u8(tone + 5)
+        noteOffset = 128 * (note - center) + shift
         switch cue {
         case nil:
-            let semitones = Double(note - center) + Double(shift) / 128
-            let pitch = min(0x3fff, Int(4096 * pow(2, semitones / 12)))
-            sampleRate = (44100 * pitch + 2048) / 4096
+            sampleRate = Self.rate(noteOffset)
         case .footstep, .alley: // g_Vab_InfoTable[73,74], 1353 and 1354.
             let semitones = (cue == .footstep ? 5.0 : 51.0) - Double(center) + Double(shift) / 128
             sampleRate = Int((44100 * pow(2, semitones / 12)).rounded())
@@ -103,6 +103,17 @@ extension MapSound {
         let semitones = -30 + Double(57 + fine) / 128
         let spuPitch = Int(4096 * pow(2, semitones / 12))
         return (44100 * spuPitch + 2048) / 4096
+    }
+
+    // Sd_SfxWithPitchPlay adjusts the note and fraction before
+    // Note2Pitch. Only quantize the sample rate after both adjustments.
+    package func wave(fine: Int) -> Data {
+        wave(rate: fine == 0 ? sampleRate : Self.rate(noteOffset + fine))
+    }
+
+    private static func rate(_ offset: Int) -> Int {
+        let pitch = min(0x3fff, Int(4096 * pow(2, Double(offset) / 1536)))
+        return (44100 * pitch + 2048) / 4096
     }
 
     private func wave(rate sampleRate: Int) -> Data {

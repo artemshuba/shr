@@ -13,11 +13,11 @@ struct CombatClip {
         self.rate = rate
     }
 
-    var duration: Int { tick(atOffset: keys.count) }
+    var duration: Double { tick(atOffset: keys.count) }
 
-    func tick(atOffset offset: Int) -> Int { Int(ceil(Float(offset) * 120 / rate)) }
+    func tick(atOffset offset: Int) -> Double { Double(offset) * 120 / Double(rate) }
 
-    func pose(_ ticks: Int, loop: Bool = false) -> PoseSample {
+    func pose(_ ticks: Double, loop: Bool = false) -> PoseSample {
         let t = Float(ticks) * rate / 120
         let index = loop ? Int(t) % keys.count : min(keys.count - 1, Int(t))
         let frame = keys.lowerBound + index
@@ -130,7 +130,7 @@ package struct Groaner: Sendable {
     var hp: Int { (healthQ12 + 4095) >> 12 }
     private(set) var phase = Phase.idle
     private(set) var side = Side.front
-    private var ticks = 0
+    private var ticks = 0.0
     private var navigation = GroanerNavigation()
     private var runningAlert = false  // GroanerFlag_10, persists through the jump
     private(set) var hasDetectedPlayer = false
@@ -143,10 +143,9 @@ package struct Groaner: Sendable {
     private var strideKey: Float = 0
     package private(set) var flex: Float = 0
     private var bit = false
-    private var voiceTicks = 0
-    private var voice: CombatCue?
+    private var voice = GroanerVoice()
     private var struck = false
-    private var previousKey = 191
+    private let speedLimitQ12: Int
     private let maxSpeed: Float
     var point: SIMD2<Float> { [position.x, position.z] }
     var attacking: Bool { phase == .windup || phase == .leap || phase == .land }
@@ -196,7 +195,8 @@ package struct Groaner: Sendable {
     init(_ point: SIMD2<Float>, collision: TownCollision, stats: GroanerStats) {
         position = [point.x, collision.ground(point) ?? 0, point.y]
         healthQ12 = stats.healthQ12
-        maxSpeed = 3.6 * Float(stats.speedQ12) / 4096
+        speedLimitQ12 = (stats.speedQ12 * 14745) >> 12
+        maxSpeed = Float(speedLimitQ12) / 4096
     }
 
     private mutating func enter(_ next: Phase) {
@@ -213,6 +213,7 @@ package struct Groaner: Sendable {
         }
         if (next == .circle || next == .chase) && !running { strideKey = 0 }
         if next == .leap { bit = false }
+        if next == .fall { voice.firstFall = true }
     }
 
     mutating func hit(damageQ12: Int, heading: Float, impulse: SIMD3<Float> = .zero) {
@@ -243,27 +244,27 @@ package struct Groaner: Sendable {
 
     // sharedFunc_800E5AA4_2_s00. The movement heading follows the push
     // while the model turns toward the nearest front or side reaction.
-    private mutating func resolveImpact() -> SIMD2<Float> {
+    private mutating func resolveImpact(_ dt: Float) -> SIMD2<Float> {
         if !airborne {
             let running = phase == .chase || phase == .circle
-            speed = max(0, speed - (running ? 29488.0 : 7372.0) / 4096 / 120)
+            speed = max(0, speed - (running ? 29488.0 : 7372.0) / 4096 * dt)
         }
         if impactTurn > 0 {
             let angle = (impactYaw - yaw + .pi).wrapped
             let side: Float = abs(angle) < .pi / 4 ? -.pi : (angle > 0 ? -.pi/2 : .pi/2)
             let remaining = (impactYaw - yaw - side).wrapped
-            let step = impactTurn / 120
+            let step = impactTurn * dt
             yaw = (yaw + remaining.clamped(-step...step)).wrapped
-            impactTurn = abs(remaining) <= step ? 0 : max(0, impactTurn - 2 * .pi / 360)
+            impactTurn = abs(remaining) <= step ? 0 : max(0, impactTurn - 2 * .pi / 3 * dt)
         } else if speed < 921.0 / 4096 {
             reacting = false
         }
         return SIMD2.forward(impactYaw) * speed
     }
 
-    private mutating func steer(_ bearing: Float, jumping: Bool) {
-        let step = Float.pi / 240
-        let threshold = jumping ? Float.pi / 180 : Float.pi / 480 + Float.pi / 2048
+    private mutating func steer(_ bearing: Float, jumping: Bool, dt: Float) {
+        let step = Float.pi * dt / 2
+        let threshold = jumping ? Float.pi / 180 : Float.pi * dt / 4 + Float.pi / 2048
         for _ in 0..<(jumping || phase == .circle ? 2 : 3) {
             let delta = (bearing - yaw).wrapped
             if abs(delta) <= threshold { yaw = bearing; break }
@@ -271,9 +272,11 @@ package struct Groaner: Sendable {
         }
     }
 
-    mutating func advance(towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
+    mutating func advance(_ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
                           collision: TownCollision, random: inout ShotSpread, actors: [ActorCylinder] = [],
                           noise: Int = 0, targeted: Bool = false) {
+        guard time.delta > 0 else { return }
+        let dt = time.seconds
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
         }
@@ -282,8 +285,8 @@ package struct Groaner: Sendable {
         if struck { navigation.target = target }
         let offset = target - point
         let distance = GroanerNavigation.range(offset)
-        let decide = planning
-        ticks += 1
+        let decide = planning(time)
+        ticks += time.frames
         let finished = ticks >= clip.duration
         var velocity = SIMD2<Float>.zero
         switch phase {
@@ -300,7 +303,7 @@ package struct Groaner: Sendable {
         case .patrol, .chase, .circle:
             if reacting {
                 if phase != .patrol {
-                    strideKey = (strideKey + speed / maxSpeed * 20 / 120).truncatingRemainder(dividingBy: 8)
+                    strideKey = (strideKey + speed / maxSpeed * 20 * dt).truncatingRemainder(dividingBy: 8)
                 }
                 break
             }
@@ -327,23 +330,23 @@ package struct Groaner: Sendable {
             if walking {
                 if navigation.walkingTurn {
                     let delta = (navigation.bearing - yaw).wrapped
-                    let step = Float.pi / 360
+                    let step = Float.pi * dt / 3
                     yaw = (yaw + delta.clamped(-step...step)).wrapped
                     if abs(delta) <= step { navigation.walkingTurn = false }
                 }
-                speed += (maxSpeed * (0.5 / 3.6) - speed).clamped(-6.0/120...6.0/120)
+                speed += (maxSpeed * (0.5 / 3.6) - speed).clamped(-6 * dt ... 6 * dt)
                 velocity = SIMD2.forward(yaw) * speed
                 if detected { enter(.chase) }
                 break
             }
-            navigation.elapse(ticks * 4096 / 120 - (ticks - 1) * 4096 / 120)
-            steer(navigation.bearing, jumping: false)
+            navigation.elapse(time.delta)
+            steer(navigation.bearing, jumping: false, dt: dt)
             let delta = (navigation.bearing - yaw).wrapped
             let turn = delta / (2 * .pi) - 227.0 / 4096
             let penalty: Float = circling ? (navigation.timer < 0 ? turn : 0) : max(0, turn)
             let limit = maxSpeed * (1 - 1.5 * penalty)
-            speed += (limit - speed).clamped(-9.5/120...9.5/120)
-            strideKey = (strideKey + (previousYaw == yaw ? speed : max(1, speed)) / maxSpeed * 20 / 120)
+            speed += (limit - speed).clamped(-9.5 * dt ... 9.5 * dt)
+            strideKey = (strideKey + (previousYaw == yaw ? speed : max(1, speed)) / maxSpeed * 20 * dt)
                 .truncatingRemainder(dividingBy: 8)
             velocity = SIMD2.forward(yaw) * speed
             guard decide else { break }
@@ -365,8 +368,8 @@ package struct Groaner: Sendable {
                 }
             }
         case .windup:
-            steer(offset.yaw, jumping: true)
-            speed = max(0, speed - 9.5 / 120)
+            steer(offset.yaw, jumping: true, dt: dt)
+            speed = max(0, speed - 9.5 * dt)
             velocity = SIMD2.forward(yaw) * speed
             if finished {
                 enter(.leap)
@@ -374,11 +377,11 @@ package struct Groaner: Sendable {
                 vertical = (player.y - position.y + 1.4) * 2.35
             }
         case .leap, .land:
-            if sample.frame <= 222 { steer(offset.yaw, jumping: true) }
+            if sample.frame <= 222 { steer(offset.yaw, jumping: true, dt: dt) }
             let turn = min(.pi / 4, max(0, Float(phase == .land ? ticks + 15 : ticks - 45)) * (67.8 * .pi / 180 / 120))
             velocity = SIMD2.forward(yaw + turn) * speed
-            if sample.frame >= 222 && sample.frame <= 235 { speed = max(0, speed - 0.3 / 120) }
-            if sample.frame >= 236 && sample.frame <= 242 { speed = max(0, speed - 1.2 / 120) }
+            if sample.frame >= 222 && sample.frame <= 235 { speed = max(0, speed - 0.3 * dt) }
+            if sample.frame >= 236 && sample.frame <= 242 { speed = max(0, speed - 1.2 * dt) }
             if finished {
                 if phase == .leap { enter(.land) }
                 else {
@@ -407,7 +410,7 @@ package struct Groaner: Sendable {
                 impactYaw = yaw
                 velocity = .zero
             }
-            velocity += resolveImpact()
+            velocity += resolveImpact(dt)
         }
         // Groaner_AnimUpdate saves the previous heading after applying
         // the flex, including the 45 degree landing correction.
@@ -415,22 +418,22 @@ package struct Groaner: Sendable {
         let range: Float = phase == .patrol ? .pi * 0.1875 :
             (attacking || phase == .chase || phase == .circle ? .pi * 0.3125 : 0)
         let goal = lag == 0 ? 0 : lag > 0 ? range : -range
-        let step = Float.pi * (phase == .patrol ? 0.5 : 0.75) / 120
+        let step = Float.pi * (phase == .patrol ? 0.5 : 0.75) * dt
         flex += (goal - flex).clamped(-step...step)
-        let next = collision.move(point, velocity / 120)
+        let next = collision.move(point, velocity * dt)
         let floor = collision.ground(next) ?? 0
         let jumping = phase == .leap || phase == .land
-        let gravity: Float = jumping ? ((222...235).contains(sample.frame) ? 14.7 : 4.9) : 9.8
-        vertical -= gravity / 120
-        let y = max(floor, position.y + vertical / 120)
+        let scale: Float = jumping ? ((222...235).contains(sample.frame) ? 1.5 : 0.5) : 1
+        vertical -= time.gravity * scale
+        let y = max(floor, position.y + vertical * dt)
         airborne = y > floor
         if !airborne { vertical = 0 }
         position = [next.x, y, next.y]
     }
 
-    var planning: Bool {
+    func planning(_ time: CombatStep) -> Bool {
         guard phase == .patrol || phase == .chase || phase == .circle || phase == .recoil else { return false }
-        return ticks == 0 || ticks * 25 / 120 != (ticks - 1) * 25 / 120
+        return ticks == 0 || time.control > 0
     }
 
     var collidable: Bool { phase != .dying && phase != .down }
@@ -443,45 +446,17 @@ package struct Groaner: Sendable {
         position.z = next.y
     }
 
-    // Each paw contact fires on entry, even when both windows overlap.
-    // The negative timer delays the jump cue by 0.3 seconds.
-    mutating func audio(random: inout ShotSpread, emit: (CombatCue, Float, Int) -> Void) {
-        let key = sample.frame
-        defer { previousKey = key; struck = false }
-        if voiceTicks > 0 {
-            voiceTicks -= 1
-            if voiceTicks == 0 { voice = nil }
-        } else if voiceTicks < 0 {
-            voiceTicks += 1
-            if voiceTicks == 0 {
-                emit(.leap, 0.5, 0)
-                voiceTicks = 240
-            }
+    mutating func audio(delta: Int, random: inout ShotSpread, emit: (CombatCue, Int, Int?) -> Void) {
+        let motion: GroanerVoice.Motion = switch phase {
+        case .chase, .circle: .running
+        case .windup, .leap: .jumping
+        default: .other
         }
-        if struck && voice != .hurt {
-            emit(prone && phase == .flinch ? .hurt : .fall, 0.5, 0)
-            voice = .hurt
-            voiceTicks = 120
-        } else if phase == .leap && ticks == 0 && voice != .hurt {
-            voice = .leap
-            voiceTicks = -36
-        } else if voice == nil && hp > 0 && !attacking {
-            if phase == .chase || phase == .circle {
-                emit(.chase, 0.25, 0)
-                voice = .chase
-                voiceTicks = 60 + random.rand16() % 12
-            } else if random.rand16() & 15 == 0 {
-                emit(.growl, Float(32 + healthQ12 / (280 * 128)) / 256, 0)
-                voice = .growl
-                voiceTicks = 576 + random.rand16() % 384
-            }
-        }
-        for (run, walk) in [(366...369,375...381), (368...372,391...396)] {
-            guard (run.contains(key) || walk.contains(key)),
-                  !run.contains(previousKey), !walk.contains(previousKey) else { continue }
-            let ratio = max(0, speed / maxSpeed)
-            emit(.step, (64 + floor(64 * ratio)) / 256, Int(32 * ratio) + (random.rand16() & 7))
-        }
+        let request: GroanerVoice.Request? = phase == .leap && ticks == 0 ? .jump : (struck ? .hit : nil)
+        voice.update(delta: delta, request: request, motion: motion, health: healthQ12, prone: prone,
+                     key: sample.frame, speed: Int((speed * 4096).rounded()), limit: speedLimitQ12,
+                     random: &random, emit: emit)
+        struck = false
     }
 
     // Groaner_ControlJumpAttack and the Groaner ATTACK_FIGHT entry.

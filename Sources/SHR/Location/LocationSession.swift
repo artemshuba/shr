@@ -27,9 +27,7 @@ final class LocationSession {
     @ObservationIgnored var running = false
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
-    @ObservationIgnored private var impactAudio: AVAudioPlayer?
     @ObservationIgnored private var spatialAudio: [AVAudioPlayer] = []
-    @ObservationIgnored private var weaponAudio: AVAudioPlayer?
     private(set) var keys = Set<Control>()
     var enhanced: Bool {
         didSet { stage.setEnhancedTextures(enhanced) }
@@ -158,8 +156,6 @@ final class LocationSession {
             ambience?.currentTime = 0
         }
         voice?.stop()
-        weaponAudio?.stop()
-        impactAudio?.stop()
         spatialAudio.removeAll()
         world.reset()
         if controlling && world.openingAmbience { ambience?.play() }
@@ -239,36 +235,22 @@ final class LocationSession {
         world.advance(seconds: seconds, controls: keys, running: running)
         if let combat = world.combat, let assets = world.combatAssets {
             spatialAudio.removeAll { !$0.isPlaying }
-            for event in combat.spatial {
-                guard let wave = assets.cues[event.cue], let sound = try? AVAudioPlayer(data: wave) else { continue }
-                let delta = event.position - world.camera.position
-                let range = max(0.01, sqrt(delta.x * delta.x + delta.z * delta.z))
-                sound.pan = (delta.x * cos(world.camera.yaw) + delta.z * sin(world.camera.yaw)) / range
-                sound.volume = event.volume * min(1, 5 / range)
-                if event.fine != 0 {
-                    sound.enableRate = true
-                    sound.rate = pow(2, Float(event.fine) / 1536)
+            for event in combat.sounds {
+                let wave: Data? = switch event.sample {
+                case .cue(let cue): assets.cues[cue]?.wave(fine: event.mix.fine)
+                case .attack(let weapon): assets[weapon].attack
+                case .reload(let weapon): assets[weapon].reload
+                case .empty(let weapon): assets[weapon].empty
+                case .impact(let weapon): assets[weapon].impact
                 }
+                let mix = event.mix
+                let peak = max(mix.left, mix.right)
+                guard peak > 0, let wave, let sound = try? AVAudioPlayer(data: wave) else { continue }
+                sound.pan = Float(mix.right - mix.left) / Float(peak)
+                sound.volume = Float(peak) / 127
                 sound.play()
                 spatialAudio.append(sound)
             }
-        }
-        if let cue = world.combat?.sound, let assets = world.combatAssets {
-            let wave: Data? = switch cue {
-            case .attack(let weapon): assets[weapon].attack
-            case .reload(let weapon): assets[weapon].reload
-            case .empty(let weapon): assets[weapon].empty
-            }
-            if let wave {
-                weaponAudio = try? AVAudioPlayer(data: wave)
-                weaponAudio?.volume = 0.5
-                weaponAudio?.play()
-            }
-        }
-        if let weapon = world.combat?.impact, let assets = world.combatAssets {
-            impactAudio = try? AVAudioPlayer(data: assets[weapon].impact)
-            impactAudio?.volume = weapon == .pipe ? 0.45 : 0.75
-            impactAudio?.play()
         }
         if world.openingAmbience && !wasPlaying { ambience?.play() }
         if let cue = world.voiceCue, let media = map.media {

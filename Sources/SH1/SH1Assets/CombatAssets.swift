@@ -79,7 +79,7 @@ package struct Armament: Sendable {
 package struct CombatAssets: Sendable {
     package let dog: CharacterModel
     package let hero: CharacterModel
-    package let cues: [CombatCue: Data]
+    package let cues: [CombatCue: MapSound]
     package let mapBank: Data
     package let dogCollision: GroanerCollision
     package let effects: Atlas
@@ -103,7 +103,7 @@ package struct CombatAssets: Sendable {
             let program = cue == .finish || cue == .concrete ? 0 : cue.rawValue < 1400 ? 1 : 3
             let sound = try MapSound(bank: program == 3 ? ambient : standard,
                                      program: program, toneIndex: cue.tone.index, note: cue.tone.note)
-            return (cue, sound.wave)
+            return (cue, sound)
         })
         dog = try library.model("DOG")
         hero = try CharacterModel(name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
