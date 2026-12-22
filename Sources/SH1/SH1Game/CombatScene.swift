@@ -544,9 +544,14 @@ package struct CombatScene: Sendable {
         let aiming = phase != .lowered && phase != .lowering && phase != .reload
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         let previous = player.sample.frame
-        player.update(step.seconds, controls: input, running: running && !aiming, collision: collision, combat: (step, actors))
+        let move = PlayerLocomotion.Input(step: step, actors: actors, phase: phase, health: injury.health)
+        player.update(step.seconds, controls: input, running: running && !aiming, collision: collision, combat: move)
         listenerPlayer = player.position
         footstep(player, previous: previous)
+        if player.locomotion?.breath == true {
+            play(.cue(.breath), at: player.position, volume: 64)
+            noise = 0
+        }
         targeting(step, &player, controls: controls, collision: collision)
     }
 

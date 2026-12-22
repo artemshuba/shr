@@ -2009,7 +2009,8 @@ func combatPCM() throws {
     let cues: [(CombatCue, Int, Int, Int)] = [
         (.growl,12208,-147166,10993), (.hurt,9800,148028,10993), (.chase,3108,31017,9421),
         (.leap,11452,-193940,13103), (.step,1792,-338890,16010), (.fall,12012,-368387,11316),
-        (.collapse,4844,-947,11671), (.ground,5544,497557,11671), (.bite,2800,22028,11671),
+        (.collapse,4844,-947,11671), (.ground,5544,497557,11671), (.breath,14000,-15088,11671),
+        (.bite,2800,22028,11671),
         (.concrete,1540,1983,7989), (.finish,4228,-412597,11639)
     ]
     for (cue,count,sum,rate) in cues {
@@ -2842,4 +2843,121 @@ func combatStreetSurfaces() throws {
         #expect(r.offset == SIMD3(dx,8,dz))
         #expect(r.height == -608 && r.material == 3)
     }
+}
+
+// ae9ba34 EUR player_control.c 469–478, 4706–4718, 5155, 5715,
+// 5804, 6583–6622. The isolated lower-state branches use Q12 inputs.
+// Active runs get the second increment. Crossing into or out of a run
+// can change the state between those writes.
+@Test func combatExhaustion() {
+    typealias Effort = PlayerExhaustion.Effort
+    let checks: [(Int,Bool,Effort,Bool,Int,Int)] = [
+        (40959,false,.running,false,1,40959),
+        (40959,true,.running,false,1,40960),
+        (40959,true,.running,true,1,40961),
+        (143357,true,.running,true,1,143359),
+        (143358,true,.running,true,1,143360),
+        (143359,true,.running,true,1,143360),
+        (143360,true,.running,true,164,143360),
+        (143360,true,.resting,false,164,143196),
+        (143360,true,.moving,false,164,143360),
+        (41000,false,.resting,false,164,40672),
+        (41000,false,.moving,false,164,40836),
+        (327,false,.resting,false,164,0),
+        (328,false,.resting,false,164,0),
+        (329,false,.resting,false,164,1)
+    ]
+    for (timer,incoming,effort,active,delta,expected) in checks {
+        var fatigue = PlayerExhaustion(timer: timer)
+        fatigue.update(delta: delta, wasRunning: incoming, effort: effort, activeRun: active)
+        #expect(fatigue.timer == expected)
+    }
+    for hp in [122879,122880,122881] {
+        for initial in [40959,40960,40961] {
+            var legs = PlayerLocomotion(exhaustion: PlayerExhaustion(timer: initial))
+            legs.advance(.idle, delta: 164, health: hp, phase: .lowered)
+            #expect(legs.status == (hp < 122880 || initial >= 40960 ? 54 : 52))
+            #expect(legs.exhaustion.timer == initial - 328)
+        }
+    }
+    // 20 * 164 per link update. Step 2 enters the active row,
+    // step 3 charges the first additional 164.
+    for action: TownPlayer.Action in [.run,.runLeft,.runRight] {
+        var legs = PlayerLocomotion()
+        for (i,timer) in [0,164,492,820,1148].enumerated() {
+            legs.advance(action, delta: 164, health: 409600, phase: .lowered)
+            #expect(legs.exhaustion.timer == timer)
+            #expect(legs.linking == (i == 0))
+        }
+        legs.advance(.idle, delta: 164, health: 409600, phase: .lowered)
+        #expect(legs.exhaustion.timer == 984)
+        legs.advance(.idle, delta: 164, health: 409600, phase: .aiming)
+        #expect(legs.exhaustion.timer == 656)
+        legs.advance(.idle, delta: 164, health: 409600, phase: .reload)
+        #expect(legs.exhaustion.timer == 492)
+    }
+}
+
+// Same isolated branches plus Anim_BlendLinear / Anim_PlayLoop with
+// bones disabled, Q12 delta 164 per positive update, starting at key 503.
+// Sound checks the incoming key. A crossed recovery threshold resets
+// the two models for the following control update, not the current pose.
+@Test func combatRecoveryLoop() {
+    func replay(_ timer: Int, _ hp: Int, through end: Int, breaths: [Int],
+                expected: [[Int]]) {
+        var legs = PlayerLocomotion(exhaustion: PlayerExhaustion(timer: timer))
+        var heard = [Int]()
+        for tick in 1...end {
+            legs.advance(.idle, delta: 164, health: hp, phase: .lowered)
+            if legs.breath { heard.append(tick) }
+            if let row = expected.first(where: { $0[0] == tick }) {
+                let state = [tick,legs.exhaustion.timer,legs.status,legs.key,legs.alpha,legs.keyRate,legs.time & 4095]
+                #expect(state == row)
+            }
+            let previous = legs.sample
+            legs.advance(.idle, delta: 0, health: hp, phase: .lowered)
+            #expect(!legs.breath && legs.sample == previous)
+        }
+        #expect(heard == breaths)
+    }
+    replay(40960,122880,through: 7,breaths: [],expected: [
+        [1,40632,54,503,820,20480,0], [4,39648,54,503,3280,20480,0],
+        [5,39320,55,543,0,20480,0], [6,38992,55,543,0,36864,1476], [7,38664,52,543,820,20480,0]
+    ])
+    replay(51201,122880,through: 33,breaths: [25],expected: [
+        [6,49233,55,543,0,49152,1968], [7,48905,55,543,0,45056,3772],
+        [24,43329,55,551,0,40960,688], [31,41033,55,553,0,40960,3976],
+        [32,40705,55,554,0,36864,1356], [33,40377,52,554,820,20480,0]
+    ])
+    replay(143360,122880,through: 32,breaths: [12,31],expected: [
+        [11,139752,55,551,0,139264,688], [12,139424,55,552,0,139264,2168],
+        [13,139096,55,553,0,135168,3484], [25,135160,55,544,0,131072,2728],
+        [31,133192,55,552,0,131072,1448]
+    ])
+    replay(0,122879,through: 27,breaths: [26],expected: [
+        [6,0,55,543,0,40961,1640], [25,0,55,551,0,40961,32], [26,0,55,551,0,40961,1672]
+    ])
+}
+
+@Test func combatHeavyBreath() throws {
+    // A hit leaves 29 HP and no exhaustion. After the recoil link,
+    // the original breath at 551 uses SfxFlag_NoDistAtten and clears noise.
+    var f = RangeFixture(distance: 30)
+    f.scene.injury.contact(71*2048,from: 0)
+    var sounds = [CombatSound]()
+    for _ in 0..<240 {
+        f.advance(1)
+        if let sound = f.scene.sounds.first(where: { $0.sample == .cue(.breath) }) {
+            #expect(f.scene.noise == 0 && f.player.locomotion?.status == 55)
+            sounds.append(sound)
+        }
+    }
+    #expect(f.scene.hp == 29)
+    #expect(f.player.locomotion?.keyRate == 11 * 4096)
+    #expect(sounds.count == 1)
+    let breath = try #require(sounds.first)
+    #expect(breath.sample.id == 1320 && breath.gain == 64 && breath.mix.volume == 64)
+    let distant = CombatSound(.cue(.breath), at: .zero, volume: 64, player: .zero,
+                              camera: CameraPose(position: [0,0,30], yaw: 0, pitch: 0))
+    #expect(distant.mix.volume == 64 && distant.sample.trim == -40)
 }

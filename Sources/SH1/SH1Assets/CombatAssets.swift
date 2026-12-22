@@ -4,7 +4,7 @@ import simd
 
 /// EUR g_Vab_InfoTable, indexed by SFX id minus 1280.
 package enum CombatCue: Int, Sendable, CaseIterable {
-    case concrete = 1311, finish = 1316, collapse = 1318, ground = 1319, bite = 1327
+    case concrete = 1311, finish = 1316, collapse = 1318, ground = 1319, breath = 1320, bite = 1327
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
     var tone: (index: Int, note: Int) {
@@ -13,6 +13,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .finish: (14, 62)
         case .collapse: (0, 48)
         case .ground: (1, 49)
+        case .breath: (2, 50)
         case .bite: (10, 58)
         case .growl: (0, 48)
         case .hurt: (3, 51)

@@ -38,7 +38,7 @@ package struct TownPlayer: Sendable {
     private var transition = PoseBlend()
     private var gaitLink = false
     var changingGait: Bool { gaitLink && transition.weight < 1 }
-    package var previous: PoseSample? { transition.previous }
+    package var previous: PoseSample? { locomotion == nil ? transition.previous : nil }
     package var blend: Float { transition.weight }
     private var scripted: PoseSample?
     private var cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
@@ -49,6 +49,7 @@ package struct TownPlayer: Sendable {
     private var fallSpeedQ12 = 0
     private var lastFloorQ12: Int?
     private(set) var floorMaterial = 1
+    private(set) var locomotion: PlayerLocomotion?
 
     init(collision: TownCollision, opening: OpeningTrack? = nil) {
         if let last = opening?.keys.last {
@@ -85,7 +86,7 @@ package struct TownPlayer: Sendable {
     }
 
     package var sample: PoseSample {
-        scripted ?? cursor.sample(range: action.animation.frames, smooth: true, loopBlend: action != .aboutFace && action != .wallStop)
+        scripted ?? locomotion?.sample ?? cursor.sample(range: action.animation.frames, smooth: true, loopBlend: action != .aboutFace && action != .wallStop)
     }
 
     private mutating func change(_ next: Action) {
@@ -105,6 +106,10 @@ package struct TownPlayer: Sendable {
         result.cursor.advance(seconds: Double(t) * step, rate: action.animation.fps,
                               range: action.animation.frames)
         result.transition.advance(by: (blend - result.blend) * t)
+        if let locomotion {
+            result.scripted = locomotion.presented(from: old.locomotion ?? PlayerLocomotion(), fraction: t)
+            result.locomotion = locomotion
+        }
         result.position += (position - old.position) * t
         result.yaw += (yaw - old.yaw) * t
         result.headYaw += (headYaw - old.headYaw) * t
@@ -138,7 +143,7 @@ package struct TownPlayer: Sendable {
     }
 
     mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision,
-                         combat: (step: CombatStep, actors: [ActorCylinder])? = nil) {
+                         combat: PlayerLocomotion.Input? = nil) {
         headYaw = 0
         var moved = false
         defer {
@@ -180,8 +185,13 @@ package struct TownPlayer: Sendable {
 
         elapsed += dt
         transition.advance(by: dt * 10)
-        let animation = action.animation
-        cursor.advance(seconds: Double(dt), rate: animation.fps, range: animation.frames)
+        if let combat {
+            if locomotion == nil { locomotion = PlayerLocomotion() }
+            locomotion?.advance(action, delta: combat.step.delta, health: combat.health, phase: combat.phase)
+        } else {
+            let animation = action.animation
+            cursor.advance(seconds: Double(dt), rate: animation.fps, range: animation.frames)
+        }
         travelOffset = 0
         if action == .aboutFace {
             yaw = turnStart + .pi * min(1, elapsed * 3)
@@ -198,7 +208,7 @@ package struct TownPlayer: Sendable {
         case .run: target = 5; steering = 4
         case .back: target = 1.15; steering = -4; heading = .pi
         case .stepLeft, .stepRight:
-            let phase = cursor.frame - animation.frames.lowerBound
+            let phase = (locomotion?.key ?? cursor.frame) - action.animation.frames.lowerBound
             target = (5...16).contains(phase) ? 1.25 : 0
             heading = side * .pi / 2
             steering = 3
@@ -266,6 +276,7 @@ extension TownPlayer {
     mutating func place(at end: SIMD2<Float>, facing angle: Float, collision: TownCollision, blendToIdle: Bool = false) {
         fallSpeedQ12 = 0
         lastFloorQ12 = nil
+        locomotion = nil
         position = [end.x, collision.ground(end) ?? 0, end.y]
         yaw = angle
         stage(.idle, seconds: 0, collision: collision)

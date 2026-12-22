@@ -24,7 +24,7 @@ package struct CombatSound: Sendable, Equatable {
         var trim: Int {
             switch id {
             case 1296: -50
-            case 1318: -40
+            case 1318, 1320: -40
             case 1319: -60
             case 1413: -30
             default: 0
@@ -45,7 +45,7 @@ package struct CombatSound: Sendable, Equatable {
         gain = volume
         self.pitch = pitch
         mix = CombatMix(source: position, volume: volume, pitch: pitch, trim: sample.trim,
-                        player: player, camera: camera)
+                        player: player, camera: camera, attenuate: sample != .cue(.breath))
     }
 }
 
@@ -95,12 +95,12 @@ package struct CombatMix: Equatable, Sendable {
     }
 
     init(source: SIMD3<Float>, volume: Int, pitch: Int?, trim: Int, player: SIMD3<Float>,
-         camera: CameraPose, mono: Bool = false, global: Int = 128) {
+         camera: CameraPose, mono: Bool = false, global: Int = 128, attenuate: Bool = true) {
         // Sfx_DistanceAttenuatedVolumeGet. The camera and the source
         // use different distance scales relative to the player.
         let eye = min(4096, Self.decay((Self.distance(camera.position - player) - 10240) / 10))
         let sound = Self.decay((Self.distance(source - player) - 24576) / 4)
-        let attenuation = min(8192, (eye * sound) >> 12)
+        let attenuation = attenuate ? min(8192, (eye * sound) >> 12) : 4096
         self.volume = min(255, (min(255, max(0, volume)) * attenuation) >> 12)
         balance = mono ? 0 : Self.pan(source, camera)
         let level = 127 + trim
