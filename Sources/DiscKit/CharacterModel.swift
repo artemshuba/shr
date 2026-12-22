@@ -1,0 +1,82 @@
+import Foundation
+import simd
+
+public struct CharacterModel: Sendable {
+    struct Point: Sendable {
+        let joint: Int
+        let local: SIMD3<Float>
+    }
+
+    public let name, texturePath, motionPath: String
+    public let atlas: Atlas
+    private let motion: Motion
+    private let points: [Point]
+    public let uvs: [SIMD2<Float>]
+    public var frameCount: Int { motion.frames }
+    public var jointCount: Int { motion.joints.count }
+    public var triangles: Int { points.count / 3 }
+
+    init(name: String, geometry d: Data, texture: Data, motion bytes: Data,
+         texturePath: String, motionPath: String) throws {
+        self.name = name
+        self.texturePath = texturePath
+        self.motionPath = motionPath
+        atlas = try Atlas(texture)
+        motion = try Motion(bytes)
+        try d.check(0, 20)
+        let count = d.u32(8), table = d.u32(12), sequence = d.u32(16)
+        guard d.u16(0) == 0x630, (1...128).contains(count) else { throw FormatError("Invalid ILM header.") }
+        try d.check(table, count*16)
+        try d.check(sequence, count)
+        var slots = [Point?](repeating: nil, count: 256)
+        var corners = [Point](), coords = [SIMD2<Float>]()
+        for item in 0..<count {
+            let id = d.u8(sequence+item)
+            guard id < count else { throw FormatError("Invalid ILM object order.") }
+            let o = table + id*16
+            let label = String(decoding: d[o..<o+8].prefix { $0 != 0 }, as: UTF8.self)
+            guard let joint = Int(label.prefix(2)), motion.joints.indices.contains(joint) else {
+                throw FormatError("Unknown joint for \(label).")
+            }
+            let base = d.u8(o+9), header = d.u32(o+12)
+            try d.check(header, 24)
+            let faces = d.u8(header), vertices = d.u8(header+1)
+            let packets = d.u32(header+4), xy = d.u32(header+8), z = d.u32(header+12)
+            try d.check(xy, vertices*4)
+            try d.check(z, vertices*2)
+            try d.check(packets, faces*20)
+            guard base + vertices <= slots.count else { throw FormatError("ILM vertex overflow.") }
+            // Later pieces reuse transformed vertices across joints. Preserve the
+            // original bone assignment until its slot is explicitly overwritten.
+            for i in 0..<vertices {
+                let local = SIMD3(Float(d.i16(xy+i*4)), Float(d.i16(xy+i*4+2)), Float(d.i16(z+i*2)))
+                slots[base+i] = Point(joint: joint, local: local)
+            }
+            // Alternate weapon grips are mutually exclusive with the relaxed hands.
+            if name == "HERO", ["06LHAND2", "10RHAND2", "10RHAND3", "10RHAND4"].contains(label) { continue }
+            for i in 0..<faces {
+                let p = packets + i*20
+                let palette = (d.u16(p+2) >> 6) & 511
+                let indices = d[p+15] == 255 ? [2,1,0] : [2,1,0,1,2,3]
+                for corner in indices {
+                    guard let point = slots[d.u8(p+12+corner)] else { throw FormatError("Missing ILM vertex.") }
+                    let uv = p + [0,4,8,10][corner]
+                    corners.append(point)
+                    coords.append(try atlas.uv(d.u8(uv), d.u8(uv+1), palette))
+                }
+            }
+        }
+        guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
+        points = corners
+        uvs = coords
+    }
+
+    public func positions(frame: Int) -> [SIMD3<Float>] {
+        positions(sample: PoseSample(frame: frame))
+    }
+
+    public func positions(sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1) -> [SIMD3<Float>] {
+        let pose = motion.pose(sample, from: previous, blend: blend)
+        return points.map { pose[$0.joint].point($0.local) * SIMD3<Float>(1,-1,-1) }
+    }
+}

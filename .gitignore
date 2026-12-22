@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+.DS_Store
+*.ecm
+*.bin
+*.cue
+*.iso
+*.ilm
+*.anm
+*.tim
+*.app/
+
+/LocalDiscs/
