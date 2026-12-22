@@ -120,11 +120,11 @@ package struct CombatScene: Sendable {
     enum Phase {
         case lowered, raising, extending, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
 
-        var strike: ClosedRange<Int>? {
+        var strike: PipeSwing.Attack? {
             switch self {
-            case .swing: 7...11
-            case .followThrough: 5...8
-            case .heavy: 12...18
+            case .swing: .light
+            case .followThrough: .chained
+            case .heavy: .heavy
             default: nil
             }
         }
@@ -161,7 +161,8 @@ package struct CombatScene: Sendable {
     package var reacting: Bool { action != nil && finisher == nil }
     private var aimTicks = 0
     private var previousHand: SIMD3<Float>?
-    private var previousLine: MeleeLine?
+    private var pipeSwing = PipeSwing()
+    private var previousFoot: MeleeLine?
     package private(set) var dogs: [Groaner]
     package private(set) var weapon = Weapon.handgun
     package private(set) var pitch: Float = 0
@@ -180,7 +181,7 @@ package struct CombatScene: Sendable {
     private var chain = false
     private var reload = false
     private var held = 0
-    private var connected = false
+    private var gunFired = false
     private var hitTicks = 0
     private var hurtTicks = 0
     private var deathTicks = 0
@@ -267,8 +268,9 @@ package struct CombatScene: Sendable {
         switching = nil
         chain = false
         ticks = 0
-        connected = false
-        previousLine = nil
+        gunFired = false
+        pipeSwing = PipeSwing()
+        previousFoot = nil
         if next != .firing && next != .priming { aimTicks = 0 }
     }
 
@@ -286,7 +288,7 @@ package struct CombatScene: Sendable {
             // Key 605 + field_9, reached at 30 or 17 frames per second.
             sound = .reload(weapon)
         }
-        if let strike = phase.strike, ticks == clip.tick(atOffset: strike.lowerBound) {
+        if let strike = phase.strike, ticks == clip.tick(atOffset: strike.window.lowerBound) {
             noise = 64
             sound = .attack(weapon)
         }
@@ -513,7 +515,7 @@ package struct CombatScene: Sendable {
         if switching == nil || ticks == 0 || switchPoll { previousHand = hand }
         if phase == .aiming && target != nil { aimTicks += 1 }
         if effects.flash != nil { effects.follow(grip.tip) }
-        guard !connected else { return }
+        guard !gunFired else { return }
         if phase == .firing {
             rounds -= 1
             sound = .attack(weapon)
@@ -539,26 +541,21 @@ package struct CombatScene: Sendable {
             for i in dogs.indices where damage[i] > 0 {
                 dogs[i].hit(damageQ12: damage[i], heading: player.yaw)
             }
-            connected = true
-        } else if let window = phase.strike, window.contains(upper.frame - clip.keys.lowerBound) {
-            let line = MeleeLine(hand: grip.hand, direction: simd_normalize(grip.tip - grip.hand))
-            for (i, body) in trace.bodies.enumerated() {
-                guard let body, let point = line.strike(body, previous: previousLine, attack: phase == .heavy ? .heavy : .pipe),
-                      !collision.obstructed(from: grip.hand, to: point) else { continue }
-                // prevTip is never written in Combat_HitApply. The pipe
-                // pushes from the previous hand to the current endpoint.
-                let swing = line.hand + line.direction - (previousLine?.hand ?? line.hand)
-                let impulse = simd_length_squared(swing) > 0 ? simd_normalize(swing) : .zero
-                let baseDamage = phase == .heavy ? 90 : phase == .followThrough ? 50 : 70
+            gunFired = true
+        } else if let strike = phase.strike,
+                  let hit = pipeSwing.advance(strike, offset: upper.frame - clip.keys.lowerBound,
+                                              player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
+            for contact in hit.contacts {
+                let i = contact.index
+                guard let body = trace.bodies[i] else { continue }
                 let multiplier = dogs[i].hasDetectedPlayer ? 1 : 4
-                dogs[i].hit(damageQ12: spread.damageQ12(baseDamage) * multiplier,
-                            heading: player.yaw, impulse: impulse)
-                effects.hit(at: point, size: phase == .heavy ? 4 : 3, owner: i, anchor: body.center, ground: collision.ground)
-                impact = weapon
-                hitTicks = 22
-                connected = true
+                dogs[i].hit(damageQ12: spread.damageQ12(strike.damage) * multiplier,
+                            heading: player.yaw, impulse: hit.impulse)
+                effects.hit(at: contact.point, size: strike == .heavy ? 4 : 3, owner: i,
+                            anchor: body.center, ground: collision.ground)
             }
-            previousLine = line
+            impact = weapon
+            hitTicks = 22
         }
     }
 
@@ -610,8 +607,8 @@ package struct CombatScene: Sendable {
                     let pose = clip.pose(actionTicks)
                     if window.contains(pose.frame - clip.keys.lowerBound), dogs[i].prone {
                         let line = rig.foot(player, pose)
-                        defer { previousLine = line }
-                        guard let point = line.strike(body, previous: previousLine, attack: stomp ? .stomp : .kick),
+                        defer { previousFoot = line }
+                        guard let point = line.strike(body, previous: previousFoot, attack: stomp ? .stomp : .kick),
                               !collision.obstructed(from: line.hand, to: point) else { return }
                         let kick = SIMD3(line.direction.x, 0, line.direction.z)
                         let impulse = stomp || kick == .zero ? SIMD3<Float>.zero : simd_normalize(kick) * 0.25

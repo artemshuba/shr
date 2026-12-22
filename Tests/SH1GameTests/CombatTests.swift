@@ -212,11 +212,22 @@ private struct RangeFixture {
     f.scene.key(.attack, down: true)
     f.advance(85)
     #expect(f.scene.status.rounds == 5)
-    // Seed 1514, target 2 m away and 0.2 m below hand. Intersect
-    // the 341-unit ring with the 0.25 m cylinder. Only zero-based
-    // pellets 1, 6, 9 and 10 roll damage, shifting subsequent draws.
-    let damage = 50 * (3864 + 4146 + 4215 + 4098)
-    #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - damage)
+    // EUR C pellet loop and ray helpers as in combatRayContacts. Seed
+    // 1514, yaw 2048, pitch 959, hand Y -205 and cylinder at Z -512
+    // in native Q8. Pellets 1, 6, 10 and 11 roll damage. Each hit shifts
+    // the random stream for the rest of the 341-unit ring.
+    let body = BodyVolume(center: [0,0.6,2], bottom: 0.3, top: 0.8, radius: 0.25)
+    let trace = CombatTrace(bodies: [body], collision: f.collision)
+    var stream = ShotSpread()
+    let ray = GunRay(origin: [0,205.0/256,0], yaw: 2048, pitch: 959)
+    let hits = stream.fire(weapon: .shotgun, ray: ray, ticks: 0, distance: 2, trace: trace)
+    let rolls = [3864,4146,4344,4498]
+    let points: [SIMD3<Float>] = [[-23,92,452],[3,138,449],[-39,184,461],[38,113,462]]
+    #expect(hits.map { $0.point * 256 } == points)
+    #expect(hits.map { $0.damage } == rolls.map { $0 * 50 })
+    let damage = 50 * rolls.reduce(0,+)
+    let health = f.scene.dogs[0].healthQ12
+    #expect(health == 210 * 4096 - damage)
     #expect(f.scene.dogs[1].hp == 210)
     f.advance(325)
     #expect(f.scene.status.rounds == 0)
@@ -267,6 +278,22 @@ func combatCrashSite() throws {
     let disc = try Library(url: URL(fileURLWithPath: path))
     let map = try disc.map(.opening, loadStory: false)
     #expect(map.media == nil && map.cheryl == nil)
+    // PAL BG/THRFF03.IPD. Column 15, rows 11–14. Cylinder 2
+    // (shape 88) is centred at (-2427,37514) with radius 38.
+    // Edge 15 runs from (-2560,37120) to (-2303,37121) at Y -38.
+    let street = CombatTrace(bodies: [], collision: TownCollision(map: map))
+    for height in [38,39,256] {
+        let from = SIMD3<Float>(-2427,Float(height),-36500) / 256
+        let hit = try #require(street.contact(from: from, along: [0,0,-8]))
+        let distance = height == 38 ? 620 : 976
+        #expect(hit.object == .street(chunk: 4, shape: height == 38 ? 15 : 88))
+        #expect(hit.distance == distance)
+        #expect(hit.point * 256 == SIMD3<Float>(-2427,Float(height),-36500-Float(distance)))
+    }
+    let reverse = try #require(street.contact(from: SIMD3<Float>(-2427,256,-38500) / 256, along: [0,0,8]))
+    #expect(reverse.object == .street(chunk: 4, shape: 88))
+    #expect(reverse.distance == 948)
+    #expect(reverse.point * 256 == [-2427,256,-37552])
     var world = try World(map: map, combatAssets: CombatAssets(disc))
     let spawn = world.visiblePlayer?.position
     // Keep the PAL street floor, insert a short transverse barrier
@@ -902,15 +929,14 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
 // for each isolated shot. The middle sample has an intervening actor.
 // Isolated C pellet math with rounded Q12 sine and draws 1918,2814
 // gives the first shotgun vectors (43,489,-4067), (4067,489,44),
-// (-28,3221,2530) in SHR axes. Intersect each with a 0.25 m cylinder
-// using the smaller quadratic root. Allow 20 micrometres for Float.
+// (-28,3221,2530) in SHR axes. The isolated ray helpers in combatRayContacts
+// supply the exact Q8 contacts on a 0.25 m cylinder.
 @Test func combatGunRay() throws {
     let arena = RangeFixture(distance: 2).collision
     let hands: [SIMD3<Float>] = [[0,1,0],[0.125,1,0],[0.125,1,0.125],[0,1,0.125]]
     let centers: [SIMD3<Float>] = [[0.125,1,-1.5],[1.625,1,0.125],[0,2.5,1.625]]
-    let pistol: [SIMD3<Float>] = [[0,1,-1.2834936],[0.75,1,0],[0.125,2.2834936,1.4084936]]
-    let shotgun: [SIMD3<Float>] = [[0.0134936,1.1534506,-1.2762449],[0.7500915,1.0751585,0.0067627],
-                                  [0.110879,2.6244195,1.4009334]]
+    let pistol: [SIMD3<Float>] = [[0,256,-328],[192,256,0],[32,585,361]]
+    let shotgun: [SIMD3<Float>] = [[3,296,-326],[192,276,2],[28,672,359]]
     for i in centers.indices {
         let target = BodyVolume(center: centers[i], bottom: 0, top: 4, radius: 0.25)
         let other = BodyVolume(center: [1,1,0], bottom: 0, top: 4, radius: 0.25)
@@ -930,7 +956,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
             let first = try #require(hits.first)
             #expect(first.index == (i == 1 ? 1 : 0))
             let expected = weapon == .handgun ? pistol[i] : shotgun[i]
-            #expect(simd_distance(first.point, expected) < 0.00002)
+            #expect(first.point * 256 == expected)
         }
     }
     // Integration guard against using either hand for both quantities.
@@ -1071,4 +1097,241 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     resting.advance(towards: [0,0,-1], awake: true, canAttack: true, collision: f.collision, random: &random)
     let expected = (Float(4096)/4915 - 9.8/120) / 120
     #expect(abs(resting.position.y - expected) < 0.000001)
+}
+
+// ae9ba34 EUR. Isolated ray.c 150–205, 525–689, 717–830 and
+// collision.c Collision_HitAlphaGet. GTE MAC12 and GPF12 use signed
+// products >> 12, SquareRoot0 uses floor(sqrt). PS1 Q8 start (0,-256,0),
+// offset (0,0,3072), inner radius 64. Geometry precedes slots 0 and 1.
+// Combat_AttackUpdate 579–607 rolls damage only on an actor. A steady
+// 100 HP shot with seed 1514 consumes 1918,2814,2436 then damage draw
+// 3555, so Combat_HitApply 1292 yields 100 * ((18432 - 3555) / 4).
+@Test func combatRayContacts() throws {
+    let origin = SIMD3<Float>(0,1,0)
+    let street = CombatRay.Object.street(chunk: 0, shape: 0)
+    func target(_ z: Float) -> BodyVolume {
+        BodyVolume(center: [0,1,z], bottom: 0, top: 2, radius: 0.25)
+    }
+    func check(_ wall: StreetBarrier?, _ object: CombatRay.Object, _ distance: Int,
+               far: Float = -7, near: Float = -4) throws {
+        let map = MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [],
+                           barriers: wall.map { [$0] } ?? [], foliage: nil, location: .opening,
+                           batches: [], instances: 0)
+        let trace = CombatTrace(bodies: [target(far),target(near)], collision: TownCollision(map: map))
+        let hit = try #require(trace.contact(from: origin, along: [0,0,-12]))
+        #expect(hit.object == object)
+        #expect(hit.distance == distance)
+        #expect(hit.point * 256 == SIMD3<Float>(0,256,-Float(distance)))
+        var stream = ShotSpread()
+        let hits = stream.fire(weapon: .handgun, ray: GunRay(origin: origin, yaw: 0, pitch: 1024),
+                               ticks: 0, distance: 2, trace: trace)
+        switch object {
+        case .street:
+            #expect(hits.isEmpty)
+            #expect(stream.randomQ12() == 3555)
+        case .actor(let index):
+            try #require(hits.count == 1)
+            #expect(hits[0].index == index && hits[0].point == hit.point)
+            #expect(hits[0].damage == 371900)
+        }
+    }
+
+    try check(nil, .actor(1), 960)
+    try check(nil, .actor(0), 960, far: -4)
+    try check(nil, .actor(1), 0, near: 0)
+    for x in 63...65 {
+        let point = SIMD2<Float>(Float(x)/256,-2)
+        let post = StreetBarrier(start: point, end: point, radius: 0.25, height: 2)
+        try check(post, x == 63 ? street : .actor(1), x == 63 ? 501 : 960)
+    }
+    for y in 255...257 {
+        let wall = StreetBarrier(start: [-1,-2], end: [1,-2], radius: 0, height: Float(y)/256)
+        try check(wall, y < 256 ? .actor(1) : street, y < 256 ? 960 : 512)
+    }
+    try check(StreetBarrier(start: [-1,-3.75], end: [1,-3.75], radius: 0, height: 1), street, 960)
+
+    // At half-width a sloped edge rises from 128 to 384, exactly 256.
+    var ray = try #require(CombatRay(from: origin, along: [0,0,-12]))
+    ray.test(start: [-256,-128,512], end: [256,-384,512], radius: 0, object: street)
+    #expect(ray.hit?.point == [0,1,-2])
+    var cap = try #require(CombatRay(from: [0,2,0], along: [0,-3,-12]))
+    cap.test(BodyVolume(center: [0,0.5,-4], bottom: 0, top: 1, radius: 0.25), index: 0)
+    #expect(cap.hit?.distance == 960)
+    #expect(cap.hit?.point == SIMD3<Float>(0,256,-1023) / 256)
+    #expect(CombatRay(from: origin, along: [0,-2,0]) == nil)
+}
+
+// ray.c 435–524. One IPD cell, five coincident posts. Types 0 and
+// 12 are transparent. Two solid posts tie in reverse record order.
+// A fifth post uses trigger 1 rather than the map's default bit 0.
+@Test func combatRayGrid() throws {
+    let h = 0x54
+    var data = Data(count: h+128)
+    func write(_ p: Int, _ value: Int) {
+        data[h+p] = UInt8(truncatingIfNeeded: value)
+        data[h+p+1] = UInt8(truncatingIfNeeded: value >> 8)
+    }
+    data[h+11] = 5
+    write(24, 48)
+    write(28, 512)
+    data[h+30] = 1
+    data[h+31] = 1
+    write(32, 100)
+    write(36, 5)
+    write(40, 108)
+    for (i, flags) in [0,12,1,8,257].enumerated() {
+        let p = 48 + i*10
+        write(p, flags)
+        write(p+2, 256)
+        write(p+4, -512)
+        write(p+6, 256)
+        write(p+8, 64)
+    }
+    write(104, 5)
+    data.replaceSubrange(h+108..<h+113, with: [0,1,4,3,2])
+    let grid = try IPDRayGrid(data)
+    let map = MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: grid.barriers,
+                       rayGrids: [grid], foliage: nil, location: .opening, batches: [], instances: 0)
+    let arena = TownCollision(map: map)
+    for (flags, index) in [(1,3), (2,4), (3,4)] {
+        var ray = try #require(CombatRay(from: [0,1,-1], along: [2,0,0]))
+        arena.traceStreet(&ray, triggers: flags)
+        #expect(ray.hit?.object == .street(chunk: 0, shape: index))
+        // gpu.h gte_ldR13R21 negates packed 0x00001000. R21
+        // becomes -1, so the Q8 side is -1 and the chord length
+        // truncates to 63. Isolated func_8006EB8C returns 193.
+        #expect(ray.hit?.distance == 193)
+        #expect(ray.hit?.point == SIMD3<Float>(193,256,-256) / 256)
+    }
+    write(104, 6)
+    #expect(throws: FormatError.self) { try IPDRayGrid(data) }
+    write(104, 5)
+    data[h+108] = 5
+    #expect(throws: FormatError.self) { try IPDRayGrid(data) }
+}
+
+// ae9ba34 EUR. Isolated combat.c 698–772, Combat_AttackHitLineUpdate
+// and Combat_MeleeHitCheck. The first active pose initializes both ends
+// of the sweep (861–881). Signed Q12 math, rounded host sine/atan2,
+// floor horizontal sqrt and floor(sqrt(mantissa * 262144)) for SQRT.
+// HitApply records slot and point. Ray_GeomTraceGet in the reference
+// checks the end Z against a transverse plane. SHR uses the street ray.
+// Native hand (0,-4096,0), yaw 0, pitch 1024, inner radius 512,
+// box Y -4608...-3584. Expected points below use SHR axes in Q12.
+@Test func combatPipeSweep() throws {
+    func body(_ x: Int, _ z: Int, down: Int = 0) -> BodyVolume {
+        BodyVolume(center: SIMD3<Float>(Float(x),Float(4096-down),-Float(z)) / 4096,
+                   bottom: Float(3584-down)/4096, top: Float(4608-down)/4096,
+                   radius: 0.125, baseY: -Float(down)/4096)
+    }
+    let open = RangeFixture(distance: 2).collision
+    func scene(_ bodies: [BodyVolume], wall: Int? = nil) -> CombatTrace {
+        guard let wall else { return CombatTrace(bodies: bodies, collision: open) }
+        let z = -Float(wall)/4096
+        let edge = StreetBarrier(start: [-2,z], end: [2,z], radius: 0, height: 2)
+        let map = MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: [edge],
+                           foliage: nil, location: .opening, batches: [], instances: 0)
+        return CombatTrace(bodies: bodies, collision: TownCollision(map: map))
+    }
+
+    // weapon_data.c 30, 40, 50. Offsets relative to 637, 584, 614.
+    for (attack, first, last) in [(PipeSwing.Attack.light,7,11),(.heavy,12,18),(.chained,5,8)] {
+        func step(_ swing: inout PipeSwing, _ offset: Int, _ trace: CombatTrace, x: Float = 0,
+                  axis: SIMD3<Float> = [0,0,-1]) -> PipeSwing.Impact? {
+            let hand = SIMD3<Float>(x,1,0)
+            return swing.advance(attack, offset: offset, player: .zero, hand: hand,
+                                 tip: hand + axis, trace: trace)
+        }
+        func strike(_ trace: CombatTrace) -> PipeSwing.Impact? {
+            var swing = PipeSwing()
+            // No sweep from a hand pose outside the active window.
+            #expect(step(&swing, first-1, trace, x: -1) == nil)
+            let hit = step(&swing, first, trace)
+            if let hit {
+                #expect(hit.sample == 1)
+                #expect(swing.finished)
+                #expect(step(&swing, first+1, trace) == nil)
+            }
+            return hit
+        }
+
+        // At the last key only the first poll can hit. A miss there
+        // retires the swing even when another tick repeats that key.
+        let empty = scene([])
+        let center = scene([body(0,3072)])
+        var lastChance = PipeSwing()
+        #expect(step(&lastChance, last-1, empty) == nil)
+        #expect(step(&lastChance, last, center)?.mask == 1)
+        var miss = PipeSwing()
+        #expect(step(&miss, last, empty) == nil)
+        #expect(miss.finished)
+        #expect(step(&miss, last, center) == nil)
+        #expect(step(&miss, last+1, center) == nil)
+        var late = PipeSwing()
+        #expect(step(&late, last+1, center) == nil)
+
+        // Both reach edges, lateral tangency and a corner where the
+        // two squared distances truncate separately before addition.
+        for (z, expected) in [(-921,409),(-920,408),(4607,-4094),(4608,-4094)] {
+            let hit = try #require(strike(scene([body(0,z)])))
+            #expect(hit.mask == 1)
+            #expect(hit.contacts[0].point * 4096 == SIMD3<Float>(0,4096,Float(expected)))
+        }
+        for target in [body(0,-922), body(0,4609), body(1332,3072), body(1219,4423)] {
+            #expect(strike(scene([target])) == nil)
+        }
+        let side = try #require(strike(scene([body(1331,3072)])))
+        #expect(side.contacts[0].point * 4096 == [818,4096,-3032])
+        let corner = try #require(strike(scene([body(1219,4422)])))
+        #expect(corner.contacts[0].point * 4096 == [889,4096,-4029])
+        let drop = attack == .heavy ? 921 : 1536
+        let low = try #require(strike(scene([body(0,3072,down: drop)])))
+        let expected: SIMD3<Float> = attack == .heavy ? [0,3687,-3015] : [0,3072,-3038]
+        #expect(low.contacts[0].point * 4096 == expected)
+        #expect(strike(scene([body(0,3072,down: drop+1)])) == nil)
+
+        // The second point incorporates the first conversion. The
+        // geometry rays end at Z 2560 and 2688, respectively.
+        let pair = [body(0,3072),body(0,3200)]
+        let both = try #require(strike(scene(pair)))
+        #expect(both.mask == 3)
+        #expect(both.contacts.map(\.index) == [0,1])
+        #expect(both.contacts.map { $0.point * 4096 } == [[0,4096,-2970],[0,4608,-2969]])
+        #expect(strike(scene(pair, wall: 2048)) == nil)
+        #expect(strike(scene(pair, wall: 2640))?.mask == 1)
+        #expect(strike(scene(pair, wall: 2800))?.mask == 3)
+        // The first candidate misses the box. Its ray still moves the
+        // second endpoint from (0,2560) to (450,2827) in XZ.
+        let offAxis = [body(1536,2816),body(0,3072)]
+        #expect(strike(scene(offAxis))?.mask == 2)
+        #expect(strike(scene(offAxis, wall: 2640)) == nil)
+        // Q8 tip displacement (0,106,256) gives a pitch of 768.
+        var sloped = PipeSwing()
+        let downward = try #require(step(&sloped, first, scene([body(0,3200,down: 1536)]),
+                                         axis: [0,-106.0/256,-1]))
+        #expect(downward.contacts[0].point * 4096 == [0,2960,-2743])
+
+        for sample in 1...4 {
+            var moving = PipeSwing()
+            let x = sample * 2048 - 4096
+            let trace = scene([body(x,3072)])
+            #expect(step(&moving, first, trace, x: -1) == nil)
+            let hit = try #require(step(&moving, first+1, trace, x: 1))
+            #expect(hit.sample == sample && hit.mask == 1)
+            #expect(hit.contacts[0].point * 4096 == SIMD3<Float>(Float(x),4096,-2970))
+        }
+        var moving = PipeSwing()
+        let staggered = scene([body(2048,3072),body(0,3072)])
+        #expect(step(&moving, first, staggered, x: -1) == nil)
+        let earlier = try #require(step(&moving, first+1, staggered, x: 1))
+        #expect(earlier.sample == 2 && earlier.mask == 2)
+        #expect(step(&moving, first+2, staggered, x: 0.5) == nil)
+
+        var turning = PipeSwing()
+        let diagonal = scene([body(2304,2304)])
+        #expect(step(&turning, first, diagonal) == nil)
+        let arc = try #require(step(&turning, first+1, diagonal, axis: [1,0,0]))
+        #expect(arc.sample == 2 && arc.mask == 1)
+        #expect(arc.contacts[0].point * 4096 == [2099,4096,-2099])
+    }
 }

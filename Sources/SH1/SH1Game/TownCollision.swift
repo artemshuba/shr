@@ -6,12 +6,14 @@ import SH1Assets
 /// Select the surfaces and IPD obstacles that are walkable in this location.
 struct TownCollision: Sendable {
     let location: Location
+    private let rayGrids: [IPDRayGrid]
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
 
     init(map: MapScene) {
         location = map.location
         barriers = map.barriers
+        rayGrids = map.rayGrids
         // The café's chair outlines are only 92/256 m tall. Exclude the
         // doormat at floor level, but keep the chairs and the booth bases.
         let threshold: Float = location == .cafe ? 0.1 : 0.36
@@ -85,5 +87,70 @@ struct TownCollision: Sendable {
 
     func boomLength(from p: SIMD3<Float>, yaw: Float, pitch: Float, length: Float) -> Float {
         grid.boomLength(from: p, yaw: yaw, pitch: pitch, length: length)
+    }
+}
+
+extension TownCollision {
+    /// ray.c 279–522. Walk the longer axis in cell units, visiting the
+    /// adjacent cell on the correct side of each minor-axis crossing.
+    func traceStreet(_ ray: inout CombatRay, triggers: Int = 1) {
+        // Standalone simulation fixtures supply outlines without an IPD.
+        if rayGrids.isEmpty {
+            for (id, wall) in barriers.enumerated() {
+                let a = CombatRay.position([wall.start.x, wall.height, wall.start.y])
+                let b = CombatRay.position([wall.end.x, wall.height, wall.end.y])
+                ray.test(start: a, end: b, radius: a == b ? Int(wall.radius * 256) : 0,
+                         object: .street(chunk: 0, shape: id))
+            }
+            return
+        }
+
+        for (chunk, grid) in rayGrids.enumerated() where !grid.indices.isEmpty {
+            let from = SIMD2(ray.from.x,ray.from.z) &- grid.base
+            let delta = SIMD2(ray.delta.x,ray.delta.z)
+            let to = from &+ delta
+            let size = grid.cellSize
+            guard max(from.x,to.x) >= 0, max(from.y,to.y) >= 0,
+                  min(from.x,to.x) < grid.width * size, min(from.y,to.y) < grid.depth * size else { continue }
+            let sx = delta.x < 0 ? -1 : 1, sz = delta.y < 0 ? -1 : 1
+            let swap = abs(delta.x) < abs(delta.y)
+            let major = swap ? abs(delta.y) : abs(delta.x)
+            let minor = swap ? abs(delta.x) : abs(delta.y)
+            let origin = swap ? from.y * sz : from.x * sx
+            let edge = (swap ? sz : sx) < 0 ? 0 : (swap ? grid.depth : grid.width)
+            let last = min(edge, ((origin + major) * 4096 / size) >> 12)
+            var u = origin * 4096 / size
+            var v = (swap ? from.x * sx : from.y * sz) * 4096 / size
+            let slope = minor * 4096 / major
+            let crossing = (slope * (u & 4095)) >> 12
+            var visited = 0
+
+            func visit(_ a: Int, _ b: Int) {
+                let x = ((swap ? b : a) * sx) >> 12
+                let z = ((swap ? a : b) * sz) >> 12
+                guard x >= 0, x < grid.width, z >= 0, z < grid.depth else { return }
+                visited += 1
+                let cell = z * grid.width + x
+                // Repeated shapes produce the same distance. Strictly closer
+                // replacements preserve first-visit order without scratch stamps.
+                for i in grid.offsets[cell]..<grid.offsets[cell+1] {
+                    let id = grid.indices[i]
+                    let shape = grid.shapes[id]
+                    guard shape.solid, triggers & (1 << shape.trigger) != 0 else { continue }
+                    ray.test(start: shape.start, end: shape.end, radius: shape.radius,
+                             object: .street(chunk: chunk, shape: id))
+                }
+            }
+
+            while (u >> 12) <= last && visited < 20 {
+                visit(u,v)
+                if (v >> 12) < ((v+slope) >> 12) {
+                    if ((v+slope) & 4095) < crossing { visit(u+4096,v) }
+                    else { visit(u,v+slope) }
+                }
+                u += 4096
+                v += slope
+            }
+        }
     }
 }

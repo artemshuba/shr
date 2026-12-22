@@ -159,10 +159,10 @@ private func checkBachmanSign(_ map: MapScene) throws {
 }
 
 @Test func rejectsTruncatedStreetCollision() {
-    #expect(throws: FormatError.self) { try StreetBarrier.decode(Data(count: 0x54)) }
+    #expect(throws: FormatError.self) { try IPDRayGrid(Data(count: 0x54)) }
     var bytes = Data(count: 0x80)
     bytes[0x54+10] = 1
-    #expect(throws: FormatError.self) { try StreetBarrier.decode(bytes) }
+    #expect(throws: FormatError.self) { try IPDRayGrid(bytes) }
 }
 
 @Test func openingRejectsTruncatedTracks() {

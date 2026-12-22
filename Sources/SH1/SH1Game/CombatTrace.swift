@@ -3,13 +3,14 @@ import SHCore
 import SH1Assets
 import simd
 
-/// A segment parameter in [0,1] so the same comparisons work for sight and pellets.
+/// Inner hit volume. The continuous segment helper also serves navigation.
 struct BodyVolume {
     let center: SIMD3<Float>
-    let bottom, top, radius: Float
+    let bottom, top, radius, baseY: Float
 
-    init(center: SIMD3<Float>, bottom: Float, top: Float, radius: Float) {
+    init(center: SIMD3<Float>, bottom: Float, top: Float, radius: Float, baseY: Float = 0) {
         self.center = center
+        self.baseY = baseY
         self.bottom = bottom
         self.top = top
         self.radius = radius
@@ -19,6 +20,7 @@ struct BodyVolume {
         let shape = shapes.shape(dog.sample)
         let offset = SIMD2.forward(dog.yaw) * shape.offset.y + SIMD2.forward(dog.yaw + .pi/2) * shape.offset.x
         center = dog.position + [offset.x, shape.aim, offset.y]
+        baseY = dog.position.y
         bottom = dog.position.y + shape.bottom
         top = dog.position.y + shape.top
         radius = shape.radius
@@ -172,19 +174,18 @@ struct CombatTrace {
                   flagged: Set(dogs.indices.filter { dogs[$0].lowAimPriority }))
     }
 
-    func first(from origin: SIMD3<Float>, along delta: SIMD3<Float>) -> (index: Int, point: SIMD3<Float>)? {
-        var nearest: Float = 1
-        var index: Int?
-        for (i, body) in bodies.enumerated() {
-            if let t = body?.contact(from: origin, along: delta), t <= nearest {
-                nearest = t
-                index = i
-            }
+    func contact(from origin: SIMD3<Float>, along delta: SIMD3<Float>) -> CombatRay.Hit? {
+        guard var ray = CombatRay(from: origin, along: delta) else { return nil }
+        collision.traceStreet(&ray)
+        for (index, body) in bodies.enumerated() {
+            if let body { ray.test(body, index: index) }
         }
-        guard let index else { return nil }
-        let point = origin + nearest * delta
-        guard !collision.obstructed(from: origin, to: point) else { return nil }
-        return (index, point)
+        return ray.hit
+    }
+
+    func first(from origin: SIMD3<Float>, along delta: SIMD3<Float>) -> (index: Int, point: SIMD3<Float>)? {
+        guard let hit = contact(from: origin, along: delta), case .actor(let index) = hit.object else { return nil }
+        return (index, hit.point)
     }
 
     // func_8005CD38. A retained lock bypasses visibility only after its
@@ -241,15 +242,13 @@ struct CombatTrace {
     }
 }
 
-/// Four swept samples between consecutive hand transforms, as in Combat_AttackUpdate.
+/// Continuous approximation for foot and bite contacts.
 struct MeleeLine {
     enum Attack {
-        case pipe, heavy, kick, stomp, bite
+        case kick, stomp, bite
 
         var limits: (min: Float, max: Float, size: SIMD3<Float>) {
             switch self {
-            case .pipe: (-0.1, 1, [0.4,0.5,0.3])
-            case .heavy: (-0.1, 1, [0.4,0.2,0.3])
             case .kick: (0, 0.5, [0.2,0.3,0.4])
             case .stomp: (0, 0.1, [0.2,0.3,0.4])
             case .bite: (0.1, 0.4, [0.3,0.3,0])
@@ -293,6 +292,239 @@ struct MeleeLine {
     }
 }
 
+/// Native axes and 4096 angle units per turn. Both guns and melee
+/// reconstruct the line from two angles, including the signed shifts.
+private struct CombatAngles {
+    let yaw, pitch: Int
+
+    init(yaw: Int, pitch: Int) {
+        self.yaw = yaw
+        self.pitch = pitch
+    }
+
+    init(_ v: SIMD3<Int>) {
+        yaw = Self.angle(v.x, v.z)
+        pitch = Self.angle(Int(sqrt(Double(v.x*v.x + v.z*v.z))), v.y)
+    }
+
+    static func angle(_ x: Int, _ z: Int) -> Int {
+        Int((atan2(Double(x), Double(z)) * 2048 / .pi).rounded())
+    }
+
+    // Approximate libkmath's sine table with rounded host sine.
+    static func sine(_ angle: Int) -> Int {
+        Int((4096 * sin(Double(angle & 4095) * .pi / 2048)).rounded())
+    }
+
+    var direction: SIMD3<Int> {
+        let scale = Self.sine(pitch)
+        return [(scale * Self.sine(yaw)) >> 12, Self.sine(pitch + 1024),
+                (scale * Self.sine(yaw + 1024)) >> 12]
+    }
+}
+
+/// One blunt strike. Each sample visits all NPC slots before deciding
+/// whether to stop the sweep. Starting a new clip resets its history.
+struct PipeSwing: Sendable {
+    enum Attack: Sendable {
+        case light, heavy, chained
+
+        // weapon_data.c SteelPipe, Hold and Multitap. The last offset
+        // is tested once, even if the pose stays on that key.
+        var window: ClosedRange<Int> {
+            switch self {
+            case .light: 7...11
+            case .heavy: 12...18
+            case .chained: 5...8
+            }
+        }
+
+        var damage: Int {
+            switch self {
+            case .light: 70
+            case .heavy: 90
+            case .chained: 50
+            }
+        }
+    }
+
+    struct Contact {
+        let index: Int
+        let point: SIMD3<Float>
+    }
+
+    struct Impact {
+        let sample: Int
+        let contacts: [Contact]
+        let impulse: SIMD3<Float>
+        var mask: Int { contacts.reduce(0) { $0 | (1 << $1.index) } }
+    }
+
+    private typealias Point = SIMD3<Int>
+    private struct Pose: Sendable {
+        let origin, direction: Point
+
+        init(hand: SIMD3<Float>, tip: SIMD3<Float>) {
+            // Player_CombatUpdate measures the transformed local tip
+            // (15,-112,180) against the current right hand in Q8.
+            let start = CombatRay.position(GunRay.joint(hand))
+            let end = CombatRay.position(GunRay.joint(tip))
+            origin = start &* 16
+            direction = CombatAngles(end &- start).direction
+        }
+    }
+
+    private var previous: Pose?
+    private(set) var finished = false
+
+    mutating func advance(_ attack: Attack, offset: Int, player: SIMD3<Float>,
+                          hand: SIMD3<Float>, tip: SIMD3<Float>, trace: CombatTrace) -> Impact? {
+        guard !finished, offset >= attack.window.lowerBound else { return nil }
+        if offset >= attack.window.upperBound {
+            finished = true
+            guard previous != nil || offset == attack.window.upperBound else { return nil }
+        }
+        let current = Pose(hand: hand, tip: tip)
+        let old = previous ?? current
+        previous = current
+        // Geometry and slot order are constant across all four tests.
+        let candidates = Self.visibleTargets(player: player, trace: trace)
+        guard !candidates.isEmpty else { return nil }
+        for step in 1...4 {
+            // C division truncates toward zero even for negative coordinates.
+            let origin = ((current.origin &* step) &+ (old.origin &* (4-step))) / 4
+            let direction = ((current.direction &* step) &+ (old.direction &* (4-step))) / 4
+            let line = HitLine(origin: origin, angles: CombatAngles(direction), attack: attack)
+            let contacts = line.contacts(candidates)
+            if !contacts.isEmpty {
+                finished = true
+                // Combat_HitApply reads the prior origin with an unwritten
+                // prevTip. The contact calculation only changes a local copy.
+                var push = line.start &+ line.vector &- old.origin
+                let length = Self.root(Self.square(push.x) + Self.square(push.y) + Self.square(push.z))
+                if length >= 64 { push = (push &* (4096 * 4096 / length)) &>> 12 }
+                return Impact(sample: step, contacts: contacts, impulse: Self.world(push))
+            }
+        }
+        return nil
+    }
+
+    private static func q(_ n: Float) -> Int { Int((n * 4096).rounded()) }
+    private static func world(_ p: Point) -> SIMD3<Float> {
+        SIMD3(Float(p.x), -Float(p.y), -Float(p.z)) / 4096
+    }
+    private static func square(_ n: Int) -> Int { (n*n) >> 12 }
+
+    // Math_SquareRootQ12 normalizes to a 64...255 mantissa. Generate
+    // the table entry with host sqrt. Exact SDK entries remain unverified.
+    private static func root(_ n: Int) -> Int {
+        guard n > 0 else { return 0 }
+        let shift = (UInt32(n).leadingZeroBitCount & 30) - 24
+        let entry = Int(sqrt(Double(n << shift) * 262144))
+        return entry >> ((shift + 6) >> 1)
+    }
+
+    private struct Candidate {
+        let index: Int
+        let top, middle: Point
+        let bottom, half, radius: Int
+    }
+
+    private static func visibleTargets(player: SIMD3<Float>, trace: CombatTrace) -> [Candidate] {
+        let eye = Point(q(player.x), q(-player.y) - 6553, q(-player.z))
+        var lastEnd = eye
+        var result: [Candidate] = []
+        for (index, body) in trace.bodies.enumerated() {
+            guard let body else { continue }
+            let top = Point(q(body.center.x), q(-body.top), q(-body.center.z))
+            let radius = q(body.radius), bottom = q(-body.bottom)
+            let distanceSquared = square(top.x - eye.x) + square(top.z - eye.z)
+            guard Int(sqrt(Double(distanceSquared) * 4096)) <= 3 * 4096 else { continue }
+
+            // Combat_MeleeHitCheck reuses the previous candidate's
+            // endpoint for the angle. Every ray still starts at Harry.
+            let yaw = CombatAngles.angle(top.x - lastEnd.x, top.z - lastEnd.z)
+            lastEnd = top &- Point((radius * CombatAngles.sine(yaw)) >> 12, 0,
+                                   (radius * CombatAngles.sine(yaw+1024)) >> 12)
+            if var ray = CombatRay(from: world(eye), along: world(lastEnd &- eye)) {
+                trace.collision.traceStreet(&ray)
+                if ray.hit != nil { continue }
+            }
+            // Average the local box extents before adding world height.
+            let baseY = q(-body.baseY)
+            var middle = top
+            middle.y = baseY + (top.y + bottom - 2*baseY) / 2
+            result.append(Candidate(index: index, top: top, middle: middle, bottom: bottom,
+                                    half: max(0,(bottom-top.y)/2), radius: radius))
+        }
+        return result
+    }
+
+    private struct HitLine {
+        let start, vector, lower, upper: Point
+        let sine, cosine: Int
+
+        private static func local(_ v: Point, _ s: Int, _ c: Int) -> Point {
+            [((v.x*c) >> 12) - ((v.z*s) >> 12), v.y, ((v.x*s) >> 12) + ((v.z*c) >> 12)]
+        }
+
+        init(origin: Point, angles: CombatAngles, attack: Attack) {
+            let axis = angles.direction
+            start = origin &+ ((axis &* -409) &>> 12)
+            vector = (axis &* 4505) &>> 12
+            sine = CombatAngles.sine(angles.yaw)
+            cosine = CombatAngles.sine(angles.yaw + 1024)
+            let end = Self.local(vector, sine, cosine)
+            let size = Point(1638, attack == .heavy ? 819 : 2048, 1228)
+            var lo = Point.zero, hi = Point.zero
+            for i in 0..<3 {
+                let padding = abs(end[i]) < size[i] ? size[i] >> 1 : 0
+                lo[i] = min(0,end[i]) - padding
+                hi[i] = max(0,end[i]) + padding
+            }
+            lower = lo
+            upper = hi
+        }
+
+        func overlaps(_ center: Point, bottom: Int, radius: Int) -> Bool {
+            guard bottom >= start.y + lower.y, center.y <= start.y + upper.y else { return false }
+            let p = Self.local(center &- start, sine, cosine)
+            let x = max(0, lower.x - p.x, p.x - upper.x)
+            let z = max(0, lower.z - p.z, p.z - upper.z)
+            if x == 0 || z == 0 { return x + z <= radius }
+            return square(x) + square(z) <= square(radius)
+        }
+
+        func contacts(_ candidates: [Candidate]) -> [Contact] {
+            var point = vector
+            var result: [Contact] = []
+            for target in candidates {
+                guard overlaps(target.top, bottom: target.bottom, radius: target.radius) else { continue }
+                // The original reapplies this conversion for each victim.
+                point = start &+ (point &- point / 4)
+                let offset = Self.clamp(point &- target.middle, radius: target.radius, half: target.half)
+                result.append(Contact(index: target.index, point: world(target.middle &+ offset)))
+            }
+            return result
+        }
+
+        // At most two passes. Radial clipping scales Y too. Vertical
+        // clipping pins Y and scales only the remaining coordinates.
+        private static func clamp(_ delta: Point, radius: Int, half: Int) -> Point {
+            var p = delta
+            let span = root(square(p.x) + square(p.z))
+            if span > radius { p = (p &* (radius * 4096 / span)) &>> 12 }
+            if abs(p.y) > half {
+                let y = p.y.signum() * half
+                let factor = y * 4096 / p.y
+                p = (p &* factor) &>> 12
+                p.y = y
+            }
+            return p
+        }
+    }
+}
+
 /// Player_CombatUpdate supplies the previous joint translation to
 /// Combat_AttackPerform. Yaw uses the current hand, pitch comes from
 /// the lock. Only the alternate 20-degree search overrides both angles.
@@ -304,20 +536,11 @@ struct GunRay {
         (position * 256).rounded(.toNearestOrAwayFromZero) / 256
     }
 
-    // libkmath.s wraps the angle before looking up a signed Q12 sine.
-    // Approximate the table with rounded host sine, including the phase
-    // shift of 1024 units for cosine.
-    private static func sine(_ angle: Int) -> Int {
-        Int((4096 * sin(Double(angle & 4095) * .pi / 2048)).rounded())
-    }
-
     func direction(radius: Int = 0, ring: Int = 0) -> SIMD3<Float> {
-        let h = yaw + ((radius * Self.sine(ring)) >> 12)
-        let v = pitch + ((radius * Self.sine(ring + 1024)) >> 12)
-        let scale = Self.sine(v)
-        let x = (scale * Self.sine(h)) >> 12
-        let z = (scale * Self.sine(h + 1024)) >> 12
-        return SIMD3(Float(x), -Float(Self.sine(v + 1024)), -Float(z)) / 4096
+        let h = yaw + ((radius * CombatAngles.sine(ring)) >> 12)
+        let v = pitch + ((radius * CombatAngles.sine(ring + 1024)) >> 12)
+        let d = CombatAngles(yaw: h, pitch: v).direction
+        return SIMD3(Float(d.x), -Float(d.y), -Float(d.z)) / 4096
     }
 }
 
@@ -528,5 +751,121 @@ struct PursuitTrace {
             if !blocked(step(base + delta, distance)) { best = delta }
         }
         return best == -1 ? nil : (base + best) & 4095
+    }
+}
+
+/// Ray_GeomAndCharaTraceGet. A single query ranks street and actor
+/// contacts by planar distance in Q8. World axes here match the disc.
+struct CombatRay {
+    enum Object: Equatable {
+        case street(chunk: Int, shape: Int)
+        case actor(Int)
+    }
+
+    struct Hit {
+        let object: Object
+        let distance: Int
+        let point: SIMD3<Float>
+    }
+
+    let from, delta: SIMD3<Int>
+    private let length, dx, dz: Int
+    private(set) var hit: Hit?
+
+    private static func q8(_ value: Float) -> Int { Int((value * 4096).rounded()) >> 4 }
+
+    static func position(_ p: SIMD3<Float>) -> SIMD3<Int> {
+        [q8(p.x), q8(-p.y), q8(-p.z)]
+    }
+
+    init?(from start: SIMD3<Float>, along offset: SIMD3<Float>) {
+        from = Self.position(start)
+        delta = Self.position(offset)
+        // Host integer root in place of the SDK SquareRoot0 lookup.
+        length = Int(sqrt(Double(delta.x * delta.x + delta.z * delta.z)))
+        guard length > 0 else { return nil }
+        dx = delta.x * 4096 / length
+        dz = delta.z * 4096 / length
+    }
+
+    private func project(_ p: SIMD3<Int>) -> (along: Int, side: Int) {
+        let x = p.x - from.x, z = p.z - from.z
+        // gpu.h negates the packed word for R13/R21. A nonzero
+        // low half borrows one from the high half.
+        let crossX = -dz - (dx == 0 ? 0 : 1)
+        return ((x * dx + z * dz) >> 12, (x * crossX + z * dx) >> 12)
+    }
+
+    private func sample(_ alpha: Int) -> SIMD3<Int> {
+        from &+ ((delta &* alpha) &>> 12)
+    }
+
+    private var nearest: Int { hit?.distance ?? Int(Int16.max) }
+
+    private mutating func record(_ object: Object, _ distance: Int, _ point: SIMD3<Int>) {
+        hit = Hit(object: object, distance: distance,
+                  point: SIMD3(Float(point.x), -Float(point.y), -Float(point.z)) / 256)
+    }
+
+    // Split edges use opposite sign bits, so a vertex exactly on
+    // the ray belongs to only one side. Interpolate from vertex 1.
+    mutating func test(start: SIMD3<Int>, end: SIMD3<Int>, radius: Int, object: Object) {
+        let low = max(from.y, from.y + delta.y)
+        if radius > 0 {
+            guard low > start.y else { return }
+            let p = project(start)
+            guard p.along >= 0, p.along < length + radius, abs(p.side) < radius else { return }
+            let distance = p.along - Int(sqrt(Double(radius * radius - p.side * p.side)))
+            guard distance <= length, distance < nearest else { return }
+            let contact = sample(distance * 4096 / length)
+            if contact.y >= start.y { record(object, distance, contact) }
+            return
+        }
+
+        guard low >= min(start.y,end.y) else { return }
+        let a = project(end), b = project(start)
+        guard (a.side < 0) != (b.side < 0) else { return }
+        let t = a.side * 4096 / (a.side - b.side)
+        let distance = a.along + (((b.along - a.along) * t) >> 12)
+        guard distance >= 0, distance <= length, distance < nearest else { return }
+        var point = end &+ (((start &- end) &* t) &>> 12)
+        let y = from.y + delta.y * distance / length
+        guard y >= point.y else { return }
+        point.y = y
+        record(object, distance, point)
+    }
+
+    // Collision_HitAlphaGet measures distance to a finite segment.
+    // Tangency is excluded, and starting inside clamps entry to zero.
+    mutating func test(_ body: BodyVolume, index: Int) {
+        let center = Self.position(body.center)
+        let radius = Self.q8(body.radius)
+        let high = Self.q8(-body.top), low = Self.q8(-body.bottom)
+        let end = from &+ delta
+        guard max(from.y,end.y) >= high, min(from.y,end.y) <= low,
+              center.x + radius >= min(from.x,end.x), center.x - radius <= max(from.x,end.x),
+              center.z + radius >= min(from.z,end.z), center.z - radius <= max(from.z,end.z) else { return }
+        let p = project(center)
+        let beyond = max(0, -p.along, p.along - length)
+        let chord = radius * radius - p.side * p.side
+        guard radius > 0, beyond * beyond < chord else { return }
+        let entry = p.along - Int(sqrt(Double(chord)))
+        let alpha = max(0, min(4096, entry * 4096 / length))
+        let distance = (length * alpha) >> 12
+        guard distance < nearest else { return }
+        var point = sample(alpha)
+        if point.y < high || point.y > low {
+            // func_8006EEB8 changes the contact point for a cap but
+            // keeps the side-entry distance for the nearest-hit test.
+            guard delta.y != 0 else { return }
+            let y = point.y < high ? high : low
+            let cap = (y - from.y) * 4096 / delta.y
+            guard cap <= 4096 else { return }
+            point = sample(cap)
+            point.y = y
+            let x = center.x - point.x, z = center.z - point.z
+            guard x*x + z*z < radius*radius else { return }
+        }
+        record(.actor(index), distance, point)
     }
 }

@@ -47,6 +47,7 @@ public struct MapScene: Sendable {
     package let cheryl: CharacterModel?
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
+    package var rayGrids: [IPDRayGrid] = []
     public let foliage: Foliage?
     public let location: Location
     public let batches: [Batch]
@@ -59,11 +60,11 @@ extension Library {
     public func map(_ location: Location, loadStory: Bool = true) throws -> MapScene {
         let global = try ModelBank(file("BG/THR_GLB.PLM"), base: 0)
         var builder = MapBuilder(library: self)
-        var barriers = [StreetBarrier]()
+        var grids = [IPDRayGrid]()
         for id in location.files {
             do {
                 let chunk = try MapChunk(file("BG/\(id).IPD"))
-                barriers += try StreetBarrier.decode(chunk.local.data)
+                grids.append(try IPDRayGrid(chunk.local.data))
                 for tree in chunk.trees { try builder.canopy(tree) }
                 for instance in chunk.instances {
                     try builder.add(instance.name, in: instance.external ? global : chunk.local,
@@ -90,7 +91,7 @@ extension Library {
         let cheryl = loadStory && location == .opening ? try model("SRL") : nil
         if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
         return MapScene(opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
-                        cheryl: cheryl, cameraZones: zones, barriers: barriers,
+                        cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
                         foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
