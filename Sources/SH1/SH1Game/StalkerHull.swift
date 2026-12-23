@@ -47,6 +47,11 @@ struct StalkerHull: Sendable {
             }
     }
 
+    /// The walk's first key, where every fighting Stalker starts.
+    static func first(_ assets: StalkerAssets) -> EnemyShape {
+        assets.shape(Row.walk, Row.walk, fraction: 0)
+    }
+
     /// A link blends from the pose that it interrupts.
     private static func linking(_ clock: StalkerClock) -> SIMD2<Int>? {
         let origin = clock.origin, entry = clock.entry

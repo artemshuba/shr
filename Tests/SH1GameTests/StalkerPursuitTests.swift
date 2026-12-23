@@ -82,25 +82,22 @@ private struct PursuitReplay {
         var random = CombatRandom(seed: UInt32(1514 + index))
         var stalker = StalkerControl(yaw: yaw, spawn: spawn, assets: assets)
         var foresight = StalkerForesight()
-        var p = SIMD3<Int>.zero, phase = 0, elapsed = 0
+        var p = SIMD3<Int>.zero, phase = 0
         var check: UInt32 = 0
 
         for tick in 0..<(hz * 20) {
             let now = tick * 4096 / hz, dt = ((tick + 1) * 4096) / hz - now
             phase += 25
-            elapsed += dt
             let poll = phase >= hz
             let harry = position(at: now)
-            if poll {
-                phase -= hz
-                foresight.observe([harry.x, harry.z], elapsed: elapsed)
-                elapsed = 0
-            }
+            if poll { phase -= hz }
+            let step = CombatStep(delta: dt, control: poll ? 164 : 0)
+            foresight.follow([harry.x, harry.z], step: step)
 
             let probe = WallProbe(walls: walls, from: [p.x, p.z], player: [harry.x, harry.z])
             let view = StalkerView(
                 point: harry, yaw: facing, lead: foresight.lead, noise: noise, light: light, alive: now < dies,
-                protected: now < guarded, held: now < held, step: CombatStep(delta: dt, control: poll ? 164 : 0))
+                protected: now < guarded, held: now < held, step: step)
             var noticed = 0, attacked = 0
             stalker.pursue(
                 view, from: p, probe: probe, random: &random,

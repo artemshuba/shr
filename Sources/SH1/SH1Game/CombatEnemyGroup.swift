@@ -44,6 +44,7 @@ struct CombatEnemyGroup: Sendable {
     mutating func advance(_ frame: EnemyFrame, harry: inout PlayerInjury, field: inout CombatField) {
         let point = frame.player.groundPosition
         awake = awake || frame.armed || enemies.contains { simd_distance($0.point, point) < Self.wakeDistance }
+        pack.watch(frame.player, step: frame.step)
 
         for slot in enemies.indices {
             field.random.actor = slot
@@ -81,6 +82,8 @@ struct CombatEnemyGroup: Sendable {
             guard damage > 0 else { continue }
 
             harry.contact(damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue)
+            guard strike.bleeds else { continue }
+
             field.bleed(
                 at: point, size: strike.attack.bloodSize, owner: -1, blood: .harry,
                 anchor: turn.player.bloodAnchor, on: turn.collision)

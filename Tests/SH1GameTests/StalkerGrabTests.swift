@@ -82,21 +82,18 @@ private struct GrabReplay {
             StalkerPlayback(starting: .walk, keys: Self.keys, loops: true, key: key, fraction: 1000))
         var foresight = StalkerForesight()
         var p = SIMD3<Int>.zero, reach = 0, top: Float = 0
-        var phase = 0, elapsed = 0, moved = SIMD2<Int>.zero
+        var phase = 0, moved = SIMD2<Int>.zero
         var caught: Int?
 
         for tick in 0..<(hz * 7 / 2) {
             let now = tick * 4096 / hz, dt = ((tick + 1) * 4096) / hz - now
             phase += 25
-            elapsed += dt
             let poll = phase >= hz
             if tick > 0 { moved = moved &+ (caught == nil ? walk : drag) &* dt }
             let harry = player &+ [moved.x >> 12, 0, moved.y >> 12]
-            if poll {
-                phase -= hz
-                foresight.observe([harry.x, harry.z], elapsed: elapsed)
-                elapsed = 0
-            }
+            if poll { phase -= hz }
+            let step = CombatStep(delta: dt, control: poll ? 164 : 0)
+            foresight.follow([harry.x, harry.z], step: step)
 
             let hit = struck.map { ($0..<$0 + 819).contains(now) } ?? false
             var received = caught.map { now - $0 < frees } ?? hit
@@ -104,7 +101,7 @@ private struct GrabReplay {
             let view = StalkerView(
                 point: harry, yaw: facing, lead: foresight.lead, noise: 0, light: .day, alive: now < dies,
                 protected: false, held: false, struck: received,
-                step: CombatStep(delta: dt, control: poll ? 164 : 0))
+                step: step)
             var grip: StalkerControl.Grip?
             if stalker.state == .grab {
                 grip = stalker.hold(

@@ -67,25 +67,22 @@ private struct SwipeReplay {
             StalkerPlayback(starting: .walk, keys: Self.keys, loops: true, key: key, fraction: 1000))
         var foresight = StalkerForesight(), swipe = StalkerSwipe()
         var p = SIMD3<Int>.zero, reach = 0, top: Float = 0
-        var phase = 0, elapsed = 0, damage = 0
+        var phase = 0, damage = 0
         var entry: Int?
 
         for tick in 0..<(hz * 2) {
             let now = tick * 4096 / hz, dt = ((tick + 1) * 4096) / hz - now
             phase += 25
-            elapsed += dt
             let poll = phase >= hz
             let harry = player &+ [(walk.x * now) >> 12, 0, (walk.y * now) >> 12]
-            if poll {
-                phase -= hz
-                foresight.observe([harry.x, harry.z], elapsed: elapsed)
-                elapsed = 0
-            }
+            if poll { phase -= hz }
+            let step = CombatStep(delta: dt, control: poll ? 164 : 0)
+            foresight.follow([harry.x, harry.z], step: step)
 
             var swiped = false
             let view = StalkerView(
                 point: harry, yaw: 0, lead: foresight.lead, noise: 0, light: .day, alive: now < dies, protected: false,
-                held: true, step: CombatStep(delta: dt, control: poll ? 164 : 0))
+                held: true, step: step)
             let probe = WallProbe(walls: [], from: [p.x, p.z], player: [harry.x, harry.z])
             stalker.pursue(
                 view, from: p, probe: probe, random: &random, hidden: { false }, onScreen: { true },
@@ -103,7 +100,8 @@ private struct SwipeReplay {
             let aim = StalkerSwipe.aim(pose, from: p &+ [0, reach, 0])
             let strike = swipe.advance(
                 clock, pose: pose, position: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],
-                player: now < dies ? .harry(CombatSpace.world(harry)) : nil, collision: collision, assets: assets)
+                player: now < dies ? .harry(CombatSpace.world(harry)) : nil, collision: collision, poll: poll,
+                assets: assets)
             let hurt = strike.map { strike in strike.points.reduce(0) { sum, _ in sum + strike.damage(random: &random) }
             }
             damage += hurt ?? 0
@@ -179,12 +177,43 @@ func combatStalkerSwipeWall() throws {
             let pose = EnemyPose(model: assets.model, sample: playback.sample, position: .zero, yaw: 0)
             return swipe.advance(
                 StalkerClock(playback), pose: pose, position: .zero, reach: -2867, eye: [0, 1, 0],
-                player: .harry(CombatSpace.world([0, 0, 3400])), collision: collision, assets: assets) != nil
+                player: .harry(CombatSpace.world([0, 0, 3400])), collision: collision, poll: true, assets: assets)
+                != nil
         }
     }
 
     #expect(try hits(over: 0.5))
     #expect(try !hits(over: 2.5))
+}
+
+// Every contact bleeds in Combat_HitApply. 25 Hz is the original's own count,
+// and a higher rate has to stay near it while it adds contacts.
+@Test(.needsDisc)
+func combatStalkerSwipeBlood() throws {
+    let assets = try StalkerAssets(TestDisc.library()), collision = try combatStreet()
+    func swipe(hz: Int) -> (contacts: Int, blood: Int) {
+        var clock = StalkerClock(StalkerPlayback(starting: .swipe, keys: 50...69, loops: false, key: 50, fraction: 0))
+        var swipe = StalkerSwipe(), contacts = 0, blood = 0, phase = 0
+        for tick in 0..<(hz * 2) {
+            phase += 25
+            let poll = phase >= hz
+            if poll { phase -= hz }
+            clock.advance(delta: ((tick + 1) * 4096) / hz - tick * 4096 / hz, speed: 0, assets: assets)
+            let pose = EnemyPose(model: assets.model, sample: clock.playback.sample, position: .zero, yaw: 0)
+            let strike = swipe.advance(
+                clock, pose: pose, position: .zero, reach: -2867, eye: [0, 1, 0],
+                player: .harry(CombatSpace.world([0, 0, 3400])), collision: collision, poll: poll, assets: assets)
+            guard let strike else { continue }
+
+            contacts += strike.points.count
+            if strike.bleeds { blood += strike.points.count }
+        }
+        return (contacts, blood)
+    }
+
+    let original = swipe(hz: 25), smooth = swipe(hz: 120)
+    #expect(original.contacts == 15 && original.blood == 15)
+    #expect(smooth.contacts == 48 && (12...16).contains(smooth.blood), "\(smooth.blood)")
 }
 
 /// Strikes on every update.

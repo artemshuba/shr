@@ -42,6 +42,8 @@ Choose **Hanged Scratcher — Ceiling** or **Ground** in the same menu to start 
 
 Choose **Rompers** for a pair that jumps at Harry and pins him to the ground. Press direction, aim, run or attack keys repeatedly to break free.
 
+Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his legs. The same keys break him free. They have no sound yet.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

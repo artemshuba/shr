@@ -264,7 +264,6 @@ private struct HitActor {
     private var random: CombatRandom
     private var swipe = StalkerSwipe()
     private var foresight = StalkerForesight()
-    private var elapsed = 0
     private var p: SIMD3<Int>
     private var reach = 0, top: Float = 0
     private var caught: Int?
@@ -298,11 +297,7 @@ private struct HitActor {
 
     mutating func advance(at now: Int, step: CombatStep) -> [Int] {
         let harry = replay.player
-        elapsed += step.delta
-        if step.control > 0 {
-            foresight.observe([harry.x, harry.z], elapsed: elapsed)
-            elapsed = 0
-        }
+        foresight.follow([harry.x, harry.z], step: step)
         let view = StalkerView(
             point: harry, yaw: replay.facing, lead: foresight.lead, noise: replay.noise, light: replay.light,
             alive: true, protected: false, held: false, struck: caught.map { now - $0 < replay.frees } ?? false,
@@ -361,7 +356,7 @@ private struct HitActor {
             model: assets.model, sample: stalker.clock.playback.sample, position: p, yaw: stalker.yaw)
         return swipe.advance(
             stalker.clock, pose: pose, position: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],
-            player: .harry(CombatSpace.world(replay.player)), collision: collision, assets: assets)
+            player: .harry(CombatSpace.world(replay.player)), collision: collision, poll: true, assets: assets)
     }
 
     private mutating func fit() {

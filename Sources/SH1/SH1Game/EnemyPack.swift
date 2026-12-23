@@ -8,7 +8,24 @@ struct EnemyPack: Sendable {
 
     /// Creepers that still have to answer a call, a counter in MAP5_S00.
     var pendingReplies = 0
+    /// Where the Stalkers expect Harry.
+    private(set) var foresight = StalkerForesight()
     private var call: Call?
+    /// Slots that set CharaGroupFlag_0. One keeps it after its hold was interrupted.
+    private var grabbers = Set<Int>()
+
+    /// A Stalker reaches for Harry's legs or holds them, so no other may.
+    var grabbed: Bool { !grabbers.isEmpty }
+
+    /// Before the slots of an update.
+    mutating func watch(_ player: TownPlayer, step: CombatStep) {
+        let point = CombatSpace.native(player.position)
+        foresight.follow([point.x, point.z], step: step)
+    }
+
+    mutating func mark(_ slot: Int, grabbing: Bool) {
+        if grabbing { grabbers.insert(slot) } else { grabbers.remove(slot) }
+    }
 
     mutating func send(_ call: Call) {
         self.call = call

@@ -17,13 +17,17 @@ struct StalkerSwipe: Sendable {
     /// End of the window that is already checked. Q12 keys.
     private var checked = 0
     private var finished = false
+    /// Every contact bleeds, and a higher rate makes more of them. Blood waits
+    /// for the PAL poll after the first, which keeps the original's amount.
+    private var bled = false
 
     /// `reach` and the height of `eye` come from the previous collision update.
     /// Without a `player`, once Harry is dead, the window runs on and nothing hits.
     mutating func advance(
         _ clock: StalkerClock, pose: EnemyPose, position: SIMD3<Int>, reach: Int, eye: SIMD3<Float>,
-        player: BodyVolume?, collision: TownCollision, assets: StalkerAssets
+        player: BodyVolume?, collision: TownCollision, poll: Bool, assets: StalkerAssets
     ) -> EnemyStrike? {
+        if poll { bled = false }
         let playback = clock.playback
         guard playback.active, playback.motion == .swipe, Self.keys.contains(playback.frame) else {
             self = Self()
@@ -46,8 +50,10 @@ struct StalkerSwipe: Sendable {
             collision: collision)
         guard !hits.isEmpty else { return nil }
 
+        defer { bled = true }
         return EnemyStrike(
-            attack: Self.attack, points: hits.flatMap(\.contacts).map(\.point), share: share, sound: .bite)
+            attack: Self.attack, points: hits.flatMap(\.contacts).map(\.point), share: share, sound: .bite,
+            bleeds: !bled)
     }
 
     /// From the Stalker's axis at the height of the attack towards its claw.

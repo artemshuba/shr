@@ -39,6 +39,11 @@ struct EncounterSpawner {
             pair(before: player, random: &random) { point, yaw, stream in
                 Romper(at: point, yaw: yaw, difficulty: rules.difficulty, assets: assets.romper, random: &stream)
             }
+        case .stalkers:
+            // MAP7_S02 spawns all of its fighting Stalkers with step 3.
+            pair(before: player, random: &random) { point, yaw, _ in
+                Stalker(at: point, yaw: yaw, spawn: .hunting, difficulty: rules.difficulty, assets: assets.stalker)
+            }
         }
     }
 

@@ -20,4 +20,9 @@ struct EnemyTurn {
     var targeted: Bool { frame.target == slot || frame.finisher?.slot == slot }
     /// The shift of Harry's inner volume during a finishing move, Q12.
     var box: SIMD2<Int> { frame.finisher?.box ?? .zero }
+
+    /// Harry's volumes at this moment. A hold narrows and shifts them.
+    func harry(_ injury: PlayerInjury) -> ActorCylinder {
+        injury.pin.map { .harry(player.position, pinned: $0.body) } ?? .harry(player.position, box: box)
+    }
 }

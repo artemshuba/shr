@@ -1,0 +1,143 @@
+import SHCore
+import SH1Assets
+
+/// MAP7_S02 CLD2 in the order of Stalker_Update: damage, control, movement,
+/// playback with its swipe, and last the hull that the next update reads.
+struct Stalker: Sendable {
+    typealias Vector = SIMD3<Int>
+
+    /// Everything around it that one update reads.
+    struct Surroundings {
+        let harry: ActorCylinder
+        let collision: TownCollision
+        let others: [ActorCylinder]
+        let camera: CameraPose
+        /// Harry aims at it or finishes it. A dead body waits for him.
+        let targeted: Bool
+    }
+
+    struct Result {
+        var grip: StalkerControl.Grip?
+        var strike: EnemyStrike?
+    }
+
+    /// The box that the camera has to miss before it turns at once. The source
+    /// puts both ends along Z at -1 m, so it is flat. Q12.
+    private static let screenBox = (low: Vector(-4096, -7372, -4096), high: Vector(4096, 0, -4096))
+
+    let assets: StalkerAssets
+    let difficulty: CombatDifficulty
+    var state: StalkerControl
+    private(set) var pose: EnemyPose
+    private(set) var positionQ12: Vector
+    private(set) var health: StalkerHealth
+    /// CharaFlag_Hit. It has known of Harry at least once.
+    private(set) var detected = false
+    /// Height of the point that both attacks start from. Q12, native Y.
+    private(set) var reach = 0
+    private var swipe = StalkerSwipe()
+    private var shape: EnemyShape
+    /// The yaw that the offsets of `shape` were turned by.
+    private var shapeYaw: Int
+
+    /// The map lets the body go whether or not Harry still aims at it.
+    var healthQ12: Int { health.gone ? -1 : health.amount }
+    /// CharaCollisionState_Ignore starts when Harry gives up the body.
+    var solid: Bool { healthQ12 >= 0 }
+    var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
+    var cylinder: ActorCylinder { ActorCylinder(position: position, yaw: shapeYaw, shape: shape) }
+    var body: BodyVolume { BodyVolume(position: position, yaw: shapeYaw, shape: shape) }
+    private var eye: SIMD3<Float> { position + [0, shape.top, 0] }
+
+    init(
+        at p: Vector, yaw: Int, spawn: StalkerControl.Spawn, difficulty: CombatDifficulty, assets: StalkerAssets
+    ) {
+        self.assets = assets
+        self.difficulty = difficulty
+        state = StalkerControl(at: [p.x, p.z], yaw: yaw, spawn: spawn, assets: assets)
+        shape = StalkerHull.first(assets)
+        shapeYaw = yaw
+        positionQ12 = p
+        health = StalkerHealth(difficulty)
+        pose = Self.pose(state, at: p, assets: assets)
+    }
+
+    private static func pose(_ state: StalkerControl, at p: Vector, assets: StalkerAssets) -> EnemyPose {
+        EnemyPose(model: assets.model, sample: state.clock.playback.sample, position: p, yaw: state.yaw)
+    }
+
+    mutating func hit(_ amount: Int, push: Vector) {
+        health.hit(amount, push: push)
+    }
+
+    mutating func advance(_ view: StalkerView, in scene: Surroundings, random: inout CombatRandom) -> Result {
+        guard !health.gone else { return Result() }
+
+        var result = Result()
+        let step = view.step
+        health.receive(&state, at: positionQ12, player: view.point, delta: step.delta)
+        if state.aware { detected = true }
+        result.grip = control(view, in: scene, random: &random)
+        move(step, in: scene)
+
+        state.clock.advance(delta: step.delta, speed: state.speed, assets: assets)
+        pose = Self.pose(state, at: positionQ12, assets: assets)
+        result.strike = swipe.advance(
+            state.clock, pose: pose, position: positionQ12, reach: reach, eye: eye,
+            player: view.alive ? scene.harry.inner : nil, collision: scene.collision, poll: step.control > 0,
+            assets: assets)
+        fitHull()
+        return result
+    }
+
+    // Stalker_ControlUpdate
+    private mutating func control(
+        _ view: StalkerView, in scene: Surroundings, random: inout CombatRandom
+    ) -> StalkerControl.Grip? {
+        let step = view.step, p = positionQ12
+        let trace = PursuitTrace(
+            origin: position, collision: scene.collision, actors: scene.others, player: scene.harry)
+        let harry = CombatSpace.world(view.point), aim = shape.aim
+        let hidden = { trace.sightBlocked(to: harry, eyeHeight: aim) }
+
+        switch state.state {
+        case .chase, .wander, .swipe:
+            state.pursue(
+                view, from: p, probe: trace, random: &random, hidden: hidden,
+                onScreen: {
+                    ScreenBox(p &+ Self.screenBox.low, p &+ Self.screenBox.high).isVisible(from: scene.camera)
+                },
+                cry: { _ in })
+        case .grab:
+            return state.hold(
+                view, from: p, reach: reach, eye: eye, player: view.alive ? scene.harry.inner : nil,
+                collision: scene.collision, assets: assets, random: &random)
+        case .stagger: state.recover(step, random: &random)
+        case .rise: state.rise(view, from: p, assets: assets, random: &random, hidden: hidden)
+        case .down: health.lie(&state, step: step, assets: assets, difficulty: difficulty, random: &random)
+        case .dead: health.retire(&state, targeted: scene.targeted, delta: step.delta)
+        }
+        return nil
+    }
+
+    // sharedFunc_800D67FC
+    private mutating func move(_ step: CombatStep, in scene: Surroundings) {
+        let offset = state.travel(delta: step.delta, gravity: step.gravityQ12)
+        let actors = solid ? scene.others + [scene.harry] : []
+        let move = scene.collision.combatMove(cylinder, at: position, offset: offset, actors: actors)
+        positionQ12 = state.integrate(at: positionQ12, move: move)
+    }
+
+    // Stalker_CollisionUpdate
+    private mutating func fitHull() {
+        let hull = StalkerHull(state.clock, assets: assets)
+        if let next = hull.shape { shape = next }
+        shapeYaw = state.yaw
+
+        switch hull.reach {
+        case .fixed(let height): reach = height
+        case .aim: reach = -GroanerMovement.q(shape.aim)
+        case .unchanged: break
+        }
+    }
+}

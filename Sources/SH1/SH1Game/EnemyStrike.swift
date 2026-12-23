@@ -11,12 +11,17 @@ struct EnemyStrike {
     /// Part of the attack's damage that one contact does. Q12.
     let share: Int
     let sound: CombatCue
+    /// A slash that already bled since the last PAL poll only does damage.
+    let bleeds: Bool
 
-    init(attack: MeleeSweep.Attack, points: [SIMD3<Float>], share: Int, sound: CombatCue) {
+    init(
+        attack: MeleeSweep.Attack, points: [SIMD3<Float>], share: Int, sound: CombatCue, bleeds: Bool = true
+    ) {
         self.attack = attack
         self.points = points
         self.share = share
         self.sound = sound
+        self.bleeds = bleeds
     }
 
     init(attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue) {

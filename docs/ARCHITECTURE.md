@@ -20,7 +20,7 @@ Each location loads a new World off the main thread. Session owns a single stage
 
 ## Combat
 
-[CombatScene](../Sources/SH1/SH1Game/CombatScene.swift) runs one encounter. It owns the update order and Harry's full-body actions: finishing moves, injuries and the struggle under a Romper. The rest belongs to three types:
+[CombatScene](../Sources/SH1/SH1Game/CombatScene.swift) runs one encounter. It owns the update order and Harry's full-body actions: finishing moves, injuries and the struggle in an enemy's hold. The rest belongs to three types:
 
 - [WeaponController](../Sources/SH1/SH1Game/WeaponController.swift) is Harry's armed upper body: buttons, weapon phases, animation rows, aiming and attacks. Entering a phase replaces its [WeaponAction](../Sources/SH1/SH1Game/WeaponAction.swift), so a phase never sees what the previous one latched.
 - [CombatEnemyGroup](../Sources/SH1/SH1Game/CombatEnemyGroup.swift) holds the enemies in stable slots and applies their strikes to Harry in slot order.
