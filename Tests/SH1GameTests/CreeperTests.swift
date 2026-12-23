@@ -435,3 +435,130 @@ func combatCreeperCalls() throws {
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperPose() throws {
+    // Separate COC.ANM read. 228 bytes per frame, 25 animated matrices,
+    // unit scale. Accumulate parent transforms at Q8 precision.
+    let model = try CreeperAssets(creeperDisc()).model
+    let rows: [(Int,Int,SIMD3<Int>,Int,UInt32)] = [
+        (94,0,.zero,0,0xdae8fbf0),
+        (118,991,[320,0,1178],2048,0x1da05630),
+        (10,3102,[3151,-22,62],-95,0x0a9cbda0),
+        (56,899,[-707,-233,-115],-950,0x81f14890),
+        (83,4022,[4096,0,1638],730,0xdefb32c0)
+    ]
+    for (key,t,p,yaw,expected) in rows {
+        let sample = PoseSample(frame: key,next: key+1,fraction: Float(t)/4096)
+        let pose = EnemyPose(model: model,sample: sample,position: p,yaw: yaw)
+        var check: UInt32 = 0
+        for i in 0..<26 {
+            let v = pose.joint(i)
+            for x in [v.x,v.y,v.z] { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+        }
+        #expect(check == expected, "COC key \(key)")
+        let vertices = pose.positions(model: model)
+        #expect(vertices.count == model.uvs.count)
+        #expect(vertices.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+    }
+}
+
+private func streetPair() throws -> World {
+    let disc = try creeperDisc()
+    let map = try disc.map(.opening,loadStory: false)
+    var world = try World(map: map,combatAssets: CombatAssets(disc))
+    world.reset(combatRules: CombatRules(opponents: .creepers))
+    return world
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperFinish() throws {
+    // EUR player_control.c 8744–8766. Use real boxes, measuring the
+    // distance from Harry's origin to the horizontal box centre.
+    var world = try streetPair()
+    guard case .creeper(var bug) = world.combat?.enemies.first else { Issue.record("Lost COC"); return }
+    world.reset(combatRules: CombatRules(opponents: .ground))
+    guard case .air(var bird) = world.combat?.enemies.first else { Issue.record("Lost BIRD"); return }
+    func select(_ slot: CombatActor, _ box: BodyVolume, _ range: Int, _ hold: Bool) -> FinishingMove? {
+        let p = SIMD3(box.center.x,slot.position.y,box.center.z + Float(range)/4096)
+        return FinishingMove.select(from: p,yaw: 0,changingGait: false,aimedGun: false,
+                                    held: hold,enemies: [slot]) { _ in box }
+    }
+    #expect(select(.creeper(bug),bug.body,2662,false) == nil)
+    bug.down = true
+    bird.control = 2
+    for (actor,box,radius) in [(CombatActor.creeper(bug),bug.body,2662),(.air(bird),bird.body,4915)] {
+        #expect(select(actor,box,radius,false)?.action == .kick)
+        #expect(select(actor,box,radius,true)?.action == .stomp)
+        #expect(select(actor,box,radius+1,false) == nil)
+    }
+    bug.healthQ12 = 0
+    #expect(select(.creeper(bug),bug.body,2000,true) == nil)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperStreet() throws {
+    var world = try streetPair()
+    for arm in [Optional<Weapon>.none,.handgun,.shotgun,.rifle,.hammer] {
+        var baseline: [[Int]]?
+        for hz in [120,30] {
+            world.reset(combatRules: CombatRules(opponents: .creepers))
+            try #require(world.combat?.status.enemies == 2)
+            if let arm {
+                world.combatKey(.select(arm),down: true)
+                world.combatKey(.aim,down: true)
+            }
+            var trace: [[Int]] = [], cues: [Int] = [], attackers: Set<Int> = [], targets: Set<Int> = []
+            var changes = 0, contacts = 0
+            var lastHP = 100
+            var alert = false, injury = false, spray = false, pool = false, knocked = false
+            for tick in 0..<(hz*10) {
+                if arm != nil && tick == hz*2/5 { world.combatKey(.attack,down: true) }
+                if tick == hz*8 { world.combatKey(.attack,down: false); world.combatKey(.aim,down: false) }
+                world.advance(seconds: 1.0/Double(hz), controls: [], running: false)
+                guard let scene = world.combat, case .creeper(let a) = scene.enemies[0],
+                      case .creeper(let b) = scene.enemies[1] else { Issue.record("Lost COC pair"); return }
+                if a.state.locked && b.state.locked { Issue.record("Shared attack flag released too early"); return }
+                if a.state.locked { attackers.insert(0) }
+                if b.state.locked { attackers.insert(1) }
+                if let target = scene.target { targets.insert(target) }
+                alert = alert || (b.state.locked && a.state.alerted)
+                injury = injury || scene.injury.footBank
+                spray = spray || scene.effects.sprites.contains { !$0.smoke && $0.tile.palette == 6 }
+                pool = pool || scene.effects.stains.contains { $0.tile.palette == 6 }
+                knocked = knocked || a.down || b.down
+                if scene.hp < lastHP { changes += 1; lastHP = scene.hp }
+                for sound in scene.sounds {
+                    let id = sound.sample.id
+                    cues.append(id)
+                    if (1424...1427).contains(id) { #expect(sound.gain == 128) }
+                    if id == 1424 { contacts += 1 }
+                }
+                if (tick+1).isMultiple(of: hz/30) {
+                    var row = [scene.injury.health,scene.injury.pending,scene.target ?? -1,Int(scene.random.seed)]
+                    for actor in [a,b] {
+                        let p = actor.positionQ12
+                        row += [p.x,p.y,p.z,actor.yaw,actor.state.mode.rawValue,actor.clock.key,actor.clock.time,
+                                actor.healthQ12,actor.state.attackTimer,actor.state.alerted ? 1 : 0]
+                    }
+                    trace.append(row)
+                }
+            }
+            if let baseline { #expect(trace == baseline) }
+            else { baseline = trace }
+            if let arm {
+                #expect(!targets.isEmpty && knocked, "\(arm)")
+                #expect(spray && pool && cues.contains(1425), "\(arm)")
+                #expect(world.combat?.status.enemies == 0, "\(arm)")
+            } else {
+                #expect(attackers == [0,1] && alert)
+                #expect(contacts >= 2 && contacts == changes)
+                #expect(injury && cues.contains(1329))
+                #expect(world.combat?.status.enemies == 2)
+            }
+        }
+    }
+    world.reset(combatRules: CombatRules())
+    #expect(world.combat?.hp == 100 && world.combat?.sounds.isEmpty == true)
+    guard case .groaner = world.combat?.enemies.first else { Issue.record("Practice pair leaked"); return }
+}

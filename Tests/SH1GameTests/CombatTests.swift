@@ -749,7 +749,10 @@ func combatCrashSite() throws {
     #expect(reverse.point * 256 == [-2427,256,-37552])
     let world = try World(map: map, combatAssets: CombatAssets(disc))
     try checkStreetCamera(world, map: map)
-    checkStreetMovement(world, map: map)
+    checkStreetReserve(world)
+    checkStreetBarrier(map)
+    checkStreetSteps(world)
+    checkStreetGait(world)
     checkCombatRestart(world)
     try checkStreetExchange(world)
     checkStreetRetreat(world)
@@ -777,7 +780,7 @@ private func checkCombatRestart(_ original: World) {
     }
 }
 
-private func checkStreetMovement(_ world: World, map: MapScene) {
+private func checkStreetReserve(_ world: World) {
     var limited = world
     limited.setUnlimitedAmmunition(false)
     #expect(limited.combat?.status.reserve == 15)
@@ -788,6 +791,9 @@ private func checkStreetMovement(_ world: World, map: MapScene) {
     #expect(limited.combat?.status.reserve == 15)
     limited.setUnlimitedAmmunition(true)
     #expect(limited.combat?.status.reserve == nil && limited.combat?.status.unlimited == true)
+}
+
+private func checkStreetBarrier(_ map: MapScene) {
     // Keep the PAL street floor, insert a short transverse barrier
     // and check the whole route, including the first legal windup.
     let fence = StreetBarrier(start: [-6.25,-148], end: [-4.75,-148], radius: 0.1, height: 2)
@@ -811,6 +817,9 @@ private func checkStreetMovement(_ world: World, map: MapScene) {
         }
     }
     #expect(passedEnd && dog.attacking)
+}
+
+private func checkStreetSteps(_ world: World) {
     var steps = world
     var contacts = [Int]()
     for _ in 0..<125 {
@@ -833,6 +842,9 @@ private func checkStreetMovement(_ world: World, map: MapScene) {
         }
     }
     #expect(runContacts == [31,41])
+}
+
+private func checkStreetGait(_ world: World) {
     var walking = world
     for _ in 0..<12 { walking.advance(seconds: 1.0 / 60, controls: [.forward], running: false) }
     #expect(walking.visiblePlayer?.action == .walk && walking.combat?.overlay == nil)

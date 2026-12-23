@@ -239,6 +239,7 @@ package final class Stage {
             case .groaner: model = assets.dog
             case .air: model = assets.airScreamer
             case .scratcher: model = assets.scratcher.model
+            case .creeper: model = assets.creeper.model
             }
             if enemyModels[index] != model.name {
                 mesh.clear()
@@ -251,6 +252,9 @@ package final class Stage {
                             at: dog.position, yaw: dog.yaw, height: dogHeight)
             case .air(let bird):
                 mesh.update(positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                            unitsPerMeter: 1, originHeight: 0)
+            case .creeper(let actor):
+                mesh.update(positions: actor.pose.positions(model: model), center: -renderOrigin, yaw: 0,
                             unitsPerMeter: 1, originHeight: 0)
             case .scratcher(let scratcher):
                 mesh.update(positions: scratcher.pose.positions(model: model), center: -renderOrigin, yaw: 0,

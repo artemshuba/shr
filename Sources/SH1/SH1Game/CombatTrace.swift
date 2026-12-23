@@ -159,9 +159,10 @@ struct FinishingMove: Equatable, Sendable {
             point.y = enemy.position.y
             let delta = AimOffset(from: position, to: point)
             // Math_Distance2dCheck rejects either axis first and truncates
-            // each square separately. Q12(0.85) = 3481, Q12(0.3) = 1228.
-            guard abs(delta.x) <= 3481, abs(delta.z) <= 3481, abs(delta.y) < 1228,
-                  ((delta.x * delta.x) >> 12) + ((delta.z * delta.z) >> 12) <= (3481 * 3481) >> 12,
+            // each square separately. The radius is actor-specific.
+            let radius = enemy.finishRadius
+            guard abs(delta.x) <= radius, abs(delta.z) <= radius, abs(delta.y) < 1228,
+                  ((delta.x * delta.x) >> 12) + ((delta.z * delta.z) >> 12) <= (radius * radius) >> 12,
                   (-1023..<1280).contains(AimOffset.wrap(delta.yaw - facing)) else { continue }
             return Self(slot: i, action: held ? .stomp : .kick)
         }

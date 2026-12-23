@@ -368,16 +368,22 @@ import simd
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
                MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
 @MainActor func combatAirFrame() async throws {
-    try await checkEnemyFrames(scratchers: false)
+    try await checkEnemyFrames([.ground,.hover,.glide])
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
                MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
 @MainActor func combatScratcherFrame() async throws {
-    try await checkEnemyFrames(scratchers: true)
+    try await checkEnemyFrames([.scratcherCeiling,.scratcherGround])
 }
 
-@MainActor private func checkEnemyFrames(scratchers: Bool) async throws {
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatCreeperFrame() async throws {
+    try await checkEnemyFrames([.creepers])
+}
+
+@MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
     let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
     let disc = try Library(url: URL(fileURLWithPath: path))
     let resources = try CombatAssets(disc)
@@ -394,7 +400,7 @@ import simd
     // The enemy nodes follow Harry, his weapon and the opening NPC.
     let actors = stage.output.scene.root.children.filter { $0.name == "Character" }
     try #require(actors.count == 5)
-    let slot = actors[3]
+    var slot = actors[3]
     func image(_ visible: Bool) async throws -> [UInt8] {
         slot.isVisible = visible
         let shot = await stage.output.renderImage(size: CGSize(width: 320,height: 180),shaderTime: 0)
@@ -416,11 +422,55 @@ import simd
         return pixels
     }
     var rules = try #require(world.combat?.status.rules)
-    let presets: [CombatOpponents] = scratchers ? [.scratcherCeiling,.scratcherGround] : [.ground,.hover,.glide]
     for preset in presets {
         rules.opponents = preset
         world.reset(combatRules: rules)
-        if scratchers {
+        if preset == .creepers {
+            let player = try #require(world.visiblePlayer)
+            for i in [1,0] {
+                guard case .creeper(let actor) = world.combat?.enemies[i] else { throw EnemyFrameError.noActor }
+                let vertices = actor.pose.positions(model: resources.creeper.model)
+                let center = vertices.reduce(SIMD3<Float>.zero,+) / Float(vertices.count)
+                #expect(center.y > 0 && center.y < 0.4)
+                slot = actors[3+i]
+                pose.position = center + [0,0.3,-1.7]
+                pose.yaw = .pi
+                pose.pitch = atan2(0.3,1.7)
+                render()
+                #expect(stage.visibleEnemies == 2)
+                let mask = try await silhouette()
+                #expect(mask.count > 120 && mask.contains { abs(($0 % 320)-160) < 20 && abs(($0 / 320)-90) < 20 })
+                if i == 1 { continue }
+                let close = pose
+                // Place Harry on the ray to this actor, then hide Harry.
+                let delta = center - player.position
+                pose.position = player.position - 0.3 * delta + [0,1.0,0]
+                pose.yaw = atan2(delta.x,-delta.z)
+                pose.pitch = atan2(pose.position.y-center.y,1.3*sqrt(delta.x*delta.x + delta.z*delta.z))
+                render()
+                let occluded = try await silhouette()
+                stage.render(camera: pose,fov: world.defaultFOV,player: nil,hero: resources.hero,combat: world.combat)
+                let exposed = try await silhouette()
+                #expect(exposed.count > 25 && exposed.subtracting(occluded).count > 20)
+                pose = close
+                for _ in 0..<72 { world.advance(seconds: 1.0/120,controls: [],running: false) }
+                render()
+                let moved = try await silhouette()
+                #expect(moved.count > 80 && mask.symmetricDifference(moved).count > 50)
+                rules.opponents = .ground
+                world.reset(combatRules: rules)
+                render()
+                #expect(stage.visibleEnemies == 1)
+                slot = actors[4]
+                let cleared = try await silhouette()
+                #expect(cleared.isEmpty)
+                slot = actors[3]
+                let swapped = try await silhouette()
+                #expect(swapped.count > 100 && mask.symmetricDifference(swapped).count > 50)
+            }
+            continue
+        }
+        if preset == .scratcherGround || preset == .scratcherCeiling {
             let overhead = preset == .scratcherCeiling
             guard case .scratcher(let actor) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
             let model = resources.scratcher.model

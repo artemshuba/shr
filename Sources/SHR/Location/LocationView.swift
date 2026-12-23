@@ -194,6 +194,7 @@ private struct CombatHUD: View {
         case .groaners: "Groaners"
         case .ground, .hover, .glide: "Air Screamer"
         case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
+        case .creepers: "Creepers"
         }
     }
 

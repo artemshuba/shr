@@ -98,6 +98,7 @@ package struct CombatScene: Sendable {
     private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
     package private(set) var enemies: [CombatActor]
+    private var pendingReplies = 0
     package private(set) var weapon = Weapon.handgun
     private(set) var phase = Phase.lowered
     var injury: PlayerInjury
@@ -948,76 +949,108 @@ package struct CombatScene: Sendable {
         }
         awake = awake || phase != .lowered || enemies.contains { simd_distance($0.point, player.groundPosition) < 4 }
         for i in enemies.indices {
-            let obstacles: [ActorCylinder] = enemies.indices.compactMap { j in
-                j != i && enemies[j].collidable ? rig.solid(enemies[j]) : nil
-            }
             random.actor = i
-            func spill(_ layout: BloodLayout, _ point: ParticlePoint, _ heading: Int, _ stream: inout CombatRandom) {
-                effects.spill(layout, owner: i, at: point, yaw: heading,
-                              surface: collision.bloodSurface, random: &stream)
-            }
-            let hit: (attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue)?
-            switch enemies[i] {
-            case .groaner(var dog):
-                // charaGroupFlags[3] admits just one Groaner until landing or interruption.
-                let canAttack = !enemies.contains(where: \.leaping) && injury.protection == nil
-                let bite = dog.advance(step, towards: player.position, awake: awake, canAttack: canAttack,
-                                       collision: collision, random: &random, actors: obstacles, noise: Int(noise),
-                                       targeted: target == i || finisher?.slot == i, cylinder: rig.cylinder(dog),
-                                       playerCylinder: .harry(player.position, box: finisher?.box ?? .zero),
-                                       difficulty: rules.difficulty, spill: spill)
-                hit = bite.map { (.bite,$0,.bite) }
-                enemies[i] = .groaner(dog)
-            case .air(var bird):
-                if bird.healthQ12 >= 0 {
-                    bird.voice.emit(bird.frames.sounds,health: bird.healthQ12) { sample, volume in
-                        play(sample,at: bird.position,volume: volume)
-                    }
-                }
-                var field = AirField(player,collision: collision,assets: bird.assets,difficulty: rules.difficulty)
-                field.others = obstacles
-                field.aiming = tracking
-                field.aimTime = aimTime
-                field.targeted = target == i || finisher?.slot == i
-                field.canAttack = injury.protection == nil
-                field.noise = Int(noise)
-                field.box = finisher?.box ?? .zero
-                if let contact = bird.advance(field, delta: delta, random: &random, spill: spill),
-                   let point = contact.hit.contacts.first?.point {
-                    hit = (contact.kind.attack,point,contact.kind == .scratch ? .bite : .beak)
-                } else { hit = nil }
-                enemies[i] = .air(bird)
-            case .scratcher(var actor):
-                let available = injury.protection == nil && !enemies.contains(where: \.leaping)
-                let contact = actor.advance(step, player: CombatSpace.native(player.position),
-                                            box: finisher?.box ?? .zero, canAttack: available,
-                                            targeted: target == i || finisher?.slot == i,
-                                            collision: collision, others: obstacles, random: &random, spill: spill)
-                hit = contact.map { ($0.kind.attack, $0.point, $0.kind == .ground ? .bite : .beak) }
-                enemies[i] = .scratcher(actor)
-            }
+            let hit = advanceEnemy(i, step: step, player: player, collision: collision)
             if let hit {
                 injury.contact(random.damageQ12(hit.attack.damage),from: i,sound: hit.sound,attack: hit.attack.rawValue)
                 effects.hit(at: hit.point, size: hit.attack.bloodSize, owner: -1, blood: .harry,
                             anchor: player.position + [0,1.1,0],
                             camera: listener, surface: collision.bloodSurface, random: &random)
             }
-            if case .groaner(var dog) = enemies[i] {
-                let point = dog.position
-                dog.audio(delta: delta, random: &random) { cue, volume, pitch in
-                    sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
-                                              pitch: pitch, player: listenerPlayer, camera: listener))
-                }
-                enemies[i] = .groaner(dog)
-            } else if case .scratcher(var actor) = enemies[i] {
-                let point = actor.position
-                actor.audio(delta: delta, player: CombatSpace.native(player.position), random: &random) { cue, volume, pitch in
-                    sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
-                                              pitch: pitch, player: listenerPlayer, camera: listener))
-                }
-                enemies[i] = .scratcher(actor)
-            }
+            emitEnemySounds(i, delta: delta, player: player.position)
             random.actor = nil
+        }
+    }
+
+    private typealias EnemyHit = (attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue)
+
+    // Each slot sees already updated actors to its left. Preserve the
+    // order of attack, player contact, then post-motion sound callbacks.
+    private mutating func advanceEnemy(_ i: Int, step: CombatStep, player: TownPlayer,
+                                       collision: TownCollision) -> EnemyHit? {
+        let obstacles: [ActorCylinder] = enemies.indices.compactMap { j in
+            j != i && enemies[j].collidable ? rig.solid(enemies[j]) : nil
+        }
+        func spill(_ layout: BloodLayout, _ point: ParticlePoint, _ heading: Int, _ stream: inout CombatRandom) {
+            effects.spill(layout, owner: i, at: point, yaw: heading,
+                          surface: collision.bloodSurface, random: &stream)
+        }
+        let hit: EnemyHit?
+        switch enemies[i] {
+        case .groaner(var dog):
+            // charaGroupFlags[3] admits just one Groaner until landing or interruption.
+            let canAttack = !enemies.contains(where: \.leaping) && injury.protection == nil
+            let bite = dog.advance(step, towards: player.position, awake: awake, canAttack: canAttack,
+                                   collision: collision, random: &random, actors: obstacles, noise: Int(noise),
+                                   targeted: target == i || finisher?.slot == i, cylinder: rig.cylinder(dog),
+                                   playerCylinder: .harry(player.position, box: finisher?.box ?? .zero),
+                                   difficulty: rules.difficulty, spill: spill)
+            hit = bite.map { (.bite,$0,.bite) }
+            enemies[i] = .groaner(dog)
+        case .air(var bird):
+            if bird.healthQ12 >= 0 {
+                bird.voice.emit(bird.frames.sounds,health: bird.healthQ12) { sample, volume in
+                    play(sample,at: bird.position,volume: volume)
+                }
+            }
+            var field = AirField(player,collision: collision,assets: bird.assets,difficulty: rules.difficulty)
+            field.others = obstacles
+            field.aiming = tracking
+            field.aimTime = aimTime
+            field.targeted = target == i || finisher?.slot == i
+            field.canAttack = injury.protection == nil
+            field.noise = Int(noise)
+            field.box = finisher?.box ?? .zero
+            if let contact = bird.advance(field, delta: step.delta, random: &random, spill: spill),
+               let point = contact.hit.contacts.first?.point {
+                hit = (contact.kind.attack,point,contact.kind == .scratch ? .bite : .beak)
+            } else { hit = nil }
+            enemies[i] = .air(bird)
+        case .creeper(var actor):
+            let available = injury.protection == nil && !enemies.contains(where: \.leaping)
+            let origin = actor.positionQ12
+            let result = actor.advance(step, player: CombatSpace.native(player.position),
+                                       box: finisher?.box ?? .zero, noise: Int(noise), canAttack: available,
+                                       targeted: target == i || finisher?.slot == i,
+                                       collision: collision, others: obstacles, pending: &pendingReplies,
+                                       random: &random, spill: spill)
+            if let signal = result.signal {
+                for j in enemies.indices where j != i {
+                    guard case .creeper(var other) = enemies[j] else { continue }
+                    other.state.listen(signal,offset: other.positionQ12 &- origin,pending: &pendingReplies)
+                    enemies[j] = .creeper(other)
+                }
+            }
+            if let cue = result.cue { play(.cue(cue),at: CombatSpace.world(origin),volume: 128) }
+            hit = result.contact.map { (CreeperBite.attack,$0,.beak) }
+            enemies[i] = .creeper(actor)
+        case .scratcher(var actor):
+            let available = injury.protection == nil && !enemies.contains(where: \.leaping)
+            let contact = actor.advance(step, player: CombatSpace.native(player.position),
+                                        box: finisher?.box ?? .zero, canAttack: available,
+                                        targeted: target == i || finisher?.slot == i,
+                                        collision: collision, others: obstacles, random: &random, spill: spill)
+            hit = contact.map { ($0.kind.attack, $0.point, $0.kind == .ground ? .bite : .beak) }
+            enemies[i] = .scratcher(actor)
+        }
+        return hit
+    }
+
+    private mutating func emitEnemySounds(_ i: Int, delta: Int, player: SIMD3<Float>) {
+        if case .groaner(var dog) = enemies[i] {
+            let point = dog.position
+            dog.audio(delta: delta, random: &random) { cue, volume, pitch in
+                sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
+                                          pitch: pitch, player: listenerPlayer, camera: listener))
+            }
+            enemies[i] = .groaner(dog)
+        } else if case .scratcher(var actor) = enemies[i] {
+            let point = actor.position
+            actor.audio(delta: delta, player: CombatSpace.native(player), random: &random) { cue, volume, pitch in
+                sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
+                                          pitch: pitch, player: listenerPlayer, camera: listener))
+            }
+            enemies[i] = .scratcher(actor)
         }
     }
 }
