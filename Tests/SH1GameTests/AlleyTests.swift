@@ -124,6 +124,7 @@ func alleyRoomsConnect() throws {
     ]
     try walk.go(to: toExit)
     #expect(walk.lowest < -0.7)
+    #expect(walk.world.musicMix?.layers == [0, 127, 0, 0, 0, 0, 0, 0])
     #expect(abs(walk.world.darknessWeight - 0.5) < 0.01 && walk.world.weather == StreetWeather())
     walk.approach([-110, -223])
     walk.use()
@@ -138,8 +139,10 @@ func alleyRoomsConnect() throws {
     ]
     try walk.go(to: depth + [[-252, -221]])
     #expect(walk.world.darknessWeight == 1 && walk.world.events.flags.isSuperset(of: [15, 16, 17]))
-    // The boxes on the way add the layers of the music. The wheel has replaced the sound of the street.
-    #expect(walk.world.events.flags.isSuperset(of: [20, 21, 22, 23]))
+    // Four boxes on the way each brought in another layer of the music.
+    #expect(walk.world.events.flags.isSuperset(of: 20...23))
+    #expect(walk.world.musicMix?.layers == [0, 127, 127, 127, 127, 127, 0, 0])
+    // The wheel has replaced the sound of the street.
     #expect(walk.world.wheelchair.isPresent && !walk.world.openingAmbience && !walk.world.insects.shown.isEmpty)
     #expect(walk.remarks == ["That's strange,\nit's getting darker.", "......better than nothing,\nI guess."])
     #expect(walk.strikes == 1 && walk.world.visiblePlayer?.carriesLighter == true)
@@ -218,7 +221,7 @@ private func checkGate(_ walk: inout AlleyWalk) throws {
     #expect(walk.world.cheryl == nil)
 }
 
-private struct AlleyWalk {
+struct AlleyWalk {
     /// Fifty metres at a walk.
     private static let longestLeg = 50 * 120
 

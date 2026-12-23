@@ -4,8 +4,7 @@ import simd
 /// The raindrops around the camera. WeatherParticle_Update, Particle_Spawn and Particle_MovementUpdate, once per
 /// picture. ``drops(at:)`` moves them between two pictures.
 struct RainField: Sendable {
-    /// Metres ahead of the camera, and the reach around that point as |x| + |z|.
-    private static let lead: Float = 3
+    /// Metres around the middle of the weather.
     private static let reach = 6
     /// Drops start at this height, or up to two metres lower.
     private static let height = 6 * 4096
@@ -16,8 +15,6 @@ struct RainField: Sendable {
     private static let acceleration = 30
     /// Pictures from the first splash to the last.
     private static let splashSteps = 2...16
-    /// Particle_CameraMovedCheck. A camera that jumps further than this in one picture scatters the drops anew.
-    private static let jump: (distance: Float, angle: Float) = (10_000 / 4096, .pi / 4)
 
     private enum Phase: Equatable {
         case falling(speed: Int, height: Int, tail: Int)
@@ -31,33 +28,16 @@ struct RainField: Sendable {
         var jumped = false
     }
 
-    private struct View {
-        let eye: SIMD2<Float>
-        let yaw: Float
-
-        var center: SIMD2<Float> { eye + SIMD2(sin(yaw), -cos(yaw)) * RainField.lead }
-
-        init(_ camera: CameraPose) {
-            eye = [camera.position.x, camera.position.z]
-            yaw = camera.yaw
-        }
-
-        func jumped(from last: View) -> Bool {
-            simd_distance(center, last.center) > RainField.jump.distance
-                || abs((yaw - last.yaw).wrapped) > RainField.jump.angle
-        }
-    }
-
     /// The drops share one buffer with the snowflakes, which take its front.
     private var slots = [Drop?](repeating: nil, count: StreetWeather.particleCount)
     private var last: [Drop?] = []
-    private var view: View?
+    private var view: WeatherView?
     private var random = CombatRandom()
 
     /// Advances one picture.
     /// - Parameter floor: The height of the ground at a renderer point.
     mutating func step(_ weather: StreetWeather, camera: CameraPose, floor: (SIMD2<Float>) -> Float) {
-        let now = View(camera), before = view ?? now
+        let now = WeatherView(camera), before = view ?? now
         view = now
         last = slots
         let flakes = min(weather.flakes, slots.count)
@@ -74,7 +54,7 @@ struct RainField: Sendable {
                 guard spawned < Self.spawnLimit else { continue }
 
                 spawned += 1
-                slots[index] = spawn(around: now.center, shared: shared)
+                slots[index] = spawn(in: now, shared: shared)
                 continue
             }
 
@@ -82,10 +62,13 @@ struct RainField: Sendable {
             switch drop.phase {
             case .falling(let speed, let height, _):
                 drop.place += sweep
-                if Self.isOutside(drop.place - now.center) {
+                if now.isOutside(drop.place, reach: Self.reach) {
                     drop.jumped = true
                     // The other side of the middle, unless the camera itself has jumped.
-                    drop.place = scatters ? place(around: now.center, shared: shared) : 2 * now.center - drop.place
+                    drop.place =
+                        scatters
+                        ? now.randomPlace(reach: Self.reach, shared: shared, random: &random)
+                        : now.mirrored(drop.place)
                 }
 
                 let faster = speed + Self.acceleration, lower = height - 4 * faster
@@ -96,7 +79,7 @@ struct RainField: Sendable {
                 slots[index] = drop
             case .splash(let step, let floor):
                 drop.phase = .splash(step: step + 1, floor: floor)
-                let isOver = step >= Self.splashSteps.upperBound || Self.isOutside(drop.place - now.center)
+                let isOver = step >= Self.splashSteps.upperBound || now.isOutside(drop.place, reach: Self.reach)
                 slots[index] = isOver ? nil : drop
             }
         }
@@ -107,10 +90,6 @@ struct RainField: Sendable {
         zip(last, slots).compactMap { old, new in
             old.flatMap { Self.drop(from: $0, to: new, at: fraction) }
         }
-    }
-
-    private static func isOutside(_ offset: SIMD2<Float>) -> Bool {
-        abs(offset.x) + abs(offset.y) > Float(reach)
     }
 
     private static func drop(from old: Drop, to new: Drop?, at fraction: Float) -> RainDrop? {
@@ -147,21 +126,10 @@ struct RainField: Sendable {
         (Float(a) + Float(b - a) * fraction) / 4096
     }
 
-    private mutating func spawn(around center: SIMD2<Float>, shared: Int) -> Drop {
+    private mutating func spawn(in view: WeatherView, shared: Int) -> Drop {
         let height = Self.height - random.rand16(.spawn) % 3 * 4096
         return Drop(
-            place: place(around: center, shared: shared),
+            place: view.randomPlace(reach: Self.reach, shared: shared, random: &random),
             phase: .falling(speed: Self.startSpeed, height: height, tail: Self.height))
-    }
-
-    /// Particle_PositionRandomize. The sum of two draws favors the middle of the reach.
-    private mutating func place(around center: SIMD2<Float>, shared: Int) -> SIMD2<Float> {
-        let reach = Self.reach * 4096
-        let x = shared % reach + random.rand16(.spawn) % reach - reach
-        let depth = reach - abs(x)
-        guard depth > 0 else { return center + SIMD2(Float(x) / 4096, 0) }
-
-        let z = shared % depth + random.rand16(.spawn) % depth - depth
-        return center + SIMD2(Float(x), -Float(z)) / 4096
     }
 }

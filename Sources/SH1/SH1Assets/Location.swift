@@ -58,6 +58,8 @@ public struct MapScene: Sendable {
     package var rayGrids: [IPDRayGrid] = []
     /// The moving parts, which ``batches`` leaves out.
     package var props: [MapProp] = []
+    /// Background music. Only the opening has it, and only with its story.
+    package var music: MapMusic?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -117,8 +119,8 @@ extension Library {
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-            props: props, disc: self, foliage: foliage, location: location, batches: builder.batches,
-            instances: builder.count)
+            props: props, music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
+            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
 

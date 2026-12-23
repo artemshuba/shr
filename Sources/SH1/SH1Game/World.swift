@@ -35,6 +35,9 @@ package struct World: Sendable {
     package private(set) var doorCue: DoorCue?
     /// Harry striking the lighter.
     package private(set) var lighterCue: CombatMix?
+    private var storyMusic: StoryMusic?
+    /// The volumes of ``MapScene/music``. Nil while the map has not started it.
+    package var musicMix: MusicMix? { storyMusic?.mix }
     private(set) var events = EventDispatcher([])
     var activeEvent: MapEvent? { events.current }
     package var opening: OpeningScene? {
@@ -68,6 +71,8 @@ package struct World: Sendable {
     package private(set) var darknessCue: Darkness.Cue?
     package private(set) var weather = StreetWeather()
     private var rain = RainField()
+    /// `nil` where it never snows.
+    private var snow: SnowField?
     package private(set) var lighter = Lighter()
     package private(set) var wheelchair = Wheelchair()
     package private(set) var insects = AlleyInsects()
@@ -107,6 +112,7 @@ package struct World: Sendable {
     package var raindrops: [RainDrop] {
         weather.drops > 0 ? rain.drops(at: weather.pictureFraction) : []
     }
+    package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
         return PALCamera.fov()
@@ -208,6 +214,7 @@ package struct World: Sendable {
         darknessCue = nil
         weather = StreetWeather()
         rain = RainField()
+        snow = map.location == .opening ? SnowField() : nil
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()
@@ -219,6 +226,7 @@ package struct World: Sendable {
         }
         encounter?.scene.arms.ammunition.unlimited = unlimited
         openingAmbience = encounter != nil
+        storyMusic = map.music != nil && encounter == nil ? StoryMusic() : nil
         voiceCue = nil
         feet = PlayerFootsteps()
         cheryl = nil
@@ -514,6 +522,14 @@ package struct World: Sendable {
         insects.update(raw: raw, player: player.groundPosition, flame: player.lighterHand)
     }
 
+    /// A message holds the snow, as everything else.
+    private mutating func updateSnow(seconds: Double) {
+        guard darknessPace != .frozen else { return }
+
+        let height = player.position.y
+        snow?.advance(seconds: seconds, weather: weather, camera: camera) { collision.ground($0) ?? height }
+    }
+
     // Main gameplay updates the road camera before player control and
     // NPCs. Both the view and this tick's spatial cues use that snapshot.
     private mutating func advanceCombat(
@@ -617,6 +633,7 @@ package struct World: Sendable {
         } else {
             moveFreeCamera(delta: delta, controls: stick.steer(controls), strength: stick.strength)
         }
+        updateSnow(seconds: delta)
     }
 
     /// Event selection reads the previous pose. A movie or a scripted camera
@@ -631,6 +648,7 @@ package struct World: Sendable {
         let scripted =
             events.beginTick(at: player.groundPosition, yaw: player.yaw, worldLit: isLit) != nil
         assert(scripted == (script != nil))
+        if !holdsFrames { storyMusic?.tick(flags: events.flags) }
         let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
         let pace = darknessPace, moved = isScripted
         stepHarry(scripted: moved, eye: lastEye)
@@ -678,6 +696,14 @@ package struct World: Sendable {
         }
         lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
         followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
+    }
+
+    /// The original plays the movie and loads a room without running its frame loop.
+    private var holdsFrames: Bool {
+        switch script {
+        case .movie, .room: true
+        default: false
+        }
     }
 
     private mutating func movePlayer(_ dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool) {
