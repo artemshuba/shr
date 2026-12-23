@@ -77,6 +77,7 @@
 		C1F8F30EB203A7820333EA38 /* LocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E938985661B09A6E60CCED3 /* LocationSession.swift */; };
 		C291B4366FED9D867234CD87 /* PlayerMotorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5E07033B51CB36E8F166A9 /* PlayerMotorTests.swift */; };
 		670761115392ADCF230A9C66 /* OvercastSkyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6EC8044C23B90C05DA9C2DD /* OvercastSkyTests.swift */; };
+		07E9B071263EAD3AEB7006A2 /* SurfaceImpactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C074F1A5E09AD2A3042392 /* SurfaceImpactTests.swift */; };
 		C48C1FB7D045883FBD10B7F7 /* StreetLitterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D85F6D0925FE7AF22F2D90E4 /* StreetLitterTests.swift */; };
 		48ECEA806480D65262CB9D00 /* StreetModTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */; };
 		C36473549CB23E081E110ECA /* StreetEnhancementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE63D9CA93CE6729B564269 /* StreetEnhancementTests.swift */; };
@@ -158,6 +159,7 @@
 		AABAAD6BA53FB2C10E4FE5C0 /* StalkerPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StalkerPoseTests.swift; sourceTree = "<group>"; };
 		AC7D0FB6605B2DBAEAFA88AE /* CombatBloodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatBloodTests.swift; sourceTree = "<group>"; };
 		B6EC8044C23B90C05DA9C2DD /* OvercastSkyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvercastSkyTests.swift; sourceTree = "<group>"; };
+		58C074F1A5E09AD2A3042392 /* SurfaceImpactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceImpactTests.swift; sourceTree = "<group>"; };
 		D85F6D0925FE7AF22F2D90E4 /* StreetLitterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetLitterTests.swift; sourceTree = "<group>"; };
 		0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetModTests.swift; sourceTree = "<group>"; };
 		AFE63D9CA93CE6729B564269 /* StreetEnhancementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetEnhancementTests.swift; sourceTree = "<group>"; };
@@ -308,6 +310,7 @@
 			isa = PBXGroup;
 			children = (
 				B6EC8044C23B90C05DA9C2DD /* OvercastSkyTests.swift */,
+				58C074F1A5E09AD2A3042392 /* SurfaceImpactTests.swift */,
 				D85F6D0925FE7AF22F2D90E4 /* StreetLitterTests.swift */,
 			);
 			path = ModsTests;
@@ -572,6 +575,7 @@
 				F336922B79B98A0E6FFFDD28 /* StalkerVoiceTests.swift in Sources */,
 				223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */,
 				670761115392ADCF230A9C66 /* OvercastSkyTests.swift in Sources */,
+				07E9B071263EAD3AEB7006A2 /* SurfaceImpactTests.swift in Sources */,
 				C48C1FB7D045883FBD10B7F7 /* StreetLitterTests.swift in Sources */,
 				48ECEA806480D65262CB9D00 /* StreetModTests.swift in Sources */,
 				C36473549CB23E081E110ECA /* StreetEnhancementTests.swift in Sources */,
