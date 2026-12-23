@@ -42,16 +42,7 @@ func rainSpritePixels() throws {
     #expect(pixel(18, 7, palette: 2) == [72, 72, 88, 255])
 }
 
-@Test(.needsDisc)
-func darknessSounds() throws {
-    let track = try #require(try TestDisc.library().map(.opening).opening)
-    // Tones 10 and 12 of MAP000.VAB: notes 58 and 60 against centers 93 and 89, with shifts 99 and 57.
-    #expect(track.darkness.sampleRate == 6107 && track.rain.sampleRate == 8475)
-    #expect(track.darkness.samples.contains { abs(Int($0)) > 1000 })
-    #expect(track.rain.samples.contains { abs(Int($0)) > 1000 })
-}
-
-// FLAME.TIM holds a flame of ten steps on black. Sound 1356 is tone 5 of MAP000.VAB.
+// FLAME.TIM holds a flame of ten steps on black.
 @Test(.needsDisc)
 func lighterAssets() throws {
     let track = try #require(try TestDisc.library().map(.opening).opening)
@@ -65,7 +56,6 @@ func lighterAssets() throws {
     #expect(pixel(0, 0) == [0, 0, 0, 255] && pixel(63, 63) == [0, 0, 0, 255])
     #expect(pixel(28, 34) == [144, 88, 24, 255])
 
-    #expect(track.lighter.samples.contains { abs(Int($0)) > 1000 })
     #expect(track.pages(from: OpeningTrack.darkerMessage) == ["That's strange,\nit's getting darker."])
     #expect(track.pages(from: OpeningTrack.lighterMessage) == ["......better than nothing,\nI guess."])
 }

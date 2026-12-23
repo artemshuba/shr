@@ -117,6 +117,30 @@ func crashSiteSong() throws {
     #expect(high.attackDecay == 0x9bff && high.sustainRelease == 0x5fce)
 }
 
+// An independent read of program 0 in MAP000.VAB, and of programs 0 and 1 in BASE.VAB.
+@Test(.needsDisc)
+func storySounds() throws {
+    let sounds = try #require(try TestDisc.library().map(.opening).opening).sounds
+    let tones: [(cue: StorySounds.Cue, center: Int, shift: Int, attackDecay: Int, sustainRelease: Int)] = [
+        (.footstep, 20, 39, 0x80ff, 0xdff5), (.alley, 76, 122, 0x80ff, 0xdff5),
+        (.lockedDoor, 78, 57, 0x80ff, 0xdff5), (.lighter, 78, 122, 0x80ff, 0xdff5),
+        (.darkness, 93, 99, 0xa5ff, 0xdfef), (.rain, 89, 57, 0xc8ff, 0xdfee), (.ambience, 118, 55, 0xb9ff, 0xdff0),
+    ]
+    for expected in tones {
+        let tone = try #require(sounds[expected.cue]).tone
+        #expect(tone.hasReverb && tone.center == expected.center && tone.shift == expected.shift)
+        #expect(tone.attackDecay == expected.attackDecay && tone.sustainRelease == expected.sustainRelease)
+    }
+    #expect(Set(sounds.steps.filter(\.value.tone.hasReverb).keys) == [.concrete, .metal, .floor8])
+
+    let looping: [StorySounds.Cue] = [.darkness, .rain, .ambience]
+    for cue in StorySounds.Cue.allCases {
+        #expect((sounds[cue]?.sample.loopBlock != nil) == looping.contains(cue), "\(cue)")
+    }
+    #expect(sounds[.ambience]?.sample.blockCount == 992 && sounds[.ambience]?.sample.loopBlock == 3)
+    #expect(sounds.steps[.concrete]?.sample.blockCount == 55 && sounds[.footstep]?.sample.blockCount == 92)
+}
+
 private extension Data {
     /// A KDT1 file with 480 units a quarter.
     static func kdt(tracks: [[UInt8]]) -> Data {

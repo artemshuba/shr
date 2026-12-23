@@ -1,9 +1,10 @@
 import SH1Assets
 
-/// Turns the song of a map into 44.1 kHz stereo sound, independent of any audio device.
+/// Turns the song and the effects of a map into 44.1 kHz stereo sound, independent of any audio device.
 ///
-/// The host asks for samples at its own pace and sets the ``MusicMix`` in between.
-package struct SongPlayer: Sendable {
+/// Both share 24 voices and one reverb, as on the PlayStation. The host asks for samples at
+/// its own pace. In between it sets the ``MusicMix`` and starts effects.
+package struct SoundChip: Sendable {
     package static let sampleRate = 44_100
     /// The CPU clock runs 768 times for each output sample.
     private static let cyclesPerSample = 768
@@ -28,6 +29,21 @@ package struct SongPlayer: Sendable {
         }
         sequencer.setVolume(mix.sequence)
         sequencer.start()
+    }
+
+    /// Starts an effect and returns its voice, or nil when all of them are busy.
+    /// - Parameters:
+    ///   - left: Up to 127, as `right`.
+    ///   - fine: A change of the pitch in 1/128 semitones.
+    @discardableResult
+    package mutating func play(_ effect: SoundEffect, left: Int, right: Int, fine: Int = 0) -> Int? {
+        sequencer.play(effect, left: left, right: right, fine: fine, on: &voices)
+    }
+
+    /// `Sd_SfxAttributesUpdate`, which leaves out the volumes of the bank. Both sides go up to 127.
+    package mutating func setVolume(ofVoice index: Int, left: Int, right: Int) {
+        voices[index].left = left << 7
+        voices[index].right = right << 7
     }
 
     /// The next sample, with 16-bit full scale at ±32767.

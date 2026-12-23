@@ -18,9 +18,7 @@ public struct OpeningTrack: Sendable {
     package let keys: [Key]
     package let messages: [Message]
     package let events: [MapEvent]
-    package let footstep, ambience, alley, lockedDoor, lighter, darkness, rain: MapSound
-    /// Harry's footsteps by the floor under him.
-    package let steps: [CombatCue: MapSound]
+    package let sounds: StorySounds
     package let darknessPath: DarknessPath
     package let rainSprites: RainSprites
     package let flame: FlameSprite
@@ -93,15 +91,7 @@ public struct OpeningTrack: Sendable {
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
         redirectText = String(prompt.dropLast(3))
         notes = try Self.notes(for: events, in: overlay)
-        alley = try MapSound(bank: bank, cue: .alley)
-        lockedDoor = try MapSound(bank: bank, cue: .lockedDoor)
-        lighter = try MapSound(bank: bank, cue: .lighter)
-        steps = try Dictionary(
-            uniqueKeysWithValues: CombatCue.footsteps.map { ($0, try $0.sound(in: baseBank)) })
-        footstep = try MapSound(bank: bank, cue: .footstep)
-        ambience = try MapSound(bank: bank, cue: .ambience)
-        darkness = try MapSound(bank: bank, cue: .darkness)
-        rain = try MapSound(bank: bank, cue: .rain)
+        sounds = try StorySounds(map: bank, base: baseBank)
         darknessPath = try DarknessPath(overlay: overlay)
         rainSprites = try RainSprites(sprites)
         self.flame = try FlameSprite(flame)

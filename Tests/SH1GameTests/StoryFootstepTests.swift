@@ -61,11 +61,11 @@ import Testing
 @Test(.needsDisc)
 func harryStepsInGameplay() throws {
     let map = try TestDisc.library().map(.opening)
-    let track = try #require(map.opening)
-    #expect(Set(track.steps.keys) == Set(CombatCue.footsteps))
+    let sounds = try #require(map.opening).sounds
+    #expect(Set(sounds.steps.keys) == Set(CombatCue.footsteps))
     // BASE.VAB stores program 0 at 55 of 127 and program 1 at 127. MAP000.VAB has 127.
-    #expect(abs(try #require(track.steps[.concrete]).gain - 55 / 127) < 0.001)
-    #expect(track.steps[.metal]?.gain == 1 && track.footstep.gain == 1)
+    #expect(sounds.steps[.concrete]?.left == 6875 && sounds.steps[.concrete]?.right == 6875)
+    #expect(sounds.steps[.metal]?.left == 15876 && sounds[.footstep]?.left == 15876)
 
     var start = World(map: map)
     start.finishForExploration()

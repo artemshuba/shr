@@ -2,107 +2,80 @@ import AVFAudio
 import SH1Assets
 import SH1Game
 
-/// Ambience, voices and footsteps of the opening.
+/// Music, effects and voices of the opening.
+///
+/// The movie stops none of them, as in the original.
 @MainActor
 final class StoryAudio {
-    private let output: SoundOutput
-    private let track: OpeningTrack?
-    private let voices: [Data]
-    private let ambience, alley, lockedDoor, lighter, darkness, rain: AVAudioPlayer?
-    private var voice: AVAudioPlayer?
-    /// Every step has a voice of its own and rings out under the next one.
-    private var steps: [AVAudioPlayer] = []
-    private var isRaining = false
+    /// Q8 attenuation of sound 1361.
+    private static let ambienceMix = CombatMix(attenuation: 144, trim: CombatMix.storyTrim)
+    /// SD_Call plays a door without attenuation or position.
+    private static let doorMix = CombatMix(attenuation: 0, trim: CombatMix.storyTrim)
+    /// EUR g_Vab_InfoTable.volumeMin of the siren, sound 1359.
+    private static let sirenTrim = -100
 
-    /// SD_Call plays without attenuation or position, at the table volume of 127 - 20.
-    private static let gateVolume: Float = 107 / 127
+    var isPaused = false {
+        didSet { chip?.isPaused = isPaused }
+    }
+    private let output: SoundOutput
+    private let chip: ChipAudio?
+    private let sounds: StorySounds?
+    private let voices: [Data]
+    private var voice: AVAudioPlayer?
+    /// The chip voices of the two loops that start once.
+    private var ambience, rain: Int?
 
     init(map: MapScene, output: SoundOutput) {
         self.output = output
-        track = map.opening
+        chip = ChipAudio(map: map, output: output)
+        sounds = map.opening?.sounds
         voices = map.media?.voices ?? []
-        ambience = map.opening.flatMap { output.player(for: $0.ambience.wave, named: "ambience") }
-        alley = map.opening.flatMap { output.player(for: $0.alley.wave, named: "alley") }
-        lockedDoor = map.opening.flatMap { output.player(for: $0.lockedDoor.wave, named: "locked door") }
-        lighter = map.opening.flatMap { output.player(for: $0.lighter.wave, named: "lighter") }
-        darkness = map.opening.flatMap { output.player(for: $0.darkness.wave, named: "darkness") }
-        rain = map.opening.flatMap { output.player(for: $0.rain.wave, named: "rain") }
-
-        // Sd_SfxPlay at default SE volume, entry -20, Q8 attenuation 144.
-        let level = 127 - 20
-        ambience?.volume = Float(level - level * 144 / 255) / 127
-        for loop in [ambience, darkness, rain] {
-            loop?.numberOfLoops = -1
-            loop?.prepareToPlay()
-        }
     }
 
+    /// Does nothing while the ambience is already playing.
     func playAmbience() {
-        output.play(ambience, named: "ambience")
+        if ambience == nil { ambience = play(.ambience, mix: Self.ambienceMix) }
     }
 
     /// Plays the cues of the last simulation update.
     func play(_ world: World, ambienceWasPlaying: Bool) {
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if let cue = world.voiceCue { speak(cue) }
-        if let mix = world.alleyCue { play(alley, named: "alley", mix: mix, gain: track?.alley.gain) }
+        if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
-        case .opens: play(alley, named: "gate", pan: 0, volume: Self.gateVolume)
-        case .isLocked(let mix): play(lockedDoor, named: "locked door", mix: mix, gain: track?.lockedDoor.gain)
+        case .opens: play(.alley, mix: Self.doorMix)
+        case .isLocked(let mix): play(.lockedDoor, mix: mix)
         case nil: break
         }
-        if let mix = world.lighterCue { play(lighter, named: "lighter", mix: mix, gain: track?.lighter.gain) }
+        if let mix = world.lighterCue { play(.lighter, mix: mix) }
+        // The first siren plays on under the second.
         switch world.darknessCue {
-        case .begins: play(darkness, named: "darkness", pan: 0, volume: Self.darknessVolume(attenuation: 224))
-        case .deepens: play(darkness, named: "darkness", pan: 0, volume: Self.darknessVolume(attenuation: 192))
+        case .begins: play(.darkness, mix: CombatMix(attenuation: 224, trim: Self.sirenTrim))
+        case .deepens: play(.darkness, mix: CombatMix(attenuation: 192, trim: Self.sirenTrim))
         case nil: break
         }
-        playRain(volume: world.weather.rainVolume)
+        if let mix = world.rainMix { playRain(mix) }
         for step in world.footsteps { play(step) }
-    }
-
-    /// The movie is silent. The ambience continues after it from the same point.
-    func pauseForMovie() {
-        output.stop(ambience)
-        stopSteps()
-    }
-
-    func stopSteps() {
-        for step in steps { output.stop(step) }
-        steps.removeAll()
+        if let mix = world.musicMix { chip?.apply(mix) }
     }
 
     func stopVoice() {
         output.stop(voice)
     }
 
-    /// Silences the scene and rewinds its ambience.
-    func rewind() {
-        stopSteps()
-        output.stop(alley)
-        output.stop(lockedDoor)
-        output.stop(lighter)
-        for loop in [ambience, darkness, rain] {
-            output.stop(loop)
-            loop?.currentTime = 0
+    /// Silences the song and the effects. The next update starts the song over.
+    func stop() {
+        chip?.stop()
+        ambience = nil
+        rain = nil
+    }
+
+    private func playRain(_ mix: CombatMix) {
+        if let rain {
+            chip?.setVolume(ofVoice: rain, mix)
+        } else {
+            rain = play(.rain, mix: mix)
         }
-        isRaining = false
-    }
-
-    /// Sd_SfxPlay at the table volume of 127 - 100, less a Q8 attenuation.
-    private static func darknessVolume(attenuation: Int) -> Float {
-        let level = 127 - 100
-        return Float(level - level * attenuation / 255) / 127
-    }
-
-    private func playRain(volume: Float) {
-        guard volume > 0 else { return }
-
-        rain?.volume = volume
-        guard !isRaining else { return }
-
-        isRaining = true
-        output.play(rain, named: "rain")
     }
 
     private func speak(_ cue: Int) {
@@ -114,33 +87,20 @@ final class StoryAudio {
     }
 
     private func play(_ step: StoryFootstep) {
-        let sound: MapSound?, name: String
-        switch step.walker {
-        case .harry(let cue): (sound, name) = (track?.steps[cue], "Harry’s footstep")
-        case .cheryl: (sound, name) = (track?.footstep, "Cheryl’s footstep")
-        }
-        guard step.mix.isAudible, let sound,
-            let player = output.player(for: sound.wave(fine: step.mix.fine), named: name)
-        else { return }
+        let effect =
+            switch step.walker {
+            case .harry(let cue): sounds?.steps[cue]
+            case .cheryl: sounds?[.footstep]
+            }
+        guard let effect else { return }
 
-        steps.removeAll { !$0.isPlaying }
-        steps.append(player)
-        player.apply(step.mix, gain: sound.gain)
-        output.play(player, named: name)
+        chip?.play(effect, mix: step.mix)
     }
 
-    private func play(_ player: AVAudioPlayer?, named name: String, mix: CombatMix, gain: Float?) {
-        guard mix.isAudible else { return }
+    @discardableResult
+    private func play(_ cue: StorySounds.Cue, mix: CombatMix) -> Int? {
+        guard let effect = sounds?[cue] else { return nil }
 
-        player?.apply(mix, gain: gain ?? 1)
-        player?.currentTime = 0
-        output.play(player, named: name)
-    }
-
-    private func play(_ player: AVAudioPlayer?, named name: String, pan: Float, volume: Float) {
-        player?.pan = pan
-        player?.volume = volume
-        player?.currentTime = 0
-        output.play(player, named: name)
+        return chip?.play(effect, mix: mix)
     }
 }

@@ -5,8 +5,8 @@ import SH1Assets
 /// EUR libsd/smf_mid.c `midi_smf_main`, smf_io.c `key_on`, `key_off`, `control_change` and
 /// `midi_vsync`, smf_snd.c `SdAutoKeyOffCheck` and smf_main.c `smf_timer`. Vibrato, tremolo,
 /// portamento, pedals and monophonic channels are absent, as no score here uses them.
-/// ``MusicScore`` refuses their controllers. SH1 shares the voices with its sound effects.
-/// SHR plays those elsewhere, so the music always finds a free voice.
+/// ``MusicScore`` refuses their controllers. The sound effects take their voices here as well,
+/// through smf_snd.c `SdUtKeyOn`, so a crowded moment can silence either.
 struct MusicSequencer: Sendable {
     private enum LoopRequest {
         case mark
@@ -17,6 +17,8 @@ struct MusicSequencer: Sendable {
     /// The volume and pitch updates run on every eleventh interrupt, about 52 times a second.
     private static let interruptsPerUpdate = 11
     private static let midiChannels = 16
+    /// Channel 0x20 of the original marks an effect, which no controller of the song reaches.
+    private static let effectChannel = 0x20
 
     private let music: MapMusic
     /// Set by ``setVolume(_:)`` and applied to sounding notes at the next update.
@@ -62,6 +64,32 @@ struct MusicSequencer: Sendable {
             interrupts = 0
         }
         interrupts += 1
+    }
+
+    /// `SdUtKeyOn` and `SdUtKeyOnV`. `left` and `right` go up to 127, `fine` counts 1/128 semitones.
+    ///
+    /// Returns the voice, or nil when the original drops the sound because every voice is busy.
+    mutating func play(
+        _ effect: SoundEffect, left: Int, right: Int, fine: Int, on voices: inout [SoundVoice]
+    ) -> Int? {
+        let tone = effect.tone, pitch = (effect.note << 7) + fine
+        guard tone.notes.contains(pitch >> 7),
+            let index = voices.firstIndex(where: { $0.status == .off })
+                ?? notes.firstIndex(where: { $0.state == .free })
+        else { return nil }
+
+        cut(&voices[index])
+        notes[index] = MusicVoice()
+        notes[index].channel = Self.effectChannel
+        notes[index].note = pitch >> 7
+        notes[index].state = .playing
+
+        voices[index].left = (effect.left * left) >> 7
+        voices[index].right = (effect.right * right) >> 7
+        voices[index].pitch = MusicVoice.pitch(fine: pitch, tone: tone)
+        voices[index].hasReverb = tone.hasReverb
+        voices[index].keyOn(effect.sample, attackDecay: tone.attackDecay, sustainRelease: tone.sustainRelease)
+        return index
     }
 
     // MARK: - Score

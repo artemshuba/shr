@@ -3,28 +3,28 @@ import SH1Assets
 import SH1Game
 import Synchronization
 
-/// Plays the song of a story map while the world sets its volumes.
+/// Plays the song and the effects of a story map through one model of the sound chip.
 @MainActor
-final class MusicAudio {
-    /// The song that the audio thread reads. The main thread holds the lock only to set volumes.
+final class ChipAudio {
+    /// The chip that the audio thread reads. The main thread holds the lock only for a command.
     private final class Source: Sendable {
         private static let fullScale: Float = 32768
 
         private let music: MapMusic
-        private let player: Mutex<SongPlayer>
+        private let chip: Mutex<SoundChip>
 
         init(_ music: MapMusic) {
             self.music = music
-            player = Mutex(SongPlayer(music))
+            chip = Mutex(SoundChip(music))
         }
 
-        func apply(_ mix: MusicMix) {
-            player.withLock { $0.apply(mix) }
+        func update<Value: Sendable>(_ command: (inout SoundChip) -> Value) -> Value {
+            chip.withLock { command(&$0) }
         }
 
         func rewind() {
-            let first = SongPlayer(music)
-            player.withLock { $0 = first }
+            let first = SoundChip(music)
+            chip.withLock { $0 = first }
         }
 
         nonisolated func render(_ frames: Int, into channels: UnsafeMutableAudioBufferListPointer) {
@@ -33,9 +33,9 @@ final class MusicAudio {
                 let right = channels[1].mData?.assumingMemoryBound(to: Float.self)
             else { return }
 
-            player.withLock { player in
+            chip.withLock { chip in
                 for frame in 0..<frames {
-                    let sample = player.next()
+                    let sample = chip.next()
                     left[frame] = Float(sample.left) / Self.fullScale
                     right[frame] = Float(sample.right) / Self.fullScale
                 }
@@ -43,8 +43,9 @@ final class MusicAudio {
         }
     }
 
-    private static let name = "music"
+    private static let name = "sound chip"
 
+    /// Holds every voice and the reverb in place.
     var isPaused = false {
         didSet {
             guard isPaused != oldValue, isStarted else { return }
@@ -69,17 +70,25 @@ final class MusicAudio {
         guard output.attempt(Self.name, { try Self.connect(source, to: engine) }) != nil else { return nil }
     }
 
-    /// Follows the world. The first mix starts the song.
-    func play(_ mix: MusicMix?) {
-        guard let mix else { return }
-
-        source.apply(mix)
-        isStarted = true
-        // A change of the output device stops the engine as well.
-        if !isPaused && !hasFailed && !engine.isRunning { resume() }
+    /// Sets the volumes of the song. The first mix starts it.
+    func apply(_ mix: MusicMix) {
+        source.update { $0.apply(mix) }
+        start()
     }
 
-    /// Silences the song. The next mix starts it from the beginning.
+    /// Returns the voice of the effect, or nil when all of them are busy.
+    @discardableResult
+    func play(_ effect: SoundEffect, mix: CombatMix) -> Int? {
+        let voice = source.update { $0.play(effect, left: mix.left, right: mix.right, fine: mix.fine) }
+        start()
+        return voice
+    }
+
+    func setVolume(ofVoice index: Int, _ mix: CombatMix) {
+        source.update { $0.setVolume(ofVoice: index, left: mix.left, right: mix.right) }
+    }
+
+    /// Silences everything. The next mix starts the song from the beginning.
     func stop() {
         engine.stop()
         isStarted = false
@@ -87,12 +96,18 @@ final class MusicAudio {
         source.rewind()
     }
 
+    /// A change of the output device stops the engine as well.
+    private func start() {
+        isStarted = true
+        if !isPaused && !hasFailed && !engine.isRunning { resume() }
+    }
+
     private func resume() {
         hasFailed = output.attempt(Self.name) { try engine.start() } == nil
     }
 
     private static func connect(_ source: Source, to engine: AVAudioEngine) throws {
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(SongPlayer.sampleRate), channels: 2)
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(SoundChip.sampleRate), channels: 2)
         else { throw CocoaError(.fileReadCorruptFile) }
 
         let node = AVAudioSourceNode(format: format) { @Sendable _, _, frames, buffers in
