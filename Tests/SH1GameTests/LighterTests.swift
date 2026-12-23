@@ -125,6 +125,9 @@ func lighterRaisesTheRightArm() throws {
     let raised = hero.pose(sample: idle, stabilizeIdle: true, opening: track, raisesLighter: true)
 
     #expect(empty.variants == [17, 19] && raised.variants == [17, 20])
+    #expect(hero.hands.keys.sorted() == Array(17...22), "Every hand that a pose names has a mesh")
+    let running = hero.pose(sample: idle, stabilizeIdle: true, opening: track, running: true)
+    #expect(running.variants == [18, 20])
     let hand = 10
     for joint in empty.joints.indices where !(8...10).contains(joint) {
         #expect(empty.joints[joint] == raised.joints[joint], "Joint \(joint)")

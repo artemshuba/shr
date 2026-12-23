@@ -635,9 +635,9 @@ package final class Stage {
         }
 
         let hero = combatAssets?.hero ?? hero
+        let running = player.action == .run || player.action == .runLeft || player.action == .runRight
         let pose: CharacterPose?
         if let combat, let weapon, let arm = combatAssets?[weapon] {
-            let running = player.action == .run || player.action == .runLeft || player.action == .runRight
             let action = combat.fullBody
             pose = arm.pose(
                 hero: hero, locomotion: action ?? player.sample,
@@ -658,7 +658,7 @@ package final class Stage {
         } else {
             pose = hero.pose(
                 sample: player.sample, from: player.previous, blend: player.blend,
-                stabilizeIdle: true, opening: opening, headYaw: player.headYaw,
+                stabilizeIdle: true, opening: opening, headYaw: player.headYaw, running: running,
                 raisesLighter: player.carriesLighter)
         }
         updateActor(

@@ -47,7 +47,10 @@ func localImage() throws {
             #expect(first.count > 0)
             #expect(model.atlas.rgba.count == model.atlas.atlasWidth * model.atlas.atlasHeight * 4)
             if name == "HERO" {
-                #expect(model.triangles == 608)
+                // The body with the two relaxed hands. Four more hands wait for a weapon, a run or the lighter.
+                let hidden = model.hands.filter { ![17, 19].contains($0.key) }
+                #expect(hidden.count == 4)
+                #expect(model.triangles - hidden.values.reduce(0) { $0 + $1.count } / 3 == 608)
                 #expect(model.jointCount == 18)
                 #expect(model.frameCount == 568)
                 #expect(first != model.positions(frame: 12))
