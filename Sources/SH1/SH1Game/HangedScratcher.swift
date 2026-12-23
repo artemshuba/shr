@@ -118,77 +118,17 @@ package struct HangedScratcher: Sendable {
         delta: Int, gravity: Int, material: Int, targeted: Bool,
         random: inout CombatRandom
     ) {
-        let frame = clock.frame
         switch control {
-        case .drop:
-            if airborne {
-                fallSpeed += gravity >> 1
-                fallRate = frame == 259 ? 0 : 15 << 12
-            } else {
-                fallRate = 12 << 12
-            }
-            if (245...256).contains(frame) { roll = max(0, roll - (45 * delta) / 68) }
-            if clock.motion == .groundIdle {
-                state.speed = 0
-                if healthQ12 > 409600 {
-                    state.control = .groundIdle
-                    state.timer = 2048
-                } else {
-                    state.control = .collapse
-                    state.clock.link(.fallingFront)
-                    hull.previous = 31
-                }
-            }
-        case .overheadRecoil:
-            approach(0, by: delta * 4)
-            if clock.motion == .overheadIdle && state.speed == 0 {
-                if healthQ12 <= 409600 && material != 7 {
-                    state.control = .fallBack
-                    state.clock.link(.fallingBack)
-                } else if drop {
-                    state.control = .drop
-                    state.clock.link(.drop)
-                } else if random.rand16(.decision) & 7 == 0 {
-                    state.control = .overheadChase
-                    state.clock.link(.run)
-                }
-            }
+        case .drop: dropToFloor(delta: delta, gravity: gravity)
+        case .overheadRecoil: recoilOverhead(delta: delta, material: material, random: &random)
         case .groundRecoil:
             approach(0, by: delta * 4)
             if clock.motion == .groundIdle && state.speed == 0 && random.rand16(.decision) & 7 == 0 {
                 state.control = .groundChase
                 state.clock.link(.walk)
             }
-        case .fallBack:
-            if airborne {
-                fallSpeed += gravity >> 1
-                fallRate = (176...184).contains(frame) ? 40960 : 0
-            } else {
-                approach(0, by: delta * 4)
-                if clock.motion == .fallingBack {
-                    if (176...185).contains(frame) {
-                        state.clock = ScratcherPlayback(.fallingBack, tracks: assets.tracks, key: 186)
-                    }
-                    fallRate = 32768
-                }
-            }
-            if (191...193).contains(frame) {
-                state.clock = ScratcherPlayback(.downBack, tracks: assets.tracks)
-                roll = 0
-                return
-            }
-            if clock.active && clock.motion == .downBack { prone(.deathBack) }
-        case .collapse:
-            approach(0, by: delta * 4)
-            if (192...199).contains(frame) {
-                let row = assets.tracks[clock.motion]
-                // Control reads the rate the previous animation call wrote
-                // into status 23, including its initial zero on the first fall.
-                let rate = clock.active ? frontRate : row.link
-                let travel = (((rate * delta) >> 12) * 2867) / 28672
-                extra &+= GroanerMovement.offset(travel, along: yaw)
-            }
-            if clock.active && clock.motion == .downFront { prone(.deathFront) }
+        case .fallBack: fallBack(delta: delta, gravity: gravity)
+        case .collapse: collapse(delta: delta)
         case .death:
             approach(0, by: delta * 4)
             if healthQ12 == 0 && !targeted {
@@ -198,6 +138,81 @@ package struct HangedScratcher: Sendable {
             if state.speed == 0 && !airborne { recorded = true }
         default: break
         }
+    }
+
+    private mutating func dropToFloor(delta: Int, gravity: Int) {
+        let frame = clock.frame
+        if airborne {
+            fallSpeed += gravity >> 1
+            fallRate = frame == 259 ? 0 : 15 << 12
+        } else {
+            fallRate = 12 << 12
+        }
+        if (245...256).contains(frame) { roll = max(0, roll - (45 * delta) / 68) }
+        guard clock.motion == .groundIdle else { return }
+
+        state.speed = 0
+        if healthQ12 > 409600 {
+            state.control = .groundIdle
+            state.timer = 2048
+        } else {
+            state.control = .collapse
+            state.clock.link(.fallingFront)
+            hull.previous = 31
+        }
+    }
+
+    private mutating func recoilOverhead(delta: Int, material: Int, random: inout CombatRandom) {
+        approach(0, by: delta * 4)
+        guard clock.motion == .overheadIdle, state.speed == 0 else { return }
+
+        if healthQ12 <= 409600 && material != 7 {
+            state.control = .fallBack
+            state.clock.link(.fallingBack)
+        } else if drop {
+            state.control = .drop
+            state.clock.link(.drop)
+        } else if random.rand16(.decision) & 7 == 0 {
+            state.control = .overheadChase
+            state.clock.link(.run)
+        }
+    }
+
+    private mutating func fallBack(delta: Int, gravity: Int) {
+        let frame = clock.frame
+        if airborne {
+            fallSpeed += gravity >> 1
+            fallRate = (176...184).contains(frame) ? 40960 : 0
+        } else {
+            approach(0, by: delta * 4)
+            if clock.motion == .fallingBack {
+                if (176...185).contains(frame) {
+                    state.clock = ScratcherPlayback(.fallingBack, tracks: assets.tracks, key: 186)
+                }
+                fallRate = 32768
+            }
+        }
+
+        if (191...193).contains(frame) {
+            state.clock = ScratcherPlayback(.downBack, tracks: assets.tracks)
+            roll = 0
+        } else if clock.active && clock.motion == .downBack {
+            prone(.deathBack)
+        }
+    }
+
+    private mutating func collapse(delta: Int) {
+        approach(0, by: delta * 4)
+        if (192...199).contains(clock.frame) {
+            let row = assets.tracks[clock.motion]
+            // Control reads the rate the previous animation call wrote
+            // into status 23, including its initial zero on the first fall.
+            let rate = clock.active ? frontRate : row.link
+            let travel = (((rate * delta) >> 12) * 2867) / 28672
+            extra &+= GroanerMovement.offset(travel, along: yaw)
+        }
+
+        if clock.active && clock.motion == .downFront { prone(.deathFront) }
     }
 
     private mutating func prone(_ death: ScratcherMotion) {

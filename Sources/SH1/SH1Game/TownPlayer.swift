@@ -227,43 +227,21 @@ package struct TownPlayer: Sendable {
 
     mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
         headYaw = 0
-        defer {
-            // Finish settling on a curb even if input stops mid-step.
-            let height = collision.ground([position.x, position.z]) ?? position.y
-            position.y += (height - position.y) * min(1, dt * 22)
-        }
-        let forward = controls.axis(.forward, .backward)
-        let side = controls.axis(.stepRight, .stepLeft)
-        let turn = controls.axis(.right, .left)
-        let chord = controls.contains(.stepLeft) && controls.contains(.stepRight)
-        if chord && !chordHeld && action != .aboutFace {
+        // Finish settling on a curb even if input stops mid-step.
+        defer { settle(dt, collision: collision) }
+
+        let input = Input(controls, running: running)
+        if input.chord && !chordHeld && action != .aboutFace {
             blocked = false
             turnStart = yaw
             change(.aboutFace)
         }
-        chordHeld = chord
-        if forward <= 0 || turn != 0 { blocked = false }
-        let clip = action.animation
-        let oneShot = action == .aboutFace || action == .wallStop
-        if !oneShot || elapsed + dt >= Float(clip.frames.count) / Float(clip.fps) {
+        chordHeld = input.chord
+        if input.forward <= 0 || input.turn != 0 { blocked = false }
+
+        if canChangeAction(after: dt) {
             if action == .aboutFace { yaw = turnStart + .pi }
-            let next: Action
-            if forward > 0 && blocked {
-                next = .idle
-            } else if forward > 0 {
-                next = running ? .run : .walk
-            } else if forward < 0 {
-                next = .back
-            } else if side < 0 {
-                next = running ? .runLeft : .stepLeft
-            } else if side > 0 {
-                next = running ? .runRight : .stepRight
-            } else if turn != 0 {
-                next = turn > 0 ? .turnRight : .turnLeft
-            } else {
-                next = .idle
-            }
-            change(next)
+            change(nextAction(input))
         }
 
         elapsed += dt
@@ -277,54 +255,96 @@ package struct TownPlayer: Sendable {
             return
         }
 
-        // Digital steering is expressed in sixteenths of a revolution per second.
-        var steering: Float = running ? 10 : 7
-        var target: Float = 0
-        var heading: Float = 0
-        switch action {
-        case .walk:
-            target = 1.4
-            steering = 5
-        case .run:
-            target = 5
-            steering = 4
-        case .back:
-            target = 1.15
-            steering = -4
-            heading = .pi
-        case .stepLeft, .stepRight:
-            let phase = cursor.frame - action.animation.frames.lowerBound
-            target = (5...16).contains(phase) ? 1.25 : 0
-            heading = side * .pi / 2
-            steering = 3
-        case .runLeft, .runRight:
-            target = 3.1739
-            heading = side * .pi / 2
-            steering = 4
-        case .wallStop: steering = 2
-        default: break
-        }
-        travelOffset = heading
-        yaw += turn * steering * (.pi / 8) * dt
-        if target == 0 && action != .stepLeft && action != .stepRight {
+        let gait = gait(input)
+        travelOffset = gait.heading
+        yaw += input.turn * gait.steering * (.pi / 8) * dt
+        if gait.speed == 0 && action != .stepLeft && action != .stepRight {
             speed = 0
             return
         }
+
+        accelerate(to: gait.speed, dt: dt)
+        travel(dt, forward: input.forward > 0, collision: collision)
+    }
+
+    private mutating func settle(_ dt: Float, collision: TownCollision) {
+        let height = collision.ground([position.x, position.z]) ?? position.y
+        position.y += (height - position.y) * min(1, dt * 22)
+    }
+
+    /// Only the about-face and the wall stop play to the end.
+    private func canChangeAction(after dt: Float) -> Bool {
+        let clip = action.animation
+        let oneShot = action == .aboutFace || action == .wallStop
+        return !oneShot || elapsed + dt >= Float(clip.frames.count) / Float(clip.fps)
+    }
+
+    private func nextAction(_ input: Input) -> Action {
+        if input.forward > 0 { return blocked ? .idle : input.running ? .run : .walk }
+        if input.forward < 0 { return .back }
+        if input.side < 0 { return input.running ? .runLeft : .stepLeft }
+        if input.side > 0 { return input.running ? .runRight : .stepRight }
+        if input.turn != 0 { return input.turn > 0 ? .turnRight : .turnLeft }
+        return .idle
+    }
+
+    private func gait(_ input: Input) -> Gait {
+        let sideways = input.side * .pi / 2
+        switch action {
+        case .walk: return Gait(speed: 1.4, steering: 5)
+        case .run: return Gait(speed: 5, steering: 4)
+        case .back: return Gait(speed: 1.15, steering: -4, heading: .pi)
+        case .stepLeft, .stepRight:
+            let phase = cursor.frame - action.animation.frames.lowerBound
+            return Gait(speed: (5...16).contains(phase) ? 1.25 : 0, steering: 3, heading: sideways)
+        case .runLeft, .runRight: return Gait(speed: 3.1739, steering: 4, heading: sideways)
+        case .wallStop: return Gait(speed: 0, steering: 2)
+        default: return Gait(speed: 0, steering: input.running ? 10 : 7)
+        }
+    }
+
+    private mutating func accelerate(to target: Float, dt: Float) {
         let acceleration: Float = action == .run && speed >= 3.5 ? 0.25 : (target > 3 ? 22.5 : 12)
         speed = speed < target ? min(target, speed + acceleration * dt) : max(target, speed - 24 * dt)
+    }
+
+    private mutating func travel(_ dt: Float, forward: Bool, collision: TownCollision) {
         let start = groundPosition
-        let direction = SIMD2(sin(yaw + heading), -cos(yaw + heading))
+        let direction = SIMD2(sin(travelHeading), -cos(travelHeading))
         let next = collision.move(start, direction * (speed * dt))
         let distance = simd_distance(start, next)
         position.x = next.x
         position.z = next.y
+
         if distance < speed * dt * 0.15 {
             if action == .run && speed > 2 && !blocked { change(.wallStop) }
-            blocked = forward > 0
+            blocked = forward
             speed = 0
         } else if distance > 0.001 {
             blocked = false
         }
+    }
+}
+
+extension TownPlayer {
+    private struct Input {
+        let forward, side, turn: Float
+        let chord, running: Bool
+
+        init(_ controls: Set<Control>, running: Bool) {
+            forward = controls.axis(.forward, .backward)
+            side = controls.axis(.stepRight, .stepLeft)
+            turn = controls.axis(.right, .left)
+            chord = controls.contains(.stepLeft) && controls.contains(.stepRight)
+            self.running = running
+        }
+    }
+
+    /// Speed in m/s and the travel direction relative to the body. Digital
+    /// steering is expressed in sixteenths of a revolution per second.
+    private struct Gait {
+        let speed, steering: Float
+        var heading: Float = 0
     }
 }
 

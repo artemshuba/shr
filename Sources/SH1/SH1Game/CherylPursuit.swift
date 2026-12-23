@@ -68,75 +68,114 @@ struct CherylPursuit: Sendable {
         exitSound = nil
         camera = nil
         guard events.flags.contains(4), !events.flags.contains(13) else { return }
-        let p = player.groundPosition
-        if events.flags.contains(8) { camera = Self.alleyView(p, yaw: player.yaw) }
+        if events.flags.contains(8) { camera = Self.alleyView(player.groundPosition, yaw: player.yaw) }
         guard !events.flags.contains(11) else { return }
-        func pan(_ point: SIMD2<Float>) -> Float {
-            sin((point - SIMD2(eye.position.x, eye.position.z)).yaw - eye.yaw)
-        }
-        let speed = Int(player.speed * 4096)
-        func component(_ angle: Float) -> Int {
-            (speed * Int((cos(angle) * 4096).rounded())) >> 12
-        }
-        // The original parks the actor at X/Z = 1/4096 while out of sight.
-        let point = child.map { SIMD2($0.position.x, $0.position.z) } ?? [1 / 4096, -1 / 4096]
-        let ahead = Self.distance(point - p + [0, 2])
+
+        let chase = Chase(
+            player: player, child: child, raw: raw, eye: eye, projection: projection, collision: collision)
         if !events.flags.contains(6) {
-            events.setFlag(5)
-            let delta = point - SIMD2(eye.position.x, eye.position.z)
-            guard let actor = child, Self.distance(delta) <= 67584, point.x >= -58,
-                Self.visible(actor.position, from: eye, projection: projection)
-            else {
-                child = nil
-                events.setFlag(6)
-                return
-            }
-            // func_800DC33C compares the two bearings, including the offset
-            // aim at Z=106, while the actual path ends at Z=108.
-            let toward = component((point - p).yaw - player.travelHeading)
-            let onward = component((SIMD2(-62, -106) - p).yaw - player.travelHeading)
-            streetSpeed = Self.speed(streetSpeed, projected: max(toward, onward), bonus: 3686, raw: raw)
-            if child?.follow(
-                to: [-62, -108], heading: 2048, speed: streetSpeed,
-                raw: raw, collision: collision
-            ).step == true {
-                contact = pan(point)
-            }
+            runToAlley(chase, child: &child, events: &events)
         } else if !events.flags.contains(9) {
             guard events.flags.contains(7) else { return }
-            guard let actor = child, ahead <= 59392, point.y <= -49,
-                Self.visible(actor.position, from: eye, projection: projection)
-            else {
-                child = nil
-                events.setFlag(9)
-                return
-            }
-            alleySpeed = Self.speed(
-                alleySpeed, projected: component(player.travelHeading + .pi),
-                bonus: 2457, raw: raw)
-            if child?.follow(
-                to: [-62, -49], heading: 2048, speed: alleySpeed,
-                raw: raw, collision: collision
-            ).step == true {
-                contact = pan(point)
-            }
+            runThroughAlley(chase, child: &child, events: &events)
         } else if !events.flags.contains(10) {
-            // func_800DC8D8 computes the distance before placing Cheryl.
-            if child == nil { child = OpeningCheryl(collision: collision) }
-            child?.place(at: [-61, -48], heading: 1024, collision: collision)
-            if ahead < 60620 { events.setFlag(10) }
+            waitAtCorner(chase, child: &child, events: &events)
         } else {
-            if child?.follow(
-                to: [-57, -47], heading: 1024, speed: 7372,
-                raw: raw, collision: collision
-            ).step == true {
-                contact = pan(point)
-            }
-            if let actor = child, actor.position.x > -58 {
-                events.setFlag(11)
-                child = nil
-                exitSound = pan([-57, -47])
-            }
+            leave(chase, child: &child, events: &events)
+        }
+    }
+
+    private mutating func runToAlley(_ chase: Chase, child: inout OpeningCheryl?, events: inout EventDispatcher) {
+        events.setFlag(5)
+        guard let actor = child, Self.distance(chase.point - chase.ear) <= 67584, chase.point.x >= -58,
+            chase.sees(actor)
+        else {
+            child = nil
+            events.setFlag(6)
+            return
+        }
+
+        // func_800DC33C compares the two bearings, including the offset
+        // aim at Z=106, while the actual path ends at Z=108.
+        let heading = chase.player.travelHeading, p = chase.player.groundPosition
+        let toward = chase.component((chase.point - p).yaw - heading)
+        let onward = chase.component((SIMD2(-62, -106) - p).yaw - heading)
+        streetSpeed = Self.speed(streetSpeed, projected: max(toward, onward), bonus: 3686, raw: chase.raw)
+        follow(to: [-62, -108], heading: 2048, speed: streetSpeed, chase, child: &child)
+    }
+
+    private mutating func runThroughAlley(_ chase: Chase, child: inout OpeningCheryl?, events: inout EventDispatcher) {
+        guard let actor = child, chase.ahead <= 59392, chase.point.y <= -49, chase.sees(actor) else {
+            child = nil
+            events.setFlag(9)
+            return
+        }
+
+        alleySpeed = Self.speed(
+            alleySpeed, projected: chase.component(chase.player.travelHeading + .pi), bonus: 2457, raw: chase.raw)
+        follow(to: [-62, -49], heading: 2048, speed: alleySpeed, chase, child: &child)
+    }
+
+    // func_800DC8D8 computes the distance before placing Cheryl.
+    private func waitAtCorner(_ chase: Chase, child: inout OpeningCheryl?, events: inout EventDispatcher) {
+        if child == nil { child = OpeningCheryl(collision: chase.collision) }
+        child?.place(at: [-61, -48], heading: 1024, collision: chase.collision)
+        if chase.ahead < 60620 { events.setFlag(10) }
+    }
+
+    private mutating func leave(_ chase: Chase, child: inout OpeningCheryl?, events: inout EventDispatcher) {
+        follow(to: [-57, -47], heading: 1024, speed: 7372, chase, child: &child)
+        guard let actor = child, actor.position.x > -58 else { return }
+
+        events.setFlag(11)
+        child = nil
+        exitSound = chase.pan([-57, -47])
+    }
+
+    private mutating func follow(
+        to target: SIMD2<Float>, heading: Int, speed: Int, _ chase: Chase, child: inout OpeningCheryl?
+    ) {
+        let moved = child?.follow(
+            to: target, heading: heading, speed: speed, raw: chase.raw, collision: chase.collision)
+        if moved?.step == true { contact = chase.pan(chase.point) }
+    }
+}
+
+extension CherylPursuit {
+    /// Where Harry, Cheryl and the camera stand at the start of the tick.
+    private struct Chase {
+        let player: TownPlayer
+        let raw: Int
+        let eye: CameraPose
+        let projection: Float
+        let collision: TownCollision
+        let point: SIMD2<Float>
+        let ahead: Int
+        var ear: SIMD2<Float> { [eye.position.x, eye.position.z] }
+
+        init(
+            player: TownPlayer, child: OpeningCheryl?, raw: Int, eye: CameraPose, projection: Float,
+            collision: TownCollision
+        ) {
+            self.player = player
+            self.raw = raw
+            self.eye = eye
+            self.projection = projection
+            self.collision = collision
+            // The original parks the actor at X/Z = 1/4096 while out of sight.
+            point = child.map { SIMD2($0.position.x, $0.position.z) } ?? [1 / 4096, -1 / 4096]
+            ahead = CherylPursuit.distance(point - player.groundPosition + [0, 2])
+        }
+
+        func pan(_ point: SIMD2<Float>) -> Float { sin((point - ear).yaw - eye.yaw) }
+
+        func sees(_ actor: OpeningCheryl) -> Bool {
+            CherylPursuit.visible(actor.position, from: eye, projection: projection)
+        }
+
+        /// Harry's speed along a bearing measured from his heading, in Q12.
+        func component(_ angle: Float) -> Int {
+            (Int(player.speed * 4096) * Int((cos(angle) * 4096).rounded())) >> 12
         }
     }
 }
@@ -153,6 +192,17 @@ struct PursuitScene: Sendable {
     private(set) var subtitle: String?
     var cinematic: Bool { route == .alley || route == .sideAlley }
     var slow: Bool { route == .sideAlley && (3...5).contains(steps.main) }
+
+    /// The step back and the final heading for each boundary. Nil on the routes into the alley.
+    private var redirect: (offset: SIMD2<Float>, heading: Int)? {
+        switch route {
+        case .redirectSouth: ([0, 1], 2048)
+        case .redirectEast: ([1, 0], 1024)
+        case .redirectWest: ([-1, 0], -1024)
+        case .redirectDiagonal: ([2867 / 4096, 2867 / 4096], 1536)
+        default: nil
+        }
+    }
 
     init(_ route: MapEvent.Callback, prompt: String) {
         self.route = route
@@ -189,97 +239,115 @@ struct PursuitScene: Sendable {
         events: inout EventDispatcher, collision: TownCollision
     ) -> Bool {
         let dt = Double(slow ? raw / 2 : raw) / 4096
-        let p = player.groundPosition
-        if !cinematic {
-            let offset: SIMD2<Float>
-            let heading: Int
-            switch route {
-            case .redirectSouth: (offset, heading) = ([0, 1], 2048)
-            case .redirectEast: (offset, heading) = ([1, 0], 1024)
-            case .redirectWest: (offset, heading) = ([-1, 0], -1024)
-            case .redirectDiagonal: (offset, heading) = ([2867 / 4096, 2867 / 4096], 1536)
-            default: preconditionFailure("Expected a redirect")
-            }
-            switch steps.main {
-            case 0:
-                target = p + offset
-                steps.increment()
-                fallthrough
-            case 1:
-                player.update(Float(dt), controls: [], running: false, collision: collision)
-                steps.wait(1228, raw: raw)
-            case 2:
-                stop(raw: raw, player: &player, collision: collision)
-            case 3:
-                player.stage(.idle, seconds: Float(dt), collision: collision)
-                if confirm && subtitle != nil {
-                    subtitle = nil
-                    steps.increment()
-                } else {
-                    subtitle = prompt
-                }
-            case 4:
-                path(to: target, heading: heading, dt: dt, player: &player, collision: collision)
-            default: return true
-            }
-            return false
+        if let redirect {
+            return turnBack(redirect, raw: raw, dt: dt, confirm: confirm, player: &player, collision: collision)
         }
 
-        if steps.main == 0 {
-            if child == nil { child = OpeningCheryl(collision: collision) }
-            child?.place(at: [-62, p.y + (route == .alley ? 19 : 9)], heading: 2048, collision: collision)
-            if route == .sideAlley {
-                camera = framing([-62, 2.24, -117], toward: [-62, 0.7, -104])
-                target = [-60.5, p.y]
-            }
-            steps.increment()
-        }
+        if steps.main == 0 { begin(player: player, child: &child, collision: collision) }
         if steps.main == 1 {
             stop(raw: raw, player: &player, collision: collision)
             return false
         }
-        if route == .sideAlley {
-            switch steps.main {
-            case 2: path(to: target, heading: -1024, dt: dt, player: &player, collision: collision)
-            case 3, 5:
-                player.stage(.idle, seconds: Float(dt), collision: collision)
-                steps.wait(steps.main == 3 ? 3276 : 4096, raw: raw)
-            case 4:
-                events.setFlag(8)
-                path(to: nil, heading: -1536, dt: dt, player: &player, collision: collision)
-            default:
-                events.setFlag(7)
-                return true
-            }
-        } else {
-            switch steps.main {
-            case 2:
-                let origin = player.position
-                camera = framing(origin + [0.24, 4.06, 5], toward: origin + [-0.72, 2.11, 1.63])
+
+        return route == .sideAlley
+            ? enterSideAlley(raw: raw, dt: dt, player: &player, events: &events, collision: collision)
+            : enterAlley(raw: raw, dt: dt, player: &player, events: &events, collision: collision)
+    }
+
+    private mutating func turnBack(
+        _ redirect: (offset: SIMD2<Float>, heading: Int), raw: Int, dt: Double, confirm: Bool,
+        player: inout TownPlayer, collision: TownCollision
+    ) -> Bool {
+        switch steps.main {
+        case 0:
+            target = player.groundPosition + redirect.offset
+            steps.increment()
+            fallthrough
+        case 1:
+            player.update(Float(dt), controls: [], running: false, collision: collision)
+            steps.wait(1228, raw: raw)
+        case 2:
+            stop(raw: raw, player: &player, collision: collision)
+        case 3:
+            player.stage(.idle, seconds: Float(dt), collision: collision)
+            if confirm && subtitle != nil {
+                subtitle = nil
                 steps.increment()
-                fallthrough
-            case 3:
-                path(to: nil, heading: 2048, dt: dt, player: &player, collision: collision)
-            case 4:
-                player.stage(.idle, seconds: Float(dt), collision: collision)
-                target = [-62, p.y + 10]
-                steps.wait(4096, raw: raw)
-            case 5:
-                // The path continues across the wait boundary.
-                path(to: target, heading: 2048, dt: dt, player: &player, collision: collision)
-                steps.wait(4096, raw: raw)
-            case 6:
-                let c = cos(player.yaw)
-                camera = framing(
-                    [-62, 1.84 - 0.6 * c, max(-130, p.y - (2 * c + 4))],
-                    toward: [p.x, 0.7, p.y + 5])
-                path(to: target, heading: 2048, dt: dt, player: &player, collision: collision)
-            default:
-                events.setFlag(7)
-                events.setFlag(8)
-                return true
+            } else {
+                subtitle = prompt
             }
+        case 4:
+            path(to: target, heading: redirect.heading, dt: dt, player: &player, collision: collision)
+        default: return true
         }
+
+        return false
+    }
+
+    private mutating func begin(player: TownPlayer, child: inout OpeningCheryl?, collision: TownCollision) {
+        let z = player.groundPosition.y
+        if child == nil { child = OpeningCheryl(collision: collision) }
+        child?.place(at: [-62, z + (route == .alley ? 19 : 9)], heading: 2048, collision: collision)
+
+        if route == .sideAlley {
+            camera = framing([-62, 2.24, -117], toward: [-62, 0.7, -104])
+            target = [-60.5, z]
+        }
+
+        steps.increment()
+    }
+
+    private mutating func enterSideAlley(
+        raw: Int, dt: Double, player: inout TownPlayer, events: inout EventDispatcher, collision: TownCollision
+    ) -> Bool {
+        switch steps.main {
+        case 2: path(to: target, heading: -1024, dt: dt, player: &player, collision: collision)
+        case 3, 5:
+            player.stage(.idle, seconds: Float(dt), collision: collision)
+            steps.wait(steps.main == 3 ? 3276 : 4096, raw: raw)
+        case 4:
+            events.setFlag(8)
+            path(to: nil, heading: -1536, dt: dt, player: &player, collision: collision)
+        default:
+            events.setFlag(7)
+            return true
+        }
+
+        return false
+    }
+
+    private mutating func enterAlley(
+        raw: Int, dt: Double, player: inout TownPlayer, events: inout EventDispatcher, collision: TownCollision
+    ) -> Bool {
+        let p = player.groundPosition
+        switch steps.main {
+        case 2:
+            let origin = player.position
+            camera = framing(origin + [0.24, 4.06, 5], toward: origin + [-0.72, 2.11, 1.63])
+            steps.increment()
+            fallthrough
+        case 3:
+            path(to: nil, heading: 2048, dt: dt, player: &player, collision: collision)
+        case 4:
+            player.stage(.idle, seconds: Float(dt), collision: collision)
+            target = [-62, p.y + 10]
+            steps.wait(4096, raw: raw)
+        case 5:
+            // The path continues across the wait boundary.
+            path(to: target, heading: 2048, dt: dt, player: &player, collision: collision)
+            steps.wait(4096, raw: raw)
+        case 6:
+            let c = cos(player.yaw)
+            camera = framing(
+                [-62, 1.84 - 0.6 * c, max(-130, p.y - (2 * c + 4))],
+                toward: [p.x, 0.7, p.y + 5])
+            path(to: target, heading: 2048, dt: dt, player: &player, collision: collision)
+        default:
+            events.setFlag(7)
+            events.setFlag(8)
+            return true
+        }
+
         return false
     }
 }

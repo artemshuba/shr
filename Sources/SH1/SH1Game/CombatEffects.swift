@@ -321,85 +321,136 @@ package struct CombatEffects: Sendable {
         guard activeCount > 0 else { return }
         let eye = View(camera).eye
         updateAnchors(delta: step.delta, center: center)
+
         for i in slots.indices {
             switch slots[i] {
             case .empty: break
-            case .pool(var pool):
+            case .pool(let pool):
                 guard pool.owner < ownerCount else {
                     release(i)
                     continue
                 }
-                if pool.advance(delta: step.delta, eye: eye, rain: rain, surface: surface, random: &random) {
-                    pools.append(pool)
-                }
-                slots[i] = .pool(pool)
-            case .drop(var drop):
-                drop.position &+= movement(drop.anchor)
-                guard step.control > 0 else {
-                    slots[i] = .drop(drop)
-                    continue
-                }
-                let gravity = step.control == step.delta ? step.gravityQ12 : (step.control * 40141) >> 12
-                guard drop.landed(gravity: gravity) else {
-                    slots[i] = .drop(drop)
-                    continue
-                }
-                if drop.anchor < 24 { anchors[drop.anchor].flags &= ~2 }
-                if drop.supported(surface) {
-                    slots[i] = .stain(
-                        Stain(
-                            slot: i, position: drop.position, pattern: drop.pattern,
-                            size: drop.size, time: random.rand16(.landing) & 255, blood: drop.blood))
-                } else {
-                    release(i)
-                }
-            case .stain(var mark):
-                switch mark.advance(delta: step.delta, rain: rain, eye: eye) {
-                case .draw:
-                    stains.append(mark)
-                    slots[i] = .stain(mark)
-                case .hidden: slots[i] = .stain(mark)
-                case .remove: release(i)
-                }
-            case .flash(var value):
-                if value.elapsed > value.duration {
-                    release(i)
-                } else {
-                    value.elapsed += step.delta
-                    flash = value
-                    slots[i] = .flash(value)
-                }
-            case .sprite(var sprite) where sprite.smoke:
-                let duration = (step.delta * (3276 + random.rand16(.smokeUpdate) % 1638)) >> 12
-                sprite.sample = sprite.elapsed
-                sprite.expansion = sprite.travel
-                sprite.elapsed += duration
-                sprite.travel += duration
-                // The last packet is drawn even when the update clears the slot.
-                sprites.append(sprite)
-                if sprite.elapsed > sprite.smokeDuration {
-                    release(i)
-                } else {
-                    if sprite.expansion > sprite.driftDelay {
-                        let amount = (duration * 409) >> 12
-                        sprite.position.x += (amount * CombatAngles.sine(sprite.pattern)) >> 12
-                        sprite.position.z += (amount * CombatAngles.sine(sprite.pattern + 1024)) >> 12
-                    }
-                    slots[i] = .sprite(sprite)
-                }
-            case .sprite(var sprite):
-                sprite.sample = sprite.elapsed
-                sprite.elapsed += step.delta
-                guard sprite.elapsed < 5233 else {
-                    if sprite.anchor < 24 { anchors[sprite.anchor].flags &= ~1 }
-                    release(i)
-                    continue
-                }
-                sprite.position &+= movement(sprite.anchor)
-                sprites.append(sprite)
-                slots[i] = .sprite(sprite)
+
+                advance(pool, in: i, step: step, eye: eye, rain: rain, surface: surface, random: &random)
+            case .drop(let drop): advance(drop, in: i, step: step, surface: surface, random: &random)
+            case .stain(let mark): advance(mark, in: i, step: step, eye: eye, rain: rain)
+            case .flash(let value): advance(value, in: i, step: step)
+            case .sprite(let sprite) where sprite.smoke: advanceSmoke(sprite, in: i, step: step, random: &random)
+            case .sprite(let sprite): advanceBlood(sprite, in: i, step: step)
             }
         }
+
+        forgetEmptySplats()
+    }
+
+    private mutating func advance(
+        _ incoming: Pool, in slot: Int, step: CombatStep, eye: SIMD2<Int>, rain: Bool,
+        surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
+    ) {
+        var pool = incoming
+        if pool.advance(delta: step.delta, eye: eye, rain: rain, surface: surface, random: &random) {
+            pools.append(pool)
+        }
+
+        slots[slot] = .pool(pool)
+    }
+
+    /// Drops fall once per control poll and follow their anchor on every tick.
+    private mutating func advance(
+        _ incoming: Drop, in slot: Int, step: CombatStep,
+        surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
+    ) {
+        var drop = incoming
+        drop.position &+= movement(drop.anchor)
+        guard step.control > 0 else {
+            slots[slot] = .drop(drop)
+            return
+        }
+
+        let gravity = step.control == step.delta ? step.gravityQ12 : (step.control * 40141) >> 12
+        guard drop.landed(gravity: gravity) else {
+            slots[slot] = .drop(drop)
+            return
+        }
+
+        if drop.anchor < 24 { anchors[drop.anchor].flags &= ~2 }
+        guard drop.supported(surface) else {
+            release(slot)
+            return
+        }
+
+        slots[slot] = .stain(
+            Stain(
+                slot: slot, position: drop.position, pattern: drop.pattern,
+                size: drop.size, time: random.rand16(.landing) & 255, blood: drop.blood))
+    }
+
+    private mutating func advance(
+        _ incoming: Stain, in slot: Int, step: CombatStep, eye: SIMD2<Int>, rain: Bool
+    ) {
+        var mark = incoming
+        switch mark.advance(delta: step.delta, rain: rain, eye: eye) {
+        case .draw:
+            stains.append(mark)
+            slots[slot] = .stain(mark)
+        case .hidden: slots[slot] = .stain(mark)
+        case .remove: release(slot)
+        }
+    }
+
+    private mutating func advance(_ incoming: Flash, in slot: Int, step: CombatStep) {
+        guard incoming.elapsed <= incoming.duration else {
+            release(slot)
+            return
+        }
+
+        var value = incoming
+        value.elapsed += step.delta
+        flash = value
+        slots[slot] = .flash(value)
+    }
+
+    private mutating func advanceSmoke(
+        _ incoming: Sprite, in slot: Int, step: CombatStep, random: inout CombatRandom
+    ) {
+        var sprite = incoming
+        let duration = (step.delta * (3276 + random.rand16(.smokeUpdate) % 1638)) >> 12
+        sprite.sample = sprite.elapsed
+        sprite.expansion = sprite.travel
+        sprite.elapsed += duration
+        sprite.travel += duration
+        // The last packet is drawn even when the update clears the slot.
+        sprites.append(sprite)
+        guard sprite.elapsed <= sprite.smokeDuration else {
+            release(slot)
+            return
+        }
+
+        if sprite.expansion > sprite.driftDelay {
+            let amount = (duration * 409) >> 12
+            sprite.position.x += (amount * CombatAngles.sine(sprite.pattern)) >> 12
+            sprite.position.z += (amount * CombatAngles.sine(sprite.pattern + 1024)) >> 12
+        }
+
+        slots[slot] = .sprite(sprite)
+    }
+
+    private mutating func advanceBlood(_ incoming: Sprite, in slot: Int, step: CombatStep) {
+        var sprite = incoming
+        sprite.sample = sprite.elapsed
+        sprite.elapsed += step.delta
+        guard sprite.elapsed < 5233 else {
+            if sprite.anchor < 24 { anchors[sprite.anchor].flags &= ~1 }
+            release(slot)
+            return
+        }
+
+        sprite.position &+= movement(sprite.anchor)
+        sprites.append(sprite)
+        slots[slot] = .sprite(sprite)
+    }
+
+    private mutating func forgetEmptySplats() {
         for j in splats.indices where splats[j] >= 0 {
             if case .empty = slots[splats[j]] { splats[j] = -1 }
         }

@@ -5,7 +5,7 @@ import SH1Assets
 struct PlayerFootsteps: Sendable {
     typealias Motion = PlayerLocomotion.Motion
 
-    private static let runKeys = (first: 31, second: 41)
+    fileprivate static let runKeys = (first: 31, second: 41)
 
     static func isRunContact(_ key: Int) -> Bool {
         key == runKeys.first || key == runKeys.second
@@ -79,85 +79,37 @@ struct PlayerFootsteps: Sendable {
     }
 
     private mutating func contact(_ frame: Frame, grounded: Bool, cue: CombatCue, low: Int, high: Int) -> Request? {
-        let k = frame.key
-        let a, b, pitch: Int
-        var quiet = false
-        switch frame.motion {
-        case .idle, .exhausted, .turnLeft, .turnRight:
-            if moving && frame.endsMovement {
-                moving = false
-                return Request(cue, 24, low, low + 16)
-            }
-            if k == 246 && !first {
-                first = true
-                return Request(cue, 128, high, high + 32)
-            }
-            quiet = true
-            if frame.motion == .turnLeft {
-                (a, b, pitch) = (187, 191, low)
-            } else if frame.motion == .turnRight {
-                (a, b, pitch) = (204, 200, low)
-            } else {
-                return nil
-            }
-        case .look: return nil
-        case .back:
-            moving = true
-            (a, b, pitch) = (52, 63, low)
-        case .walk:
-            moving = true
-            (a, b, pitch) = (18, 6, low)
-        case .run:
-            moving = true
-            (a, b, pitch) = (Self.runKeys.first, Self.runKeys.second, high)
-        case .stepLeft, .stepRight:
-            guard !frame.armed else { return nil }
-            moving = true
-            quiet = true
-            (a, b, pitch) = frame.motion == .stepLeft ? (93, 83, low) : (118, 108, low)
-        case .runRight:
-            moving = true
-            (a, b, pitch) = (145, 139, high)
-        case .runLeft:
-            moving = true
-            (a, b, pitch) = (131, 125, high)
-        case .wallRight:
-            moving = false
-            (a, b, pitch) = (k < 152 ? 151 : 156, 154, high)
-        case .wallLeft:
-            moving = false
-            (a, b, pitch) = (164, k < 162 ? 161 : 166, high)
-        case .stopLeft:
-            moving = false
-            (a, b, pitch) = (k < 323 ? 322 : 327, 324, high)
-        case .stopRight:
-            moving = false
-            (a, b, pitch) = (353, k < 352 ? 351 : 356, high)
-        case .stumble:
-            moving = false
-            (a, b, pitch) = (k < 172 ? 171 : 176, 174, high)
-        case .stumbleLeft:
-            moving = false
-            (a, b, pitch) = k < 344 ? (k < 338 ? 337 : 343, 341, low) : (356, 346, high)
-        case .stumbleRight:
-            moving = false
-            (a, b, pitch) = k < 373 ? (k < 367 ? 366 : 372, 370, low) : (385, 375, high)
-        case .quickLeft:
-            moving = false
-            (a, b, pitch) = (222, 224, low)
-        case .quickRight:
-            moving = false
-            (a, b, pitch) = (209, 211, low)
-        case .jumpBack:
-            moving = false
-            if k < 243 { first = false }
+        let motion = frame.motion
+        if frame.armed && (motion == .stepLeft || motion == .stepRight) { return nil }
+        if motion.stationary, let step = settle(frame, cue: cue, low: low, high: high) { return step }
+        if let moves = motion.moves { moving = moves }
+
+        if motion == .jumpBack {
+            if frame.key < 243 { first = false }
             guard grounded else { return nil }
-            (a, b, pitch) = (243, 245, high)
         }
-        guard frame.status == 2 * frame.motion.rawValue + 1, crossed(k, a, b) else { return nil }
-        if frame.motion.running { runStepCount += 1 }
+
+        guard let contacts = motion.contacts(at: frame.key), frame.status == motion.activeStatus,
+            crossed(frame.key, contacts.first, contacts.second)
+        else { return nil }
+
+        if motion.running { runStepCount += 1 }
+        let pitch = contacts.loud ? high : low
         if pitch >= 32 { return Request(cue, 128, pitch, pitch + 64) }
-        return quiet ? Request(cue, 24, pitch, pitch) : Request(cue, 64, pitch, pitch + 16)
+        return motion.quiet ? Request(cue, 24, pitch, pitch) : Request(cue, 64, pitch, pitch + 16)
+    }
+
+    /// The last step of a stop, and the heavy step at key 246.
+    private mutating func settle(_ frame: Frame, cue: CombatCue, low: Int, high: Int) -> Request? {
+        if moving && frame.endsMovement {
+            moving = false
+            return Request(cue, 24, low, low + 16)
+        }
+
+        guard frame.key == 246, !first else { return nil }
+
+        first = true
+        return Request(cue, 128, high, high + 32)
     }
 
     // func_80071620 uses one flag across the upper-body sounds.
@@ -191,5 +143,67 @@ struct PlayerFootsteps: Sendable {
         if let step = contact(frame, grounded: grounded, cue: cue, low: low, high: high) { requests.append(step) }
         if let hit = upper(frame, wall: wall) { requests.append(hit) }
         return requests
+    }
+}
+
+extension PlayerLocomotion.Motion {
+    /// The keys where each foot lands. Loud contacts take the higher pitch.
+    fileprivate struct Contacts {
+        let first, second: Int
+        var loud = false
+    }
+
+    fileprivate var stationary: Bool {
+        switch self {
+        case .idle, .exhausted, .turnLeft, .turnRight: true
+        default: false
+        }
+    }
+
+    fileprivate var quiet: Bool {
+        switch self {
+        case .turnLeft, .turnRight, .stepLeft, .stepRight: true
+        default: false
+        }
+    }
+
+    /// Whether the next stop ends with a step. Nil leaves the last answer in place.
+    fileprivate var moves: Bool? {
+        switch self {
+        case .idle, .exhausted, .turnLeft, .turnRight, .look: nil
+        case .walk, .run, .back, .stepLeft, .stepRight, .runLeft, .runRight: true
+        default: false
+        }
+    }
+
+    /// Some one-shot motions land the same foot twice, so the key picks the pair.
+    fileprivate func contacts(at key: Int) -> Contacts? {
+        switch self {
+        case .idle, .exhausted, .look: nil
+        case .turnLeft: Contacts(first: 187, second: 191)
+        case .turnRight: Contacts(first: 204, second: 200)
+        case .back: Contacts(first: 52, second: 63)
+        case .walk: Contacts(first: 18, second: 6)
+        case .run:
+            Contacts(first: PlayerFootsteps.runKeys.first, second: PlayerFootsteps.runKeys.second, loud: true)
+        case .stepLeft: Contacts(first: 93, second: 83)
+        case .stepRight: Contacts(first: 118, second: 108)
+        case .runRight: Contacts(first: 145, second: 139, loud: true)
+        case .runLeft: Contacts(first: 131, second: 125, loud: true)
+        case .wallRight: Contacts(first: key < 152 ? 151 : 156, second: 154, loud: true)
+        case .wallLeft: Contacts(first: 164, second: key < 162 ? 161 : 166, loud: true)
+        case .stopLeft: Contacts(first: key < 323 ? 322 : 327, second: 324, loud: true)
+        case .stopRight: Contacts(first: 353, second: key < 352 ? 351 : 356, loud: true)
+        case .stumble: Contacts(first: key < 172 ? 171 : 176, second: 174, loud: true)
+        case .stumbleLeft:
+            key < 344
+                ? Contacts(first: key < 338 ? 337 : 343, second: 341) : Contacts(first: 356, second: 346, loud: true)
+        case .stumbleRight:
+            key < 373
+                ? Contacts(first: key < 367 ? 366 : 372, second: 370) : Contacts(first: 385, second: 375, loud: true)
+        case .quickLeft: Contacts(first: 222, second: 224)
+        case .quickRight: Contacts(first: 209, second: 211)
+        case .jumpBack: Contacts(first: 243, second: 245, loud: true)
+        }
     }
 }

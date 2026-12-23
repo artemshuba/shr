@@ -81,12 +81,7 @@ extension AirScreamer {
         _ kind: AirAttack, upper: Bool, field: AirField, ground: AirControl,
         hover: AirControl, glide: AirControl
     ) {
-        let motion: AirScreamerMotion =
-            switch kind {
-            case .standBite: upper ? .launch : .takeOff
-            case .hoverBite: upper ? .hoverToGlide : .steadyHover
-            case .scratch: upper ? .glideToHover : .land
-            }
+        let motion = kind.crossing(upper: upper).motion
         if step.isMultiple(of: 2) {
             guard ready(kind) else { return }
             clock.link(motion)
@@ -232,69 +227,14 @@ extension AirScreamer {
     }
 
     mutating func withdraw(_ kind: AirAttack, field: AirField, random: inout CombatRandom) -> AirDrive {
-        if kind == .scratch {
-            let exit = glideExit(field)
-            var expired = false
-            if step == 0 {
-                retreatPoint(field, random: &random)
-                let d = sense.distance
-                let radius = (d > 24576 ? 24576 : min(49152 - d, 40960)) + random.randomQ12(.steering) * 2
-                let heading =
-                    yaw + AimOffset.wrap(angle(sense.head) + 2048) / 2 + (random.randomQ12(.steering) - 2048) / 8
-                setTarget(
-                    positionQ12 &+ AirField.offset(radius, heading), flying: true, field: field,
-                    vary: true, random: &random)
-                timer = 20480
-                step = 1
-            } else if step == 1 {
-                if exit != 0 {
-                    step = exit
-                } else {
-                    expired = AirField.length(target &- positionQ12) < 8192 || abs(angle(target)) > 1024 || timer == 0
-                }
-            } else {
-                transition(
-                    kind, upper: step >= 4, field: field, ground: .groundSearch, hover: .hoverSearch,
-                    glide: .glideWithdraw)
-                return steer(kind, field)
-            }
-            if sense.visible && sense.distance > 28672 {
-                change(.glidePursue)
-            } else if expired {
-                if mode != 3 {
-                    mode = 2
-                }
-                change(.glideSearch)
-            }
-            return steer(kind, field)
-        }
+        if kind == .scratch { return glideAway(field, random: &random) }
 
         let ground = kind == .standBite
-        let down = !ground && landed(field)
         var forward = false, switching = false
         switch step {
-        case 0:
-            if ground {
-                if !canHover(field) || random.randomQ12(.decision) >= 2867 {
-                    timer = 8192
-                    step = 1
-                } else {
-                    step = 2
-                }
-            } else {
-                timer = 8192
-                if random.randomQ12(.decision) < 2867 {
-                    forward = true
-                    setTarget(
-                        positionQ12 &+ AirField.offset(32768, yaw), flying: true, field: field,
-                        vary: true, random: &random)
-                    step = 4
-                } else {
-                    step = 1
-                }
-            }
+        case 0: forward = beginWithdrawal(ground: ground, field: field, random: &random)
         case 1:
-            if down || (ground && drop(field, random: &random) != 0) { step = 2 }
+            if ground ? drop(field, random: &random) != 0 : landed(field) { step = 2 }
         case 2, 3:
             switching = step == 3 || ready(kind)
             transition(
@@ -302,7 +242,7 @@ extension AirScreamer {
                 hover: sense.visible ? .hoverWithdraw : .hoverSearch, glide: .glideWithdraw)
         case 4:
             forward = true
-            if down {
+            if !ground && landed(field) {
                 step = 2
             } else if movement.forward > 6144 {
                 step = 5
@@ -317,13 +257,78 @@ extension AirScreamer {
             forward = step == 6
             if forward && shape == .gliding { change(.glideWithdraw) }
         }
+
         if !forward {
             setTarget(sense.head, flying: !ground, field: field, random: &random)
             if !switching && (timer == 0 || sense.distance > 8192) {
                 change(sense.visible ? kind.pursue : kind.search)
             }
         }
+
         return steer(kind, field, retreat: !forward)
+    }
+
+    private mutating func glideAway(_ field: AirField, random: inout CombatRandom) -> AirDrive {
+        var expired = false
+        switch step {
+        case 0: aimRetreat(field, random: &random)
+        case 1:
+            let exit = glideExit(field)
+            if exit != 0 {
+                step = exit
+            } else {
+                expired = remaining < 8192 || abs(angle(target)) > 1024 || timer == 0
+            }
+        default:
+            transition(
+                .scratch, upper: step >= 4, field: field, ground: .groundSearch, hover: .hoverSearch,
+                glide: .glideWithdraw)
+            return steer(.scratch, field)
+        }
+
+        if sense.visible && sense.distance > 28672 {
+            change(.glidePursue)
+        } else if expired {
+            if mode != 3 { mode = 2 }
+            change(.glideSearch)
+        }
+
+        return steer(.scratch, field)
+    }
+
+    private mutating func aimRetreat(_ field: AirField, random: inout CombatRandom) {
+        retreatPoint(field, random: &random)
+        let d = sense.distance
+        let radius = (d > 24576 ? 24576 : min(49152 - d, 40960)) + random.randomQ12(.steering) * 2
+        let heading = yaw + AimOffset.wrap(angle(sense.head) + 2048) / 2 + (random.randomQ12(.steering) - 2048) / 8
+        setTarget(
+            positionQ12 &+ AirField.offset(radius, heading), flying: true, field: field, vary: true, random: &random)
+        timer = 20480
+        step = 1
+    }
+
+    /// Returns true when a hovering actor flies straight ahead instead of backing away.
+    private mutating func beginWithdrawal(ground: Bool, field: AirField, random: inout CombatRandom) -> Bool {
+        if ground {
+            if canHover(field) && random.randomQ12(.decision) < 2867 {
+                step = 2
+            } else {
+                timer = 8192
+                step = 1
+            }
+            return false
+        }
+
+        timer = 8192
+        guard random.randomQ12(.decision) < 2867 else {
+            step = 1
+            return false
+        }
+
+        setTarget(
+            positionQ12 &+ AirField.offset(32768, yaw), flying: true, field: field, vary: true, random: &random)
+        step = 4
+        return true
     }
 
     // Controls 13, 26, 41 search the last observed head after losing sight.
