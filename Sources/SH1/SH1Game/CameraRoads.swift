@@ -26,19 +26,23 @@ extension CameraZone.Region {
 /// the tie break in favour of the last matching region of equal priority.
 struct CameraRoads: Sendable {
     private let zones: [CameraZone]
+    private var hasEnemy = false
     private(set) var current: CameraZone?
 
     init(_ zones: [CameraZone]) {
-        // The current scenes all run before the first active enemy.
-        self.zones = zones.filter { !$0.requiresEnemy }
+        self.zones = zones
     }
 
     private func nearby(_ zone: CameraZone, at p: SIMD2<Float>) -> Bool {
-        zone.trigger.containsNearby(p) || zone.rail.containsNearby(p)
+        // Filter before both the priority pass and the old road's
+        // hysteresis test. A disabled road cannot retain its shot.
+        if hasEnemy ? zone.excludesEnemy : zone.requiresEnemy { return false }
+        return zone.trigger.containsNearby(p) || zone.rail.containsNearby(p)
     }
 
     /// A cut resets position and angular velocities together.
-    mutating func select(at p: SIMD2<Float>, travel: SIMD2<Float>) -> Bool {
+    mutating func select(at p: SIMD2<Float>, travel: SIMD2<Float>, hasEnemy: Bool = false) -> Bool {
+        self.hasEnemy = hasEnemy
         var best: CameraZone?
         var bestDistance = Float.infinity
         for zone in zones where nearby(zone, at: p) {

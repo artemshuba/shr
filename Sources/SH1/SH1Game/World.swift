@@ -283,7 +283,8 @@ package struct World: Sendable {
         roadCamera = RoadCamera(zones: map.cameraZones)
         previousStep = nil
         mouse = CameraLook()
-        roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
+        let subject = combat?.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
+        roadCamera.update(subject, seconds: 0, lens: lens)
         camera = eventCamera ?? roadCamera.pose
     }
 
@@ -306,6 +307,20 @@ package struct World: Sendable {
         if let pan = pursuit.exitSound { alleySoundPan = pan }
     }
 
+    // Main gameplay updates the road camera before player control and
+    // NPCs. Both the view and this tick's spatial cues use that snapshot.
+    private mutating func advanceCombat(raw: Int, dt: Float, controls: Set<Control>, running: Bool) {
+        let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
+        guard let subject = combat?.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
+        let oldView = roadCamera.pose
+        let cut = roadCamera.update(subject, seconds: dt, farView: controls.contains(.farView), lens: lens)
+        previousStep = (player, cut ? roadCamera.pose : oldView)
+        let ear = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+        combat?.tick(combatClock.next(raw: raw), player: &player, controls: controls, running: running,
+                     collision: collision, camera: ear)
+        mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
+    }
+
     package mutating func advance(seconds: Double, controls: Set<Control>, running: Bool) {
         harryFootstepPan = nil
         footstepPan = nil
@@ -321,6 +336,10 @@ package struct World: Sendable {
                 let raw = eventClock.tick()
                 defer {
                     if revealing && black > 0 { black = max(0, black - 3 * raw) }
+                }
+                if combat != nil {
+                    advanceCombat(raw: raw, dt: dt, controls: controls, running: running)
+                    continue
                 }
                 // vwGetViewPosition still observes the last committed pose
                 // when Map_WorldObjectsUpdate runs, including callback exits.
@@ -421,13 +440,7 @@ package struct World: Sendable {
                     else { script = .footsteps(scene) }
                 case nil:
                     if !spottedCheryl { cheryl?.advance(raw: raw) }
-                    if combat != nil {
-                        let ear = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
-                        combat?.tick(combatClock.next(raw: raw), player: &player, controls: controls, running: running,
-                                     collision: collision, camera: ear)
-                    } else {
-                        player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
-                    }
+                    player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
                     // Event_Update tested the pre-movement pose. The callback
                     // sees the actor left by the rest of the selection tick.
                     prepareSelection()

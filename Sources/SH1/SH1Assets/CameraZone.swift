@@ -34,7 +34,7 @@ package struct CameraZone: Sendable {
     package let watchHeight: Float
     package let view: View
     package let cutOnEntry, cutOnExit, excludeFront, limitSky, merge: Bool
-    package let requiresEnemy: Bool
+    package let requiresEnemy, excludesEnemy: Bool
 
     /// SLES-01514 stores 24-byte VC_ROAD_DATA records in the map header.
     /// The terminator precedes unrelated overlay data, never read past it.
@@ -70,7 +70,8 @@ package struct CameraZone: Sendable {
                                   heights: min(h0,h1)...max(h0,h1), watchHeight: -Float(data.i8(p+20)) / 16,
                                   view: view, cutOnEntry: flags & 2 != 0, cutOnExit: flags & 4 != 0,
                                   excludeFront: flags & 8 == 0, limitSky: flags & 16 != 0,
-                                  merge: flags & 128 != 0, requiresEnemy: flags & 64 != 0))
+                                  merge: flags & 128 != 0, requiresEnemy: flags & 64 != 0,
+                                  excludesEnemy: flags & 32 != 0))
         }
         throw FormatError("Unterminated camera table.")
     }

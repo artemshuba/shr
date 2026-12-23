@@ -119,7 +119,11 @@ struct CameraFraming: Sendable {
         let distance = simd_length(delta)
         var horizontal: SIMD2<Float>
         var down: Float
-        if farView {
+        if farView, let enemy = subject.enemy {
+            let target = enemy.farWatch(from: subject, size: zone.size)
+            horizontal = SIMD2(target.x, target.z) - motion.eye
+            down = motion.height - target.y
+        } else if farView {
             let reach: Float = zone.size == .tiny ? 2.8 : (zone.size == .small ? 5.5 : 10)
             horizontal = delta + subject.facing * reach
             down = motion.height - subject.floor - 0.8

@@ -43,6 +43,7 @@ package struct CombatScene: Sendable {
     package private(set) var effects = CombatEffects()
     private let rig: CombatRig
     private(set) var target: Int?
+    private var cameraTracker = CameraEnemy.Tracker()
     private var switching: AimSwitch?
     private var attackEntryKey = 592
     private var directShot = false
@@ -101,6 +102,18 @@ package struct CombatScene: Sendable {
         }
         stream.actor = nil
         self.random = stream
+    }
+
+    private var tracking: Bool { phase != .lowered && phase != .lowering && phase != .reload }
+
+    mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
+        var subject = CameraSubject(player, turnRate: turnRate)
+        subject.enemy = cameraTracker.update(center: subject.center, elapsed: elapsed,
+                                             aimedAt: tracking ? target : nil, count: dogs.count) { i in
+            let dog = dogs[i]
+            return CameraEnemy.Actor(position: dog.position, health: dog.healthQ12, knockedDown: dog.lowAimPriority)
+        }
+        return subject
     }
 
     package var status: CombatStatus {
@@ -438,8 +451,7 @@ package struct CombatScene: Sendable {
     }
 
     private mutating func targeting(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, collision: TownCollision) {
-        let aiming = phase != .lowered && phase != .lowering && phase != .reload
-        guard aiming else {
+        guard tracking else {
             target = nil
             // Player_CombatUpdate 7787–7813 stores the right foot below
             // Aim and the right hand while reloading. The next lock
@@ -617,7 +629,7 @@ package struct CombatScene: Sendable {
             return
         }
         let changingGait = player.changingGait
-        let aiming = phase != .lowered && phase != .lowering && phase != .reload
+        let aiming = tracking
         let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         let material = player.floorMaterial
         let grounded = player.grounded

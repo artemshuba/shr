@@ -9,6 +9,7 @@ struct CameraSubject: Sendable {
     let center: SIMD2<Float>
     let floor, yaw, speed, turnRate: Float
     let facing, travel: SIMD2<Float>
+    var enemy: CameraEnemy?
 
     init(_ player: TownPlayer, turnRate: Float = 0) {
         self.init(position: player.position, yaw: player.yaw, speed: player.speed,
@@ -54,6 +55,7 @@ struct RoadCamera: Sendable {
     private(set) var target = SIMD2<Float>.zero
     private(set) var pose = CameraPose(position: .zero, yaw: 0, pitch: 0)
     var zoneID: Int? { roads.current?.id }
+    var view: CameraZone.View? { roads.current?.view }
 
     init(zones: [CameraZone]) {
         roads = CameraRoads(zones)
@@ -67,11 +69,20 @@ struct RoadCamera: Sendable {
             motion.move(to: subject.center - subject.facing * 1.5, height: subject.floor + 1.7,
                         cut: true, seconds: 0)
         }
-        let cut = roads.select(at: subject.center, travel: subject.travel)
+        let cut = roads.select(at: subject.center, travel: subject.travel, hasEnemy: subject.enemy != nil)
         guard let zone = roads.current else { return false }
-        if cut { exclusion = 0 }
+        // vcRetFarWatchRate and vcSetFlagsByCamMvType. Looking
+        // ahead warps the target, while the actual eye keeps moving.
+        let watch: Bool
+        switch zone.view {
+        case .chase, .settle: watch = farView && lens.bottomOffset == 0
+        case .fixed: watch = false
+        }
         let ideal = idealPosition(for: subject, zone: zone)
-        if cut { target = ideal }
+        if cut || watch {
+            exclusion = 0
+            target = ideal
+        }
         let distance = simd_distance(target, subject.center)
         let speed = subject.speed + 1 + abs(subject.turnRate) * 8 / (2 * .pi)
         let step = speed.clamped(2.2...6) * dt
@@ -83,7 +94,7 @@ struct RoadCamera: Sendable {
         let height = zone.cameraHeight(floor: subject.floor, distance: distance)
         target += (next - target).limited(to: step)
         motion.move(to: target, height: height, cut: cut, seconds: dt)
-        pose = framing.frame(subject, from: motion, zone: zone, lens: lens, farView: farView, cut: cut, seconds: dt)
+        pose = framing.frame(subject, from: motion, zone: zone, lens: lens, farView: watch, cut: cut, seconds: dt)
         return cut
     }
 
