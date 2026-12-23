@@ -65,3 +65,15 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
         sample = PoseSample(frame: key, next: next, fraction: Float(time & 4095) / 4096)
     }
 }
+
+extension EnemyPlayback where Motion: RawRepresentable & CaseIterable, Motion.RawValue == Int {
+    init(_ motion: Motion, tracks: EnemyTracks<Motion>, key: Int? = nil, fraction: Int = 0) {
+        let track = tracks[motion]
+        self.init(starting: motion,keys: track.keys,loops: track.next == nil,key: key,fraction: fraction)
+    }
+
+    mutating func advance(delta: Int, tracks: EnemyTracks<Motion>) {
+        let row = tracks[motion]
+        tick(delta: delta, rate: active ? row.rate : row.link, keys: row.keys, following: row.next)
+    }
+}

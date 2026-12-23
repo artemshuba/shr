@@ -13,11 +13,6 @@ struct ScratcherDriver {
 }
 
 extension EnemyPlayback where Motion == ScratcherMotion {
-    init(_ motion: Motion, tracks: ScratcherTracks, key: Int? = nil, fraction: Int = 0) {
-        let track = tracks[motion]
-        self.init(starting: motion,keys: track.keys,loops: track.next == nil,key: key,fraction: fraction)
-    }
-
     // sharedFunc_800D2844_5_s00. Controls 8 and 11 choose the falling
     // rate before movement. Only the story entrance reads the trigger.
     func rate(_ driver: ScratcherDriver, tracks: ScratcherTracks) -> Int {
