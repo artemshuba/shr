@@ -61,71 +61,135 @@ extension Float {
     }
 }
 
-/// MAP0 follow camera. A road guides the target, the eye follows the target,
+/// vcExecCamera, for any map. A road guides the target, the eye follows the target,
 /// and framing uses the actual eye. Only a cut snaps all three at once.
 struct RoadCamera: Sendable {
     private var roads: CameraRoads
-    private var heading: Float?
+    /// The side of Harry that the ideal camera is on.
+    private var heading: Float = 0
     private var exclusion: Float = 0
     private var motion = CameraMotion()
     private var framing = CameraFraming()
+    private var door: CameraDoor?
+    /// The doorway to begin in with the next update.
+    private var entrance: CameraDoor.Sway?
+    /// The shot of a script, which overrules the road.
+    private var shot: (eye: SIMD3<Float>, target: SIMD3<Float>)?
+    /// Whether the next update shows its shot or its road at once.
+    private var cuts = false
     private(set) var target = SIMD2<Float>.zero
     /// Whether the last update looked ahead. Fixed shots ignore the request.
     private(set) var isLookingAhead = false
     private(set) var pose = CameraPose(position: .zero, yaw: 0, pitch: 0)
-    var zoneID: Int? { roads.current?.id }
+    /// The place of the road in the table of the map, or nil away from all of them.
+    var zoneID: Int? { roads.current.flatMap { $0.isOpen ? nil : $0.id } }
     var view: CameraZone.View? { roads.current?.view }
+    /// Whether a script owns the camera.
+    var isDirected: Bool { shot != nil }
 
-    init(zones: [CameraZone]) {
+    /// - Parameter entrance: Set after a door that has the camera follow Harry through it.
+    init(zones: [CameraZone], entrance: CameraDoor.Sway? = nil) {
         roads = CameraRoads(zones)
+        self.entrance = entrance
     }
 
+    /// Takes effect with the next update.
+    mutating func apply(_ command: CameraCommand) {
+        switch command {
+        case .shot(let eye, let target, let cuts):
+            shot = (eye, target)
+            self.cuts = cuts
+        case .release(let cuts):
+            shot = nil
+            self.cuts = self.cuts || cuts
+        }
+    }
+
+    /// Returns whether the picture has cut.
     @discardableResult
     mutating func update(
         _ subject: CameraSubject, seconds dt: Float, farView: Bool = false,
         lens: EventLens = EventLens()
     ) -> Bool {
         // vcSetCameraUseWarp supplies the initial distance for fixed shots.
-        if roads.current == nil {
+        let isFirst = roads.current == nil
+        if isFirst {
+            heading = subject.yaw - .pi
             motion.move(
                 to: subject.center - subject.facing * 1.5, height: subject.floor + 1.7,
                 cut: true, seconds: 0)
         }
-        let cut = roads.select(at: subject.center, travel: subject.travel, hasEnemy: subject.enemy != nil)
+        updateDoor(for: subject, seconds: dt)
+        let crosses = roads.select(at: subject.center, travel: subject.travel, hasEnemy: subject.enemy != nil)
         guard let zone = roads.current else { return false }
-        // vcRetFarWatchRate and vcSetFlagsByCamMvType. Looking
-        // ahead warps the target, while the actual eye keeps moving.
-        let watch: Bool
-        switch zone.view {
-        case .chase, .settle: watch = farView && lens.bottomOffset == 0
-        case .fixed: watch = false
+
+        defer { cuts = false }
+        if let shot {
+            // A road that would cut passes unseen behind the shot.
+            show(shot, cut: cuts || isFirst, seconds: dt)
+            return cuts || isFirst
         }
-        isLookingAhead = watch
-        let ideal = idealPosition(for: subject, zone: zone)
-        if cut || watch {
+
+        let cut = crosses || cuts
+
+        // Looking ahead warps the target, while the actual eye keeps moving.
+        let share = farShare(for: subject, zone: zone, requested: farView, lens: lens)
+        isLookingAhead = share > 0 && farView
+        let ideal = door?.idealPosition(for: subject) ?? idealPosition(for: subject, zone: zone)
+        if cut || share > 0 {
             exclusion = 0
             target = ideal
         }
+
         let distance = simd_distance(target, subject.center)
         let speed = subject.speed + 1 + abs(subject.turnRate) * 8 / (2 * .pi)
         let step = speed.clamped(2.2...6) * dt
         var next = target + (ideal - target).limited(to: step)
-        if case .chase = zone.view, zone.excludeFront {
+        if door == nil, case .chase = zone.view, zone.excludeFront {
             next = avoidPlayer(next, subject: subject, zone: zone, seconds: dt)
         }
+
         // The original height rule uses the previous target's separation.
-        let height = zone.cameraHeight(floor: subject.floor, distance: distance)
+        let height = door?.eyeHeight ?? zone.cameraHeight(floor: subject.floor, distance: distance)
         target += (next - target).limited(to: step)
         motion.move(to: target, height: height, cut: cut, seconds: dt)
-        pose = framing.frame(subject, from: motion, zone: zone, lens: lens, farView: watch, cut: cut, seconds: dt)
+        pose = framing.frame(
+            subject, from: motion, zone: zone, view: door == nil ? zone.view : .chase, lens: lens, farShare: share,
+            keepsInPicture: share == 0 && door == nil, cut: cut, seconds: dt)
         return cut
+    }
+
+    private mutating func show(_ shot: (eye: SIMD3<Float>, target: SIMD3<Float>), cut: Bool, seconds dt: Float) {
+        isLookingAhead = false
+        target = [shot.eye.x, shot.eye.z]
+        motion.move(to: target, height: shot.eye.y, cut: cut, seconds: dt)
+        pose = framing.frame(shot.target, from: motion, cut: cut, seconds: dt)
+    }
+
+    /// vcPreSetDataInVC_WORK and vcRetCurCamMvType.
+    private mutating func updateDoor(for subject: CameraSubject, seconds dt: Float) {
+        if let entrance {
+            door = CameraDoor(subject, sway: entrance)
+            self.entrance = nil
+        }
+        if door?.isOver(for: subject, seconds: dt) == true { door = nil }
+    }
+
+    /// vcRetFarWatchRate, from 0 to 1. Fixed shots ignore the request.
+    private func farShare(
+        for subject: CameraSubject, zone: CameraZone, requested: Bool, lens: EventLens
+    ) -> Float {
+        guard lens.bottomOffset == 0 else { return 0 }
+        if let door { return requested ? 1 : door.farShare(for: subject) }
+        if case .fixed = zone.view { return 0 }
+
+        return requested ? 1 : 0
     }
 
     private mutating func idealPosition(for subject: CameraSubject, zone: CameraZone) -> SIMD2<Float> {
         let center = subject.center
         if case .fixed(let yaw, _) = zone.view {
-            let outside = simd_max(zone.rail.low - center, center - zone.rail.high)
-            let retreat = 1.5 + max(0, outside.max()) / 2
+            let retreat = 1.5 + max(0, zone.rail.clearance(of: center).max()) / 2
             let distance = simd_distance(center, motion.eye)
             let lead = 0.7 * ((7 - distance) / 5.5).clamped(0...1)
             return zone.rail.constrain(center + subject.facing * lead - .forward(yaw) * retreat)
@@ -134,7 +198,7 @@ struct RoadCamera: Sendable {
         // Retain which side of the player the ideal camera was on. While
         // turning the previous heading can stay anywhere inside the arc.
         let behind = subject.yaw - .pi
-        let delta = ((heading ?? behind) - behind).wrapped
+        let delta = (heading - behind).wrapped
         let arc = Float.pi / 15
         let turning = abs(subject.turnRate) > .pi / 9
         let side = turning ? delta.clamped(-arc...arc) : (delta >= 0 ? arc : -arc)
@@ -180,16 +244,21 @@ private extension CameraZone {
 
     func cameraHeight(floor: Float, distance: Float) -> Float {
         let ideal: Float
-        if case .fixed = view { ideal = floor } else { ideal = (floor + 2.1).clamped(heights) }
+        if case .fixed = view { ideal = floor } else { ideal = limited(floor + 2.1) }
         let near = ((7 - distance.clamped(1.2...7)) * 0.1724).clamped(0...1)
         switch elevation {
         case .chase:
             let range = max(0, distance - 0.3) / 4
             let center = floor + 1.95
             return ideal.clamped((center - range)...(center + range))
-        case .settle: return heights.lowerBound + (heights.upperBound - heights.lowerBound) * near
-        case .distance: return heights.upperBound + (heights.lowerBound - heights.upperBound) * near
-        case .bounded: return ideal.clamped(heights)
+        case .settle: return lowest + (highest - lowest) * near
+        case .distance: return highest + (lowest - highest) * near
+        case .bounded: return limited(ideal)
         }
+    }
+
+    /// CLAMP looks at the upper limit first, which tells for limits the wrong way round.
+    private func limited(_ height: Float) -> Float {
+        height > highest ? highest : max(lowest, height)
     }
 }

@@ -142,6 +142,8 @@ func alleyRoomsConnect() throws {
     // Four boxes on the way each brought in another layer of the music.
     #expect(walk.world.events.flags.isSuperset(of: 20...23))
     #expect(walk.world.musicMix?.layers == [0, 127, 127, 127, 127, 127, 0, 0])
+    // The wheel has replaced the sound of the street.
+    #expect(walk.world.wheelchair.isPresent && !walk.world.openingAmbience && !walk.world.insects.shown.isEmpty)
     #expect(walk.remarks == ["That's strange,\nit's getting darker.", "......better than nothing,\nI guess."])
     #expect(walk.strikes == 1 && walk.world.visiblePlayer?.carriesLighter == true)
     #expect(walk.world.lighter.isBurning && walk.world.lighter.flame != nil && walk.world.lighter.light > 0.85)

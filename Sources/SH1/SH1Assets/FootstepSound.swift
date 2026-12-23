@@ -12,15 +12,16 @@ package struct MapSound: Sendable {
     private let noteOffset: Int
 
     enum Cue: Int {
-        case footstep = 2, alley = 3, lockedDoor = 4, lighter = 5, darkness = 10, rain = 12, ambience = 13
+        case footstep = 2, alley = 3, lockedDoor = 4, lighter = 5, wheel = 9, darkness = 10, rain = 12, ambience = 13
 
-        /// g_Vab_InfoTable, sounds 1353...1356 and 1359...1361.
+        /// g_Vab_InfoTable, sounds 1353...1356 and 1358...1361.
         var note: Int {
             switch self {
             case .footstep: 5
             case .alley: 51
             case .lockedDoor: 52
             case .lighter: 53
+            case .wheel: 57
             case .darkness: 58
             case .rain: 60
             case .ambience: 61
@@ -28,7 +29,7 @@ package struct MapSound: Sendable {
         }
     }
 
-    private static let loopingCues: Set<Cue> = [.darkness, .rain, .ambience]
+    private static let loopingCues: Set<Cue> = [.wheel, .darkness, .rain, .ambience]
 
     init(bank: Data, cue: Cue) throws {
         try self.init(bank: bank, toneIndex: cue.rawValue, note: cue.note, cue: cue)
@@ -61,7 +62,7 @@ package struct MapSound: Sendable {
         switch cue {
         case nil:
             sampleRate = Self.rate(noteOffset)
-        case .footstep, .alley, .lockedDoor, .lighter, .darkness, .rain:
+        case .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain:
             sampleRate = Self.mapRate(note: note, center: center, shift: shift)
         case .ambience:  // 1361, Note2Pitch(61, 0, 118, 55) = PitchTbl[3][55] >> 5.
             guard center == 118, shift == 55 else { throw FormatError("Unexpected ambient tone.") }

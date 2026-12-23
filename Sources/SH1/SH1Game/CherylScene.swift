@@ -144,7 +144,9 @@ struct CherylScene: Sendable {
     private var elapsed = 0
     private var run: FootstepMotion?
     private(set) var steps = EventSteps()
-    private(set) var camera: CameraPose?
+    /// What the camera does on this tick.
+    private(set) var command: CameraCommand?
+    private var hasReleased = false
     private(set) var cheryl: OpeningCheryl
     private(set) var footstep = false
     private(set) var voice: Int?
@@ -158,9 +160,11 @@ struct CherylScene: Sendable {
 
     private mutating func frameCamera(_ raw: Int) {
         guard steps.main < 7 else {
-            camera = nil
+            command = .release(cuts: !hasReleased)
+            hasReleased = true
             return
         }
+
         if steps.main == 1 || steps.main == 2 { elapsed = 0 }
         if steps.main >= 4 { elapsed = min(5 * 4096, elapsed + raw) }
         func tween(_ target: Int) -> Int { target * elapsed / (5 * 4096) }
@@ -168,10 +172,7 @@ struct CherylScene: Sendable {
             SIMD3<Float>(
                 Float(-22 * 4096 - tween(16384)), Float(9830 + tween(-6144)),
                 Float(-532889 + tween(16384))) / 4096
-        let view = cheryl.position + [0, 1, 0] - eye
-        camera = CameraPose(
-            position: eye, yaw: atan2(view.x, -view.z),
-            pitch: atan2(-view.y, hypot(view.x, view.z)))
+        command = .shot(eye: eye, target: cheryl.position + [0, 1, 0], cuts: steps.main == 0)
     }
 
     mutating func tick(raw: Int, seconds: Double, player: inout TownPlayer, collision: TownCollision) -> Bool {
