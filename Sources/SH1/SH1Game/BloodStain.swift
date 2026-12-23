@@ -29,12 +29,12 @@ extension TownCollision {
 // Combat_HitApply supplies the character type to both spray and
 // falling drops. func_8005F55C resolves it against extraBloodColor = 0.
 enum BloodSource: Int, Sendable {
-    case harry = 1, air = 2, groaner = 6, scratcher = 8
+    case harry = 1, air = 2, creeper = 5, groaner = 6, scratcher = 8
 
     var palette: Int {
         switch self {
         case .harry, .groaner, .air: 0
-        case .scratcher: 6
+        case .creeper, .scratcher: 6
         }
     }
 }

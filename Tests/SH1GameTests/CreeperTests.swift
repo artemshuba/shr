@@ -259,3 +259,60 @@ func combatCreeperFeet() throws {
     _ = life.receive(heading: 0, changingGait: false)
     #expect(life.footBank && life.dead && life.animation?.clip.keys == 678...713)
 }
+
+// Isolated creeper.c 144–264,586–692,708–852, Chara_MovementUpdate1
+// with an unobstructed floor, bank callbacks and a recording save/pool
+// sink. The damage impulse is retained for a second tick at 200 HP.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperDamage() throws {
+    let assets = try CreeperAssets(creeperDisc())
+    let expected: [[UInt32]] = [
+        [0x3a888e92,0xf5948d06,0xaf4d2d2b,0xc193f51e,0x815bd1d5,0x7a0dbcb0,0x3a6ebd9b,0x21c13794,0xf035b09e],
+        [0xbfc253e3,0x696a08c2,0x79d9a594,0x3a5cb596,0x60f4aebe,0xa42e6ecd,0x0a8b447b,0x413e6912,0x1d19b96d]
+    ]
+    for (row,hz) in [25,120].enumerated() {
+        for i in 0..<9 {
+            var r = CombatRandom()
+            let angle = [0,900,-710,-158,682,-683,681,-690,0][i]
+            var a = Creeper(at: .zero, yaw: angle, difficulty: .normal, assets: assets, random: &r)
+            a.state = CreeperControl(mode: .walk,clock: CreeperPlayback(.walk, tracks: assets.tracks),
+                                     yaw: angle,limit: 8600,speed: 3200)
+            r = CombatRandom()
+            let impulse = SIMD3<Int>(i == 8 ? 29491 : (i == 5 ? 0 : 1366), i == 2 ? -2020 : 0,128)
+            let amount = (i == 4 || i == 8) ? 200 : (i == 5 ? 199 : 8)
+            a.hit(amount*4096, impulse: CombatSpace.world(impulse))
+            var check: UInt32 = 0
+            var stamps: [Int] = [], release = -1
+            for tick in 0..<(hz*4) {
+                let dt = ((tick+1)*4096)/hz - tick*4096/hz
+                if tick == (i < 2 ? hz : i < 4 ? hz/5 : -1) { a.hit(4096,impulse: .zero) }
+                let cue = a.receive(player: [0,0,2300],random: &r)
+                var mark = 0
+                switch a.state.mode {
+                case .stunned: a.stunned(delta: dt)
+                case .damage:
+                    a.retire(targeted: tick < hz*2,random: &r) { layout,_,_,_ in
+                        stamps.append(tick)
+                        mark = layout.rawValue
+                    }
+                default: Issue.record("Expected an injury control")
+                }
+                let offset = a.travel(delta: dt,gravity: (dt*40141) >> 12)
+                a.integrate(CombatMove(offset: offset,height: 0,material: 1))
+                a.animate(delta: dt)
+                if a.healthQ12 < 0 && release < 0 { release = tick }
+                let key = a.clock.motion.rawValue*2 + (a.clock.active ? 1 : 0)
+                let p = a.positionQ12
+                let data = [a.state.mode.rawValue,key,a.clock.time,a.state.speed,a.yaw,a.heading,
+                            p.x,p.y,p.z,a.fallSpeed,a.healthQ12,a.damage,a.hull.previous,
+                            a.down ? 1 : 0,a.falling ? 1 : 0,cue?.rawValue ?? 0,mark > 0 ? 1 : 0,mark,Int(r.seed)]
+                for v in data { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
+            }
+            #expect(check == expected[row][i], "injury \(hz) Hz path \(i)")
+            let stamp = [[25,25,17,17,18,-1,-1,-1,66],[120,120,75,72,83,-1,-1,-1,313]][row][i]
+            #expect(stamps == (stamp < 0 ? [] : [stamp]))
+            #expect(release == (stamp < 0 ? -1 : hz*2))
+            #expect(a.healthQ12 == (stamp < 0 ? 20*4096 : -1))
+        }
+    }
+}

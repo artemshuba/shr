@@ -23,6 +23,12 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
                             fraction: Float(fraction) / 4096)
     }
 
+    // A fatal re-hit can select a different row over the same keys
+    // without restarting the current leg of the animation.
+    mutating func redirect(_ next: Motion) {
+        motion = next
+    }
+
     mutating func link(_ next: Motion) {
         motion = next
         active = false

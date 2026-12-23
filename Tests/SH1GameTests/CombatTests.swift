@@ -2150,6 +2150,8 @@ func combatPCM() throws {
         (.grass,3556,258364,9948), (.floor4,5908,-65245,10993), (.stumble,4564,-10261,19068),
         (.floor9,3304,25602,8398), (.stumbleMetal,4508,3929,15127),
         (.floor8,4760,18656,26895), (.metal,1596,-283,8000),
+        (.bugBite,3612,-10322,8990), (.bugHurt,6076,485950,8990),
+        (.bugChirp,4256,43733,8990), (.bugCall,4144,76772,8990),
         (.clawStep,10276,132864,14976), (.clawGround,15092,-2288762,12586),
         (.clawHurt,12404,60199,17808), (.clawLanding,16716,-176791,16807),
         (.clawSplash,16268,-574225,15708), (.clawCall,52472,576512,16441),
@@ -7334,16 +7336,18 @@ func combatHeadBank() throws {
         [[0,661,837,131,2,0],[1,-1010,641,116,3,0]],
         [[0,6,744,131,2,0],[1,426,650,116,3,0]],
         [[0,-470,669,58,2,6],[1,746,1194,60,3,6],[2,400,1283,66,3,6]],
-        [[0,-37,-266,90,2,0],[1,487,-968,94,3,0],[2,158,-2950,82,3,0]]
+        [[0,-37,-266,90,2,0],[1,487,-968,94,3,0],[2,158,-2950,82,3,0]],
+        [[0,424,1230,60,2,6]], [[0,-617,483,60,2,6]]
     ]
     let step = CombatStep(vCount: 632)
     try #require(step.delta == 164)
     for (index,layout) in BloodLayout.allCases.enumerated() {
         var fx = CombatEffects()
         var stream = CombatRandom()
-        let yaw = [0,-1024,512,705,2037][index]
+        let yaw = [0,-1024,512,705,2037,512,512][index]
         fx.spill(layout, owner: 2, at: [-153,0,855], yaw: yaw, surface: pavement, random: &stream)
-        #expect(stream.seed == (index < 3 ? 2400099796 : 2977880839))
+        let seeds: [UInt32] = [1778080517,2400099796,2977880839]
+        #expect(stream.seed == seeds[rows[index].count-1])
         #expect(fx.activeCount == rows[index].count && fx.splats.allSatisfy { $0 == -1 })
         for tick in 1...212 {
             var probes: [SIMD2<Int>] = []

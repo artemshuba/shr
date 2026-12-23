@@ -26,6 +26,7 @@ struct CreeperControl: Sendable {
     let limit: Int
     var speed = 0
     var attackTimer = 0
+    var chirpTimer = 0
     var direction = 0
     var hasAttacked = false
     var locked: Bool { mode == .attack }

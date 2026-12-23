@@ -11,10 +11,11 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
+    case bugBite = 1424, bugHurt = 1425, bugChirp = 1426, bugCall = 1427
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
 
-    var sewer: Bool { (1578...1584).contains(rawValue) }
+    var sewer: Bool { (1424...1427).contains(rawValue) || (1578...1584).contains(rawValue) }
 
     var program: Int {
         switch self {
@@ -24,6 +25,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash: 0
+        case .bugBite, .bugHurt, .bugChirp, .bugCall: 4
         }
     }
 
@@ -57,6 +59,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .leap: (6, 54)
         case .step: (8, 25)
         case .fall: (9, 56)
+        case .bugBite, .bugHurt, .bugChirp, .bugCall: (rawValue - 1424, rawValue - 1424 + 48)
         case .clawStep: (0, 35)
         case .clawGround: (1, 48)
         case .clawHurt: (2, 49)
