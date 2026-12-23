@@ -86,6 +86,15 @@ extension AirAttack {
     var evade: AirControl { route(.groundEvade, .hoverEvade, .glideEvade) }
     var disengage: AirControl { route(.groundDisengage, .hoverDisengage, .glideDisengage) }
     var fall: AirControl { route(.groundFall, .hoverFall, .glideFall) }
+
+    /// The two ways out of each height, and the attack group that owns the new one.
+    func crossing(upper: Bool) -> (motion: AirScreamerMotion, destination: AirAttack) {
+        switch self {
+        case .standBite: upper ? (.launch, .scratch) : (.takeOff, .hoverBite)
+        case .hoverBite: upper ? (.hoverToGlide, .scratch) : (.steadyHover, .standBite)
+        case .scratch: upper ? (.glideToHover, .hoverBite) : (.land, .standBite)
+        }
+    }
 }
 
 extension AirScreamer {
