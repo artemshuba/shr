@@ -14,6 +14,7 @@ package struct CombatSound: Sendable, Equatable {
             case .attack(let w): w.fuelTones.map { 1293 + $0.swing } ?? w.gun?.shotSound ?? 0
             case .reload(let w): (w.gun?.shotSound ?? 0) + 1
             case .empty(let w): (w.gun?.shotSound ?? 0) + 2
+            case .impact(.blaster): 0
             case .impact(let w): w.fuelTones.map { 1293 + $0.impact } ?? 1286
             case .cue(let cue): cue.rawValue
             }
@@ -23,7 +24,7 @@ package struct CombatSound: Sendable, Equatable {
         var trim: Int {
             switch id {
             case 1296, 1313: -50
-            case 1312, 1318, 1320: -40
+            case 1299, 1312, 1318, 1320: -40
             case 1319, 1332: -60
             case 1330: -80
             case 1331, 1413: -30

@@ -6,6 +6,7 @@ import Metal
 /// the destination already in tile memory. The host still owns depth.
 enum CombatPalette {
     static let id = "shr.map0_s00.combat"
+    static let beamID = "shr.combat.beam"
 
     @MainActor static func register(on renderer: MetalRenderer) throws -> Bool {
         guard renderer.device.supportsFamily(.apple1) else { return false }
@@ -13,6 +14,8 @@ enum CombatPalette {
         let library = try renderer.device.makeLibrary(source: header + "\n" + kernel + fragment, options: nil)
         try renderer.registerShaderMaterial(MetalShaderMaterialDefinition(
             shaderID: id, fragmentFunctionName: "combat_surface", library: library))
+        try renderer.registerShaderMaterial(MetalShaderMaterialDefinition(
+            shaderID: beamID, fragmentFunctionName: "blaster_surface", library: library))
         return true
     }
 
@@ -34,6 +37,15 @@ enum CombatPalette {
     inline int3 combat_modulate(float4 texel, int3 rgb) {
         int3 source = int3(round(texel.rgb * 31.0f));
         return min(int3(31), (source * rgb) >> 7);
+    }
+
+    // BG_ETC rows 104–111 are additive. The endpoint triangle
+    // uses the opaque row 96. A zero texel leaves the target untouched.
+    inline float3 beam_composite(float4 texel, float3 tint, bool additive, float3 background) {
+        if (texel.a == 0.0f) return background;
+        int3 rgb = combat_modulate(texel, int3(round(tint * 255.0f)));
+        if (additive) rgb += int3(round(combat_encode(background) * 31.0f));
+        return combat_decode(float3(min(rgb, int3(31))) / 31.0f);
     }
 
     inline float3 combat_composite(texture2d<float> atlas, uint2 uv, int kind, int intensity,
@@ -84,6 +96,16 @@ enum CombatPalette {
             return mode == 3 ? curve / white : curve;
         }
         return c;
+    }
+
+    fragment float4 blaster_surface(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
+                                    constant ShaderMaterialFrame& frame [[buffer(1)]],
+                                    texture2d<float> atlas [[texture(18)]]) {
+        uint2 uv = uint2(clamp(floor(in.uv * float2(16,8)), float2(0), float2(15,7)));
+        float4 texel = atlas.read(uv);
+        if (texel.a == 0.0f) discard_fragment();
+        float3 rgb = beam_composite(texel, in.color.rgb, uv.x >= 8, combat_display(previous.rgb, frame));
+        return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
     }
 
     fragment float4 combat_surface(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],

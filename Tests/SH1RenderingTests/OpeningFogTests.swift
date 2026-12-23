@@ -195,3 +195,85 @@ import SH1Game
     #expect(bright == [[31,31,31],[27,31,31],[21,4,7],[23,15,18],[31,31,31],[31,31,31],[27,18,17],[23,20,23]])
 }
 #endif
+
+#if canImport(Metal)
+import simd
+
+// PAL BG_ETC.TIM page 12. The line uses nibble 11 with eight embedded
+// CLUTs at (768,104...111). The end cap indexes (768,96) separately.
+// ae9ba34 EUR Particle_HyperBlasterBeamDraw, regular map variant.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatBeamFrame() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let resources = try CombatAssets(disc)
+    let atlas = resources.beamAtlas.rgba
+    func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+        let start = (16*y+x)*4
+        return Array(atlas[start..<start+4])
+    }
+    #expect(pixel(3,0) == [0,0,0,0] && pixel(3,1) == [222,222,222,255])
+    for (row, value) in [6,5,5,4,4,3,2,2].enumerated() {
+        let byte = UInt8(value * 255 / 31)
+        for column in 10...13 {
+            #expect(pixel(column,row) == [byte,byte,UInt8((value + 2) * 255 / 31),255])
+        }
+    }
+
+    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage { _ in }
+    stage.install(world)
+    try #require(stage.hasCombatPalette == true)
+    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+    let sight = try #require(map.children.first { $0.name == "Hyper Blaster sight" })
+    func image(_ visible: Bool) async throws -> [UInt8] {
+        sight.isVisible = visible
+        let shot = await stage.output.renderImage(size: CGSize(width: 640, height: 360), shaderTime: 0)
+        return try #require(shot).rgba8Pixels
+    }
+    for color in BlasterColor.allCases {
+        var rules = try #require(world.combat?.status.rules)
+        rules.blasterColor = color
+        world.reset(combatRules: rules)
+        world.combatKey(.select(.blaster), down: true)
+        world.combatKey(.aim, down: true)
+        for _ in 0..<62 { world.advance(seconds: 1.0/120, controls: [], running: false) }
+        let beam = try #require(world.combat?.effects.beam)
+        let a = beam.point(0), b = beam.point(1)
+        let side = simd_normalize(SIMD3<Float>(a.z-b.z,0,b.x-a.x))
+        var pose = world.camera
+        pose.yaw = atan2(-side.x,side.z)
+        pose.pitch = 0
+        for distance: Float in [0.01,0.5,1.25,4.125,7.875,8.0] {
+            let vertices = BeamMesh.vertices(beam, eye: side * distance, origin: a, yaw: pose.yaw,
+                                             pitch: 0, fov: world.defaultFOV)
+            if distance < 1/32 || distance >= 255/32 {
+                #expect(vertices.isEmpty)
+                continue
+            }
+            try #require(vertices.count == beam.count * 6 + 3)
+            let line = try #require(vertices.first { $0.uv.x > 0.5 })
+            #expect(line.uv.y * 8 == Float(Int(distance)) + 0.5)
+            let cap = vertices.filter { $0.uv.x < 0.5 }
+            #expect(cap.count == 3 && cap[0].uv.x * 16 == 3.5 && cap[0].uv.y * 8 == 0.5)
+            let end = beam.point(beam.count) - a + side / 256
+            let p = cap[0].position
+            #expect(simd_distance(end, [p.x,p.y,p.z]) < 0.0001)
+        }
+        pose.position = (a+b)*0.5 + side * 1.25
+        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                     combat: world.combat)
+        let active = try await image(true)
+        let base = try await image(false)
+        let replay = try await image(true)
+        func bright(_ component: Int) -> Int {
+            stride(from: component, to: base.count, by: 4).filter { Int(active[$0]) > Int(base[$0])+16 }.count
+        }
+        #expect((bright(0) > 10) == (color != .green))
+        #expect((bright(1) > 10) == (color != .red))
+        #expect(bright(2) == 0)
+        #expect(active.elementsEqual(replay))
+    }
+}
+#endif

@@ -89,7 +89,7 @@ struct AimLock: Equatable {
     let pitch: Int // from the downward axis, 1024 is horizontal
 }
 
-private struct AimOffset {
+struct AimOffset {
     let x, y, z: Int
     let range: Int // Q6 planar magnitude
     let yaw, pitch: Int
@@ -588,8 +588,21 @@ extension GunAttack {
 }
 
 extension CombatRandom {
+    // Combat_HitApply 1264–1292. Green adds a random Q12 amount
+    // before the common damage roll. Keep the fractional HP until then.
+    private mutating func blasterDamage(_ base: Int, color: BlasterColor) -> Int {
+        let amount = base * 4096
+        let scaled = switch color {
+        case .red: amount
+        case .yellow: amount * 3
+        case .green: (amount + randomQ12(.blaster) * 50) * 5
+        }
+        let variance = (18432 - randomQ12(.damage)) / 4
+        return (scaled * variance) >> 12
+    }
+
     mutating func fire(weapon: Weapon, ray: GunRay, aimTime: Int, target: ShotTarget?,
-                       trace: CombatTrace, dark: Bool = false,
+                       trace: CombatTrace, dark: Bool = false, blaster: BlasterColor = .red,
                        onImpact: (Int, SIMD3<Float>, inout CombatRandom) -> Void = { _,_,_ in })
         -> [ShotContact] {
         guard let gun = weapon.gun else { return [] }
@@ -610,7 +623,8 @@ extension CombatRandom {
                 // Combat_HitApply clears all shotgun push components. For the
                 // rifle, apply shock to the unit vector before converting axes.
                 let push = weapon == .shotgun ? SIMD3<Int>.zero : (direction &* gun.shock) &>> 12
-                hits.append(ShotContact(index: hit.index, point: hit.point, damage: damageQ12(gun.damage),
+                let damage = weapon == .blaster ? blasterDamage(gun.damage, color: blaster) : damageQ12(gun.damage)
+                hits.append(ShotContact(index: hit.index, point: hit.point, damage: damage,
                                         impulse: push.rendered))
                 // Combat_HitApply spawns particles before the next pellet draws its radius.
                 onImpact(hit.index, hit.point, &self)

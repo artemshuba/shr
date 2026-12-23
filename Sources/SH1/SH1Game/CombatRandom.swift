@@ -3,7 +3,7 @@
 struct CombatRandom: Sendable {
     enum Caller: Sendable {
         case sample, spawn, footsteps, flash, smokeSpawn, smokeUpdate
-        case spread, radius, angle, damage, blood, replacement, drop, landing
+        case spread, radius, angle, blaster, damage, blood, replacement, drop, landing
         case floor, enemyState, patrol, steering, decision, voice, pitch
     }
 

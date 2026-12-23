@@ -116,7 +116,7 @@ extension Weapon {
         case .hammer: .hammer
         case .axe: .axe
         case .katana: .katana
-        case .handgun, .rifle, .shotgun: nil
+        case .handgun, .rifle, .shotgun, .blaster: nil
         }
     }
 }

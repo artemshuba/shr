@@ -80,6 +80,7 @@ package struct CombatEffects: Sendable {
 
     // Packets for the most recent simulation tick. A landing or final
     // smoke packet can outlive a slot or enter the list one tick later.
+    package internal(set) var beam: BlasterBeam?
     package private(set) var flash: Flash?
     package private(set) var sprites: [Sprite] = []
     package private(set) var stains: [Stain] = []

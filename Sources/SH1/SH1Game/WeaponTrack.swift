@@ -38,6 +38,15 @@ struct WeaponTrack: Sendable {
         }
         let handgun = weapon == .handgun
         return switch row {
+        // Rows 132...149. The free shot has one lead-in key.
+        case .ready where weapon == .blaster: (57,568,574,24)
+        case .locked where weapon == .blaster: (65,568,574,24)
+        case .change where weapon == .blaster: (59,574,574,20)
+        case .shot where weapon == .blaster: (61,575,579,20)
+        case .freeShot where weapon == .blaster: (73,574,579,20)
+        case .reload where weapon == .blaster: (63,568,568,17)
+        case .recover where weapon == .blaster: (69,574,574,-20)
+        case .lower where weapon == .blaster: (67,574,568,-20)
         // HARRY_WEAPON_ANIM_INFOS 96...113. Free raising uses
         // Unk29. HandgunAim is still selected on return from reload.
         case .ready where weapon == .rifle: (57,568,587,35)

@@ -126,8 +126,8 @@ package struct CombatScene: Sendable {
     }
 
     package var status: CombatStatus {
-        CombatStatus(rules: rules, weapon: weapon, rounds: weapon.isMelee ? nil : rounds,
-                     reserve: weapon.isMelee || ammunition.unlimited ? nil : ammunition[weapon].reserve,
+        CombatStatus(rules: rules, weapon: weapon, rounds: weapon.hasMagazine ? rounds : nil,
+                     reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
                      unlimited: ammunition.unlimited, hp: hp,
                      enemies: dogs.filter { $0.hp > 0 }.count,
                      reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
@@ -216,7 +216,7 @@ package struct CombatScene: Sendable {
         track?.advance(delta)
     }
 
-    private mutating func updateWeapon(_ step: CombatStep) {
+    private mutating func updateWeapon(_ step: CombatStep, player: inout TownPlayer) {
         // The incoming upper state owns this delta. The first shot keeps
         // accruing through the link and recoil. The final key clears it.
         if target != nil {
@@ -329,6 +329,10 @@ package struct CombatScene: Sendable {
             self.selection = nil
             if weapon != selection {
                 weapon = selection
+                player.releaseWeapon()
+                base = player.motor?.torso.sample ?? player.sample
+                previousAttackOrigin = nil
+                flex = PlayerFlex()
                 // A retained firearm lock cannot drive a melee raise.
                 // The new equipment performs its own search below.
                 target = nil
@@ -527,6 +531,7 @@ package struct CombatScene: Sendable {
         } else if raiseTrace == nil || phase == .priming {
             updateLock(player, origin: origin, turn: turn, trace: trace)
         }
+        var beamYaw = GroanerMovement.units(player.yaw)
         if let i = target, let body = trace.bodies[i] {
             let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
             let bearing = GroanerMovement.units(direction.yaw) & 4095
@@ -551,6 +556,9 @@ package struct CombatScene: Sendable {
                 }
             }
             let angle = switching.flatMap { $0.stage == .attack ? nil : $0.aim } ?? raising?.aim ?? bearing
+            if weapon == .blaster {
+                beamYaw = aimRules.extraAutoAiming ? angle : AimOffset(from: origin, to: body.center).yaw
+            }
             if phase != .raising || !entered {
                 flex.aim(weapon: weapon, phase: state, inclination: targetPitch, direction: angle, body: heading,
                          aligned: switching?.stage != .turning, delta: step.control)
@@ -563,6 +571,12 @@ package struct CombatScene: Sendable {
         // Preserve the actual sample at the last player poll. Intermediate
         // locomotion and presentation ticks must not move the ray origin.
         if switching == nil || entered || step.control > 0 { previousAttackOrigin = hand }
+        if weapon == .blaster, let track, track.status >= 57, track.key >= 574 {
+            // Player_CombatUpdate 7958–7991. Practice uses the regular
+            // map's beam callback even on the otherwise empty opening.
+            effects.beam = BlasterBeam(muzzle: grip.tip, player: player.position, yaw: beamYaw,
+                                       pitch: targetPitch, color: rules.blasterColor, trace: trace)
+        }
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !gunFired else { return }
         if phase == .firing {
@@ -574,17 +588,21 @@ package struct CombatScene: Sendable {
                 noise = 32
                 return
             }
-            play(.attack(weapon), at: listenerPlayer, volume: 128)
+            play(.attack(weapon), at: listenerPlayer, volume: weapon == .blaster ? 48 : 128)
             let lock = target.map { AimLock(index: $0, pitch: targetPitch) }
-            let ray = trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
+            let ray = weapon == .blaster && aimRules.extraAutoAiming && effects.beam != nil
+                ? GunRay(origin: origin, yaw: beamYaw, pitch: targetPitch)
+                : trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
             noise = 200
-            effects.shoot(at: grip.tip, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
-                          weapon: weapon, random: &random)
+            if weapon != .blaster {
+                effects.shoot(at: grip.tip, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
+                              weapon: weapon, random: &random)
+            }
             let victim = target.map {
                 ShotTarget(from: player.position, to: dogs[$0].position, fallen: trace.flagged.contains($0))
             }
             let hits = random.fire(weapon: weapon, ray: ray, aimTime: aimTime, target: victim, trace: trace,
-                                   dark: aimRules.dark) {
+                                   dark: aimRules.dark, blaster: rules.blasterColor) {
                 index, point, stream in
                 effects.hit(at: point, size: gun.bloodSize, owner: index, anchor: trace.bodies[index]?.center ?? point,
                             camera: listener, surface: collision.bloodSurface, random: &stream)
@@ -594,7 +612,9 @@ package struct CombatScene: Sendable {
             var damage = Array(repeating: 0, count: dogs.count)
             var impulse = Array(repeating: SIMD3<Float>.zero, count: dogs.count)
             for hit in hits {
-                if damage[hit.index] == 0 { play(.impact(weapon), at: hit.point, volume: 192) }
+                if weapon != .blaster && damage[hit.index] == 0 {
+                    play(.impact(weapon), at: hit.point, volume: 192)
+                }
                 damage[hit.index] += hit.damage
                 impulse[hit.index] += hit.impulse
                 hitTicks = 22
@@ -730,7 +750,7 @@ package struct CombatScene: Sendable {
         if phase == .lowered && (changingGait || player.motor?.canReady == false) {
             trigger.clearHistory()
         } else {
-            updateWeapon(step)
+            updateWeapon(step, player: &player)
         }
         listenerPlayer = player.position
         targeting(step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace)
@@ -739,6 +759,7 @@ package struct CombatScene: Sendable {
     mutating func tick(_ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision,
                        camera: CameraPose? = nil) {
         guard step.delta > 0 else { return }
+        effects.beam = nil
         listener = camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0)
         listenerPlayer = player.position
         presentationTime += step.frames

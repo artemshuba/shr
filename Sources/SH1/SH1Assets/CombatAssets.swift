@@ -43,7 +43,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
 }
 
 package enum Weapon: Int, CaseIterable, Sendable {
-    case handgun, shotgun, pipe, rifle, knife, hammer, axe, katana
+    case handgun, shotgun, pipe, rifle, knife, hammer, axe, katana, blaster
 
     // g_Player_EquippedWeaponInfos, Combat_HitSfxPlay and the FUEL
     // program in the PAL g_Vab_InfoTable. Notes start at 48.
@@ -53,11 +53,12 @@ package enum Weapon: Int, CaseIterable, Sendable {
         case .pipe, .hammer: (1, 3)
         case .axe: (2, 3)
         case .katana: (5, 4)
-        case .handgun, .shotgun, .rifle: nil
+        case .handgun, .shotgun, .rifle, .blaster: nil
         }
     }
 
     package var isMelee: Bool { fuelTones != nil }
+    package var hasMagazine: Bool { !isMelee && self != .blaster }
 }
 
 struct WeaponLayer {
@@ -72,7 +73,7 @@ package struct Armament: Sendable {
     let bank: Data
     package let attack: Data
     package let reload, empty: Data?
-    package let impact: Data
+    package let impact: Data?
     let weapon: Weapon
 
     private func layer(_ upper: PoseSample?, weight: Float, pitch: Float, yaw: Float) -> WeaponLayer? {
@@ -90,6 +91,7 @@ package struct Armament: Sendable {
         case .handgun: [2, -15, 71]
         case .shotgun: [3, -18, 109]
         case .rifle: [-2, -35, 221]
+        case .blaster: [0, -39, 87]
         case .pipe: [15, -112, 180]
         case .knife: Self.knifeOffset(reach ?? 1638)
         case .hammer: [8, -125, 188]
@@ -131,6 +133,7 @@ package final class CombatAssets: Sendable {
     package let mapBank: Data
     package let dogCollision: GroanerCollision
     package let effects: Atlas
+    package let beamAtlas: BeamAtlas
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
@@ -199,6 +202,7 @@ package final class CombatAssets: Sendable {
               enemy.u32(0x25830) == 3 * 4096, enemy.u32(0x25834) == 4 * 4096 else {
             throw FormatError("Unknown MAP2_S00 Groaner walk or sight table.")
         }
+        beamAtlas = try BeamAtlas(library.file("TIM/BG_ETC.TIM"))
         effects = try Atlas(library.file("TIM/BLD.TIM"))
         guard effects.width == 256, effects.height == 256, effects.palettes == 16 else {
             throw FormatError("Unexpected BLD effects atlas.")
@@ -221,9 +225,10 @@ package final class CombatAssets: Sendable {
             case .hammer: (name, suffix, sound, last) = ("HAMMER", "2", "FUEL", 659)
             case .axe: (name, suffix, sound, last) = ("AXE", "1", "FUEL", 635)
             case .katana: (name, suffix, sound, last) = ("KATANA", "9", "FUEL", 625)
+            case .blaster: (name, suffix, sound, last) = ("HPRGUN", "53", "HYPER", 579)
             }
             let texture = switch weapon {
-            case .pipe, .katana: "ITEM/\(name).TIM"
+            case .pipe, .katana, .blaster: "ITEM/\(name).TIM"
             default: "CHARA/HERO.TIM"
             }
             let path = "ANIM/HB_WEP\(suffix).ANM"
@@ -237,9 +242,9 @@ package final class CombatAssets: Sendable {
             let impactTone = weapon.fuelTones?.impact ?? 3
             return try Armament(model: item, bank: keys,
                                 attack: MapSound(bank: vab, toneIndex: attackTone, note: 48 + attackTone).wave,
-                                reload: weapon.isMelee ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
-                                empty: weapon.isMelee ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
-                                impact: MapSound(bank: vab, toneIndex: impactTone, note: 48 + impactTone).wave,
+                                reload: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
+                                empty: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
+                                impact: weapon == .blaster ? nil : MapSound(bank: vab, toneIndex: impactTone, note: 48 + impactTone).wave,
                                 weapon: weapon)
         }
     }

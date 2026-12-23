@@ -75,6 +75,19 @@ struct PlayerMotor: Sendable {
         torso = legs
     }
 
+    // A practice shortcut can equip another item with both masks still
+    // using the previous ANM. Keep locomotion and exhaustion, but discard
+    // poses that address that bank before selecting the replacement.
+    mutating func releaseWeapon() {
+        if legs.weaponTrack != nil || legs.key >= 568 {
+            legs = PlayerLocomotion(exhaustion: legs.exhaustion, standing: true)
+        }
+        if torso.weaponTrack != nil || torso.key >= 568 {
+            torso = legs
+            torsoMotion = legs.motion
+        }
+    }
+
     var canReady: Bool {
         guard !legs.changingGait else { return false }
         switch state {
@@ -172,7 +185,7 @@ struct PlayerMotor: Sendable {
                 case .knife: (rotation * 0x465) >> 9
                 case .katana, .axe: (rotation * 0x15F9) >> 11
                 case .pipe, .hammer: (rotation * 0xD2F) >> 10
-                case .handgun, .shotgun, .rifle: -(rotation * 0x87F0) >> 14
+                case .handgun, .shotgun, .rifle, .blaster: -(rotation * 0x87F0) >> 14
                 }
                 speed = Int(Int16(truncatingIfNeeded: scaled)) * 136 / dt
             }

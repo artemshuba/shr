@@ -114,7 +114,7 @@ public struct CharacterModel: Sendable {
         let right = switch weapon {
         case nil: 19
         case .pipe, .knife, .axe, .hammer, .katana: 20
-        case .handgun, .shotgun: 21
+        case .handgun, .shotgun, .blaster: 21
         case .rifle: 22
         }
         for (id, range) in hands where id != left && id != right {

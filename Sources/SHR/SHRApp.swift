@@ -58,6 +58,11 @@ struct SHRApp: App {
                         }
                         .pickerStyle(.inline)
                         Divider()
+                        Picker("Hyper Blaster", selection: game.restartOption(\.blasterColor, in: status.rules)) {
+                            Text("Red").tag(BlasterColor.red)
+                            Text("Yellow").tag(BlasterColor.yellow)
+                            Text("Green").tag(BlasterColor.green)
+                        }
                         Toggle("Later Town Speed", isOn: game.restartOption(\.laterTown, in: status.rules))
                         Toggle("Extra Auto Aiming", isOn: game.restartOption(\.extraAutoAiming, in: status.rules))
                     }

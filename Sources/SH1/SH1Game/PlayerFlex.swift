@@ -42,6 +42,7 @@ struct PlayerFlex: Sendable {
         case .handgun: (20, 2)
         case .rifle: (18, 6)
         case .shotgun: (26, 3)
+        case .blaster: (30, 0)
         case .pipe, .knife, .hammer, .katana, .axe: (12, 6)
         }
         let wait = immediate ? 0 : delay

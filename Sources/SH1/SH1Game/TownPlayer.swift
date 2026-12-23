@@ -119,6 +119,10 @@ package struct TownPlayer: Sendable {
         return result
     }
 
+    mutating func releaseWeapon() {
+        motor?.releaseWeapon()
+    }
+
     mutating func updateCombat(_ time: CombatStep, controls: Set<Control>, running: Bool, stance: PlayerMotor.Stance,
                                health: Int, contacts: Int, actors: [ActorCylinder], collision: TownCollision) {
         guard time.delta > 0 else { return }

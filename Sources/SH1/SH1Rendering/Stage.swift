@@ -18,6 +18,7 @@ package final class Stage {
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
     private var combatParticles: CombatParticles?
+    private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
     private var dogHeight: Float = 0
     private let cherylActor: CharacterMesh
@@ -153,6 +154,9 @@ package final class Stage {
         if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
         }
+        beamMesh = combatAssets.map {
+            BeamMesh(parent: root, atlas: $0.beamAtlas, programmable: hasCombatPalette == true)
+        }
         combatParticles = combatAssets.map {
             CombatParticles(parent: root, atlas: $0.effects, programmable: hasCombatPalette == true)
         }
@@ -270,6 +274,7 @@ package final class Stage {
         if let combat {
             combatParticles?.update(combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
         }
+        beamMesh?.update(combat?.effects.beam, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
         snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
         if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
             lastAngles = SIMD2(yaw, pitch)

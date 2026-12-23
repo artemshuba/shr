@@ -28,11 +28,18 @@ package enum CombatDifficulty: Int, CaseIterable, Sendable {
     }
 }
 
+/// Game_HyperBlasterBeamColorGet selects one of three levels from the
+/// high bits of the special-item count. Practice supplies it directly.
+package enum BlasterColor: Int, CaseIterable, Sendable {
+    case red, yellow, green
+}
+
 /// Settings used when creating the practice encounter. The later town option
 /// supplies event 134 to Groaner_Init without advancing the story save.
 package struct CombatRules: Equatable, Sendable {
     package var difficulty: CombatDifficulty = .normal
     package var laterTown = false
+    package var blasterColor: BlasterColor = .red
     var aim = AimRules()
     package var extraAutoAiming: Bool {
         get { aim.extraAutoAiming }

@@ -154,7 +154,8 @@ struct LocationView: View {
 
 private let combatWeapons: [(Int, Weapon)] = [
     (kVK_ANSI_1, .handgun), (kVK_ANSI_2, .shotgun), (kVK_ANSI_3, .pipe), (kVK_ANSI_4, .rifle),
-    (kVK_ANSI_5, .knife), (kVK_ANSI_6, .hammer), (kVK_ANSI_7, .axe), (kVK_ANSI_8, .katana)
+    (kVK_ANSI_5, .knife), (kVK_ANSI_6, .hammer), (kVK_ANSI_7, .axe), (kVK_ANSI_8, .katana),
+    (kVK_ANSI_9, .blaster)
 ]
 
 private struct CombatHUD: View {
@@ -164,7 +165,16 @@ private struct CombatHUD: View {
 
     let status: CombatStatus
 
+    private var controls: String {
+        if status.weapon.isMelee { return "Z  Ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart" }
+        if status.weapon == .blaster { return "Z  Aim    Space  Attack    ⌘R  Restart" }
+        return "Z  Aim    Space  Attack    R  Reload    ⌘R  Restart"
+    }
+
     private var ammunition: String {
+        if status.weapon == .blaster {
+            return " · " + String(describing: status.rules.blasterColor).capitalized
+        }
         guard let rounds = status.rounds else { return "" }
         return " \(rounds) / \(status.reserve.map(String.init) ?? "∞")"
     }
@@ -184,9 +194,7 @@ private struct CombatHUD: View {
             } else {
                 Text(Self.shortcuts)
                     .font(.caption).foregroundStyle(.white.opacity(0.82))
-                Text(status.weapon.isMelee
-                     ? "Z  Ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart"
-                     : "Z  Aim    Space  Attack    R  Reload    ⌘R  Restart")
+                Text(controls)
                     .font(.caption).foregroundStyle(.white.opacity(0.82))
             }
         }

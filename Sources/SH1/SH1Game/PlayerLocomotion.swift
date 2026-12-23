@@ -122,6 +122,11 @@ struct PlayerLocomotion: Sendable {
     }
 
     func presented(from old: Self, fraction: Float) -> PoseSample {
+        // A cursor in a different bank cannot be interpolated even
+        // when both tracks have the same numeric status.
+        if old.weaponTrack?.weapon != weaponTrack?.weapon || (old.key >= 568 && weaponTrack == nil && key < 568) {
+            return sample
+        }
         if let track = weaponTrack {
             if track.linking || old.status != track.status { return track.sample }
             let cursor = Float(old.time) + Float(time - old.time) * fraction

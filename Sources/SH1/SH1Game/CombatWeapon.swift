@@ -13,6 +13,10 @@ struct GunAttack: Sendable {
     static let rifle = GunAttack(row: 33, capacity: 6, damage: 350, bloodSize: 3,
                                  range: 15, shock: 2048, shotSound: 1290, reloadOffset: 24,
                                  pellets: 1, inaccuracy: 34, ring: 4096, step: 16)
+    // Row 35 carries the single inventory item through every shot.
+    static let blaster = GunAttack(row: 35, capacity: 1, damage: 50, bloodSize: 2,
+                                   range: 15, shock: 0, shotSound: 1299, reloadOffset: 0,
+                                   pellets: 1, inaccuracy: 0, ring: 4096, step: 16)
     static let shotgun = GunAttack(row: 34, capacity: 6, damage: 50, bloodSize: 2,
                                    range: 12, shock: 1024, shotSound: 1287, reloadOffset: 23,
                                    pellets: 12, inaccuracy: 170, ring: 341, step: 5)
@@ -24,6 +28,7 @@ extension Weapon {
         case .handgun: .handgun
         case .shotgun: .shotgun
         case .rifle: .rifle
+        case .blaster: .blaster
         case .pipe, .knife, .axe, .hammer, .katana: nil
         }
     }
@@ -47,7 +52,7 @@ struct CombatAmmunition: Sendable {
     init(unlimited: Bool = true, inventory: [Weapon: Count] = [:]) {
         self.unlimited = unlimited
         slots = Weapon.allCases.map { weapon in
-            let count = inventory[weapon] ?? Count(loaded: weapon.capacity, reserve: weapon.capacity)
+            let count = inventory[weapon] ?? Count(loaded: weapon.capacity, reserve: weapon.hasMagazine ? weapon.capacity : 0)
             precondition((0...weapon.capacity).contains(count.loaded) && count.reserve >= 0)
             return count
         }
@@ -56,12 +61,13 @@ struct CombatAmmunition: Sendable {
     subscript(_ weapon: Weapon) -> Count { slots[weapon.rawValue] }
 
     func canReload(_ weapon: Weapon) -> Bool {
-        self[weapon].loaded < weapon.capacity && (unlimited || self[weapon].reserve > 0)
+        weapon.hasMagazine && self[weapon].loaded < weapon.capacity && (unlimited || self[weapon].reserve > 0)
     }
 
     // Items_AmmoReloadCompute. Raising a gun and completing a reload
     // both write back to the same pair of inventory entries.
     mutating func refill(_ weapon: Weapon) {
+        guard weapon.hasMagazine else { return }
         let missing = weapon.capacity - self[weapon].loaded
         let amount = unlimited ? missing : min(missing, self[weapon].reserve)
         slots[weapon.rawValue].loaded += amount
@@ -70,7 +76,7 @@ struct CombatAmmunition: Sendable {
 
     mutating func fire(_ weapon: Weapon) -> Bool {
         guard self[weapon].loaded > 0 else { return false }
-        slots[weapon.rawValue].loaded -= 1
+        if weapon.hasMagazine { slots[weapon.rawValue].loaded -= 1 }
         return true
     }
 }
