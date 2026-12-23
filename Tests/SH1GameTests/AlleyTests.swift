@@ -138,6 +138,9 @@ func alleyRoomsConnect() throws {
     ]
     try walk.go(to: depth + [[-252, -221]])
     #expect(walk.world.darknessWeight == 1 && walk.world.events.flags.isSuperset(of: [15, 16, 17]))
+    // The boxes on the way add the layers of the music. The wheel has replaced the sound of the street.
+    #expect(walk.world.events.flags.isSuperset(of: [20, 21, 22, 23]))
+    #expect(walk.world.wheelchair.isPresent && !walk.world.openingAmbience && !walk.world.insects.shown.isEmpty)
     #expect(walk.remarks == ["That's strange,\nit's getting darker.", "......better than nothing,\nI guess."])
     #expect(walk.strikes == 1 && walk.world.visiblePlayer?.carriesLighter == true)
     #expect(walk.world.lighter.isBurning && walk.world.lighter.flame != nil && walk.world.lighter.light > 0.85)

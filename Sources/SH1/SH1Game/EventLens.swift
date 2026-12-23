@@ -1,0 +1,66 @@
+import SHCore
+import SH1Assets
+import Foundation
+import simd
+
+/// PAL uses 255 progressive lines with a 240-unit projection distance.
+/// The framing guard uses half the angle to a full screen, unlike the lens.
+enum PALCamera {
+    static let projection: Float = 240
+    static let height: Float = 255
+
+    static func fov(projection: Float = projection) -> Float {
+        2 * atan(0.5 * height / projection) * 180 / .pi
+    }
+}
+
+/// Screen_CutsceneCameraStateUpdate drives the automatic camera from
+/// the border fade. OPEN.DMS has its own projection and bypasses this lens.
+struct EventLens: Sendable {
+    private(set) var shade: Double = 0
+    private(set) var bottomOffset: Float = 0
+    /// Whether the black bars are there to stay. False as soon as they begin to fade out.
+    private(set) var isFramed = false
+
+    // CutsceneActive suppresses the event zoom during OPEN's border exit.
+    private var openingShade: Int?
+    mutating func returnFromOpening() {
+        openingShade = 4095
+        shade = 1
+        bottomOffset = 0.5
+    }
+
+    // 240 + ((377 - 240) * 4095 >> 12) = 376 at full shade.
+    // Interpolate between endpoints to avoid stepping the zoom at 120 Hz.
+    private static let closeProjection: Float = 376
+    private func blendedProjection(from base: Float) -> Float {
+        openingShade != nil ? base : base + Float(shade) * (Self.closeProjection - base)
+    }
+    var projection: Float { blendedProjection(from: PALCamera.projection) }
+    var guardAngles: SIMD2<Float> {
+        SIMD2(atan2(320, projection), atan2(PALCamera.height, projection)) / 2
+    }
+
+    mutating func advance(active: Bool, seconds: Double, effective: Int? = nil) {
+        isFramed = active
+        // vcSetEvCamRate receives the shade before this tick's update.
+        bottomOffset = Float(shade) * 0.5
+        if let openingShade, !active {
+            let next = max(0, openingShade - (effective ?? Int(seconds * 4096)))
+            self.openingShade = next == 0 ? nil : next
+            shade = Double(next) / 4095
+            return
+        }
+        openingShade = nil
+        let next = shade + (active ? seconds : -seconds)
+        // Avoid keeping a nearly invisible overlay alive for an extra frame.
+        if next < 1e-10 { shade = 0 } else if next > 1 - 1e-10 { shade = 1 } else { shade = next }
+    }
+
+    func fov(gameplay: Float) -> Float {
+        guard openingShade == nil, shade > 0 else { return gameplay }
+        if shade == 1 { return PALCamera.fov(projection: Self.closeProjection) }
+        let base = PALCamera.height * 0.5 / tan(gameplay * .pi / 360)
+        return PALCamera.fov(projection: blendedProjection(from: base))
+    }
+}

@@ -98,9 +98,9 @@ package struct CombatMix: Equatable, Sendable {
         let v = SIMD3(q6(offset.x), q6(-offset.y), q6(-offset.z))
         guard v != .zero else { return 0 }
         let d = simd_normalize(v) * 4096
-        let x = Int((cos(camera.yaw) * 4096).rounded())
-        let z = Int((-sin(camera.yaw) * 4096).rounded())
-        return min(127, max(-127, (x * Int(d.x) + z * Int(d.z)) >> 17))
+        let right = CameraView(camera).right
+        func q(_ x: Float) -> Int { Int((x * 4096).rounded()) }
+        return min(127, max(-127, (q(right.x) * Int(d.x) + q(-right.y) * Int(d.y) + q(-right.z) * Int(d.z)) >> 17))
     }
 
     init(

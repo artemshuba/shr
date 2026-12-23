@@ -26,22 +26,19 @@ struct ScreenBox {
     }
 
     func isVisible(from camera: CameraPose) -> Bool {
-        let flat = SIMD2<Float>.forward(camera.yaw)
-        let ahead = SIMD3(flat.x * cos(camera.pitch), -sin(camera.pitch), flat.y * cos(camera.pitch))
-        let right = SIMD3(-flat.y, 0, flat.x)
-        let down = simd_cross(ahead, right)
+        let view = CameraView(camera)
 
         var least = SIMD2<Float>(repeating: .infinity), most = -least
         for corner in 0..<8 {
             let point = SIMD3(
                 corner & 1 == 0 ? low.x : high.x, corner & 2 == 0 ? low.y : high.y, corner & 4 == 0 ? low.z : high.z)
-            let line = CombatSpace.world(point) - camera.position
-            let depth = simd_dot(line, ahead)
+            let line = CombatSpace.world(point) - view.eye
+            let depth = simd_dot(line, view.forward)
             guard Self.depths.contains(depth) else { continue }
 
             let scale = min(Self.nearest, PALCamera.projection / 256 / depth) * 256
             let spot = simd_clamp(
-                SIMD2(simd_dot(line, right), simd_dot(line, down)) * scale,
+                SIMD2(simd_dot(line, view.right), -simd_dot(line, view.up)) * scale,
                 SIMD2(repeating: Self.edge.lowerBound), SIMD2(repeating: Self.edge.upperBound))
             least = simd_min(least, spot)
             most = simd_max(most, spot)

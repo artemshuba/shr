@@ -3,24 +3,21 @@ import SHCore
 import SH1Assets
 import simd
 
-private func framing(_ eye: SIMD3<Float>, toward point: SIMD3<Float>) -> CameraPose {
-    let v = point - eye
-    return CameraPose(position: eye, yaw: atan2(v.x, -v.z), pitch: atan2(-v.y, hypot(v.x, v.z)))
-}
-
 /// MAP0_S00 Map_WorldObjectsUpdate, after event dispatch and before the camera.
 /// Both speed accumulators start at zero in the English overlay.
 struct CherylPursuit: Sendable {
     private var streetSpeed = 0
     private var alleySpeed = 0
-    private(set) var camera: CameraPose?
+    private var chaseCamera = AlleyChaseCamera()
+    /// What the camera does on this tick.
+    private(set) var command: CameraCommand?
     /// Where Cheryl's foot landed on this tick.
     private(set) var contact: SIMD3<Float>?
     /// Cheryl has just left through the gap at the end of the alley.
     private(set) var vanished = false
 
     /// Harry has left the street, and flag 13 keeps the pursuit from framing him again.
-    mutating func releaseCamera() { camera = nil }
+    mutating func releaseCamera() { command = nil }
 
     static func speed(_ previous: Int, projected: Int, bonus: Int, raw: Int) -> Int {
         let base = 7372  // Q12(1.8)
@@ -37,31 +34,17 @@ struct CherylPursuit: Sendable {
     // Vw_AabbVisibleInScreenCheck, using the PAL logical screen even on a
     // widescreen monitor. Project all eight corners before testing the bounds.
     static func visible(_ point: SIMD3<Float>, from eye: CameraPose, projection: Float) -> Bool {
-        let right = SIMD3(cos(eye.yaw), 0, sin(eye.yaw))
-        let forward = SIMD3(sin(eye.yaw) * cos(eye.pitch), -sin(eye.pitch), -cos(eye.yaw) * cos(eye.pitch))
-        let up = simd_cross(right, forward)
+        let view = CameraView(eye)
         var low = SIMD2<Float>(repeating: .infinity), high = -low
         for i in 0..<8 {
-            let d = point - eye.position + SIMD3(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? 0 : 1.5, i & 4 == 0 ? -1 : 1)
-            let depth = simd_dot(d, forward)
+            let d = point - view.eye + SIMD3(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? 0 : 1.5, i & 4 == 0 ? -1 : 1)
+            let depth = simd_dot(d, view.forward)
             guard depth >= 1 / 64 && depth < 256 else { continue }
-            let xy = SIMD2(simd_dot(d, right), simd_dot(d, up)) * (projection / depth)
+            let xy = SIMD2(simd_dot(d, view.right), simd_dot(d, view.up)) * (projection / depth)
             low = simd_min(low, xy)
             high = simd_max(high, xy)
         }
         return high.x >= -162 && low.x <= 162 && high.y >= -129 && low.y <= 129
-    }
-
-    static func alleyView(_ point: SIMD2<Float>, yaw: Float) -> CameraPose? {
-        let x = point.x, z = point.y
-        if z > -48 && x > -59 {
-            return framing([-60.55, 0.51, -47.63], toward: [-56.91, 1.26, -46.14])
-        }
-        guard z > -100 || (z > -121 && x < -58) else { return nil }
-        let c = cos(yaw)
-        return framing(
-            [min(-61.5, max(-63.5, x)), 1.8 - 0.2 * c, z - (2 * c + 4)],
-            toward: [x, 0.7, z + 5])
     }
 
     mutating func update(
@@ -71,9 +54,9 @@ struct CherylPursuit: Sendable {
     ) {
         contact = nil
         vanished = false
-        camera = nil
+        command = nil
         guard events.flags.contains(4), !events.flags.contains(13) else { return }
-        if events.flags.contains(8) { camera = Self.alleyView(player.groundPosition, yaw: player.yaw) }
+        if events.flags.contains(8) { command = chaseCamera.command(at: player.groundPosition, yaw: player.yaw) }
         guard !events.flags.contains(11) else { return }
 
         let chase = Chase(
@@ -191,7 +174,10 @@ struct PursuitScene: Sendable {
     private var motion: FootstepMotion?
     private var facing = false
     private var target = SIMD2<Float>.zero
-    private(set) var camera: CameraPose?
+    /// What the camera does on this tick.
+    private(set) var command: CameraCommand?
+    /// Whether the last shot of the regular entrance has begun.
+    private var isFollowing = false
     private(set) var subtitle: String?
     var cinematic: Bool { route == .alley || route == .sideAlley }
     var slow: Bool { route == .sideAlley && (3...5).contains(steps.main) }
@@ -242,6 +228,7 @@ struct PursuitScene: Sendable {
         events: inout EventDispatcher, collision: TownCollision
     ) -> Bool {
         let dt = Double(slow ? raw / 2 : raw) / 4096
+        command = nil
         if let redirect {
             return turnBack(redirect, raw: raw, dt: dt, confirm: confirm, player: &player, collision: collision)
         }
@@ -293,7 +280,7 @@ struct PursuitScene: Sendable {
         child?.place(at: [-62, z + (route == .alley ? 19 : 9)], heading: 2048, collision: collision)
 
         if route == .sideAlley {
-            camera = framing([-62, 2.24, -117], toward: [-62, 0.7, -104])
+            command = .shot(eye: [-62, 2.24, -117], target: [-62, 0.7, -104], cuts: true)
             target = [-60.5, z]
         }
 
@@ -326,7 +313,7 @@ struct PursuitScene: Sendable {
         switch steps.main {
         case 2:
             let origin = player.position
-            camera = framing(origin + [0.24, 4.06, 5], toward: origin + [-0.72, 2.11, 1.63])
+            command = .shot(eye: origin + [0.24, 4.06, 5], target: origin + [-0.72, 2.11, 1.63], cuts: true)
             steps.increment()
             fallthrough
         case 3:
@@ -341,9 +328,10 @@ struct PursuitScene: Sendable {
             steps.wait(4096, raw: raw)
         case 6:
             let c = cos(player.yaw)
-            camera = framing(
-                [-62, 1.84 - 0.6 * c, max(-130, p.y - (2 * c + 4))],
-                toward: [p.x, 0.7, p.y + 5])
+            command = .shot(
+                eye: [-62, 1.84 - 0.6 * c, max(-130, p.y - (2 * c + 4))], target: [p.x, 0.7, p.y + 5],
+                cuts: !isFollowing)
+            isFollowing = true
             path(to: target, heading: 2048, dt: dt, player: &player, collision: collision)
         default:
             events.setFlag(7)

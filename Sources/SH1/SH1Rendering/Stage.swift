@@ -33,12 +33,14 @@ package final class Stage {
     private var cherylModel: CharacterModel?
     private var cherylHeight: Float = 0
     private var foliage: (MapScene.Foliage, MeshComponent)?
-    private var lastAngles: SIMD2<Float>?
+    private var lastAngles: ViewAngles?
     private struct TextureVariant {
         let part: MeshComponent
         let original, enhanced: TextureMaterial
     }
     private var variants: [TextureVariant] = []
+    /// The moving parts of the map. Their corners are around their own origin.
+    private var props = [MapProp.Kind: Node]()
     package var hasEnhancedTextures: Bool { !variants.isEmpty }
 
     private struct SurfaceChoice {
@@ -85,6 +87,7 @@ package final class Stage {
     private var street: MapScene?
     private var snow: Snowfall?
     private var rain: Rainfall?
+    private var insects: InsectSwarm?
     private var flame: LighterSprite?
     private var fire: LighterFire?
     private var flameMotion = FlameMotion()
@@ -107,6 +110,7 @@ package final class Stage {
         if let metal = runtime.renderer as? MetalRenderer {
             try OpeningFog.register(on: metal, shaders: self.mods.shaders)
             try Rainfall.register(on: metal)
+            try InsectSwarm.register(on: metal)
             try LighterFire.register(on: metal)
         }
     }
@@ -149,6 +153,7 @@ package final class Stage {
         street = map.opening != nil ? map : nil
         variants.removeAll()
         surfaces.removeAll()
+        props.removeAll()
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
@@ -187,6 +192,7 @@ package final class Stage {
         }
         snow = map.location == .opening ? Snowfall(parent: root) : nil
         rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
+        insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         flame = map.opening.map { LighterSprite(parent: root, picture: $0.flame) }
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
@@ -239,52 +245,85 @@ package final class Stage {
         let cafe = map.location == .cafe ? CafeTextures() : nil
         let street = StreetSurfaces(supportsEnhancedLighting ? mods.surfaces(of: map, pictures: materialDirectory) : [])
         for batch in map.batches {
-            let atlas = batch.atlas
-            let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
-            // LM packets already have CCW winding after import. A street sign
-            // has separate coplanar faces for its lettering and plain backing.
-            let diffuse = TextureReference.generated(image)
-            let original = TextureMaterial(
-                diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
-                opacityThreshold: 0.4, cullMode: .back)
-            for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)]
-            where !corners.isEmpty {
-                let groups =
-                    cafe != nil
+            install(batch, under: root, origin: renderOrigin, light: environment.light, cafe: cafe) { corners in
+                cafe != nil
                     ? CafeTextures.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, cafe: $0) }
                     : street.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, street: $0) }
-                for group in groups {
-                    let node = Node(name: batch.texture)
-                    let mesh = Mesh(
-                        vertices: group.corners.map {
-                            let v = $0.position - renderOrigin, n = $0.normal
-                            return Vertex(
-                                position: Vector3(v.x, v.y, v.z),
-                                color: group.street?.color(at: $0.position) ?? environment.light,
-                                normal: Vector3(n.x, n.y, n.z),
-                                uv: Vector2($0.uv.x, $0.uv.y),
-                                uv1: group.street == nil
-                                    ? group.cafe.coordinates($0, atlas: atlas) : Vector2($0.uv.x, $0.uv.y))
-                        })
-                    let part = MeshComponent(mesh: mesh)
-                    part.depthBias = bias
-                    if opening != nil {
-                        part.material = streetMaterial(original, image: image, atlas: atlas, surface: group.street)
-                    } else {
-                        part.material = original
-                    }
-                    if let detail = cafe?[group.cafe] {
-                        let enhanced = TextureMaterial(
-                            diffuse: diffuse, lightmapTexture: detail,
-                            lightLayerWeights: [CafeTextures.weight], lightingEnabled: false,
-                            usesVertexColor: true, opacityThreshold: 0.4, cullMode: .back)
-                        variants.append(TextureVariant(part: part, original: original, enhanced: enhanced))
-                    }
-                    node.addComponent(part)
-                    root.addChild(node)
-                }
             }
         }
+
+        for prop in map.props {
+            let node = Node(name: "\(prop.kind)")
+            node.isVisible = false
+            for batch in prop.batches {
+                install(batch, under: node, origin: .zero, light: environment.light, cafe: nil) {
+                    [SurfaceGroup(corners: $0)]
+                }
+            }
+            root.addChild(node)
+            props[prop.kind] = node
+        }
+    }
+
+    /// - Parameters:
+    ///   - origin: The point of the corners' space that becomes the origin of `root`.
+    ///   - groups: Splits corners by the surface that they show.
+    private func install(
+        _ batch: MapScene.Batch, under root: Node, origin: SIMD3<Float>, light: Vector3, cafe: CafeTextures?,
+        groups: ([MapScene.Corner]) -> [SurfaceGroup]
+    ) {
+        let atlas = batch.atlas
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        // LM packets already have CCW winding after import. A street sign
+        // has separate coplanar faces for its lettering and plain backing.
+        let diffuse = TextureReference.generated(image)
+        let original = TextureMaterial(
+            diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
+            opacityThreshold: 0.4, cullMode: .back)
+        for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)]
+        where !corners.isEmpty {
+            for group in groups(corners) {
+                let node = Node(name: batch.texture)
+                let mesh = Mesh(
+                    vertices: group.corners.map {
+                        let v = $0.position - origin, n = $0.normal
+                        return Vertex(
+                            position: Vector3(v.x, v.y, v.z),
+                            color: group.street?.color(at: $0.position) ?? light,
+                            normal: Vector3(n.x, n.y, n.z),
+                            uv: Vector2($0.uv.x, $0.uv.y),
+                            uv1: group.street == nil
+                                ? group.cafe.coordinates($0, atlas: atlas) : Vector2($0.uv.x, $0.uv.y))
+                    })
+                let part = MeshComponent(mesh: mesh)
+                part.depthBias = bias
+                if opening != nil {
+                    part.material = streetMaterial(original, image: image, atlas: atlas, surface: group.street)
+                } else {
+                    part.material = original
+                }
+                if let detail = cafe?[group.cafe] {
+                    let enhanced = TextureMaterial(
+                        diffuse: diffuse, lightmapTexture: detail,
+                        lightLayerWeights: [CafeTextures.weight], lightingEnabled: false,
+                        usesVertexColor: true, opacityThreshold: 0.4, cullMode: .back)
+                    variants.append(TextureVariant(part: part, original: original, enhanced: enhanced))
+                }
+                node.addComponent(part)
+                root.addChild(node)
+            }
+        }
+    }
+
+    private func updateProps(_ wheelchair: Wheelchair?) {
+        guard let node = props[.wheel] else { return }
+
+        node.isVisible = wheelchair?.isPresent == true
+        guard let wheelchair, wheelchair.isPresent else { return }
+
+        let position = Wheelchair.position - renderOrigin, turn = wheelchair.rotation
+        node.position = Vector3(position.x, position.y, position.z)
+        node.orientation = Quaternion(axis: Vector3(turn.axis.x, turn.axis.y, turn.axis.z), angle: turn.angle)
     }
 
     private func installFoliage(_ layer: MapScene.Foliage?, under root: Node) {
@@ -727,7 +766,7 @@ package final class Stage {
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [],
-        lighter: Lighter = Lighter()
+        lighter: Lighter = Lighter(), wheelchair: Wheelchair? = nil, insects swarm: [Insect] = []
     ) {
         updateEnemies(combat)
         let weapon = player != nil && combat?.fall == nil ? combat?.weapon : nil
@@ -746,6 +785,7 @@ package final class Stage {
         } else if cherylActor.isInstalled {
             cherylActor.clear()
         }
+        updateProps(wheelchair)
         let view = CameraView(pose, origin: renderOrigin)
         lights?.update(combat?.effects.flash, origin: renderOrigin)
         updateFlame(
@@ -761,8 +801,9 @@ package final class Stage {
         rain?.update(
             drops, view: CameraView(pose), origin: renderOrigin, fov: fov, splashShift: weather.splashShift,
             light: light, isLit: lighter.isBurning)
-        if let (layer, part) = foliage, lastAngles != SIMD2(pose.yaw, pose.pitch) {
-            lastAngles = SIMD2(pose.yaw, pose.pitch)
+        insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
+        if let (layer, part) = foliage, lastAngles != pose.angles {
+            lastAngles = pose.angles
             part.mesh.mutateVertices { vertices in
                 for (i, sprite) in layer.sprites.enumerated() {
                     let x = view.right * sprite.halfWidth, y = view.up * sprite.halfHeight

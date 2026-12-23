@@ -463,7 +463,7 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops,
-            lighter: world.lighter)
+            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {

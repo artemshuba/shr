@@ -56,6 +56,8 @@ public struct MapScene: Sendable {
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     package var rayGrids: [IPDRayGrid] = []
+    /// The moving parts, which ``batches`` leaves out.
+    package var props: [MapProp] = []
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -73,6 +75,7 @@ extension Library {
         let global = try ModelBank(file("BG/THR_GLB.PLM"), base: 0)
         var builder = MapBuilder(library: self)
         var grids = [IPDRayGrid]()
+        var props = [MapProp]()
         for id in location.files {
             do {
                 let chunk = try MapChunk(file("BG/\(id).IPD"))
@@ -85,6 +88,11 @@ extension Library {
                 }
                 if location == .cafe {
                     try builder.cafeObjects(id, bank: chunk.local)
+                }
+                for kind in MapProp.Kind.allCases where kind.sector == id {
+                    var parts = MapBuilder(library: self)
+                    for name in kind.models { try parts.add(name, in: chunk.local, transform: Transform()) }
+                    props.append(MapProp(kind: kind, batches: parts.batches))
                 }
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
@@ -109,7 +117,8 @@ extension Library {
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+            props: props, disc: self, foliage: foliage, location: location, batches: builder.batches,
+            instances: builder.count)
     }
 }
 

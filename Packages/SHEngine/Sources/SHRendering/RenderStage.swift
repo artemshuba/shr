@@ -43,12 +43,14 @@ public final class RenderStage {
     }
 
     public func present(camera pose: CameraPose, origin: SIMD3<Float>, fov: Float) {
-        let p = pose.position - origin, yaw = pose.yaw, pitch = pose.pitch
+        let view = CameraView(pose, origin: origin)
+        let p = view.eye, target = p + view.forward
         if let lens = camera.getComponent(CameraComponent.self), lens.fieldOfViewDegrees != fov {
             lens.fieldOfViewDegrees = fov
         }
         camera.position = Vector3(p.x, p.y, p.z)
-        camera.lookAt(target: Vector3(p.x + sin(yaw)*cos(pitch), p.y - sin(pitch), p.z - cos(yaw)*cos(pitch)))
+        camera.lookAt(
+            target: Vector3(target.x, target.y, target.z), up: Vector3(view.up.x, view.up.y, view.up.z))
         runtime.requestRender()
     }
 

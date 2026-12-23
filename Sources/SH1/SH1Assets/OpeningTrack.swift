@@ -18,11 +18,12 @@ public struct OpeningTrack: Sendable {
     package let keys: [Key]
     package let messages: [Message]
     package let events: [MapEvent]
-    package let footstep, ambience, alley, lockedDoor, lighter, darkness, rain: MapSound
+    package let footstep, ambience, alley, lockedDoor, lighter, wheel, darkness, rain: MapSound
     /// Harry's footsteps by the floor under him.
     package let steps: [CombatCue: MapSound]
     package let darknessPath: DarknessPath
     package let rainSprites: RainSprites
+    package let insectSprites: InsectSprites
     package let flame: FlameSprite
     /// Untimed pages by the message index that starts them.
     private let notes: [Int: [String]]
@@ -100,10 +101,12 @@ public struct OpeningTrack: Sendable {
             uniqueKeysWithValues: CombatCue.footsteps.map { ($0, try $0.sound(in: baseBank)) })
         footstep = try MapSound(bank: bank, cue: .footstep)
         ambience = try MapSound(bank: bank, cue: .ambience)
+        wheel = try MapSound(bank: bank, cue: .wheel)
         darkness = try MapSound(bank: bank, cue: .darkness)
         rain = try MapSound(bank: bank, cue: .rain)
         darknessPath = try DarknessPath(overlay: overlay)
         rainSprites = try RainSprites(sprites)
+        insectSprites = try InsectSprites(sprites)
         self.flame = try FlameSprite(flame)
     }
 }

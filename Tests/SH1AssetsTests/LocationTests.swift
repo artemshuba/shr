@@ -28,7 +28,7 @@ func originalMaps() throws {
         try #require(map.cameraZones.count == 99)
         let street = map.cameraZones[26]
         #expect(street.rail.low == [-8, -211] && street.rail.high == [16, 18])
-        #expect(street.merge && street.limitSky && street.heights == 2.5...6)
+        #expect(street.merge && street.limitSky && street.lowest == 2.5 && street.highest == 6)
         #expect(street.watchHeight == -0.5)
         let radio = map.cameraZones[75]
         #expect(radio.cutOnEntry && radio.cutOnExit)
@@ -153,7 +153,8 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(zone.merge && zone.limitSky && zone.requiresEnemy && !zone.excludesEnemy)
     #expect(zone.cutOnEntry && !zone.cutOnExit && !zone.excludeFront)
     #expect(zone.size == .outdoor && zone.elevation == .distance && zone.priority == .event)
-    #expect(zone.heights == -2...1 && zone.watchHeight == 1.5)
+    // The limits stay the wrong way round if the disc has them so.
+    #expect(zone.lowest == 1 && zone.highest == -2 && zone.watchHeight == 1.5)
     guard case .fixed(let yaw, let pitch) = zone.view else {
         Issue.record("Expected a fixed camera.")
         return
@@ -226,9 +227,6 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(throws: FormatError.self) { try CameraZone.decode(overlay.data) }
     overlay.write(UInt8(1), at: table + rowSize + flags)  // End marker
     overlay.write(UInt8(0xf0), at: table + view)  // Unknown camera mode
-    #expect(throws: FormatError.self) { try CameraZone.decode(overlay.data) }
-    overlay.write(UInt8(0), at: table + view)
-    overlay.write(UInt8(1), at: table)  // Inverted trigger bounds
     #expect(throws: FormatError.self) { try CameraZone.decode(overlay.data) }
 }
 

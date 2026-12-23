@@ -74,7 +74,9 @@ package struct MapEvent: Sendable {
             case 11: target = .setFlag
             case 5: target = .map(behavior >> 25, point: parameter)
             case 6:
-                let entry = try RoomEntry(data, point: points + parameter * 12, sound: behavior >> 19 & 31)
+                let entry = try RoomEntry(
+                    data, point: points + parameter * 12, sound: behavior >> 19 & 31,
+                    hasDoorCamera: behavior >> 24 & 1 != 0)
                 target = .room(entry)
             case 7: target = .message(parameter)
             case 4:

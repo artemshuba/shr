@@ -8,7 +8,7 @@ final class StoryAudio {
     private let output: SoundOutput
     private let track: OpeningTrack?
     private let voices: [Data]
-    private let ambience, alley, lockedDoor, lighter, darkness, rain: AVAudioPlayer?
+    private let ambience, alley, lockedDoor, lighter, wheel, darkness, rain: AVAudioPlayer?
     private var voice: AVAudioPlayer?
     /// Every step has a voice of its own and rings out under the next one.
     private var steps: [AVAudioPlayer] = []
@@ -25,13 +25,14 @@ final class StoryAudio {
         alley = map.opening.flatMap { output.player(for: $0.alley.wave, named: "alley") }
         lockedDoor = map.opening.flatMap { output.player(for: $0.lockedDoor.wave, named: "locked door") }
         lighter = map.opening.flatMap { output.player(for: $0.lighter.wave, named: "lighter") }
+        wheel = map.opening.flatMap { output.player(for: $0.wheel.wave, named: "wheel") }
         darkness = map.opening.flatMap { output.player(for: $0.darkness.wave, named: "darkness") }
         rain = map.opening.flatMap { output.player(for: $0.rain.wave, named: "rain") }
 
         // Sd_SfxPlay at default SE volume, entry -20, Q8 attenuation 144.
         let level = 127 - 20
         ambience?.volume = Float(level - level * 144 / 255) / 127
-        for loop in [ambience, darkness, rain] {
+        for loop in [ambience, wheel, darkness, rain] {
             loop?.numberOfLoops = -1
             loop?.prepareToPlay()
         }
@@ -44,6 +45,8 @@ final class StoryAudio {
     /// Plays the cues of the last simulation update.
     func play(_ world: World, ambienceWasPlaying: Bool) {
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
+        if !world.openingAmbience && ambienceWasPlaying { output.stop(ambience) }
+        playWheel(world.wheelMix)
         if let cue = world.voiceCue { speak(cue) }
         if let mix = world.alleyCue { play(alley, named: "alley", mix: mix, gain: track?.alley.gain) }
         switch world.doorCue {
@@ -82,7 +85,7 @@ final class StoryAudio {
         output.stop(alley)
         output.stop(lockedDoor)
         output.stop(lighter)
-        for loop in [ambience, darkness, rain] {
+        for loop in [ambience, wheel, darkness, rain] {
             output.stop(loop)
             loop?.currentTime = 0
         }
@@ -103,6 +106,14 @@ final class StoryAudio {
 
         isRaining = true
         output.play(rain, named: "rain")
+    }
+
+    /// The loop keeps running out of earshot, as the voice of the original does.
+    private func playWheel(_ mix: CombatMix?) {
+        guard let mix, let wheel else { return }
+
+        wheel.apply(mix, gain: track?.wheel.gain ?? 1)
+        if !wheel.isPlaying { output.play(wheel, named: "wheel") }
     }
 
     private func speak(_ cue: Int) {
