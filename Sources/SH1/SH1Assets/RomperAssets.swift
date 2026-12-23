@@ -13,6 +13,9 @@ package struct RomperAssets: Sendable {
     package let model: CharacterModel
     package let tracks: EnemyTracks<RomperMotion>
     private let shapes: Data
+    package let walk: [SIMD2<Int>]
+    package let run: [SIMD2<Int>]
+    package let runRate: Int
 
     package func shape(_ first: Int, _ second: Int, fraction: Int, radius: Int? = nil) -> EnemyShape {
         EnemyShape(shapes, first: first, second: second, fraction: fraction, outer: radius)
@@ -33,10 +36,24 @@ package struct RomperAssets: Sendable {
         try Self.validate(map)
         tracks = try EnemyTracks(map, at: 0x2339c, frames: rig.frames)
         shapes = map.subdata(in: 0x2368c..<(0x2368c + 84*20))
+        func values(_ start: Int, count: Int) -> [SIMD2<Int>] {
+            (0..<count).map { i in
+                let first = Int(Int32(truncatingIfNeeded: map.u32(start + i*8)))
+                let second = Int(Int32(truncatingIfNeeded: map.u32(start + i*8 + 4)))
+                return SIMD2(first,second)
+            }
+        }
+        walk = values(0x23d1c,count: 8)
+        run = values(0x23d5c,count: 22)
+        runRate = map.u32(0x23398)
     }
 
     static func validate(_ map: Data) throws {
-        try map.check(0,0x2368c + 84*20)
+        try map.check(0,0x23d5c + 22*8)
+        guard map.u32(0x1fe70) == 0x244cf08c, map.u32(0x1ff58) == 0x244bf0cc,
+              map.u32(0x23398) == 24*4096 else {
+            throw FormatError("Unexpected JACK locomotion tables.")
+        }
         guard map.u32(0x1c8) == 0x800e7af0, map.u32(0x1d15c) == 0x2463e9cc,
               map.u32(0x1f5c0) == 0x2442e70c, map.u32(0x1e8dc) == 0x24050036,
               map.u32(0x1e914) == 0x0c022732, map.u32(0x1f048) == 0x9463d5f0,

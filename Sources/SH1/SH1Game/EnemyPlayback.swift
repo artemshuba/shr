@@ -29,6 +29,14 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
         motion = next
     }
 
+    // The JACK controller sometimes rewrites status and time after
+    // playback. Keep the rendered sample and the reported key intact.
+    mutating func resume(_ next: Motion, time: Int) {
+        motion = next
+        active = true
+        self.time = time
+    }
+
     mutating func link(_ next: Motion) {
         motion = next
         active = false
