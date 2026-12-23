@@ -359,6 +359,16 @@ import simd
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
                MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
 @MainActor func combatAirFrame() async throws {
+    try await checkEnemyFrames(scratchers: false)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatScratcherFrame() async throws {
+    try await checkEnemyFrames(scratchers: true)
+}
+
+@MainActor private func checkEnemyFrames(scratchers: Bool) async throws {
     let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
     let disc = try Library(url: URL(fileURLWithPath: path))
     let resources = try CombatAssets(disc)
@@ -382,24 +392,67 @@ import simd
         return try #require(shot).rgba8Pixels
     }
     func bird() throws -> AirScreamer {
-        guard case .air(let bird) = world.combat?.enemies.first else { throw AirFrameError.noActor }
+        guard case .air(let bird) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
         return bird
     }
     func silhouette() async throws -> Set<Int> {
         let without = try await image(false)
-        let withBird = try await image(true)
+        let withEnemy = try await image(true)
         var pixels = Set<Int>()
         for i in stride(from: 0,to: without.count,by: 4) {
-            if without[i] != withBird[i] || without[i+1] != withBird[i+1] || without[i+2] != withBird[i+2] {
+            if without[i] != withEnemy[i] || without[i+1] != withEnemy[i+1] || without[i+2] != withEnemy[i+2] {
                 pixels.insert(i/4)
             }
         }
         return pixels
     }
     var rules = try #require(world.combat?.status.rules)
-    for preset in [CombatOpponents.ground,.hover,.glide] {
+    let presets: [CombatOpponents] = scratchers ? [.scratcherCeiling,.scratcherGround] : [.ground,.hover,.glide]
+    for preset in presets {
         rules.opponents = preset
         world.reset(combatRules: rules)
+        if scratchers {
+            let overhead = preset == .scratcherCeiling
+            guard case .scratcher(let actor) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
+            let model = resources.scratcher.model
+            let initial = actor.pose.positions(model: model)
+            let center = initial.reduce(SIMD3<Float>.zero,+) / Float(initial.count)
+            #expect(overhead ? center.y > 2.7 : center.y < 1)
+            pose.position = center + [3,0,0]
+            pose.yaw = -.pi / 2
+            pose.pitch = 0
+            render()
+            #expect(stage.visibleEnemies == 1)
+            let mask = try await silhouette()
+            #expect(mask.count > 200 && mask.contains { abs(($0 % 320)-160) < 24 && abs(($0 / 320)-90) < 24 })
+            if !overhead {
+                // With Harry between the camera and SLT, the depth pass
+                // must remove at least part of the Scratcher silhouette.
+                let player = try #require(world.visiblePlayer)
+                pose.position = player.position + [0,0.68,-1.2]
+                pose.yaw = .pi
+                render()
+                let occluded = try await silhouette()
+                stage.render(camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
+                let exposed = try await silhouette()
+                #expect(exposed.count > 200 && exposed.subtracting(occluded).count > 100)
+                pose.position = center + [3,0,0]
+                pose.yaw = -.pi / 2
+            }
+            for _ in 0..<72 { world.advance(seconds: 1.0/120,controls: [],running: false) }
+            render()
+            let moved = try await silhouette()
+            #expect(moved.count > 100 && mask.symmetricDifference(moved).count > 50)
+            // A different model in the same slot must replace both UVs
+            // and texture before the next Scratcher restart.
+            rules.opponents = .hover
+            world.reset(combatRules: rules)
+            pose.position = try bird().position + [3,0.5,0]
+            render()
+            let swapped = try await silhouette()
+            #expect(swapped.count > 200 && mask.symmetricDifference(swapped).count > 100)
+            continue
+        }
         let first = try bird()
         pose.position = first.position + [3,0.5,0]
         pose.yaw = -.pi / 2
@@ -448,5 +501,5 @@ import simd
     let removed = try await silhouette()
     #expect(removed.isEmpty)
 }
-private enum AirFrameError: Error { case noActor }
+private enum EnemyFrameError: Error { case noActor }
 #endif

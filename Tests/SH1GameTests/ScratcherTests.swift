@@ -220,3 +220,354 @@ func combatScratcherHull() throws {
     }
     #expect(count == 14670)
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherDamage() throws {
+    // EUR sharedFunc_800CFF74, controls 8–13 and the movement / animation
+    // calls with an unobstructed plane. Impulse (-5000,1536,2500), initial
+    // yaw 430, 8750 speed. Restore status 23's initial rate before
+    // each replay. The player releases the target at three seconds.
+    let assets = try ScratcherAssets(scratcherDisc())
+    let expected: [UInt32] = [0x8d8ed0a9,0xa4437137,0x3c439657,0x66ea4231,0,0x1eb4661b,
+                              0x31b11e69,0x6a864b93,0x62b50396]
+    for ground in [false,true] {
+        for trial in 0..<(ground ? 3 : 6) {
+            var check: UInt32 = 0
+            for hz in [25,120] {
+                var spawn = CombatRandom()
+                var s = HangedScratcher(overhead: !ground, at: [2048,0,2048], yaw: 430,
+                                        difficulty: .normal, assets: assets, random: &spawn)
+                s.state.control = ground ? 15 : 4
+                s.state.clock = ScratcherPlayback(ground ? .groundStrike : .overheadStrike,
+                                                  tracks: assets.tracks, key: ground ? 125 : 105)
+                s.state.speed = 8750
+                s.state.locked = true
+                s.airborne = !ground
+                let player = SIMD3<Int>(trial == 0 ? 2048 : 0,0,0)
+                let material = trial >= 4 ? 7 : (trial == 3 ? 11 : 1)
+                var random = CombatRandom(seed: trial == 5 ? 3 : 1514)
+                for tick in 0..<(hz*6) {
+                    let delta = (tick+1)*4096/hz - tick*4096/hz
+                    let gravity = (delta*98)/10
+                    if tick == 0 || (trial == 1 && tick == hz*4) || (!ground && trial == 2 && tick == hz*2) {
+                        let amount = tick == 0 ? [30,250,400,34,400,400][trial] : 200
+                        s.hit(amount * 4096, impulse: CombatSpace.world([-5000,1536,2500]))
+                    }
+                    s.takeDamage(player: player, material: material, random: &random)
+                    guard (8...13).contains(s.control) else { break }
+                    s.recover(delta: delta, gravity: gravity, material: material, targeted: tick < hz*3, random: &random)
+                    let offset = s.travel(delta: delta, gravity: gravity)
+                    let contact = s.integrate(CombatMove(offset: offset, height: 0, material: material))
+                    s.animate(delta: delta)
+                    let flags = (s.airborne ? 1 : 0) | (s.drop ? 2 : 0) | (s.recorded ? 4 : 0)
+                    let landing = contact.map { $0.id * 256 + $0.volume } ?? 0
+                    let status = s.clock.motion.rawValue*2 + (s.clock.active ? 1 : 0)
+                    let p = s.positionQ12
+                    let row: [Int] = [s.control,status,s.clock.key,s.clock.time,s.clock.alpha,s.roll,
+                                      p.x,p.y,p.z,s.state.speed,s.fallSpeed,s.healthQ12,flags,s.down ? 1 : 0,
+                                      s.state.timer,s.state.locked ? 1 : 0,Int(random.seed),landing,s.recorded ? 1 : 0]
+                    for x in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+                }
+                if trial == 1 || trial == 2 {
+                    #expect(s.recorded && s.healthQ12 == -1 && s.control == 13)
+                } else if trial == 3 {
+                    #expect(s.control == 6 && !s.airborne && s.roll == 0)
+                } else if trial >= 4 {
+                    #expect(s.healthQ12 == 1 && !s.drop && !s.state.locked)
+                }
+            }
+            #expect(check == expected[(ground ? 6 : 0) + trial], "Ground \(ground) trial \(trial)")
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherRoutes() throws {
+    // Controls 2,3,6,7, the original speed and heading macros, movement,
+    // MAP5_S00 ceiling exits and playback. Stub the incoming sight result,
+    // with an unobstructed floor for the twelve individual steering rays.
+    let assets = try ScratcherAssets(scratcherDisc())
+    let street = try combatStreet()
+    let expected: [UInt32] = [
+        0xf783292f,0x3da2e0c2,0x1ccd4925,0x8cf45ae9,0x17f687e5,0xab1938ef,
+        0x807d8a89,0x465ae06a,0xea9f779b,0x6896f731,0x0d84dbf3,0x7a22b966
+    ]
+    var index = 0
+    for ground in [false,true] {
+        for difficulty in CombatDifficulty.allCases {
+            for hz in [25,120] {
+                var check: UInt32 = 0
+                for trial in 0..<4 {
+                    var random = CombatRandom()
+                    var actor = HangedScratcher(overhead: !ground, at: [0,0,-12*4096], yaw: trial == 1 ? -1000 : 0,
+                                               difficulty: difficulty, assets: assets, random: &random)
+                    if trial >= 2 {
+                        actor.state.control = ground ? 7 : 3
+                        actor.state.clock.link(ground ? .walk : .run)
+                    }
+                    for tick in 0..<(hz*5) {
+                        guard [2,3,6,7].contains(actor.control) else { break }
+                        let delta = (tick+1)*4096/hz - tick*4096/hz
+                        let z = actor.positionQ12.z
+                        let player: SIMD3<Int>
+                        switch trial {
+                        case 0: player = [0,0,-10*4096]
+                        case 1: player = [tick < hz ? 4096 : 5400,0,-10*4096]
+                        case 2: player = [tick < hz ? 0 : 6800,0,z+2500]
+                        default: player = [tick < hz*2 ? 18500 : 0,0,z + (tick >= 4*hz ? 70000 : 11000)]
+                        }
+                        let trace = PursuitTrace(origin: actor.position, collision: street, actors: [])
+                        let exit = HangedScratcher.ceilingExit(at: actor.positionQ12, material: 1)
+                        actor.navigate(player: player, trace: trace, blocked: trial == 3, canAttack: trial != 2,
+                                       exit: exit, delta: delta, random: &random)
+                        let offset = actor.travel(delta: delta, gravity: delta*98/10)
+                        _ = actor.integrate(CombatMove(offset: offset, height: 0, material: 1))
+                        actor.animate(delta: delta)
+                        let clock = actor.clock, p = actor.positionQ12
+                        let status = clock.motion.rawValue * 2 + (clock.active ? 1 : 0)
+                        let flags = (actor.airborne ? 1 : 0) | (actor.drop ? 2 : 0)
+                        let row: [Int] = [actor.control,status,clock.key,clock.time,clock.alpha,actor.yaw,
+                                          p.x,p.y,p.z,actor.state.speed,actor.fallSpeed,actor.healthQ12,flags,
+                                          actor.targetHeading,actor.state.timer,(trial == 2 || actor.state.locked) ? 1 : 0,
+                                          Int(random.seed),actor.runLimit,actor.walkLimit]
+                        for x in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+                    }
+                    if trial < 2 { #expect(actor.state.locked && actor.control == (ground ? 15 : 4)) }
+                    if trial == 2 { #expect(!actor.state.locked) }
+                }
+                #expect(check == expected[index], "Ground \(ground) difficulty \(difficulty) at \(hz) Hz")
+                index += 1
+            }
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherVoice() throws {
+    // EUR sharedFunc_800D3300_5_s00, both flags, repeated animation
+    // keys, intermittent recoil and speed changes. Include each pitch,
+    // latch, delay and RNG draw in order. A non-pitched call uses -1.
+    let tracks = try ScratcherAssets(scratcherDisc()).tracks
+    let expected: [UInt32] = [
+        0x3fbdb2e9,0xa41affa5,0xa41affa5,0xaa13ede0,0xaa13ede0,0xaa13ede0,
+        0x972c76cc,0x42226ecc,0x42226ecc,0x0e9f8776,0x0e9f8776,0x0e9f8776
+    ]
+    var index = 0
+    for hz in [25,120] {
+        for control in [1,2,3,5,6,7] {
+            var random = CombatRandom(), voice = ScratcherVoice()
+            var check: UInt32 = 0
+            var sounds: [CombatCue] = []
+            for tick in 0..<1200 {
+                let t = tick % 130
+                let motion: ScratcherMotion
+                let key: Int
+                switch t {
+                case 0...50: motion = .wall; key = t
+                case 51...55: motion = .overheadStrike; key = 104
+                case 56...89: motion = .run; key = 267 + (t-56)/2 % 10
+                default: motion = .walk; key = 277 + (t-90)/2 % 16
+                }
+                let clock = ScratcherPlayback(motion, tracks: tracks, key: key)
+                let delta = (tick+1)*4096/hz - tick*4096/hz
+                voice.update(delta: delta, control: t > 110 ? 9 : control, clock: clock,
+                             speed: (tick*417)%15000, distance: tick < 80 ? 4000 : 32000,
+                             airborne: control < 4, struck: tick%101 < 2, hurt: tick%71 == 0,
+                             random: &random) { cue,volume,pitch in
+                    sounds.append(cue)
+                    for x in [cue.rawValue,volume,pitch ?? -1] { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+                }
+                for x in [voice.delay,voice.callDelay,voice.first,voice.second,Int(random.seed)] {
+                    check = check &* 31 &+ UInt32(truncatingIfNeeded: x)
+                }
+            }
+            #expect(sounds.first == (control < 4 ? .clawOverhead : .clawGround))
+            #expect(sounds.count == (hz == 25 ? 117 : 104))
+            #expect(sounds.filter { $0 == .clawStep }.count == 92)
+            #expect(check == expected[index], "Control \(control) at \(hz) Hz")
+            index += 1
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherPose() throws {
+    // Independent SLT.ANM decode. Multiply signed-byte matrices on the
+    // parental chain and truncate to Q8 after each transform. Include
+    // the inverted ceiling, a partly rotated drop and a skewed attack.
+    let model = try ScratcherAssets(scratcherDisc()).model
+    let rows: [(Int,Int,SIMD3<Int>,Int,Int,UInt32)] = [
+        (222,0,[0,-14745,0],0,2048,0x99206fd0),
+        (232,0,.zero,0,0,0xdd44df10),
+        (104,1599,[128,-14745,288],330,2048,0x223ec910),
+        (251,705,[-317,-8043,955],-799,1054,0xfd5e59b0),
+        (124,3457,[-244,0,-1345],1616,0,0x69eaf750)
+    ]
+    for (key,t,p,yaw,roll,expected) in rows {
+        let sample = PoseSample(frame: key,next: key+1,fraction: Float(t)/4096)
+        let pose = EnemyPose(model: model, sample: sample, position: p, yaw: yaw, roll: roll)
+        var check: UInt32 = 0
+        for i in 0..<20 {
+            let v = pose.joint(i)
+            for x in [v.x,v.y,v.z] { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+        }
+        #expect(check == expected, "SLT key \(key)")
+        let vertices = pose.positions(model: model)
+        #expect(vertices.count == model.uvs.count)
+        #expect(vertices.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherObstacle() throws {
+    let assets = try ScratcherAssets(scratcherDisc())
+    let fence = StreetBarrier(start: [-8,-1], end: [8,-1], radius: 0, height: 4)
+    let street = try combatStreet(walls: [fence])
+    let player = SIMD3<Int>(0,0,7680)
+    var random = CombatRandom()
+    var actor = HangedScratcher(overhead: false, at: .zero, yaw: 0,
+                                difficulty: .normal, assets: assets, random: &random)
+    actor.state.control = 7
+    actor.state.clock.link(.walk)
+    let trace = PursuitTrace(origin: .zero, collision: street, actors: [])
+    #expect(trace.wallToPlayer([0,-1.875]))
+    for _ in 0..<280 {
+        let contact = actor.advance(CombatStep(vCount: 132), player: player, box: .zero, canAttack: true,
+                                    targeted: false, collision: street, others: [], random: &random)
+        #expect(contact == nil && !actor.state.locked)
+        #expect(actor.positionQ12.z < 4096)
+    }
+    #expect(actor.positionQ12.z > 0)
+    let exit = HangedScratcher.ceilingExit
+    #expect(exit(.zero,1) && !exit(.zero,7))
+    #expect(exit([-62*4096,0,-14*4096-1],1))
+    #expect(!exit([-62*4096,0,-14*4096],1))
+    #expect(exit([-80*4096,0,-89*4096],1))
+    #expect(!exit([-89*4096-1,0,-89*4096],1))
+}
+
+private extension CombatScene {
+    var scratcher: HangedScratcher? {
+        guard case .scratcher(let actor) = enemies.first else { return nil }
+        return actor
+    }
+}
+
+private func sewerPractice() throws -> World {
+    let disc = try scratcherDisc()
+    return try World(map: disc.map(.opening,loadStory: false),combatAssets: CombatAssets(disc))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherStreet() throws {
+    var world = try sewerPractice()
+    for preset in [CombatOpponents.scratcherCeiling,.scratcherGround] {
+        let overhead = preset == .scratcherCeiling
+        var baseline: [[Int]]?
+        for hz in [120,30] {
+            world.reset(combatRules: CombatRules(opponents: preset))
+            let start = try #require(world.combat?.scratcher)
+            #expect(start.control == (overhead ? 2 : 6) && start.healthQ12 == 350*4096)
+            #expect(start.roll == (overhead ? 2048 : 0))
+            #expect(start.positionQ12.y == (overhead ? -14745 : 0))
+            let player = try #require(world.presentation.player)
+            #expect(simd_length(SIMD2(start.position.x,start.position.z) - player.groundPosition) == 2)
+            var trace: [[Int]] = [], sounds: [Int] = []
+            var attack = false, release = false, hurt = false, damage = 0
+            var remaining: Int?
+            for tick in 1...hz*6 {
+                world.advance(seconds: 1.0/Double(hz), controls: [], running: false)
+                guard let scene = world.combat, let actor = scene.scratcher else { Issue.record("Lost SLT"); return }
+                let p = actor.positionQ12, clock = actor.clock
+                sounds += scene.sounds.map { $0.sample.id }
+                if actor.state.locked {
+                    #expect(actor.control == (overhead ? 4 : 15))
+                    attack = true
+                } else if attack { release = true }
+                if scene.injury.pending > 0 {
+                    damage = scene.injury.pending
+                    remaining = scene.injury.health - 2*damage
+                    #expect(actor.sweep.finished && scene.injury.attacker == 0)
+                    #expect((16*3584...16*4608).contains(damage))
+                }
+                if scene.injury.reacting {
+                    if let hp = remaining {
+                        #expect(scene.injury.health == hp)
+                        remaining = nil
+                    }
+                    #expect(scene.injury.animation?.clip.keys == 718...732 && !scene.injury.headReaction)
+                    hurt = true
+                }
+                if tick.isMultiple(of: hz/30) {
+                    trace.append([p.x,p.y,p.z,actor.yaw,clock.key,clock.time,actor.control,actor.state.timer,
+                                  scene.injury.health,scene.injury.pending,Int(scene.random.seed)])
+                }
+            }
+            if let baseline { #expect(trace == baseline) }
+            else { baseline = trace }
+            #expect(attack && hurt)
+            // The ceiling can release and acquire the group within the
+            // same 30 Hz display frame. Inspect that latch at tick rate.
+            if hz == 120 { #expect(release && remaining == nil) }
+            #expect(sounds.contains(1578) && sounds.contains(overhead ? 1584 : 1579))
+            #expect(sounds.contains(overhead ? 1329 : 1327))
+            if hz == 120 { #expect(damage > 0) }
+        }
+        world.reset(combatRules: CombatRules(difficulty: .hard, opponents: preset))
+        let hard = try #require(world.combat?.scratcher)
+        #expect(hard.healthQ12 == 350*5529 && !hard.state.locked)
+        #expect(world.combat?.hp == 100 && world.combat?.sounds.isEmpty == true)
+    }
+    world.reset(combatRules: CombatRules())
+    #expect(world.combat?.scratcher == nil && world.combat?.status.enemies == 2)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherWeapons() throws {
+    // Both shots and weapon sweeps use the current pose box. Trace a
+    // complete knockdown, release and death at both display rates.
+    var world = try sewerPractice()
+    for preset in [CombatOpponents.scratcherCeiling,.scratcherGround] {
+        let overhead = preset == .scratcherCeiling
+        for arm in [Weapon.handgun,.rifle,.pipe] {
+            var baseline: [[Int]]?
+            for hz in [120,30] {
+                if arm == .pipe && hz == 30 { continue }
+                world.reset(combatRules: CombatRules(opponents: preset))
+                world.combatKey(.select(arm),down: true)
+                world.combatKey(.aim,down: true)
+                var trace: [[Int]] = [], sounds: [Int] = []
+                var acquired = false, hit = false, fall = false, released = false
+                for tick in 0..<(hz * (arm == .pipe ? 2 : 8)) {
+                    if tick == hz*2/5 { world.combatKey(.attack,down: true) }
+                    if tick == hz*3 {
+                        world.combatKey(.attack,down: false)
+                        world.combatKey(.aim,down: false)
+                    }
+                    world.advance(seconds: 1.0/Double(hz), controls: [], running: false)
+                    guard let scene = world.combat, let actor = scene.scratcher else { Issue.record("Lost SLT"); return }
+                    acquired = acquired || scene.target == 0
+                    hit = hit || (scene.status.hit && actor.healthQ12 < 350*4096)
+                    fall = fall || actor.control == (overhead ? 11 : 12)
+                    released = released || (scene.target == nil && actor.healthQ12 == -1)
+                    sounds += scene.sounds.map { $0.sample.id }
+                    if (tick+1).isMultiple(of: hz/30) {
+                        let p = actor.positionQ12
+                        trace.append([p.x,p.y,p.z,actor.roll,actor.clock.key,actor.control,actor.healthQ12,
+                                      actor.down ? 1 : 0,scene.hp,scene.target ?? -1,Int(scene.random.seed)])
+                    }
+                }
+                #expect(acquired && hit, "\(preset) \(arm)")
+                if arm == .pipe { continue }
+                let actor = try #require(world.combat?.scratcher)
+                #expect(fall && released && actor.recorded)
+                #expect(actor.positionQ12.y == 0 && !actor.airborne)
+                #expect(!actor.state.locked && actor.control == 13 && world.combat?.status.enemies == 0)
+                #expect(sounds.contains(1580))
+                if overhead { #expect(sounds.contains(1581)) }
+                if let baseline { #expect(trace == baseline) }
+                else { baseline = trace }
+            }
+        }
+    }
+}

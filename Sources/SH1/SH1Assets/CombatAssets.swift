@@ -11,12 +11,19 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
+    case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
+    case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
+
+    var sewer: Bool { (1578...1584).contains(rawValue) }
+
     var program: Int {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .bite, .beak, .floor8, .metal: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
+        case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
+        case .clawLanding, .clawSplash: 0
         }
     }
 
@@ -50,6 +57,13 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .leap: (6, 54)
         case .step: (8, 25)
         case .fall: (9, 56)
+        case .clawStep: (0, 35)
+        case .clawGround: (1, 48)
+        case .clawHurt: (2, 49)
+        case .clawLanding: (3, 51)
+        case .clawSplash: (4, 52)
+        case .clawCall: (3, 50)
+        case .clawOverhead: (4, 51)
         }
     }
 }
@@ -192,11 +206,12 @@ package final class CombatAssets: Sendable {
 
     package init(_ library: Library) throws {
         let ambient = try library.file("SND/MAP200.VAB")
+        let sewer = try library.file("SND/MAP500.VAB")
         let standard = try library.file("1ST/BASE.VAB")
         cues = try Dictionary(uniqueKeysWithValues: CombatCue.allCases.map { cue in
             let program = cue.program
-            let sound = try MapSound(bank: program >= 2 ? ambient : standard,
-                                     program: program, toneIndex: cue.tone.index, note: cue.tone.note)
+            let bank = cue.sewer ? sewer : (program >= 2 ? ambient : standard)
+            let sound = try MapSound(bank: bank, program: program, toneIndex: cue.tone.index, note: cue.tone.note)
             return (cue, sound)
         })
         dog = try library.model("DOG")

@@ -55,6 +55,6 @@ package struct AirPose: Sendable {
     }
 
     package func positions(model: CharacterModel) -> [SIMD3<Float>] {
-        model.airPositions(bones)
+        model.combatPositions(bones)
     }
 }

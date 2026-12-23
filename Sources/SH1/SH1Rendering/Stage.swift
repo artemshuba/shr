@@ -17,7 +17,7 @@ package final class Stage {
     private var equipped: Weapon?
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
-    private var airSlots = Set<Int>()
+    private var enemyModels: [Int: String] = [:]
     var visibleEnemies: Int { enemies.filter(\.isVisible).count }
     private var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
@@ -82,7 +82,7 @@ package final class Stage {
         item.clear()
         equipped = nil
         enemies.forEach { $0.clear() }
-        airSlots.removeAll()
+        enemyModels.removeAll()
         combatAssets = world.combatAssets
         dogHeight = -(combatAssets?.dog.positions(frame: 191).map { $0.y }.min() ?? 0) / 256
         cherylModel = map.cheryl
@@ -228,23 +228,32 @@ package final class Stage {
         let actors = combat?.enemies ?? []
         for i in enemies.indices where i >= actors.count && enemies[i].isVisible {
             enemies[i].clear()
-            airSlots.remove(i)
+            enemyModels[i] = nil
         }
         guard let assets = combatAssets else { return }
         for (index, actor) in actors.enumerated() {
             if enemies.count == index { enemies.append(CharacterMesh(parent: scene.root)) }
             let mesh = enemies[index]
+            let model: CharacterModel
+            switch actor {
+            case .groaner: model = assets.dog
+            case .air: model = assets.airScreamer
+            case .scratcher: model = assets.scratcher.model
+            }
+            if enemyModels[index] != model.name {
+                mesh.clear()
+                enemyModels[index] = model.name
+            }
+            if !mesh.isVisible { installActor(model, mesh: mesh) }
             switch actor {
             case .groaner(let dog):
-                if airSlots.remove(index) != nil { mesh.clear() }
-                let model = assets.dog
                 updateActor(mesh, model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
                             at: dog.position, yaw: dog.yaw, height: dogHeight)
             case .air(let bird):
-                let model = assets.airScreamer
-                if airSlots.insert(index).inserted || !mesh.isVisible { installActor(model,mesh: mesh) }
-                // AirPose already applied the native root, bank, turn and bend.
                 mesh.update(positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                            unitsPerMeter: 1, originHeight: 0)
+            case .scratcher(let scratcher):
+                mesh.update(positions: scratcher.pose.positions(model: model), center: -renderOrigin, yaw: 0,
                             unitsPerMeter: 1, originHeight: 0)
             }
         }

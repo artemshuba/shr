@@ -5,11 +5,13 @@ import SH1Assets
 package enum CombatActor: Sendable {
     case groaner(Groaner)
     case air(AirScreamer)
+    case scratcher(HangedScratcher)
 
     var position: SIMD3<Float> {
         switch self {
         case .groaner(let dog): dog.position
         case .air(let bird): bird.position
+        case .scratcher(let s): s.position
         }
     }
 
@@ -18,6 +20,7 @@ package enum CombatActor: Sendable {
         switch self {
         case .groaner(let dog): dog.movement.yaw
         case .air(let bird): bird.yaw
+        case .scratcher(let s): s.yaw
         }
     }
 
@@ -25,6 +28,7 @@ package enum CombatActor: Sendable {
         switch self {
         case .groaner(let dog): dog.healthQ12
         case .air(let bird): bird.healthQ12
+        case .scratcher(let s): s.healthQ12
         }
     }
 
@@ -35,6 +39,7 @@ package enum CombatActor: Sendable {
         switch self {
         case .groaner(let dog): dog.lowAimPriority
         case .air(let bird): bird.lowAimPriority
+        case .scratcher(let s): s.lowAimPriority
         }
     }
 
@@ -42,10 +47,12 @@ package enum CombatActor: Sendable {
         switch self {
         case .groaner(let dog): dog.hasDetectedPlayer
         case .air(let bird): bird.hasDetectedPlayer
+        case .scratcher: true
         }
     }
 
     var leaping: Bool {
+        if case .scratcher(let actor) = self { return actor.state.locked }
         if case .groaner(let dog) = self { return dog.attacking }
         return false
     }
@@ -58,6 +65,9 @@ package enum CombatActor: Sendable {
         case .air(var bird):
             bird.hit(damageQ12,attack: attack,impulse: impulse)
             self = .air(bird)
+        case .scratcher(var actor):
+            actor.hit(damageQ12, impulse: impulse)
+            self = .scratcher(actor)
         }
     }
 }
@@ -67,6 +77,7 @@ extension CombatRig {
         switch actor {
         case .groaner(let dog): body(dog)
         case .air(let bird): bird.body
+        case .scratcher(let s): s.body
         }
     }
 
@@ -74,6 +85,7 @@ extension CombatRig {
         switch actor {
         case .groaner(let dog): cylinder(dog)
         case .air(let bird): bird.cylinder
+        case .scratcher(let s): s.cylinder
         }
     }
 }
@@ -90,7 +102,7 @@ extension AirField {
 extension CombatOpponents {
     var approach: AirAttack? {
         switch self {
-        case .groaners: nil
+        case .groaners, .scratcherCeiling, .scratcherGround: nil
         case .ground: .standBite
         case .hover: .hoverBite
         case .glide: .scratch
@@ -100,6 +112,13 @@ extension CombatOpponents {
     func spawn(spawns: [SIMD2<Float>], stats: GroanerStats?, player: TownPlayer?, rig: CombatRig,
                    collision: TownCollision, rules: CombatRules, random: inout CombatRandom) -> [CombatActor] {
         defer { random.actor = nil }
+        if (self == .scratcherCeiling || self == .scratcherGround), let assets = rig.assets, let player {
+            let yaw = GroanerMovement.units(player.yaw)
+            let p = CombatSpace.native(player.position) &+ AirField.offset(8192,yaw)
+            random.actor = 0
+            return [.scratcher(HangedScratcher(overhead: self == .scratcherCeiling, at: p, yaw: (yaw+2048) & 4095,
+                                               difficulty: rules.difficulty, assets: assets.scratcher, random: &random))]
+        }
         if let approach, let assets = rig.assets, let player {
             let field = AirField(player,collision: collision,assets: assets,difficulty: rules.difficulty)
             var p = field.player &+ AirField.offset(approach == .scratch ? 12288 : 8192,field.yaw)

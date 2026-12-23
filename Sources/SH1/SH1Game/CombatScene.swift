@@ -979,6 +979,14 @@ package struct CombatScene: Sendable {
                     hit = (contact.kind.attack,point,contact.kind == .scratch ? .bite : .beak)
                 } else { hit = nil }
                 enemies[i] = .air(bird)
+            case .scratcher(var actor):
+                let available = injury.protection == nil && !enemies.contains(where: \.leaping)
+                let contact = actor.advance(step, player: CombatSpace.native(player.position),
+                                            box: finisher?.box ?? .zero, canAttack: available,
+                                            targeted: target == i || finisher?.slot == i,
+                                            collision: collision, others: obstacles, random: &random)
+                hit = contact.map { ($0.kind.attack, $0.point, $0.kind == .ground ? .bite : .beak) }
+                enemies[i] = .scratcher(actor)
             }
             if let hit {
                 injury.contact(random.damageQ12(hit.attack.damage),from: i,sound: hit.sound,attack: hit.attack.rawValue)
@@ -992,6 +1000,13 @@ package struct CombatScene: Sendable {
                                               pitch: pitch, player: listenerPlayer, camera: listener))
                 }
                 enemies[i] = .groaner(dog)
+            } else if case .scratcher(var actor) = enemies[i] {
+                let point = actor.position
+                actor.audio(delta: delta, player: CombatSpace.native(player.position), random: &random) { cue, volume, pitch in
+                    sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
+                                              pitch: pitch, player: listenerPlayer, camera: listener))
+                }
+                enemies[i] = .scratcher(actor)
             }
             random.actor = nil
         }

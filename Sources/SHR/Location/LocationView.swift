@@ -189,12 +189,20 @@ private struct CombatHUD: View {
         return " \(rounds) / \(status.reserve.map(String.init) ?? "∞")"
     }
 
+    private var opponent: String {
+        switch status.rules.opponents {
+        case .groaners: "Groaners"
+        case .ground, .hover, .glide: "Air Screamer"
+        case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 16) {
                 Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
                 Text("\(Self.name(status.weapon))\(ammunition)")
-                Text("\(status.rules.opponents == .groaners ? "Groaners" : "Air Screamer") \(status.enemies)")
+                Text("\(opponent) \(status.enemies)")
                 if status.hit { Text("Hit").foregroundStyle(.yellow) }
                 if status.reloading { Text("Reloading…") }
             }

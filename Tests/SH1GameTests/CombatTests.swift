@@ -2149,7 +2149,11 @@ func combatPCM() throws {
         (.concrete,1540,1983,7989), (.finish,4228,-412597,11639),
         (.grass,3556,258364,9948), (.floor4,5908,-65245,10993), (.stumble,4564,-10261,19068),
         (.floor9,3304,25602,8398), (.stumbleMetal,4508,3929,15127),
-        (.floor8,4760,18656,26895), (.metal,1596,-283,8000)
+        (.floor8,4760,18656,26895), (.metal,1596,-283,8000),
+        (.clawStep,10276,132864,14976), (.clawGround,15092,-2288762,12586),
+        (.clawHurt,12404,60199,17808), (.clawLanding,16716,-176791,16807),
+        (.clawSplash,16268,-574225,15708), (.clawCall,52472,576512,16441),
+        (.clawOverhead,19852,554686,16516)
     ]
     for (cue,count,sum,rate) in cues {
         let sample = try #require(assets.cues[cue])

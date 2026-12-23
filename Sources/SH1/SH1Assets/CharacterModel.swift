@@ -80,7 +80,7 @@ public struct CharacterModel: Sendable {
             ? HeroStance(motion: motion, points: corners) : nil
     }
 
-    func airPositions(_ bones: [CombatBone]) -> [SIMD3<Float>] {
+    func combatPositions(_ bones: [CombatBone]) -> [SIMD3<Float>] {
         points.map { bones[$0.joint].world(SIMD3<Int>($0.local)) }
     }
 
