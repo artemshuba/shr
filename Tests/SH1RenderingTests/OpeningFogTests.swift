@@ -277,3 +277,79 @@ import simd
     }
 }
 #endif
+
+#if canImport(Metal)
+// ae9ba34 EUR Particle_BeamDraw, regular daylight map. The FT4 uses
+// the right-hand depth, rows 104–108 and no additive blend.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatStarterCordFrame() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let resources = try CombatAssets(disc)
+    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage { _ in }
+    stage.install(world)
+    try #require(stage.hasCombatPalette == true)
+    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+    let cord = try #require(map.children.first { $0.name == "Starter cord" })
+    let smoke = try #require(map.children.first { $0.name == "Weapon and contact particles" })
+    func image(wire: Bool, exhaust: Bool) async throws -> [UInt8] {
+        cord.isVisible = wire
+        smoke.isVisible = exhaust
+        let shot = await stage.output.renderImage(size: CGSize(width: 640, height: 360), shaderTime: 0)
+        return try #require(shot).rgba8Pixels
+    }
+
+    for weapon in [Weapon.chainsaw, .drill] {
+        world.reset()
+        world.combatKey(.select(weapon), down: true)
+        world.combatKey(.aim, down: true)
+        for _ in 1...88 { world.advance(seconds: 1.0/120, controls: [], running: false) }
+        let line = try #require(world.combat?.effects.starterCord)
+        let sprites = try #require(world.combat?.effects.sprites)
+        #expect(!sprites.isEmpty && sprites.allSatisfy(\.smoke))
+        let a = line.right, b = line.left
+        for bucket in [0,24,32,63,64,127,158,159] {
+            let vertices = BeamMesh.vertices(line, eye: [0,0,Float(bucket)/32], origin: a, yaw: 0,
+                                             pitch: 0, fov: world.defaultFOV)
+            if bucket == 0 || bucket == 159 {
+                #expect(vertices.isEmpty)
+                continue
+            }
+            try #require(vertices.count == 6)
+            #expect(vertices[0].uv.x * 16 == 10.5 && vertices[5].uv.x * 16 == 13.5)
+            #expect(vertices.allSatisfy { $0.uv.y * 8 == Float(bucket >> 5) + 0.5 })
+            let end = vertices[1].position
+            #expect(simd_distance(b-a, [end.x,end.y,end.z]) < 0.0001)
+        }
+        let side = simd_normalize(SIMD3<Float>(a.z-b.z,0,b.x-a.x))
+        var pose = world.camera
+        pose.yaw = atan2(-side.x,side.z)
+        pose.pitch = 0
+        pose.position = (a+b)*0.5 + side * 1.25
+        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                     combat: world.combat)
+        let base = try await image(wire: false, exhaust: false)
+        let starter = try await image(wire: true, exhaust: false)
+        let running = try await image(wire: false, exhaust: true)
+        let repeatFrame = try await image(wire: true, exhaust: false)
+        let pixels = stride(from: 0, to: base.count, by: 4)
+        let changed = pixels.filter { abs(Int(starter[$0]) - Int(base[$0])) > 2 }
+        #expect(changed.count > 5)
+        // 1.25 m selects row 105. Its (5,5,7) texel at full white
+        // modulates to (9,9,13), independent of the scene underneath.
+        let colours = changed.map { i in starter[i..<(i+3)].map { (Int($0) * 31 + 127) / 255 } }
+        #expect(colours.contains([9,9,13]))
+        #expect(pixels.filter { Int(running[$0]) > Int(base[$0])+2 }.count > 5)
+        #expect(starter.elementsEqual(repeatFrame))
+        for _ in 1...65 { world.advance(seconds: 1.0/120, controls: [], running: false) }
+        #expect(world.combat?.effects.starterCord == nil)
+        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                     combat: world.combat)
+        let released = try await image(wire: true, exhaust: true)
+        let hidden = try await image(wire: false, exhaust: true)
+        #expect(released.elementsEqual(hidden))
+    }
+}
+#endif

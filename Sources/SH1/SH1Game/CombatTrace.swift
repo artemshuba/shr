@@ -673,6 +673,8 @@ struct CombatRig: Sendable {
     private let footLine: @Sendable (TownPlayer, PoseSample, Weapon?) -> MeleeLine
     let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float, Int?) -> Grip
 
+    let motor: @Sendable (TownPlayer, Weapon, PoseSample?, PoseSample?, Float, Float) -> CombatAssets.MotorAnchors?
+
     func foot(_ player: TownPlayer, _ sample: PoseSample, weapon: Weapon? = nil) -> MeleeLine {
         footLine(player, sample, weapon)
     }
@@ -687,6 +689,7 @@ struct CombatRig: Sendable {
         restingFoot = { player, _ in foot(player, player.sample).hand }
         self.body = body
         self.grip = grip
+        motor = { _, _, _, _, _, _ in nil }
     }
 
     init(_ assets: CombatAssets) {
@@ -705,6 +708,10 @@ struct CombatRig: Sendable {
         footLine = { player, sample, weapon in
             let strike = assets.footStrike(sample, position: player.position, heading: player.yaw, weapon: weapon)
             return MeleeLine(hand: strike.foot, direction: simd_normalize(strike.toe - strike.foot))
+        }
+        motor = { player, weapon, upper, action, pitch, twist in
+            assets.motorAnchors(weapon, lower: player.sample, upper: upper, action: action,
+                                position: player.position, heading: player.yaw, pitch: pitch, yaw: twist)
         }
         grip = { player, weapon, sample, pitch, twist, reach in
             assets[weapon].anchors(hero: assets.hero, locomotion: player.sample, upper: sample,

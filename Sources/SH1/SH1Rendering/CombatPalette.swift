@@ -7,6 +7,7 @@ import Metal
 enum CombatPalette {
     static let id = "shr.map0_s00.combat"
     static let beamID = "shr.combat.beam"
+    static let cordID = "shr.combat.cord"
 
     @MainActor static func register(on renderer: MetalRenderer) throws -> Bool {
         guard renderer.device.supportsFamily(.apple1) else { return false }
@@ -16,6 +17,8 @@ enum CombatPalette {
             shaderID: id, fragmentFunctionName: "combat_surface", library: library))
         try renderer.registerShaderMaterial(MetalShaderMaterialDefinition(
             shaderID: beamID, fragmentFunctionName: "blaster_surface", library: library))
+        try renderer.registerShaderMaterial(MetalShaderMaterialDefinition(
+            shaderID: cordID, fragmentFunctionName: "starter_cord_surface", library: library))
         return true
     }
 
@@ -39,7 +42,7 @@ enum CombatPalette {
         return min(int3(31), (source * rgb) >> 7);
     }
 
-    // BG_ETC rows 104–111 are additive. The endpoint triangle
+    // The laser adds BG_ETC rows 104–111. The endpoint triangle
     // uses the opaque row 96. A zero texel leaves the target untouched.
     inline float3 beam_composite(float4 texel, float3 tint, bool additive, float3 background) {
         if (texel.a == 0.0f) return background;
@@ -105,6 +108,17 @@ enum CombatPalette {
         float4 texel = atlas.read(uv);
         if (texel.a == 0.0f) discard_fragment();
         float3 rgb = beam_composite(texel, in.color.rgb, uv.x >= 8, combat_display(previous.rgb, frame));
+        return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
+    }
+
+    // Particle_BeamDraw sets FT4 without the semitransparency bit.
+    fragment float4 starter_cord_surface(ShaderMaterialVertex in [[stage_in]],
+                                         constant ShaderMaterialFrame& frame [[buffer(1)]],
+                                         texture2d<float> atlas [[texture(18)]]) {
+        uint2 uv = uint2(clamp(floor(in.uv * float2(16,8)), float2(0), float2(15,7)));
+        float4 texel = atlas.read(uv);
+        if (texel.a == 0.0f) discard_fragment();
+        float3 rgb = beam_composite(texel, in.color.rgb, false, float3(0));
         return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
     }
 

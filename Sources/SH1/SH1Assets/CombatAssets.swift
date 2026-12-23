@@ -148,6 +148,26 @@ package final class CombatAssets: Sendable {
         return (foot.world(), foot.world([0,60,134]))
     }
 
+    package struct MotorAnchors: Sendable {
+        package let right, left, exhaust: SIMD3<Float>
+    }
+
+    // Player_CombatUpdate 7996–8028 and func_8006342C 2155–2175.
+    // The starter cord joins the two hands. The exhaust has its own
+    // local offset on the right hand, distinct from the attack tip.
+    package func motorAnchors(_ weapon: Weapon, lower: PoseSample, upper: PoseSample?, action: PoseSample?,
+                              position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float) -> MotorAnchors {
+        let bank = action != nil ? mapBank : self[weapon].bank
+        func hand(_ bone: Int) -> CombatBone {
+            hero.motion.combatBone(bone, bank: bank, lower: action ?? lower, upper: action ?? upper,
+                                   position: position, heading: CombatBone.angle(heading),
+                                   pitch: CombatBone.angle(pitch), yaw: CombatBone.angle(yaw))
+        }
+        let right = hand(10)
+        return MotorAnchors(right: right.world(), left: hand(6).world(),
+                            exhaust: right.world(weapon == .chainsaw ? [2,20,57] : [2,24,67]))
+    }
+
     package func deathPose(_ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1) -> [SIMD3<Float>] {
         hero.vertices(pose: hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: mapBank))
     }

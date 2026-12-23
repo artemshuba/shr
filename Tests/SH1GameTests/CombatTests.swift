@@ -6080,25 +6080,36 @@ func combatStreetGas() throws {
         #expect(actual.hand * native == hand && actual.tip * native == tip)
     }
     var world = try World(map: library.map(.opening, loadStory: false), combatAssets: assets)
-    for weapon in [Weapon.chainsaw, .drill] {
+    // Shared smoke draws alter the attack jump timing. With the
+    // same input schedule the downward thrust passes under the first
+    // Groaner. Keep both paths as integration regressions.
+    let runs: [(Weapon, Set<Control>)] = [(.chainsaw,[]),(.drill,[]),(.drill,[.forward]),(.drill,[.backward])]
+    for (weapon, direction) in runs {
         var prior: [[Int]]?
         for hz in [120,30] {
             var frames: [[Int]] = []
             var channels: Set<GasVoice.Channel> = []
             var attacks: Set<Int> = []
             var hit = false
+            var hasSmoke = false
+            var hasBlood = false
+            let health = try #require(world.combat).dogs.map(\.healthQ12)
             world.combatKey(.select(weapon), down: true)
             world.combatKey(.aim, down: true)
             for i in 0..<(hz*5) {
                 if i == hz*3/2 { world.combatKey(.attack, down: true) }
-                let buttons: Set<Control> = weapon == .drill && i >= hz*3/2 ? [.backward] : []
+                let buttons: Set<Control> = i >= hz*3/2 ? direction : []
                 world.advance(seconds: 1.0 / Double(hz), controls: buttons, running: false)
                 guard let scene = world.combat else { break }
                 if let attack = scene.gasAttack { attacks.insert(attack.rawValue) }
                 channels.formUnion(scene.gasVoices.map(\.channel))
                 hit = hit || scene.status.hit
+                hasSmoke = hasSmoke || scene.effects.sprites.contains { $0.smoke }
+                hasBlood = hasBlood || scene.effects.sprites.contains { !$0.smoke }
+                #expect(scene.effects.flash == nil)
                 if (i+1).isMultiple(of: hz/30) {
-                    frames.append([scene.upper.frame,scene.gas.remaining,scene.gas.contact,scene.hp] +
+                    frames.append([scene.upper.frame,scene.gas.remaining,scene.gas.contact,scene.hp,
+                                   scene.effects.starterCord == nil ? 0 : 1,scene.effects.activeCount] +
                                   scene.dogs.map(\.healthQ12))
                 }
             }
@@ -6107,7 +6118,17 @@ func combatStreetGas() throws {
             #expect(attacks == (weapon == .drill ? [2] : [5,15]))
             #expect(channels.contains(weapon == .drill ? .drill : .saw))
             #expect(channels.contains(.pull) == (weapon == .drill))
-            #expect(hit && channels.contains(.contact), "\(weapon) \(hz)")
+            #expect(hasSmoke)
+            let remaining = try #require(world.combat).dogs.map(\.healthQ12)
+            #expect(remaining.count == 2)
+            if direction.contains(.backward) {
+                #expect(health == remaining)
+                #expect(!hit && !channels.contains(.contact))
+                #expect((world.combat?.hp ?? 100) < 100)
+            } else {
+                #expect(hit && channels.contains(.contact) && hasBlood, "\(weapon) \(hz) \(direction)")
+                #expect(zip(health, remaining).allSatisfy { $0 > $1 })
+            }
             if let prior { #expect(prior == frames) }
             prior = frames
             // The arena waits for the current attack or hit reaction
@@ -6185,4 +6206,74 @@ func combatWorldSnapshots() throws {
     #expect(world.combat?.dogs.map(\.position) == snapshot.dogs.map(\.position))
     world.reset()
     #expect(start.combat?.status == world.combat?.status && branch.combat?.ammunition.unlimited == false)
+}
+
+// ae9ba34 EUR Player_CombatUpdate 7817–7826, 7996–8028. Isolated
+// func_8006342C + 80063A50 from env_effects.c, pre-transformed saw
+// exhaust [-15,-272,114] Q8, seed 1514, vCount 625, empty pool.
+@Test func combatGasParticles() throws {
+    for k in 571...584 {
+        #expect(StarterCord.visible(attack: 5, lower: 0, upper: k) == ((572...583).contains(k)))
+        #expect(!StarterCord.visible(attack: 15, lower: 0, upper: k))
+        #expect(!StarterCord.visible(attack: 25, lower: 0, upper: k))
+    }
+    for lower in 576...578 {
+        for upper in 582...584 {
+            #expect(StarterCord.visible(attack: 2, lower: lower, upper: upper) == (lower >= 577 && upper == 582))
+        }
+    }
+    // The local translation and the node origin are both shifted
+    // independently, even when the whole screen point is an exact Q8.
+    let line = StarterCord(right: [1,1,-1], left: [-1,0,1], player: [1,-8,-16]/4096)
+    #expect(line.right * 256 == [255,257,-256])
+    #expect(line.left * 256 == [-257,1,256])
+    var f = BloodFixture()
+    for (power, speed, poll, expected) in [(true,0,162,true), (true,0,0,false), (false,0,162,false),
+                                          (true,12999,162,false), (true,0,162,true), (true,13000,162,true),
+                                          (true,0,162,true), (true,0,162,false)] {
+        let emits = f.effects.emitsExhaust(powered: power, speed: speed, control: poll)
+        #expect(emits == expected)
+    }
+    f.effects.smoke(at: SIMD3<Float>(-15,272,-114)/256, weapon: .chainsaw, random: &f.random)
+    #expect(f.random.seed == 2332985894 && f.effects.activeCount == 3)
+    f.step()
+    let particles = f.effects.sprites
+    try #require(particles.count == 3)
+    #expect(particles.map(\.position) == [[-286,-4398,1922],[-115,-4231,1830],[-133,-4345,1793]])
+    #expect(particles.map(\.pattern) == [2806,2314,1415])
+    #expect(particles.map(\.elapsed) == [170,177,185])
+    #expect(particles.map(\.size) == [0,1,2])
+    #expect(particles.allSatisfy { $0.smoke && $0.intensity == 48 })
+    #expect(f.effects.flash == nil && f.random.seed == 2977880839)
+    f.step(14)
+    #expect(f.effects.activeCount == 0)
+    // The partially filled final group must neither claim a nonexistent
+    // 201st slot nor draw random values for it.
+    var pool = BloodFixture()
+    pool.random = CombatRandom(seed: 1514, recording: true)
+    for _ in 1...68 { pool.effects.smoke(at: .zero, weapon: .drill, random: &pool.random) }
+    #expect(pool.effects.activeCount == 200 && pool.random.draws?.count == 800)
+}
+
+// ae9ba34 EUR. The HB_BASE parent table and the two weapon banks
+// produce independent Q8 transforms for hands 6 and 10. Offsets from
+// env_effects.c 2155–2163. Check both tools with no flex at the origin.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatMotorAnchors() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let rows: [(Weapon, Int, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = [
+        (.chainsaw,573,[16,-287,68],[-26,-300,54],[-15,-272,114]),
+        (.chainsaw,580,[12,-254,45],[-24,-251,68],[-13,-223,87]),
+        (.drill,577,[39,-281,-70],[9,-292,-23],[36,-253,-9]),
+        (.drill,580,[35,-284,-42],[-59,-334,-6],[13,-258,16])
+    ]
+    for (weapon, key, right, left, exhaust) in rows {
+        let pose = PoseSample(frame: key)
+        let hands = assets.motorAnchors(weapon, lower: pose, upper: pose, action: nil,
+                                       position: .zero, heading: 0, pitch: 0, yaw: 0)
+        let q8 = SIMD3<Float>(256,-256,-256)
+        #expect(hands.right * q8 == right && hands.left * q8 == left)
+        #expect(hands.exhaust * q8 == exhaust)
+    }
 }

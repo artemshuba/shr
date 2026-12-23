@@ -81,6 +81,17 @@ package struct CombatEffects: Sendable {
     // Packets for the most recent simulation tick. A landing or final
     // smoke packet can outlive a slot or enter the list one tick later.
     package internal(set) var beam: BlasterBeam?
+    package internal(set) var starterCord: StarterCord?
+    private var oddMotorPoll = false
+
+    // sysStateStepData[1] advances only on powered updates. Use the
+    // same PAL polls as the actor controller in the native 120 Hz loop.
+    mutating func emitsExhaust(powered: Bool, speed: Int, control: Int) -> Bool {
+        guard powered && control > 0 else { return false }
+        oddMotorPoll.toggle()
+        return speed >= 13000 || oddMotorPoll
+    }
+
     package private(set) var flash: Flash?
     package private(set) var sprites: [Sprite] = []
     package private(set) var stains: [Stain] = []
@@ -119,6 +130,10 @@ package struct CombatEffects: Sendable {
         let value = Flash(muzzle: muzzle, yaw: yaw, pitch: pitch, weapon: weapon,
                           mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023)
         slots[slot] = .flash(value)
+        smoke(at: muzzle, weapon: weapon, random: &random)
+    }
+
+    mutating func smoke(at muzzle: SIMD3<Float>, weapon: Weapon, random: inout CombatRandom) {
         for i in 0..<(weapon == .shotgun ? 5 : 3) {
             guard let slot = freeSlot() else { return }
             let p = ParticlePoint(particle: muzzle) &+ ParticlePoint(random.rand16(.smokeSpawn) % 256 - 128,

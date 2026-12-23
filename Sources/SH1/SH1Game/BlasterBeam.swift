@@ -30,7 +30,28 @@ package struct BlasterBeam: Sendable {
     /// terminal point. Both coordinate translations are truncated to Q8.
     package func point(_ index: Int) -> SIMD3<Float> {
         let p = index == count ? end : origin &+ ((vector &* index) &>> 4)
-        let relative = (p &- player) &>> 4
+        return p.beamPoint(relativeTo: player)
+    }
+}
+
+private extension ParticlePoint {
+    func beamPoint(relativeTo player: ParticlePoint) -> SIMD3<Float> {
+        let relative = (self &- player) &>> 4
         return (((player &>> 4) &+ relative) &<< 4).rendered
+    }
+}
+
+package struct StarterCord: Sendable, Equatable {
+    package let right, left: SIMD3<Float>
+
+    init(right: SIMD3<Float>, left: SIMD3<Float>, player: SIMD3<Float>) {
+        let origin = ParticlePoint(particle: player)
+        self.right = ParticlePoint(particle: right).beamPoint(relativeTo: origin)
+        self.left = ParticlePoint(particle: left).beamPoint(relativeTo: origin)
+    }
+
+    // The drill really does read the lower key for one end of its gate.
+    static func visible(attack: Int, lower: Int, upper: Int) -> Bool {
+        (attack == 5 && (572..<584).contains(upper)) || (attack == 2 && lower >= 577 && upper < 583)
     }
 }

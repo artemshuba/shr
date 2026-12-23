@@ -274,7 +274,8 @@ package final class Stage {
         if let combat {
             combatParticles?.update(combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
         }
-        beamMesh?.update(combat?.effects.beam, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
+        beamMesh?.update(combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,
+                         origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
         snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
         if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
             lastAngles = SIMD2(yaw, pitch)

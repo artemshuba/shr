@@ -809,12 +809,29 @@ package struct CombatScene: Sendable {
         return true
     }
 
+    private mutating func motorEffects(_ step: CombatStep, _ player: TownPlayer) {
+        guard let attack = gasAttack else { return }
+        let puff = effects.emitsExhaust(powered: gas.powered, speed: player.motor?.speed ?? 0, control: step.control)
+        let pulling = fullBody == nil && StarterCord.visible(attack: attack.rawValue,
+                                                             lower: player.sample.frame, upper: upper.frame)
+        guard puff || pulling,
+              let hands = rig.motor(player, weapon, torsoPose, fullBody, pitch, twist) else { return }
+        if puff { effects.smoke(at: hands.exhaust, weapon: weapon, random: &random) }
+        if pulling {
+            effects.starterCord = StarterCord(right: hands.right, left: hands.left, player: player.position)
+        }
+    }
+
     private mutating func updatePlayer(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
                                        collision: TownCollision) {
         let actors = dogs.filter(\.collidable).map(rig.cylinder)
-        if updateFinisher(step, &player, actors: actors, collision: collision) { return }
+        if updateFinisher(step, &player, actors: actors, collision: collision) {
+            motorEffects(step, player)
+            return
+        }
         if tryFinish(player) {
             player.moveInCombat(step, actors: actors, collision: collision)
+            motorEffects(step, player)
             return
         }
         let changingGait = player.changingGait
@@ -862,6 +879,7 @@ package struct CombatScene: Sendable {
             updateWeapon(step, player: &player)
         }
         listenerPlayer = player.position
+        motorEffects(step, player)
         targeting(step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace)
     }
 
@@ -869,6 +887,7 @@ package struct CombatScene: Sendable {
                        camera: CameraPose? = nil) {
         guard step.delta > 0 else { return }
         effects.beam = nil
+        effects.starterCord = nil
         if let attack = gasAttack { gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
         listener = camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0)
         listenerPlayer = player.position
@@ -921,6 +940,7 @@ package struct CombatScene: Sendable {
         if blocked {
             player.moveInCombat(step, actors: dogs.filter(\.collidable).map(rig.cylinder),
                                 collision: collision)
+            motorEffects(step, player)
         } else {
             updatePlayer(step, &player, controls: controls, running: running, collision: collision)
         }
