@@ -6,16 +6,29 @@ import Testing
 @testable import SH1Game
 
 extension CombatScene {
-    var dogs: [Groaner] {
-        enemies.compactMap { actor in
-            if case .groaner(let dog) = actor { return dog }
-            return nil
-        }
-    }
+    var dogs: [Groaner] { enemies.compactMap { $0 as? Groaner } }
+    var bird: AirScreamer? { enemies.first as? AirScreamer }
 
-    var bird: AirScreamer? {
-        guard case .air(let bird) = enemies.first else { return nil }
-        return bird
+    // Shorthands for the state that checkpoints compare.
+    var rules: CombatRules { arms.rules }
+    var phase: WeaponPhase { arms.phase }
+    var track: WeaponTrack? { arms.track }
+    var upper: PoseSample { arms.upper }
+    var target: Int? { arms.aim.target }
+    var aimTime: Int { arms.aim.time }
+    var flex: PlayerFlex { arms.aim.flex }
+    var gas: GasWeapon { arms.gas }
+    var gasAttack: MeleeSweep.Attack? { arms.gasAttack }
+    var noise: UInt8 { field.noise }
+    var random: CombatRandom { field.random }
+    var hp: Int { injury.hp }
+    var ammunition: CombatAmmunition {
+        get { arms.ammunition }
+        set { arms.ammunition = newValue }
+    }
+    var aimRules: AimRules {
+        get { arms.rules.aim }
+        set { arms.rules.aim = newValue }
     }
 
     // Extract individual cues from the ordered per-display buffer.

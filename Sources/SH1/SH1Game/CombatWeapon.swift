@@ -7,7 +7,7 @@ package enum CombatKey: Sendable {
 /// Buttons arrive between simulation polls. Preserve a held aim through
 /// injury, but discard queued equipment changes and the attack history.
 struct WeaponInput: Sendable {
-    typealias Phase = CombatScene.Phase
+    typealias Phase = WeaponPhase
 
     private(set) var aim = false
     /// The attack button as it is held now, whatever the trigger makes of it.
@@ -107,6 +107,11 @@ extension Weapon {
     var freeRaise: WeaponTrack.Row { self == .rifle ? .change : .ready }
     var lockKey: Int { WeaponTrack(.locked, weapon: self, key: 0).end }
     var shotKey: Int { WeaponTrack(.shot, weapon: self, key: 0).start }
+    /// The attack number that enemies read, equal to the row in the weapon table.
+    var shotID: Int {
+        guard let gun else { preconditionFailure("Only ranged attacks have shot IDs") }
+        return gun.row
+    }
 }
 
 /// The equipped weapon and its ammunition are separate inventory entries.

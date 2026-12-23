@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -271,10 +272,9 @@ struct BloodFixture {
 
 // MAP0_S00.header, game_boot/load_screen.c and Particle_EnvironmentSet.
 // The PAL header has a four-byte displacement after the first pointers.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatParticleBuffer() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).file("VIN/MAP0_S00.BIN")
+    let map = try TestDisc.library().file("VIN/MAP0_S00.BIN")
     try map.check(0, 0x60)
     #expect(map.u16(0x1a) == 0x0201)  // environment 2, snow enabled, rain disabled
     #expect(map.u16(0x54) == 200 && map.u16(0x5c) == 150)

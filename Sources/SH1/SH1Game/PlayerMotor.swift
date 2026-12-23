@@ -8,7 +8,7 @@ struct PlayerMotor: Sendable {
 
     struct Stance {
         var weapon = Weapon.handgun
-        var phase = CombatScene.Phase.lowered
+        var phase = WeaponPhase.lowered
         var locked = false
         var lowerRow: WeaponTrack.Row?
         var upperLinked = true

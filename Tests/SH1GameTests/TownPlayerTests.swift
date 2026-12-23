@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHCore
 import Foundation
 import Testing
@@ -5,10 +6,9 @@ import simd
 import SH1Assets
 @testable import SH1Game
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func moveThroughOldTown() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let grid = TownCollision(map: try disc.map(.town))
     let hero = try disc.model("HERO")
     let start = TownPlayer(collision: grid)

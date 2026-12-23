@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHCore
 @testable import SH1Assets
 import Foundation
@@ -23,10 +24,9 @@ import Testing
     #expect(world.camera.position == moved)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func cameraModesAndReset() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     var world = World(map: try disc.map(.town))
     let spawn = try #require(world.visiblePlayer?.position)
     #expect(abs(world.defaultFOV - 55.959) < 0.001)
@@ -63,10 +63,9 @@ func cameraModesAndReset() throws {
     #expect(world.visiblePlayer?.action == .idle)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func cafeControlAndCamera() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     var world = World(map: try disc.map(.cafe))
     func step(_ count: Int, _ controls: Set<Control>, run: Bool = false) {
         for _ in 0..<count { world.advance(seconds: 1 / 60, controls: controls, running: run) }
@@ -125,10 +124,9 @@ func cafeControlAndCamera() throws {
     #expect(world.camera.position.x == 4 && world.camera.position.y == 2.0625)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func cafeFurnitureAndPerimeter() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let map = try disc.map(.cafe)
     let grid = TownCollision(map: map)
     #expect(map.barriers.count == 116)
@@ -150,10 +148,9 @@ func cafeFurnitureAndPerimeter() throws {
     #expect(abs(farWall.y + 274.75) < 0.01)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func presentationFollowsUnevenFramesBetweenFixedSteps() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     var world = World(map: try disc.map(.opening))
     world.finishForExploration()
     for _ in 0..<90 {

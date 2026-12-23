@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -351,10 +352,9 @@ import Testing
 // SLES-01514 integration. These Q8 positions are computed independently
 // from HB_BASE and HB_WEP6/8 using the EUR hierarchy and offsets at
 // player_control.c 7891–7934. The street replay compares scheduling only.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatStreetGas() throws {
-    let url = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SH_DISC"]))
-    let library = try Library(url: url)
+    let library = try TestDisc.library()
     let assets = try CombatAssets(library)
     let anchors: [(Weapon, Int, SIMD3<Float>, SIMD3<Float>)] = [
         (.chainsaw, 573, [16, -287, 68], [-148, -360, 236]),
@@ -479,10 +479,9 @@ func combatStreetGas() throws {
 
 // World copies are independent replays. In particular, a later
 // equipment change must not mutate an earlier saved state.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatWorldSnapshots() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
     let start = world
     world.combatKey(.select(.drill), down: true)

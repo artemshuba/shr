@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -10,10 +11,9 @@ import Testing
 // initial row, the second index on its terminal key, and runs of
 // repeated first indices. Overrides record non-successor second indices.
 // Iteration bounds come directly from PAL MAP2_S00 +0x254f8.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatGroanerRows() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).file("VIN/MAP2_S00.BIN")
+    let map = try TestDisc.library().file("VIN/MAP2_S00.BIN")
     let table = try GroanerCollision(map)
     typealias Rows = GroanerCollision.Rows
     let spans: [(Int, Int, [Int: Int])] = [
@@ -105,10 +105,9 @@ func combatGroanerRows() throws {
 // MAP2_S00 sharedFunc_800E384C_2_s00. Decode the loaded high/low
 // address and the indirect call at +0x1a364 on the player's PAL disc.
 // Offsets are relative to the overlay base, independent of symbol names.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatGroanerDispatch() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).file("VIN/MAP2_S00.BIN")
+    let map = try TestDisc.library().file("VIN/MAP2_S00.BIN")
     try map.check(0, 0x25820)
     let table = (map.u16(0x1a344) << 16) + map.i16(0x1a350) - MapEvent.overlayBase
     try #require(table == 0x257f8)
@@ -201,10 +200,9 @@ func combatGroanerDispatch() throws {
 // Native 34/35 deltas, gravity 335. Rounded host sin, cos, atan2 and
 // integer sqrt stubs. Start windup at update 2, Z=2, speed 323.
 // Input key, post-move XYZ, speed, fall speed, yaw and movement heading.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatGroanerLeap() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let rig = CombatRig(assets)
     let checkpoints: [Int: [Int]] = [
         41: [361, 0, 0, 2, 0, 0, 0, 0],
@@ -258,7 +256,7 @@ func combatGroanerLeap() throws {
         for tick in 1...177 {
             let targetX: Float = route == 2 ? Float(max(0, tick - 51) * 26) / 4096 : 0
             let key = dog.playback.key
-            let cylinder = rig.cylinder(dog)
+            let cylinder = rig.groaner.cylinder(dog)
             let mouth = dog.mouth(at: cylinder)
             let result = dog.advance(
                 time.next(), towards: [targetX, curb, -1], awake: true, canAttack: true,

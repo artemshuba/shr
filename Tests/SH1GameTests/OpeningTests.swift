@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHCore
 import Foundation
 import simd
@@ -5,10 +6,9 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func openingPlayback() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let map = try disc.map(.opening)
     let track = try #require(map.opening)
     try checkOpeningTrack(track, disc: disc)
@@ -180,10 +180,9 @@ private func checkOpeningContacts(_ map: MapScene, reference: World) {
     #expect(interrupted.harryFootstepPan == nil)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func openingChaseCamera() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     var world = World(map: try disc.map(.opening))
     world.finishForExploration()
     let eye = world.camera
@@ -215,10 +214,9 @@ func openingChaseCamera() throws {
     #expect(world.camera.position.z > eye.position.z)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func openingEventsAndRoutes() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let events = checkOpeningTriggers(track)
@@ -365,10 +363,9 @@ private func checkRouteExit(_ finished: World) throws {
 
 // EUR ae9ba34, MapEvent_CutsceneCherylSpotted. Use a constant 1/128 s
 // delta so both the 1.5 s gate and 2.5 s tween midpoint land on exact ticks.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func cherylCameraAndWait() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     var actor = TownPlayer(collision: collision, opening: track)
@@ -403,10 +400,9 @@ func cherylCameraAndWait() throws {
 /// Sampled from the decompiled Player_PathWaypointExecute with a 164/4096 tick,
 /// host trig/sqrt and the flat-ground RunForward / Turn / Reset displacement.
 /// Tick 1 starts the run. Coordinates are in metres with PS1 Z negated.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func footstepsSteering() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     typealias Check = (tick: Int, point: SIMD2<Float>, body: Float, head: Float)
@@ -544,10 +540,9 @@ func footstepsSteering() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func openingDispatchBoundaries() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     var world = World(map: map)
     let step = 1.0 / 120
     #expect(world.activeEvent?.row == 0 && world.events.flags.isEmpty)
@@ -677,10 +672,9 @@ func openingDispatchBoundaries() throws {
     #expect(contacts == [6, 23, 11, 22])
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func pursuitToGate() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     var world = World(map: map)
     world.finishForExploration()
     for _ in 0..<480 {
@@ -739,10 +733,9 @@ func pursuitToGate() throws {
 
 // PAL MAP0_S00, rows 7–14, points 10–17. Event_CollideObbCheck uses a
 // four-metre unsigned depth, even for the 180 degree strip at Z=90.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func pursuitTriggersAndPaths() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let rows = track.events.dropFirst(7)

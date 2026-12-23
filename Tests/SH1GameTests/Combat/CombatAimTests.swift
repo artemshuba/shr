@@ -155,7 +155,7 @@ import Testing
             collision: collision, random: &random, targeted: locked)
     }
     func selected() -> Int? {
-        let trace = CombatTrace(enemies: [.groaner(dog)], collision: collision) { _ in aimBody([0, 0, -2]) }
+        let trace = CombatTrace(enemies: [dog], collision: collision) { _ in aimBody([0, 0, -2]) }
         return trace.lock(from: .zero, yaw: 0, previous: 0, search: search)?.index
     }
     for _ in 0..<151 { step(locked: true) }
@@ -235,7 +235,7 @@ import Testing
     ) -> FinishingMove? {
         FinishingMove.select(
             from: [0, Float(height) / 4096, 0], yaw: -Float(angle) * .pi / 2048,
-            changingGait: gait, aimedGun: gun, held: hold, enemies: [.groaner(first), .groaner(second)]
+            changingGait: gait, aimedGun: gun, held: hold, enemies: [first, second]
         ) { dog in
             // Deliberately offset the box and lift its centre above the height gate.
             aimBody([0, 1, -Float(distance) / 4096 + (dog.point.y + 0.75)])

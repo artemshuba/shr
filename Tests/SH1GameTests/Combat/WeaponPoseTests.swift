@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -66,10 +67,9 @@ import Testing
 // sine table), Bone_ExtraRotationSet and Vw_MultiplyAndTransformMatrix.
 // Rows hold bank, pitch, yaw, then Q8 origins of 1,4,8,10 and flash.
 // No screen projection, idle smoothing, or floating transform tolerance.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatFlexBones() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let lower = PoseSample(frame: 24, next: 25, fraction: 0.75)
     let upper = PoseSample(frame: 591, next: 592, fraction: 0.5)
     let position = SIMD3<Float>(-22031, 19, -638777) / 4096
@@ -382,10 +382,9 @@ private func weaponPoseChecks(_ assets: CombatAssets? = nil) throws {
     try weaponPoseChecks()
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatWeaponGrip() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    try weaponPoseChecks(CombatAssets(Library(url: URL(fileURLWithPath: path))))
+    try weaponPoseChecks(CombatAssets(TestDisc.library()))
 }
 
 // EUR ae9ba34, weapon_data.c, WEAPON_ATTACK, combat.c:20-26, 447-457.
@@ -423,10 +422,9 @@ func combatWeaponGrip() throws {
 // Direct calls on the player's disc. Addresses come from EUR sym.bodyprog.txt
 // and object offsets, independently checked in Tools/SH1Analysis/combat_pal.py.
 // The last call belongs to the Groaner jump handler in combatGroanerDispatch.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatPALBindings() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let start = try disc.file("VIN/MAP0_S00.BIN")
     let street = try disc.file("VIN/MAP2_S00.BIN")
     try start.check(0, 0xd824)
@@ -446,10 +444,9 @@ func combatPALBindings() throws {
 // ae9ba34 EUR. The HB_BASE parent table and the two weapon banks
 // produce independent Q8 transforms for hands 6 and 10. Offsets from
 // env_effects.c 2155–2163. Check both tools with no flex at the origin.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatMotorAnchors() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let rows: [(Weapon, Int, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = [
         (.chainsaw, 573, [16, -287, 68], [-26, -300, 54], [-15, -272, 114]),
         (.chainsaw, 580, [12, -254, 45], [-24, -251, 68], [-13, -223, 87]),

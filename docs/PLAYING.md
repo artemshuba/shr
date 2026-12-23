@@ -1,0 +1,59 @@
+# Playing SHR
+
+What to try in each scene and how to control it. The [README](../README.md) covers building and choosing a disc, the [port notes](SH1_PORT_NOTES.md) how the scenes are reproduced.
+
+## Crash site
+
+SHR opens at **Crash site**, immediately after the wake-up movie. The opening lasts about 20 seconds. During the walk and dialogue, **Space** returns control at Harry’s current position. Loading and the final one-second wait ignore skip. **Game → Restart Scene** (⌘R) in Harry mode replays the scene. The eleven street sectors include the wreck behind Harry and the garage alley. Switch to **Game → Free Camera** to end the sequence and explore.
+
+Walk straight ahead from the wreck to hear the distant footsteps. Harry stops, turns, speaks and runs toward the intersection. **Return** activates the alternate facing trigger at map point 5. Restarting the scene in Harry mode resets the flags.
+
+**Space** during the movie skips just the video. During the scripted approach or sighting it fast-forwards to the end of the encounter.
+
+Follow Cheryl across the intersection. Both entrance sequences lead to the garage alley. If Harry strays, **Return** acknowledges the reminder and he turns back. **Space** fast-forwards the current scripted movement. After the camera moves behind Harry, run down the alley and turn left at the wall. The [pursuit](../Sources/SH1/SH1Game/CherylPursuit.swift) currently ends at the gate. The room transition through it is still pending.
+
+## Café and Old Silent Hill
+
+Choose **Game → Location → Café 5to2** or launch with `--cafe` to start beside the entrance after Cybil leaves. Choose **Game → Location → Old Silent Hill** or launch with `--town` to explore nine 40 m sectors around the café exterior.
+
+## Controls and graphics
+
+All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts on the sidewalk outside the café. The controls follow physical key positions across keyboard layouts.
+
+- W and S move forward and backward relative to Harry. A and D turn him. Steering reverses while backing up.
+- Hold Shift to run forward or sideways. Q and E sidestep. Press Q and E together to turn around.
+- Hold **F** to look ahead in tracking shots. Drag to orbit outdoors or pan inside the café. Mouse offsets return to the automatic shot during movement. Fixed shots next to the counter and radio keep their authored angles when F is held.
+- Switch to **Game → Free Camera** to fly with WASD, Q/E for down/up and drag to turn. Returning to Harry preserves his position.
+- **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and fog. In Harry mode it also returns Harry to the starting point.
+- **Graphics → Lighting** appears in Combat Test and defaults to **Original**. **Dynamic** is a prototype: soft shadows from the overcast sky, shading on characters and muzzle flashes that light the street.
+- **Graphics → Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
+- **File → Save Frame** (⌘S) saves a 1280 × 800 PNG without overlays.
+
+In **Café 5to2**, toggle **Graphics → Enhanced Textures** without moving the camera. Enhanced is the default. It adds four AI-generated detail textures for floor tiles, wood, upholstery and laminate. The ceiling uses the fine grain from the laminate.
+
+## Combat Test
+
+Open **Game → Combat Test** (⌘B in SHR) or enable `--combat` in the macOS scheme. This uses the crash site after OPEN with two Groaners, no story triggers and no movie. They engage when Harry readies a weapon or approaches within four metres. The story remains the default. **Game → Location → Crash site** starts the prologue again.
+
+**Game → Restart Combat → Opponents** keeps the two Groaners as the default. Choose **Air Screamer — Ground**, **Hover** or **Glide** to start with one enemy already pursuing Harry. Each starts in a different stance and can change tactics after contact. Try the steel pipe against a hovering target or raise the rifle before a diving attack. **⌘R** keeps the chosen opponent.
+
+Choose **Hanged Scratcher — Ceiling** or **Ground** in the same menu to start two metres from one sewer enemy. The ceiling preset starts upside down at the original 3.6 m height. Try the handgun to stagger it or the rifle to bring it down. The practice street skips sewer-specific entrances and drop zones. Damage can still force a drop.
+
+Choose **Rompers** for a pair that jumps at Harry and pins him to the ground. Press direction, aim, run or attack keys repeatedly to break free. Audio is still missing.
+
+Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
+
+- **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.
+- **5 / 6 / 7 / 8** equip the kitchen knife, hammer, axe or katana. The hammer and katana also brace Harry while ready. A katana tap lunges immediately. A held strike lunges later.
+- **9** equips the Hyper Blaster. Aim to see its beam. It needs no reloads. **Game → Restart Combat → Hyper Blaster** selects red (standard), yellow (triple damage) or green (variable high damage). This practice setting substitutes for the completed-game bonuses.
+- **0** equips the chainsaw. **-** equips the rock drill. Hold **Z** to start the motor. The timer runs for 60 game seconds, even after lowering the tool. Raise it again for a warm start. After it stops, release **Z** and raise it again. Equipping another weapon stops the motor. The test uses the daylight starter cord and Blaster beam from later maps. The opening story keeps its original callbacks.
+- With the chainsaw, tap or hold **Space** to swing, or tap twice to chain attacks. With the drill, hold **W** or **S** as you press **Space** to thrust up or down. Leave both directions released to thrust straight ahead.
+- Hold **Z** with a gun to acquire a visible dog within 10 m and about 50° either side of Harry’s facing in daylight. A melee weapon selects a target when the swing begins. Holding aim steadies the handgun and rifle over two seconds. A lock does not guarantee a hit. **Space** readies and attacks, including on a quick tap. While locked on, tap **A / D** to switch left or right. Holding a direction requests another switch once the animation ends. With the PAL defaults, Harry can shift his aim while keeping his feet planted. A queued shot waits for the switch and the transition into the firing animation. Without a lock, **A / D** turn Harry.
+- Hold **F** to look ahead along Harry’s facing. A nearby enemy shortens the look-ahead distance and changes its height. An upright enemy takes priority over a fallen one unless Harry is aiming at the fallen enemy.
+- Hold **Space** to keep firing or use a heavy melee swing. The fourth consecutive input sample selects the heavy swing. To chain a second strike, release **Space** briefly and tap it again during the first light swing. Very short taps between samples still count.
+- A fallen enemy can still be alive. Stand close, release **Z** and tap **Space** to kick or hold it to stomp. A bite can interrupt Harry’s attack. The opening map doubles incoming damage.
+- Raising a gun tops up the magazine. When it empties while aiming, the next attack starts a reload. **R** also starts it manually. A bite before the transfer cancels the reload without spending reserve rounds.
+- **Game → Restart Combat** restarts with **Easy**, **Normal** (default) or **Hard**. Difficulty changes Groaner health, speed and the delay before another jump. The crash site doubles incoming damage on all three. **Later Town Speed** simulates event 134 on Easy and Normal. **Extra Auto Aiming** defaults to on. **⌘R** keeps these choices during practice.
+- **Game → Unlimited Reserve Ammo** is on by default. Switch it off for one spare magazine per gun (15 handgun rounds, 6 shotgun shells or 6 rifle rounds). The HUD shows loaded rounds and reserve. An empty trigger clicks. **⌘R** resets health, ammo and enemies while preserving this setting. Free Camera suspends combat.
+
+Groaners check sight and noise, steer around obstacles and can slow to a walk after losing Harry. A light hit can leave a jumping Groaner able to bite. Harry and the dogs can slide along walls or pin each other against them. Combat movement uses the disc’s collision surfaces, including slopes and curbs. On the crash-site map running tops out at 4 m/s. Hold **Shift + S** to jump back with the weapon lowered. After a long run Harry can stumble into a tall wall or brake at a low one. Footsteps change with the surface under Harry and affect how easily Groaners hear him. After sustained running or below 30 HP, Harry catches his breath when idle. The HUD shows health, loaded rounds, remaining enemies and hit feedback. The [combat parity register](SH1_COMBAT_PARITY.md) lists open differences by priority. The [audit](SH1_PORT_AUDIT.md#combat-test) records the source evidence.

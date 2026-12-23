@@ -97,8 +97,8 @@ struct FinishingMove: Equatable, Sendable {
 
     static func select(
         from position: SIMD3<Float>, yaw: Float, changingGait: Bool,
-        aimedGun: Bool, held: Bool, enemies: [CombatActor],
-        body: (CombatActor) -> BodyVolume
+        aimedGun: Bool, held: Bool, enemies: [any CombatEnemy],
+        body: (any CombatEnemy) -> BodyVolume = { $0.body }
     ) -> Self? {
         guard !changingGait && !aimedGun else { return nil }
         let facing = Int((yaw * 2048 / .pi).rounded())
@@ -132,7 +132,10 @@ struct CombatTrace {
         self.flagged = flagged
     }
 
-    init(enemies: [CombatActor], collision: TownCollision, body: (CombatActor) -> BodyVolume) {
+    init(
+        enemies: [any CombatEnemy], collision: TownCollision,
+        body: (any CombatEnemy) -> BodyVolume = { $0.body }
+    ) {
         self.init(
             bodies: enemies.map { $0.collidable ? body($0) : nil }, collision: collision,
             flagged: Set(enemies.indices.filter { enemies[$0].lowAimPriority }))

@@ -1,5 +1,6 @@
 import SH1Assets
 import Foundation
+import SH1TestSupport
 import Testing
 @testable import SH1Rendering
 
@@ -11,10 +12,9 @@ import Testing
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func cafeSurfaceAssignments() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let map = try disc.map(.cafe)
     var seen = Set<CafeTextures.Surface>()
     var floorUVs: [SIMD3<Float>: SIMD2<Float>] = [:]

@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import simd
 import Testing
 @testable import SH1Assets
@@ -86,9 +87,9 @@ private struct EmptyStreet: PursuitProbe {
     func wall(before player: SIMD2<Int>) -> Bool { false }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperSolid() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [0x16a1b374, 0xa0eca50b, 0x3bcee50b, 0x98b3101b, 0x9f2988bd, 0x8465c3e7, 0x8405bf06],
         120: [0xcb67efbc, 0xcc26d920, 0x1126d920, 0xe9a3b382, 0xced1cf0c, 0xc8d40c97, 0xd16529e5],
@@ -106,17 +107,16 @@ func combatRomperSolid() throws {
 /// for the host with a rounded arctangent. A standing Groaner is in slot 1,
 /// JACK in slot 2. 40,000 offsets, most of them within 0.025 m of the 0.85 m
 /// radius, near the 0.3 m height limit and near both ends of the angle.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperFinish() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let street = try combatStreet()
     var random = CombatRandom()
     let origin = SIMD3(5000, -700, -9000)
     var jack = Romper(at: [0, 0, -20000], yaw: 0, difficulty: .normal, assets: assets, random: &random)
-    let groaner = CombatActor.groaner(
-        Groaner(
-            [500, 500], collision: street,
-            stats: GroanerStats(healthQ12: 409600, speedQ12: 3276)))
+    let groaner = Groaner(
+        [500, 500], collision: street,
+        stats: GroanerStats(healthQ12: 409600, speedQ12: 3276))
 
     var clock = CombatClock()
     func run(seconds: Int, targeted: Bool = true) {
@@ -145,7 +145,7 @@ func combatRomperFinish() throws {
 
     let expected: [(hits: Int, check: UInt32)] = [(0, 0), (8850, 0x61e9a54c), (0, 0), (0, 0)]
     for (state, expected) in zip(states, expected) {
-        let enemies = [groaner, .romper(state)]
+        let enemies: [any CombatEnemy] = [groaner, state]
         let shift = SIMD3(Float(state.positionQ12.x), 0, -Float(state.positionQ12.z)) / 4096 - CombatSpace.world(origin)
         var seed: UInt32 = 77, check: UInt32 = 0, hits = 0
         func draw(_ n: Int) -> Int {
@@ -190,7 +190,7 @@ private extension CombatAngles {
 }
 
 private func romperPractice(_ difficulty: CombatDifficulty = .normal) throws -> World {
-    let disc = try romperDisc()
+    let disc = try TestDisc.library()
     var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
     world.reset(combatRules: CombatRules(difficulty: difficulty, opponents: .rompers))
     return world
@@ -198,8 +198,7 @@ private func romperPractice(_ difficulty: CombatDifficulty = .normal) throws -> 
 
 private extension CombatScene {
     func romper(_ slot: Int) -> Romper? {
-        if case .romper(let jack) = enemies[slot] { return jack }
-        return nil
+        enemies[slot] as? Romper
     }
 }
 
@@ -212,7 +211,7 @@ private func snapshot(_ world: World) -> [Int] {
         scene.injury.pin?.struggle ?? 0, harry.x, harry.y, harry.z, GroanerMovement.units(player.yaw),
         scene.target ?? -1, scene.finisher?.slot ?? -1, Int(scene.random.seed),
     ]
-    for case .romper(let jack) in scene.enemies {
+    for case let jack as Romper in scene.enemies {
         let p = jack.positionQ12
         row += [
             p.x, p.y, p.z, jack.state.yaw, jack.state.control.rawValue, jack.state.clock.motion.rawValue,
@@ -226,7 +225,7 @@ private func snapshot(_ world: World) -> [Int] {
 // Regression of the wiring. Shots and swings find the current box, and Harry
 // never locks on a JACK nothing can touch.
 @Test(
-    .enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil),
+    .needsDisc,
     arguments: [Weapon.handgun, .shotgun, .rifle, .hammer])
 func combatRomperWeapons(_ arm: Weapon) throws {
     var world = try romperPractice()
@@ -259,7 +258,7 @@ func combatRomperWeapons(_ arm: Weapon) throws {
 
 // A kick and a stomp do 1,000 HP to a fallen JACK. Harry steps next to him
 // in the running street scene.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil), arguments: [false, true])
+@Test(.needsDisc, arguments: [false, true])
 func combatRomperKick(_ hold: Bool) throws {
     var world = try romperPractice()
     world.combatKey(.select(.handgun), down: true)
@@ -273,7 +272,7 @@ func combatRomperKick(_ hold: Bool) throws {
     let slot = try #require(fallen)
 
     var scene = try #require(world.combat), player = try #require(world.visiblePlayer)
-    let map = try romperDisc().map(.opening, loadStory: false), street = TownCollision(map: map)
+    let map = try TestDisc.library().map(.opening, loadStory: false), street = TownCollision(map: map)
     scene.stop()
     let body = try #require(scene.romper(slot)).body.center
     player.place(at: [body.x, body.z + 0.6], facing: 0, collision: street)
@@ -307,7 +306,7 @@ private func posed(_ scene: CombatScene, in world: World) -> Bool {
 
 // Jump, hold, drain, escape, getting up, defeat and restart in the real
 // street. One JACK jumps at a time, and Harry walks again afterwards.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil), arguments: CombatDifficulty.allCases)
+@Test(.needsDisc, arguments: CombatDifficulty.allCases)
 func combatRomperEncounter(_ difficulty: CombatDifficulty) throws {
     var world = try romperPractice(difficulty)
     var baseline: [[Int]]?
@@ -352,7 +351,7 @@ func combatRomperEncounter(_ difficulty: CombatDifficulty) throws {
 
 // Without input the drain kills Harry, the hold outlives him and the scene
 // stops on the game over that follows.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperDeath() throws {
     var world = try romperPractice(.hard)
     var died: Int?, stopped: Int?

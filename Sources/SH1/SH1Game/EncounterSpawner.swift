@@ -1,0 +1,98 @@
+import SH1Assets
+
+/// Places the enemies of a practice preset around Harry.
+///
+/// Slots are created in order, and `random.actor` names the slot of each draw.
+struct EncounterSpawner {
+    /// Q12 metres in front of Harry.
+    private static let near = 8192
+    private static let far = 12288
+    /// How high above Harry a flying Air Screamer starts, Q12 metres.
+    private static let flightHeight = 6553
+    /// Half the distance between the two actors of a pair, Q12 metres.
+    private static let pairSpread = 3072
+
+    let rules: CombatRules
+    let form: GroanerForm
+    let collision: TownCollision
+
+    /// Presets other than the Groaners need disc assets and Harry's position.
+    func spawn(
+        assets: CombatAssets?, player: TownPlayer?, points: [SIMD2<Float>], stats: GroanerStats?,
+        random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        defer { random.actor = nil }
+        guard let assets, let player else { return groaners(at: points, stats: stats, random: &random) }
+
+        return switch rules.opponents {
+        case .groaners: groaners(at: points, stats: stats, random: &random)
+        case .ground: airScreamer(.standBite, before: player, assets: assets, random: &random)
+        case .hover: airScreamer(.hoverBite, before: player, assets: assets, random: &random)
+        case .glide: airScreamer(.scratch, before: player, assets: assets, random: &random)
+        case .scratcherCeiling: scratcher(overhead: true, before: player, assets: assets, random: &random)
+        case .scratcherGround: scratcher(overhead: false, before: player, assets: assets, random: &random)
+        case .creepers:
+            pair(before: player, random: &random) { point, yaw, stream in
+                Creeper(at: point, yaw: yaw, difficulty: rules.difficulty, assets: assets.creeper, random: &stream)
+            }
+        case .rompers:
+            pair(before: player, random: &random) { point, yaw, stream in
+                Romper(at: point, yaw: yaw, difficulty: rules.difficulty, assets: assets.romper, random: &stream)
+            }
+        }
+    }
+
+    private func groaners(
+        at points: [SIMD2<Float>], stats: GroanerStats?, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        points.enumerated().map { slot, point in
+            random.actor = slot
+            return Groaner(
+                point, collision: collision, stats: stats ?? GroanerStats(random: &random, rules: rules), form: form)
+        }
+    }
+
+    private func airScreamer(
+        _ approach: AirAttack, before player: TownPlayer, assets: CombatAssets, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        let field = AirField(player, collision: collision, assets: assets, difficulty: rules.difficulty)
+        var point = field.player &+ AirField.offset(approach == .scratch ? Self.far : Self.near, field.yaw)
+        point.y = approach == .standBite ? field.floor(point) : field.player.y - Self.flightHeight
+        random.actor = 0
+        return [
+            AirScreamer(
+                approach, at: point, yaw: (field.yaw + 2048) & 4095, field: field, assets: assets, random: &random)
+        ]
+    }
+
+    private func scratcher(
+        overhead: Bool, before player: TownPlayer, assets: CombatAssets, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        let yaw = GroanerMovement.units(player.yaw)
+        let point = CombatSpace.native(player.position) &+ AirField.offset(Self.near, yaw)
+        random.actor = 0
+        return [
+            HangedScratcher(
+                overhead: overhead, at: point, yaw: (yaw + 2048) & 4095, difficulty: rules.difficulty,
+                assets: assets.scratcher, random: &random)
+        ]
+    }
+
+    /// Two actors 3 m ahead and 0.75 m to each side, facing Harry. MAP5_S00
+    /// uses step 3 for the first two Creepers, so both can call and reply.
+    private func pair(
+        before player: TownPlayer, random: inout CombatRandom,
+        create: (SIMD3<Int>, Int, inout CombatRandom) -> any CombatEnemy
+    ) -> [any CombatEnemy] {
+        let yaw = GroanerMovement.units(player.yaw)
+        let origin = CombatSpace.native(player.position)
+        let middle = origin &+ AirField.offset(Self.far, yaw)
+        return [Self.pairSpread, -Self.pairSpread].enumerated().map { slot, side in
+            var point = middle &+ AirField.offset(side, yaw + 1024)
+            point.y = collision.streetSurface([point.x, point.z]).height
+            let facing = EnemyBearing(origin &- point, yaw: 0).heading
+            random.actor = slot
+            return create(point, facing, &random)
+        }
+    }
+}

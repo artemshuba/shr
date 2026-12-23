@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHCore
 import Foundation
 import simd
@@ -19,10 +20,9 @@ import Testing
     #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(overlay.data) }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func originalMaps() throws {
-    let url = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SH_DISC"]))
-    let library = try Library(url: url)
+    let library = try TestDisc.library()
     for location in Location.allCases {
         let map = try library.map(location)
         try #require(map.cameraZones.count == 99)
@@ -234,10 +234,9 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(throws: FormatError.self) { try MapSound(bank: Data(repeating: 0, count: 256), cue: .footstep) }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func openingMedia() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
+    let map = try TestDisc.library().map(.opening)
     let media = try #require(map.media)
     #expect(media.frames.count == 119)
     #expect(media.voices.map(\.count) == [55, 28, 27].map { 44 + $0 * 2016 * 4 })

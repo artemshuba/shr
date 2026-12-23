@@ -1,14 +1,14 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatBanks() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let assets = try CombatAssets(disc)
     let hero = assets.hero
     #expect(assets.cues.count == CombatCue.allCases.count)

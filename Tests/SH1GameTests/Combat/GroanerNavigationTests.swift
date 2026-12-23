@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -329,10 +330,9 @@ private func contactStreet() throws -> TownCollision {
 
 // Same C routines with the PAL THRFF03 IPD cell, cylinder 2,
 // driveway slope and concrete / grass split at edge 15.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatStreetSurfaces() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let street = TownCollision(map: try Library(url: URL(fileURLWithPath: path)).map(.opening, loadStory: false))
+    let street = TownCollision(map: try TestDisc.library().map(.opening, loadStory: false))
     for z in 37119...37122 {
         let body = ActorCylinder.harry([-2427.0 / 256, 608.0 / 4096, -Float(z) / 256])
         let r = street.sweep(body, offset: [0, 8, 128], actors: [])

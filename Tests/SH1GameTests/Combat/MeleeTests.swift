@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -49,7 +50,7 @@ private extension RangeFixture {
             var events = [Int]()
             for t in 1...end {
                 f.meleePoll(t, weapon, heavy: heavy)
-                let phase: CombatScene.Phase =
+                let phase: WeaponPhase =
                     switch t {
                     case ..<ready: .raising
                     case 16..<row.end: heavy ? .heavy : .swing
@@ -261,10 +262,9 @@ private func checkMeleeGrips(_ assets: CombatAssets) throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatStreetMelee() throws {
-    let url = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SH_DISC"]))
-    let library = try Library(url: url)
+    let library = try TestDisc.library()
     let assets = try CombatAssets(library)
     try checkMeleeGrips(assets)
     var world = try World(map: library.map(.opening, loadStory: false), combatAssets: assets)

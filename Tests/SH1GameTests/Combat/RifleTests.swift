@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -231,10 +232,9 @@ import Testing
 
 // Integration with the actual PAL HERO, bank 51, Groaner hit boxes
 // and crash-site IPD. Repeat at two presentation frequencies.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatStreetRifle() throws {
-    let url = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SH_DISC"]))
-    let library = try Library(url: url)
+    let library = try TestDisc.library()
     var world = try World(map: library.map(.opening, loadStory: false), combatAssets: CombatAssets(library))
     world.setUnlimitedAmmunition(false)
     var prior: [CombatSound]?

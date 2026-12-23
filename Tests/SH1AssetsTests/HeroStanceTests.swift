@@ -1,13 +1,13 @@
+import SH1TestSupport
 import SHCore
 import Foundation
 import simd
 import Testing
 @testable import SH1Assets
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func idleBootContacts() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let hero = try Library(url: URL(fileURLWithPath: path)).model("HERO")
+    let hero = try TestDisc.library().model("HERO")
     let frames = HeroStance.frames
     let start = hero.positions(sample: PoseSample(frame: frames.lowerBound), stabilizeIdle: true)
     // The bottom 5 cm are below both trouser cuffs. Track the same vertices
@@ -62,10 +62,9 @@ func idleBootContacts() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func runningHeadTurn() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let hero = try Library(url: URL(fileURLWithPath: path)).model("HERO")
+    let hero = try TestDisc.library().model("HERO")
     let sample = PoseSample(frame: 32)
     let straight = hero.positions(sample: sample)
     let turned = hero.positions(sample: sample, headYaw: .pi / 4)

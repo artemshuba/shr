@@ -1,18 +1,14 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-func romperDisc() throws -> Library {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    return try Library(url: URL(fileURLWithPath: path))
-}
-
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperAssets() throws {
-    let disc = try romperDisc()
+    let disc = try TestDisc.library()
     let bank = try RomperAssets(disc)
     #expect(bank.model.name == "JACK")
     #expect(bank.model.frameCount == 163 && bank.model.jointCount == 16)
@@ -41,11 +37,11 @@ func combatRomperAssets() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperHull() throws {
     // EUR Romper_CollisionUpdate + Chara_CollisionShapeOffsetsUpdate.
     // Once rows link at the terminal key. Loop rows include that key.
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [UInt32] = [
         0x9cb39507, 0xc7107b37, 0xfec8e57e, 0x256e95a4, 0x01550be7, 0xc7feeab9,
         0xf620293f, 0x70b58ed0, 0x2e513203, 0x25c9788b, 0x5ea82cf3, 0xfaa58511,
@@ -83,9 +79,9 @@ func combatRomperHull() throws {
 // MAP2_S02 playback and both native drive tables. Feed four seconds
 // to each incoming status at each rate. Compare keys, transforms,
 // remapped phase, post-landing speed, takeoff impulses and group flags.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperClock() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [UInt32] = [
         0xa9086b8c, 0x96dfe8ea, 0xc97ea0c5, 0x8f159ef8, 0xa255693b, 0x8f19c853,
         0x47a48589, 0x35f6eddf, 0xea6b5462, 0xfe4e3a1a, 0x38d4cc14, 0x230ea128,
@@ -173,9 +169,9 @@ func combatRomperClock() throws {
 // The final case constrains Harry's X displacement to 100 Q12 units.
 // Compare movement, status, both destinations, drain, blood and group
 // flags through nine seconds, including the 9 -> 21 -> 12 recovery.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperJump() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [UInt32] = [
         0x00919126, 0x26e486a0, 0x6c847827, 0xc90b55d6, 0x78a7d18e,
         0xb84e14ef, 0xb84e14ef, 0x78a7d18e, 0x475e8b55, 0xc9d2e8fa,
@@ -242,11 +238,11 @@ func combatRomperJump() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperLock() throws {
     // EUR Romper_Control_3 uses distance to the remembered target, but
     // relative height and angle to the current player for the jump.
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     func start(
         _ range: Int = 8192, yaw: Int = 0, height: Int = 0,
         available: Bool = true, falling: Bool = false, cooldown: Bool = false
@@ -456,9 +452,9 @@ private struct PinReplay {
 
 // PAL MAP2_S02 +0x216f4 rows 7–14, +0x214e4 records 90–105 and
 // independent checksums of the matching HB_M2S02 keys, 156 bytes each.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperHarry() throws {
-    let disc = try romperDisc()
+    let disc = try TestDisc.library()
     let bank = try RomperAssets(disc).harryBank
     let rows: [(ClosedRange<Int>, UInt32)] = [
         (805...811, 0xda6060db), (812...825, 0x440918bd), (826...832, 0xeb084e7d), (833...846, 0x85cf7196),
@@ -481,9 +477,9 @@ func combatRomperHarry() throws {
 // Both sides of the hold together, from the catch to the escape. Harry's
 // landing follows JACK's previous key, and JACK lets go on the first
 // update after the one that ends the struggle.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperHold() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     for hz in [25, 120] {
         for back in [false, true] {
             var jack = RomperControl(yaw: 0, assets: assets)

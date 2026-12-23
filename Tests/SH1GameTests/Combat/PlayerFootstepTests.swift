@@ -7,7 +7,7 @@ import Testing
 
 // Isolate the fatigue clock from the digital input and movement branches.
 private extension PlayerLocomotion {
-    mutating func advance(_ action: Motion, delta: Int, health: Int, phase: CombatScene.Phase) {
+    mutating func advance(_ action: Motion, delta: Int, health: Int, phase: WeaponPhase) {
         guard delta > 0 else { return }
         let incoming = motion
         if action == .idle && phase == .lowered && exhaustion.tired(health: health) {

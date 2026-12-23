@@ -1,0 +1,23 @@
+import SHCore
+import SH1Assets
+
+/// The encounter as one slot sees it at the start of its update.
+struct EnemyTurn {
+    let frame: EnemyFrame
+    let slot: Int
+    /// The other collidable slots, moved by the earlier updates of this pass.
+    let obstacles: [ActorCylinder]
+    let awake: Bool
+    /// CharaFlag_Unk4 is clear, so a new attack can reach Harry.
+    let vulnerable: Bool
+    /// Harry is vulnerable and no enemy holds ``CombatEnemy/leaping``.
+    let mayLeap: Bool
+
+    var step: CombatStep { frame.step }
+    var player: TownPlayer { frame.player }
+    var collision: TownCollision { frame.collision }
+    /// Aimed at or being finished. A dead enemy stays until this ends.
+    var targeted: Bool { frame.target == slot || frame.finisher?.slot == slot }
+    /// The shift of Harry's inner volume during a finishing move, Q12.
+    var box: SIMD2<Int> { frame.finisher?.box ?? .zero }
+}

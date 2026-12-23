@@ -54,14 +54,7 @@ struct SHRApp: App {
                 if let game = session.game, let status = game.combatStatus {
                     Menu("Restart Combat") {
                         Picker("Opponents", selection: game.restartOption(\.opponents, in: status.rules)) {
-                            Text("Two Groaners").tag(CombatOpponents.groaners)
-                            Text("Air Screamer — Ground").tag(CombatOpponents.ground)
-                            Text("Air Screamer — Hover").tag(CombatOpponents.hover)
-                            Text("Air Screamer — Glide").tag(CombatOpponents.glide)
-                            Text("Hanged Scratcher — Ceiling").tag(CombatOpponents.scratcherCeiling)
-                            Text("Hanged Scratcher — Ground").tag(CombatOpponents.scratcherGround)
-                            Text("Creepers").tag(CombatOpponents.creepers)
-                            Text("Rompers").tag(CombatOpponents.rompers)
+                            ForEach(CombatOpponents.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         Picker("Difficulty", selection: game.restartOption(\.difficulty, in: status.rules)) {
                             Text("Easy").tag(CombatDifficulty.easy)

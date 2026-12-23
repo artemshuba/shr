@@ -34,10 +34,6 @@ package enum BlasterColor: Int, CaseIterable, Sendable {
     case red, yellow, green
 }
 
-package enum CombatOpponents: Sendable {
-    case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers
-}
-
 /// Settings used when creating the practice encounter. The later town option
 /// supplies event 134 to Groaner_Init without advancing the story save.
 package struct CombatRules: Equatable, Sendable {

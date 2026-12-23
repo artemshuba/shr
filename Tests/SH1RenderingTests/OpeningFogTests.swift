@@ -1,12 +1,13 @@
 import Foundation
 import SH1Assets
+import SH1TestSupport
 import Testing
+@testable import SH1Game
 @testable import SH1Rendering
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func openingSubtitleBitmaps() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let library = try Library(url: URL(fileURLWithPath: path))
+    let library = try TestDisc.library()
     let track = try #require(library.map(.opening).opening)
     let frames = try track.messages.map { message in
         try #require(SubtitleBitmap(message.text, font: track.subtitleFont))
@@ -34,10 +35,9 @@ func openingSubtitleBitmaps() throws {
 #if canImport(AVFAudio)
     import AVFAudio
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+    @Test(.needsDisc)
     func openingFootstepAudio() throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         let map = try disc.map(.opening)
         let track = try #require(map.opening)
         let media = try #require(map.media)
@@ -76,13 +76,9 @@ func openingSubtitleBitmaps() throws {
     import Metal
     import SH1Game
 
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatParticleFrame() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         let resources = try CombatAssets(disc)
         var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
@@ -126,13 +122,9 @@ func openingSubtitleBitmaps() throws {
     // separately in ordering-table order. Unmasked destinations, no dither.
     // func_80055A90 at camera Z = 4 m gives a veil of (5,5,6), preset 1.
     // Exact 5-bit display RGB after the sRGB render-target round trip.
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatPaletteReadback() throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         let atlas = try CombatAssets(disc).effects
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
@@ -234,13 +226,9 @@ func openingSubtitleBitmaps() throws {
     // PAL BG_ETC.TIM page 12. The line uses nibble 11 with eight embedded
     // CLUTs at (768,104...111). The end cap indexes (768,96) separately.
     // ae9ba34 EUR Particle_HyperBlasterBeamDraw, regular map variant.
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatBeamFrame() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         let resources = try CombatAssets(disc)
         let atlas = resources.beamAtlas.rgba
         func pixel(_ x: Int, _ y: Int) -> [UInt8] {
@@ -317,13 +305,9 @@ func openingSubtitleBitmaps() throws {
 #if canImport(Metal)
     // ae9ba34 EUR Particle_BeamDraw, regular daylight map. The FT4 uses
     // the right-hand depth, rows 104–108 and no additive blend.
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatStarterCordFrame() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         let resources = try CombatAssets(disc)
         var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
@@ -397,26 +381,17 @@ func openingSubtitleBitmaps() throws {
 
 #if canImport(Metal)
     import simd
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatAirFrame() async throws {
         try await checkEnemyFrames([.ground, .hover, .glide])
     }
 
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatScratcherFrame() async throws {
         try await checkEnemyFrames([.scratcherCeiling, .scratcherGround])
     }
 
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatCreeperFrame() async throws {
         try await checkEnemyFrames([.creepers])
     }
@@ -448,8 +423,7 @@ func openingSubtitleBitmaps() throws {
         private var slot = 3
 
         init() throws {
-            let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-            let disc = try Library(url: URL(fileURLWithPath: path))
+            let disc = try TestDisc.library()
             resources = try CombatAssets(disc)
             let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
             stage = try Stage { _ in }
@@ -479,7 +453,7 @@ func openingSubtitleBitmaps() throws {
         }
 
         private func bird() throws -> AirScreamer {
-            guard case .air(let bird) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
+            guard let bird = world.combat?.enemies.first as? AirScreamer else { throw EnemyFrameError.noActor }
             return bird
         }
 
@@ -500,7 +474,7 @@ func openingSubtitleBitmaps() throws {
         func checkCreepers() async throws {
             let player = try #require(world.visiblePlayer)
             for i in [1, 0] {
-                guard case .creeper(let actor) = world.combat?.enemies[i] else { throw EnemyFrameError.noActor }
+                guard let actor = world.combat?.enemies[i] as? Creeper else { throw EnemyFrameError.noActor }
                 let vertices = actor.pose.positions(model: resources.creeper.model)
                 let center = vertices.reduce(SIMD3<Float>.zero, +) / Float(vertices.count)
                 #expect(center.y > 0 && center.y < 0.4)
@@ -544,7 +518,7 @@ func openingSubtitleBitmaps() throws {
         }
 
         func checkScratcher(overhead: Bool) async throws {
-            guard case .scratcher(let actor) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
+            guard let actor = world.combat?.enemies.first as? HangedScratcher else { throw EnemyFrameError.noActor }
             let model = resources.scratcher.model
             let initial = actor.pose.positions(model: model)
             let center = initial.reduce(SIMD3<Float>.zero, +) / Float(initial.count)
@@ -640,13 +614,9 @@ func openingSubtitleBitmaps() throws {
 #endif
 
 #if canImport(Metal)
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @Test(.needsDisc, .needsMetal)
     @MainActor func combatPoolFrame() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         let resources = try CombatAssets(disc)
         var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
