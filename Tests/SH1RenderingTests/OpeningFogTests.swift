@@ -427,6 +427,11 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.nurses])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatLarvalStalkerFrame() async throws {
+        try await checkEnemyFrames([.larvalStalkers])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -438,6 +443,7 @@ func openingSubtitleBitmaps() throws {
             case .mumblers: try await fixture.checkMumblers()
             case .wormheads: try await fixture.checkWormheads()
             case .nurses: try await fixture.checkPuppets()
+            case .larvalStalkers: try await fixture.checkLarvalStalkers()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -618,6 +624,39 @@ func openingSubtitleBitmaps() throws {
                 }
             }
             #expect(masks[1].symmetricDifference(masks[3]).count > 50)
+        }
+
+        /// Two small shadows. One is chased until it is gone.
+        func checkLarvalStalkers() async throws {
+            for i in [1, 0] {
+                slot = 3 + i
+                try frameLarva(i)
+                #expect(stage.visibleEnemies == 2)
+                #expect(centred(try await silhouette()))
+                #expect(try await shade() > 300)
+            }
+
+            let marks: [Float] = [0.01, 0.35, 0.7]
+            var shades = [Int](), first: Int?, ticks = 0
+            while shades.count < marks.count && ticks < 120 * 90 {
+                world.advance(seconds: 1.0 / 120, controls: [.forward], running: true)
+                ticks += 1
+                let figures = world.combat?.figures ?? []
+                first = first ?? figures.firstIndex { ($0?.fade ?? 0) > 0 }
+                guard let first, let figure = figures[first], figure.fade > marks[shades.count] else { continue }
+
+                slot = 3 + first
+                try frameLarva(first)
+                shades.append(try await shade())
+            }
+            try #require(shades.count == marks.count)
+            #expect(shades[1] < shades[0] && shades[2] < shades[1], "\(shades)")
+            try checkDeparture()
+        }
+
+        private func frameLarva(_ i: Int) throws {
+            guard let actor = world.combat?.enemies[i] as? LarvalStalker else { throw EnemyFrameError.noActor }
+            look(at: actor.pose, of: resources.larvalStalker.model)
         }
 
         /// Two Nurses with different heads and clothes, then the Doctor and the first Nurse again in the same slot.

@@ -14,7 +14,7 @@ struct GroanerSenses {
             case .lamp: map.early ? (24576, 12288) : (32768, 24576)
             case .dark: map.early ? (4096, 2457) : (6144, 4096)
             }
-        sight = EnemySight(base: base, reach: reach, squared: true)
+        sight = EnemySight(base: base, reach: reach, power: 2)
     }
 
     /// func_80070360 and func_8006FD90. A loud Harry is noticed even behind a wall.

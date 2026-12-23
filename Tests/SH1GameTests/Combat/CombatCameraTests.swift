@@ -182,7 +182,8 @@ func combatCameraAnchors() throws {
         let rows =
             switch opponents {
             case .groaners, .wormheads: groaner
-            case .creepers: creeper
+            // Rows 6 and 11 of the table hold the same lift.
+            case .creepers, .larvalStalkers: creeper
             case .stalkers, .mumblers: stalker
             case .nurses, .doctor: puppet
             default: hanging

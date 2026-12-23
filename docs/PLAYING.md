@@ -119,6 +119,8 @@ Choose **Wormheads** or **Night Flutter** for the dark relatives of the Groaner 
 
 Choose **Puppet Nurses** for a pair from the hospital. When one has company within four metres, she grabs Harry while the other slashes. Press direction, aim, run or attack keys repeatedly to break free. The **Puppet Doctor** comes alone, hits harder and has nobody to hold Harry for. A fallen puppet stays dangerous until a second hit. It bleeds once Harry aims elsewhere.
 
+Choose **Larval Stalkers** for a pair of small shadows from the school. They are harmless, and nothing can hit them. Stand still and they come closer. Run at them and they flee with a cry, stumble and at last fade away.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

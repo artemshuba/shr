@@ -14,7 +14,7 @@ struct PuppetSenses {
             case .lamp: (16384, 20480, 2048)
             case .dark: (2048, 0, 4915)
             }
-        sight = EnemySight(base: (base * scale) >> 12, reach: (reach * scale) >> 12, squared: true)
+        sight = EnemySight(base: (base * scale) >> 12, reach: (reach * scale) >> 12, power: 2)
         self.keenness = keenness
     }
 }

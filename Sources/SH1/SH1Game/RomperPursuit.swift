@@ -7,9 +7,9 @@ extension RomperControl {
     /// MAP2_S00 in daylight, without the flashlight.
     private enum Sight {
         /// 1.8 m behind JACK and 5.8 m ahead. The cone narrows quadratically.
-        static let calm = EnemySight(base: 7372, reach: 16384, squared: true)
+        static let calm = EnemySight(base: 7372, reach: 16384, power: 2)
         /// 2.5 m behind and 8.5 m ahead.
-        static let alert = EnemySight(base: 10240, reach: 24576, squared: false)
+        static let alert = EnemySight(base: 10240, reach: 24576, power: 1)
     }
 
     /// func_80070360. Q12 factors of Harry's noise in each control.
