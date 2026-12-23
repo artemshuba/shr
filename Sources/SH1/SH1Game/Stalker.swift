@@ -25,6 +25,9 @@ struct Stalker: Sendable {
     /// puts both ends along Z at -1 m, so it is flat. Q12.
     private static let screenBox = (low: Vector(-4096, -7372, -4096), high: Vector(4096, 0, -4096))
 
+    /// 03HEAD
+    private static let head = 3
+
     let assets: StalkerAssets
     let difficulty: CombatDifficulty
     var state: StalkerControl
@@ -63,8 +66,11 @@ struct Stalker: Sendable {
         pose = Self.pose(state, at: p, assets: assets)
     }
 
-    private static func pose(_ state: StalkerControl, at p: Vector, assets: StalkerAssets) -> EnemyPose {
-        EnemyPose(model: assets.model, sample: state.clock.playback.sample, position: p, yaw: state.yaw)
+    /// The strike reads the right arm, so a turn of the head does not reach it.
+    static func pose(_ state: StalkerControl, at p: Vector, assets: StalkerAssets) -> EnemyPose {
+        EnemyPose(
+            model: assets.model, sample: state.clock.playback.sample, position: p, yaw: state.yaw,
+            turn: .init(joint: head, yaw: state.twist, axes: .joint))
     }
 
     mutating func hit(_ amount: Int, push: Vector) {
@@ -84,6 +90,7 @@ struct Stalker: Sendable {
         move(step, in: scene)
 
         state.clock.advance(delta: step.delta, speed: state.speed, assets: assets)
+        state.watch(view, from: positionQ12)
         pose = Self.pose(state, at: positionQ12, assets: assets)
         result.strike = swipe.advance(
             state.clock, pose: pose, position: positionQ12, reach: reach, eye: eye,

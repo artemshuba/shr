@@ -12,6 +12,9 @@ package final class Stage {
     private var camera: Node { output.camera }
     private var runtime: SceneRuntime { output.runtime }
 
+    /// Characters have no soft edges, only holes.
+    private static let cutout: Float = 0.4
+
     private let harry: CharacterMesh
     private let item: CharacterMesh
     private var equipped: Weapon?
@@ -22,6 +25,7 @@ package final class Stage {
     private(set) var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
+    private var hasTranslucentBody = false
     private let cherylActor: CharacterMesh
     private var cherylModel: CharacterModel?
     private var cherylHeight: Float = 0
@@ -106,9 +110,17 @@ package final class Stage {
     private func installActor(_ model: CharacterModel, mesh character: CharacterMesh) {
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        character.castsShadows = !model.translucent
+        if model.translucent && hasTranslucentBody {
+            let fog = opening != nil && fogMode != .off
+            let material = TranslucentBody.material(image: image, fog: fog, opacityThreshold: Self.cutout)
+            character.install(model.skin, material: material)
+            return
+        }
+
         let original = TextureMaterial(
             diffuse: .generated(image), lightingEnabled: false,
-            opacityThreshold: 0.4, cullMode: .none)
+            opacityThreshold: Self.cutout, cullMode: .none)
         guard opening != nil else {
             character.install(model.skin, material: original)
             return
@@ -163,6 +175,7 @@ package final class Stage {
         installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
+            hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
         }
         beamMesh = combatAssets.map {
             BeamMesh(parent: root, atlas: $0.beamAtlas, programmable: hasCombatPalette == true)
@@ -581,6 +594,7 @@ package final class Stage {
             updateActor(
                 mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
                 height: figure.height)
+            TranslucentBody.setFade(figure.fade, on: mesh.material)
         }
     }
 

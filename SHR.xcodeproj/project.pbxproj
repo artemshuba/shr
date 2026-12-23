@@ -13,6 +13,7 @@
 		0A082F8B8FF7ACB8AE7BE33D /* LocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7B8ECD2909BCCE1C8CF1269 /* LocationTests.swift */; };
 		12A2A26D6857603980840509 /* WallProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B6C0D4F7B3B08EFCC6E2E5 /* WallProbe.swift */; };
 		12F7C5BA31E12530EB9163AD /* RoadCameraTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 225E1FADC823E85AC514AE5A /* RoadCameraTests.swift */; };
+		13CF52C095324E5532858E0C /* TranslucentBodyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCD4DB6DECA9298848387067 /* TranslucentBodyTests.swift */; };
 		223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B4116654DF5EE937E17301F /* StrayShotTests.swift */; };
 		2C15E1E8EF7A4B5664C8D810 /* AssetFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB7D72E88DC4759BD6763A2 /* AssetFixtures.swift */; };
 		2CEE5108BE69C1E10906DA2E /* RomperVoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD80F2B5A22720F135D3988 /* RomperVoiceTests.swift */; };
@@ -22,6 +23,7 @@
 		369BE7573C68824694FD2DA8 /* GroanerNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C905E0B9CEE1C5210477FE2 /* GroanerNavigationTests.swift */; };
 		3B4614254FF0DBFE655959ED /* SH1 in Frameworks */ = {isa = PBXBuildFile; productRef = 4CDAA4473E93476E57EE335B /* SH1 */; };
 		3F3603CDD7656111285117F5 /* CombatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B196029B0B0CB3EB8B04093 /* CombatTests.swift */; };
+		44BE91D4ADE14E60BD2BFECE /* StalkerPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABAAD6BA53FB2C10E4FE5C0 /* StalkerPoseTests.swift */; };
 		46C4900F6DB3B75FAB71CECF /* WorldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DB37176557D618EAB3589C5 /* WorldTests.swift */; };
 		495407AB3B5FDEE0BF1F8832 /* MotorAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = E39D3262ABD6B7A5A3999100 /* MotorAudio.swift */; };
 		49A5EBC33AB4E31EDD202CDD /* DemoReplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FA02D3C4A346EBB2A850F85 /* DemoReplayTests.swift */; };
@@ -150,6 +152,7 @@
 		A3BCBE410861252BA9476C7D /* StalkerVoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StalkerVoiceTests.swift; sourceTree = "<group>"; };
 		A806A6475A4DC6828B3A483E /* RifleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RifleTests.swift; sourceTree = "<group>"; };
 		A900005F1B42D24D5F0E687A /* AirEncounterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirEncounterTests.swift; sourceTree = "<group>"; };
+		AABAAD6BA53FB2C10E4FE5C0 /* StalkerPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StalkerPoseTests.swift; sourceTree = "<group>"; };
 		AC7D0FB6605B2DBAEAFA88AE /* CombatBloodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatBloodTests.swift; sourceTree = "<group>"; };
 		AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceImpactTests.swift; sourceTree = "<group>"; };
 		B3580EBBBFE621A81219B7F1 /* SHEngine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SHEngine; path = Packages/SHEngine; sourceTree = SOURCE_ROOT; };
@@ -163,6 +166,7 @@
 		CFB9F67276905DED22D563AE /* ScreenBoxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenBoxTests.swift; sourceTree = "<group>"; };
 		D0C5061FEA16999BA2105C5E /* OpeningFogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpeningFogTests.swift; sourceTree = "<group>"; };
 		D7B8ECD2909BCCE1C8CF1269 /* LocationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTests.swift; sourceTree = "<group>"; };
+		DCD4DB6DECA9298848387067 /* TranslucentBodyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslucentBodyTests.swift; sourceTree = "<group>"; };
 		E260D8F46ECB497C2F567B4D /* AirScreamerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirScreamerTests.swift; sourceTree = "<group>"; };
 		E39D3262ABD6B7A5A3999100 /* MotorAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorAudio.swift; sourceTree = "<group>"; };
 		E3D0767150CF76A430143D22 /* MapLookSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapLookSurface.swift; sourceTree = "<group>"; };
@@ -232,6 +236,7 @@
 				CFB9F67276905DED22D563AE /* ScreenBoxTests.swift */,
 				34DA0A3EB45F835E099CDEEE /* StalkerDamageTests.swift */,
 				EA12FF870AE1E6A1121FF14F /* StalkerGrabTests.swift */,
+				AABAAD6BA53FB2C10E4FE5C0 /* StalkerPoseTests.swift */,
 				8A84D9B647E440282A0B90D4 /* StalkerPursuitTests.swift */,
 				7BCEC834C9E257D2FFF51421 /* StalkerStreetTests.swift */,
 				8BE07A3FB4A42C2060B58BDA /* StalkerSwipeTests.swift */,
@@ -374,6 +379,7 @@
 				68A515E06DFBED34B6335E7A /* MetalTrait.swift */,
 				D0C5061FEA16999BA2105C5E /* OpeningFogTests.swift */,
 				AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */,
+				DCD4DB6DECA9298848387067 /* TranslucentBodyTests.swift */,
 			);
 			path = SH1RenderingTests;
 			sourceTree = "<group>";
@@ -541,6 +547,7 @@
 				69BA1BBD0531AE55807F692F /* ScreenBoxTests.swift in Sources */,
 				BED4D138B7F8A4E37F135D72 /* StalkerDamageTests.swift in Sources */,
 				8AD8A8D70BCF237EB459F1D3 /* StalkerGrabTests.swift in Sources */,
+				44BE91D4ADE14E60BD2BFECE /* StalkerPoseTests.swift in Sources */,
 				9FAEC7C5E2A86C1F0EB9D59C /* StalkerPursuitTests.swift in Sources */,
 				E84B67930E77940CCEABBDEB /* StalkerStreetTests.swift in Sources */,
 				017D6D444408EF1BB3536865 /* StalkerSwipeTests.swift in Sources */,
@@ -550,6 +557,7 @@
 				C36473549CB23E081E110ECA /* SurfaceImpactTests.swift in Sources */,
 				B01733909150A2576470A789 /* TargetFocusTests.swift in Sources */,
 				83E8AF6A803D4825AE8BD61A /* TownPlayerTests.swift in Sources */,
+				13CF52C095324E5532858E0C /* TranslucentBodyTests.swift in Sources */,
 				12A2A26D6857603980840509 /* WallProbe.swift in Sources */,
 				2F5836D580812DCF4F95C6A4 /* WeaponPoseTests.swift in Sources */,
 				46C4900F6DB3B75FAB71CECF /* WorldTests.swift in Sources */,

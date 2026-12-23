@@ -50,6 +50,8 @@ struct StalkerHealth: Sendable {
     private var settled = false
     private let limits: Limits
 
+    /// How much of the body is gone, from 0 to 1. WorldGfx_CharaDraw takes it off the tint.
+    var fade: Float { min(Float(rest) / Float(Self.remains), 1) }
     /// The map no longer holds the body.
     var gone: Bool { rest > Self.remains }
 

@@ -30,6 +30,9 @@ struct StalkerControl: Sendable {
         case notice, attack, hurt, grab
     }
 
+    /// The head turns to Harry within 3 m and 45 degrees, by 45 degrees a second.
+    private static let watchRange = 12288, watchAngle = 512
+
     var state = State.wander
     var clock: StalkerClock
     var speed = 0
@@ -37,6 +40,8 @@ struct StalkerControl: Sendable {
     var yaw: Int
     /// The way it turns to while wandering or walking around a wall.
     var heading = 0
+    /// angle_114. How far the head turns towards Harry from the body.
+    private(set) var twist = 0
     /// Where it last saw or heard Harry, or its first spot.
     var target: SIMD2<Int>
     /// Wandering: how long it has had Harry in sight. Chasing: the age of
@@ -95,6 +100,19 @@ struct StalkerControl: Sendable {
         strolling = spawn == .strolling
         // 2.5 s, enough to start the chase on the first lucky roll.
         if hostile { wait = 10240 }
+    }
+
+    /// The end of sharedFunc_800D6970, after the playback. The head follows Harry himself, not the point
+    /// that the body runs for. It stays as it is while the Stalker has lost him.
+    mutating func watch(_ view: StalkerView, from p: SIMD3<Int>) {
+        let bearing = EnemyBearing(view.point &- p, yaw: yaw)
+        let watching = state == .chase && bearing.distance < Self.watchRange && abs(bearing.turn) < Self.watchAngle
+        if watching && target != view.spot &+ view.lead { return }
+
+        let goal = watching ? bearing.turn : 0, step = (view.step.delta * Self.watchAngle) >> 12
+        // The original compares the turn, not the way to it, so a turn past Harry snaps back to him.
+        let rises = watching ? goal > 0 : twist <= 0
+        twist = rises ? min(goal, twist + step) : max(goal, twist - step)
     }
 
     /// sharedFunc_800D67FC. Returns the native Q12 displacement.

@@ -176,6 +176,12 @@ struct HitReplay {
     var frees = Int.max
     /// Length of the run in tenths of a second.
     var tenths = 80
+    /// Harry's Q12 speed along native X and Z.
+    var walk = SIMD2<Int>.zero
+    /// Enemies may not start an attack.
+    var protected = false
+    /// Harry is silent from then on.
+    var hush = Int.max
     var blows: [Blow]
 
     /// Every pose takes four sizes of hits from two sides, the difficulties in
@@ -215,7 +221,7 @@ struct HitReplay {
     /// `voiced` adds the cries, their random draws and the voice's state.
     func run(
         seed: Int, hz: Int, voiced: Bool = false, assets: StalkerAssets, collision: TownCollision,
-        tally: inout HitTally
+        tally: inout HitTally, observe: (HitActor) -> Void = { _ in }
     ) {
         var actor = HitActor(self, seed: seed, voiced: voiced, assets: assets, collision: collision)
         var phase = 0, next = 0
@@ -236,6 +242,7 @@ struct HitReplay {
 
             let row = actor.advance(at: now, step: CombatStep(delta: dt, control: poll ? 164 : 0))
             tally.add(row, state: actor.stalker.state)
+            observe(actor)
             if actor.health.gone {
                 tally.removed += 1
                 break
@@ -259,18 +266,19 @@ struct HitTally {
 
 /// The parts of a Stalker in the order of Stalker_Update, until a live actor
 /// joins them.
-private struct HitActor {
+struct HitActor {
     let replay: HitReplay
     let assets: StalkerAssets
     let collision: TownCollision
     var stalker: StalkerControl
     var health: StalkerHealth
-    private var random: CombatRandom
+    private(set) var random: CombatRandom
     private var swipe = StalkerSwipe()
     private var foresight = StalkerForesight()
-    private var p: SIMD3<Int>
+    private(set) var p: SIMD3<Int>
     private var reach = 0, top: Float = 0
     private var caught: Int?
+    private var harry = SIMD3<Int>.zero
     /// Nil leaves the cries out with their draws, like the first reference.
     private var voice: StalkerVoice?
 
@@ -303,11 +311,12 @@ private struct HitActor {
     }
 
     mutating func advance(at now: Int, step: CombatStep) -> [Int] {
-        let harry = replay.player
+        harry = replay.player &+ [(replay.walk.x * now) >> 12, 0, (replay.walk.y * now) >> 12]
         foresight.follow([harry.x, harry.z], step: step)
         let view = StalkerView(
-            point: harry, yaw: replay.facing, lead: foresight.lead, noise: replay.noise, light: replay.light,
-            alive: true, protected: false, held: false, struck: caught.map { now - $0 < replay.frees } ?? false,
+            point: harry, yaw: replay.facing, lead: foresight.lead, noise: now < replay.hush ? replay.noise : 0,
+            light: replay.light, alive: true, protected: replay.protected, held: false,
+            struck: caught.map { now - $0 < replay.frees } ?? false,
             step: step)
 
         var cries = health.receive(&stalker, at: p, player: harry, delta: step.delta) ? 1 : 0
@@ -328,6 +337,7 @@ private struct HitActor {
         p = stalker.integrate(at: p, move: CombatMove(offset: offset, height: 0, material: 1))
         stalker.clock.advance(delta: step.delta, speed: stalker.speed, assets: assets)
 
+        stalker.watch(view, from: p)
         let strike = slash()
         let points = strike?.points.count ?? 0
         for _ in 0..<points { drained += strike?.damage(random: &random) ?? 0 }
@@ -392,11 +402,10 @@ private struct HitActor {
             return nil
         }
 
-        let pose = EnemyPose(
-            model: assets.model, sample: stalker.clock.playback.sample, position: p, yaw: stalker.yaw)
+        let pose = Stalker.pose(stalker, at: p, assets: assets)
         return swipe.advance(
             stalker.clock, pose: pose, position: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],
-            player: .harry(CombatSpace.world(replay.player)), collision: collision, poll: true, assets: assets)
+            player: .harry(CombatSpace.world(harry)), collision: collision, poll: true, assets: assets)
     }
 
     private mutating func fit() {

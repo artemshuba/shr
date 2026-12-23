@@ -13,7 +13,9 @@ extension Stalker: HoldingEnemy {
     var hasDetectedPlayer: Bool { detected }
     var leaping: Bool { false }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: Self.cameraLift) }
-    var figure: EnemyFigure? { health.gone ? nil : EnemyFigure(model: assets.model, pose: pose.characterPose) }
+    var figure: EnemyFigure? {
+        health.gone ? nil : EnemyFigure(model: assets.model, pose: pose.characterPose, fade: health.fade)
+    }
 
     mutating func take(_ damage: EnemyDamage) {
         hit(damage.amountQ12, push: CombatSpace.native(damage.impulse))

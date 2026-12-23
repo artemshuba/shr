@@ -20,6 +20,10 @@ public final class CharacterMesh {
         didSet { parts.forEach { $0.component.material = material } }
     }
 
+    public var castsShadows = true {
+        didSet { parts.forEach { $0.component.castsShadows = castsShadows } }
+    }
+
     private let node = Node(name: "Character")
     private var animator: AnimatorComponent?
     private var parts: [Part] = []
@@ -47,6 +51,7 @@ public final class CharacterMesh {
                     Self.geometry(of: part, jointCount: skin.jointCount), template: Self.template(for: part),
                     material: material, name: "Part \(index)")
                 guard let component = child.getComponent(MeshComponent.self) else { continue }
+                component.castsShadows = castsShadows
                 parts.append(Part(variant: part.variant, node: child, component: component))
             }
             self.animator = animator

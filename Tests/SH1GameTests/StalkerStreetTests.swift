@@ -264,7 +264,7 @@ func combatStalkerCorpse(_ targeted: Bool) throws {
     let harry = SIMD3(5000, 0, -9000)
     stalker.hit(1000 * 4096, push: .zero)
 
-    var dead = 0, released = 0
+    var dead = 0, released = 0, fade: Float = 0
     for _ in 0..<(120 * 15) where stalker.figure != nil {
         let view = StalkerView(
             point: harry, yaw: 0, lead: .zero, noise: 0, light: .day, alive: true, protected: true, held: true,
@@ -273,11 +273,15 @@ func combatStalkerCorpse(_ targeted: Bool) throws {
             harry: .harry(CombatSpace.world(harry)), collision: street, others: [],
             camera: CameraPose(position: .zero, yaw: 0, pitch: 0), targeted: targeted)
         _ = stalker.advance(view, in: scene, random: &random)
-        guard stalker.figure != nil else { break }
+        guard let figure = stalker.figure else { break }
 
         if stalker.state.state == .dead { dead += 1 }
         if !stalker.solid { released += 1 }
+        // timer_C6 comes off the tint, so the body fades for all of its four seconds.
+        #expect(figure.fade >= fade && figure.fade - fade < 0.003)
+        fade = figure.fade
     }
     #expect(dead > 120 && (targeted ? released == 0 : released > 120))
+    #expect(fade > 0.99)
     #expect(stalker.figure == nil && stalker.healthQ12 == -1 && !stalker.collidable)
 }

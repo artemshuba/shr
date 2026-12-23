@@ -12,7 +12,7 @@ enum CombatPalette {
     @MainActor static func register(on renderer: MetalRenderer) throws -> Bool {
         guard renderer.device.supportsFamily(.apple1) else { return false }
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
-        let library = try renderer.device.makeLibrary(source: header + "\n" + kernel + fragment, options: nil)
+        let library = try renderer.device.makeLibrary(source: header + "\n" + kernel + display + fragment, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(
                 shaderID: id, fragmentFunctionName: "combat_surface", library: library))
@@ -104,7 +104,8 @@ enum CombatPalette {
         }
         """
 
-    private static let fragment = """
+    /// What the display shows for a stored color, so that a shader can blend like the PS1 does.
+    static let display = """
 
         inline float3 combat_display(float3 c, constant ShaderMaterialFrame& frame) {
             if (frame.viewTransformOptions.x < 0.5f) return c;
@@ -119,6 +120,10 @@ enum CombatPalette {
             }
             return c;
         }
+
+        """
+
+    private static let fragment = """
 
         fragment float4 blaster_surface(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
                                         constant ShaderMaterialFrame& frame [[buffer(1)]],
