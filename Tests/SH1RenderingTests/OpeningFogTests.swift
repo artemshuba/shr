@@ -353,3 +353,100 @@ import simd
     }
 }
 #endif
+
+#if canImport(Metal)
+import simd
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatAirFrame() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let resources = try CombatAssets(disc)
+    var world = World(map: try disc.map(.opening,loadStory: false),combatAssets: resources)
+    let stage = try Stage { _ in }
+    stage.install(world)
+    var pose = world.camera
+    func render() {
+        stage.render(camera: pose,fov: world.defaultFOV,player: world.visiblePlayer,hero: resources.hero,
+                     combat: world.combat)
+    }
+    render()
+    #expect(stage.visibleEnemies == 2)
+    // The enemy nodes follow Harry, his weapon and the opening NPC.
+    let actors = stage.output.scene.root.children.filter { $0.name == "Character" }
+    try #require(actors.count == 5)
+    let slot = actors[3]
+    func image(_ visible: Bool) async throws -> [UInt8] {
+        slot.isVisible = visible
+        let shot = await stage.output.renderImage(size: CGSize(width: 320,height: 180),shaderTime: 0)
+        return try #require(shot).rgba8Pixels
+    }
+    func bird() throws -> AirScreamer {
+        guard case .air(let bird) = world.combat?.enemies.first else { throw AirFrameError.noActor }
+        return bird
+    }
+    func silhouette() async throws -> Set<Int> {
+        let without = try await image(false)
+        let withBird = try await image(true)
+        var pixels = Set<Int>()
+        for i in stride(from: 0,to: without.count,by: 4) {
+            if without[i] != withBird[i] || without[i+1] != withBird[i+1] || without[i+2] != withBird[i+2] {
+                pixels.insert(i/4)
+            }
+        }
+        return pixels
+    }
+    var rules = try #require(world.combat?.status.rules)
+    for preset in [CombatOpponents.ground,.hover,.glide] {
+        rules.opponents = preset
+        world.reset(combatRules: rules)
+        let first = try bird()
+        pose.position = first.position + [3,0.5,0]
+        pose.yaw = -.pi / 2
+        pose.pitch = 0
+        render()
+        #expect(stage.visibleEnemies == 1)
+        let mask = try await silhouette()
+        #expect(mask.count > 200)
+        #expect(mask.contains { abs(($0 % 320)-160) < 32 && abs(($0 / 320)-90) < 70 })
+        let model = resources.airScreamer
+        let initial = first.pose.positions(model: model)
+        #expect(initial.count == model.uvs.count)
+        for _ in 0..<18 { world.advance(seconds: 1.0/120,controls: [],running: false) }
+        let next = try bird()
+        render()
+        let current = try await silhouette()
+        #expect(current.count > 200 && mask.symmetricDifference(current).count > 50)
+        let v = next.pose.positions(model: model)
+        let origin = next.position - first.position
+        #expect(zip(v,initial).contains { length($0.0 - $0.1 - origin) > 0.02 })
+        let firstNeck = first.pose[AirScreamerPoint.beak[1]] &- first.pose[AirScreamerPoint.body[0]]
+        let nextNeck = next.pose[AirScreamerPoint.beak[1]] &- next.pose[AirScreamerPoint.body[0]]
+        #expect(firstNeck != nextNeck)
+        if preset == .hover {
+            // Strike the airborne actor. The same slot must still render on the ground.
+            world.combatKey(.select(.shotgun),down: true)
+            world.combatKey(.aim,down: true)
+            for i in 0..<290 {
+                if i == 42 { world.combatKey(.attack,down: true) }
+                world.advance(seconds: 1.0/120,controls: [],running: false)
+            }
+            let fallen = try bird()
+            #expect(fallen.position.y < 0.1 && world.combat?.status.enemies == 0)
+            pose.position = fallen.position + [3,0.3,0]
+            render()
+            let grounded = try await silhouette()
+            #expect(grounded.count > 50)
+        }
+    }
+    rules.opponents = .groaners
+    world.reset(combatRules: rules)
+    render()
+    #expect(stage.visibleEnemies == 2)
+    stage.render(camera: pose,fov: world.defaultFOV,player: world.visiblePlayer,hero: resources.hero)
+    #expect(stage.visibleEnemies == 0)
+    let removed = try await silhouette()
+    #expect(removed.isEmpty)
+}
+private enum AirFrameError: Error { case noActor }
+#endif

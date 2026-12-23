@@ -96,7 +96,7 @@ package struct CombatScene: Sendable {
     private(set) var aimTime = 0 // player field_104, Q12 seconds
     private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
-    package private(set) var dogs: [Groaner]
+    package private(set) var enemies: [CombatActor]
     package private(set) var weapon = Weapon.handgun
     private(set) var phase = Phase.lowered
     var injury: PlayerInjury
@@ -124,16 +124,14 @@ package struct CombatScene: Sendable {
     private var rounds: Int { ammunition[weapon].loaded }
 
     init(collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5,-146], [-8,-143]],
-         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom(), rules: CombatRules = CombatRules()) {
+         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom(), rules: CombatRules = CombatRules(),
+         player: TownPlayer? = nil) {
         self.rules = rules
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         self.rig = rig
         var stream = random
-        dogs = spawns.enumerated().map { i, point in
-            stream.actor = i
-            return Groaner(point, collision: collision, stats: stats ?? GroanerStats(random: &stream, rules: rules))
-        }
-        stream.actor = nil
+        enemies = rules.opponents.spawn(spawns: spawns,stats: stats,player: player,rig: rig,
+                                           collision: collision,rules: rules,random: &stream)
         self.random = stream
     }
 
@@ -142,9 +140,9 @@ package struct CombatScene: Sendable {
     mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
         var subject = CameraSubject(player, turnRate: turnRate)
         subject.enemy = cameraTracker.update(center: subject.center, elapsed: elapsed,
-                                             aimedAt: tracking ? target : nil, count: dogs.count) { i in
-            let dog = dogs[i]
-            return CameraEnemy.Actor(position: dog.position, health: dog.healthQ12, knockedDown: dog.lowAimPriority)
+                                             aimedAt: tracking ? target : nil, count: enemies.count) { i in
+            let actor = enemies[i]
+            return CameraEnemy.Actor(position: actor.position, health: actor.healthQ12, knockedDown: actor.lowAimPriority)
         }
         return subject
     }
@@ -158,7 +156,7 @@ package struct CombatScene: Sendable {
                      reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
                      powerSeconds: weapon.isGasPowered ? (gas.remaining + 4095) >> 12 : nil,
                      unlimited: ammunition.unlimited, hp: hp,
-                     enemies: dogs.filter { $0.hp > 0 }.count,
+                     enemies: enemies.filter { $0.hp > 0 }.count,
                      reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
     }
 
@@ -529,7 +527,7 @@ package struct CombatScene: Sendable {
             let firstRaise = entered && phase == .raising
             search = firstRaise || target != nil ? aimRules.raise : nil
         } else if phase == .aiming, let target,
-                  lastPlayerPosition != player.position || lastEnemyPosition != dogs[target].position {
+                  lastPlayerPosition != player.position || lastEnemyPosition != enemies[target].position {
             search = aimRules.moved
         } else {
             search = nil
@@ -561,7 +559,7 @@ package struct CombatScene: Sendable {
             targetPitch = lock?.pitch ?? 1024
         }
         lastPlayerPosition = player.position
-        lastEnemyPosition = target.map { dogs[$0].position }
+        lastEnemyPosition = target.map { enemies[$0].position }
         if target != oldTarget {
             aimTime = 0
         }
@@ -583,7 +581,7 @@ package struct CombatScene: Sendable {
             else { flex = PlayerFlex() }
             return
         }
-        let trace = raiseTrace ?? CombatTrace(dogs: dogs, collision: collision, body: rig.body)
+        let trace = raiseTrace ?? CombatTrace(enemies: enemies, collision: collision, body: rig.volume)
         // The original passes the last stored attack position to the gun trace.
         let origin = previousAttackOrigin ?? rig.grip(player, weapon, torsoPose, pitch, twist, nil).hand
         let turn = Int(controls.axis(.right, .left))
@@ -665,7 +663,7 @@ package struct CombatScene: Sendable {
                               weapon: weapon, random: &random)
             }
             let victim = target.map {
-                ShotTarget(from: player.position, to: dogs[$0].position, fallen: trace.flagged.contains($0))
+                ShotTarget(from: player.position, to: enemies[$0].position, fallen: trace.flagged.contains($0))
             }
             let hits = random.fire(weapon: weapon, ray: ray, aimTime: aimTime, target: victim, trace: trace,
                                    dark: aimRules.dark, blaster: rules.blasterColor) {
@@ -675,8 +673,8 @@ package struct CombatScene: Sendable {
             }
             // Combat_HitApply accumulates every pellet before the enemy
             // update consumes damage once. Only the rifle imparts momentum.
-            var damage = Array(repeating: 0, count: dogs.count)
-            var impulse = Array(repeating: SIMD3<Float>.zero, count: dogs.count)
+            var damage = Array(repeating: 0, count: enemies.count)
+            var impulse = Array(repeating: SIMD3<Float>.zero, count: enemies.count)
             for hit in hits {
                 if weapon != .blaster && damage[hit.index] == 0 {
                     play(.impact(weapon), at: hit.point, volume: 192)
@@ -685,8 +683,8 @@ package struct CombatScene: Sendable {
                 impulse[hit.index] += hit.impulse
                 hitTicks = 22
             }
-            for i in dogs.indices where damage[i] > 0 {
-                dogs[i].hit(damageQ12: damage[i], heading: player.yaw, impulse: impulse[i])
+            for i in enemies.indices where damage[i] > 0 {
+                enemies[i].hit(damageQ12: damage[i], attack: weapon.shotID, heading: player.yaw, impulse: impulse[i])
             }
         } else if let strike, let strikeOffset,
                   let hit = melee.advance(strike, offset: strikeOffset,
@@ -709,8 +707,8 @@ package struct CombatScene: Sendable {
         // Dispatch in substep then NPC slot order. Effect allocation
         // consumes random draws between hits. Each NPC reads the sum once.
         var mask = prior
-        var damage = Array(repeating: 0, count: dogs.count)
-        var push = Array(repeating: SIMD3<Float>.zero, count: dogs.count)
+        var damage = Array(repeating: 0, count: enemies.count)
+        var push = Array(repeating: SIMD3<Float>.zero, count: enemies.count)
         for hit in result.hits {
             for contact in hit.contacts {
                 let i = contact.index
@@ -718,7 +716,7 @@ package struct CombatScene: Sendable {
                 if gas.cutting { gas.touch() }
                 else if mask & (1 << i) == 0 { play(.cue(.finish), at: contact.point, volume: 192) }
                 mask |= 1 << i
-                let amount = result.roll(aware: dogs[i].hasDetectedPlayer, random: &random)
+                let amount = result.roll(aware: enemies[i].hasDetectedPlayer, random: &random)
                 damage[i] += amount
                 push[i] += hit.impulse
                 if amount != 0 || result.shock != 0 {
@@ -728,8 +726,8 @@ package struct CombatScene: Sendable {
                 }
             }
         }
-        for i in dogs.indices where damage[i] != 0 || push[i] != .zero {
-            dogs[i].hit(damageQ12: damage[i], heading: player.yaw, impulse: push[i])
+        for i in enemies.indices where damage[i] != 0 || push[i] != .zero {
+            enemies[i].hit(damageQ12: damage[i], attack: attack.rawValue, heading: player.yaw, impulse: push[i])
             hitTicks = 22
         }
     }
@@ -741,9 +739,9 @@ package struct CombatScene: Sendable {
             let i = contact.index
             guard let body = trace.bodies[i] else { continue }
             play(finish ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
-            let multiplier = dogs[i].hasDetectedPlayer ? 1 : 4
+            let multiplier = enemies[i].hasDetectedPlayer ? 1 : 4
             let amount = finish && trace.flagged.contains(i) ? 1000 : strike.damage
-            dogs[i].hit(damageQ12: random.damageQ12(amount) * multiplier, heading: heading, impulse: hit.impulse)
+            enemies[i].hit(damageQ12: random.damageQ12(amount) * multiplier, attack: strike.rawValue, heading: heading, impulse: hit.impulse)
             effects.hit(at: contact.point, size: strike.bloodSize, owner: i,
                         anchor: body.center, camera: listener, surface: trace.collision.bloodSurface, random: &random)
         }
@@ -769,7 +767,7 @@ package struct CombatScene: Sendable {
               let move = FinishingMove.select(from: player.position, yaw: player.yaw,
                                               changingGait: player.changingGait,
                                               aimedGun: !weapon.isMelee && (aim || phase == .aiming),
-                                              held: trigger.choice == .hold, dogs: dogs, body: rig.body) else { return false }
+                                              held: trigger.choice == .hold, enemies: enemies, body: rig.volume) else { return false }
         guard trigger.choice != nil else { return true }
         actionFrom = player.sample
         actionUpper = torsoPose
@@ -787,7 +785,7 @@ package struct CombatScene: Sendable {
             player.resumeCombat(from: action.playback.key)
             return false
         }
-        let target = rig.body(dogs[action.move.slot]).center
+        let target = rig.volume(enemies[action.move.slot]).center
         let foot = previousAttackOrigin ?? player.position
         let delta = SIMD2(target.x - foot.x, target.z - foot.z)
         let result = action.advance(step, heading: GroanerMovement.units(player.yaw),
@@ -802,7 +800,7 @@ package struct CombatScene: Sendable {
 
         // The lock supplies the turn target. Combat_MeleeHitCheck still
         // tests every live slot, including standing actors crossing the foot.
-        let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
+        let trace = CombatTrace(enemies: enemies, collision: collision, body: rig.volume)
         if let hit = melee.finish(action.strike, offset: offset, player: player.position, line: line, trace: trace) {
             apply(hit, strike: action.strike, trace: trace, heading: player.yaw)
         }
@@ -824,7 +822,7 @@ package struct CombatScene: Sendable {
 
     private mutating func updatePlayer(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
                                        collision: TownCollision) {
-        let actors = dogs.filter(\.collidable).map(rig.cylinder)
+        let actors = enemies.filter(\.collidable).map(rig.solid)
         if updateFinisher(step, &player, actors: actors, collision: collision) {
             motorEffects(step, player)
             return
@@ -865,7 +863,7 @@ package struct CombatScene: Sendable {
         }
         let raiseTrace: CombatTrace?
         if phase == .raising && target != nil {
-            let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
+            let trace = CombatTrace(enemies: enemies, collision: collision, body: rig.volume)
             advanceRaise(step, &player, trace: trace)
             raiseTrace = trace
         } else {
@@ -901,7 +899,7 @@ package struct CombatScene: Sendable {
         var hurtCue = false
         if let slot = injury.attacker {
             let from = fullBody ?? player.sample
-            let heading = Int((dogs[slot].yaw * 2048 / .pi).rounded()) - Int((player.yaw * 2048 / .pi).rounded())
+            let heading = enemies[slot].heading - Int((player.yaw * 2048 / .pi).rounded())
             let first = injury.receive(heading: heading, changingGait: player.changingGait)
             if first || injury.dead {
                 if injury.dead { gas = GasWeapon() }
@@ -913,7 +911,7 @@ package struct CombatScene: Sendable {
                 hurtTicks = 30
             }
             if first {
-                play(.cue(.bite), at: player.position, volume: 32)
+                play(.cue(injury.hurtSound), at: player.position, volume: 32)
                 hurtCue = true
             }
         }
@@ -933,39 +931,62 @@ package struct CombatScene: Sendable {
         }
         defer {
             effects.advance(step, camera: listener, surface: collision.bloodSurface, random: &random) { i in
-                i == -1 ? player.position + [0,1.1,0] : rig.body(dogs[i]).center
+                i == -1 ? player.position + [0,1.1,0] : rig.volume(enemies[i]).center
             }
         }
         guard !injury.dead else { return }
         if blocked {
-            player.moveInCombat(step, actors: dogs.filter(\.collidable).map(rig.cylinder),
+            player.moveInCombat(step, actors: enemies.filter(\.collidable).map(rig.solid),
                                 collision: collision)
             motorEffects(step, player)
         } else {
             updatePlayer(step, &player, controls: controls, running: running, collision: collision)
         }
-        awake = awake || phase != .lowered || dogs.contains { simd_distance($0.point, player.groundPosition) < 4 }
-        for i in dogs.indices {
-            // charaGroupFlags[3] admits just one Groaner until landing or interruption.
-            let canAttack = !dogs.contains { $0.attacking } && injury.protection == nil
-            let obstacles: [ActorCylinder] = dogs.indices.compactMap { j in
-                j != i && dogs[j].collidable ? rig.cylinder(dogs[j]) : nil
+        awake = awake || phase != .lowered || enemies.contains { simd_distance($0.point, player.groundPosition) < 4 }
+        for i in enemies.indices {
+            let obstacles: [ActorCylinder] = enemies.indices.compactMap { j in
+                j != i && enemies[j].collidable ? rig.solid(enemies[j]) : nil
             }
-            let cylinder = rig.cylinder(dogs[i])
             random.actor = i
-            let bite = dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
+            let hit: (attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue)?
+            switch enemies[i] {
+            case .groaner(var dog):
+                // charaGroupFlags[3] admits just one Groaner until landing or interruption.
+                let canAttack = !enemies.contains(where: \.leaping) && injury.protection == nil
+                let bite = dog.advance(step, towards: player.position, awake: awake, canAttack: canAttack,
                                        collision: collision, random: &random, actors: obstacles, noise: Int(noise),
-                                       targeted: target == i || finisher?.slot == i, cylinder: cylinder,
+                                       targeted: target == i || finisher?.slot == i, cylinder: rig.cylinder(dog),
                                        playerCylinder: .harry(player.position, box: finisher?.box ?? .zero),
                                        difficulty: rules.difficulty)
-            if let bite {
-                injury.contact(random.damageQ12(MeleeSweep.Attack.bite.damage), from: i)
-                effects.hit(at: bite, size: MeleeSweep.Attack.bite.bloodSize, owner: -1, anchor: player.position + [0,1.1,0], camera: listener, surface: collision.bloodSurface, random: &random)
+                hit = bite.map { (.bite,$0,.bite) }
+                enemies[i] = .groaner(dog)
+            case .air(var bird):
+                var field = AirField(player,collision: collision,assets: bird.assets,difficulty: rules.difficulty)
+                field.others = obstacles
+                field.aiming = tracking
+                field.aimTime = aimTime
+                field.targeted = target == i || finisher?.slot == i
+                field.canAttack = injury.protection == nil
+                field.noise = Int(noise)
+                field.box = finisher?.box ?? .zero
+                if let contact = bird.advance(field,delta: delta,random: &random),
+                   let point = contact.hit.contacts.first?.point {
+                    hit = (contact.kind.attack,point,contact.kind == .scratch ? .bite : .beak)
+                } else { hit = nil }
+                enemies[i] = .air(bird)
             }
-            let point = dogs[i].position
-            dogs[i].audio(delta: delta, random: &random) { cue, volume, pitch in
-                sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
-                                          pitch: pitch, player: listenerPlayer, camera: listener))
+            if let hit {
+                injury.contact(random.damageQ12(hit.attack.damage),from: i,sound: hit.sound)
+                effects.hit(at: hit.point, size: hit.attack.bloodSize, owner: -1, anchor: player.position + [0,1.1,0],
+                            camera: listener, surface: collision.bloodSurface, random: &random)
+            }
+            if case .groaner(var dog) = enemies[i] {
+                let point = dog.position
+                dog.audio(delta: delta, random: &random) { cue, volume, pitch in
+                    sounds.append(CombatSound(.cue(cue), at: point, volume: volume,
+                                              pitch: pitch, player: listenerPlayer, camera: listener))
+                }
+                enemies[i] = .groaner(dog)
             }
             random.actor = nil
         }

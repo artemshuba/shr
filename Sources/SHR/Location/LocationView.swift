@@ -194,7 +194,7 @@ private struct CombatHUD: View {
             HStack(spacing: 16) {
                 Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
                 Text("\(Self.name(status.weapon))\(ammunition)")
-                Text("Groaners \(status.enemies)")
+                Text("\(status.rules.opponents == .groaners ? "Groaners" : "Air Screamer") \(status.enemies)")
                 if status.hit { Text("Hit").foregroundStyle(.yellow) }
                 if status.reloading { Text("Reloading…") }
             }

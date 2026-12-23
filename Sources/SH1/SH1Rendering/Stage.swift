@@ -17,6 +17,8 @@ package final class Stage {
     private var equipped: Weapon?
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
+    private var airSlots = Set<Int>()
+    var visibleEnemies: Int { enemies.filter(\.isVisible).count }
     private var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
@@ -80,6 +82,7 @@ package final class Stage {
         item.clear()
         equipped = nil
         enemies.forEach { $0.clear() }
+        airSlots.removeAll()
         combatAssets = world.combatAssets
         dogHeight = -(combatAssets?.dog.positions(frame: 191).map { $0.y }.min() ?? 0) / 256
         cherylModel = map.cheryl
@@ -221,15 +224,35 @@ package final class Stage {
                      unitsPerMeter: 256, originHeight: height)
     }
 
-    package func render(camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
-                        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil) {
-        if let combat, let model = combatAssets?.dog {
-            for (index, dog) in combat.dogs.enumerated() {
-                if enemies.count == index { enemies.append(CharacterMesh(parent: scene.root)) }
-                updateActor(enemies[index], model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
+    private func updateEnemies(_ combat: CombatScene?) {
+        let actors = combat?.enemies ?? []
+        for i in enemies.indices where i >= actors.count && enemies[i].isVisible {
+            enemies[i].clear()
+            airSlots.remove(i)
+        }
+        guard let assets = combatAssets else { return }
+        for (index, actor) in actors.enumerated() {
+            if enemies.count == index { enemies.append(CharacterMesh(parent: scene.root)) }
+            let mesh = enemies[index]
+            switch actor {
+            case .groaner(let dog):
+                if airSlots.remove(index) != nil { mesh.clear() }
+                let model = assets.dog
+                updateActor(mesh, model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
                             at: dog.position, yaw: dog.yaw, height: dogHeight)
+            case .air(let bird):
+                let model = assets.airScreamer
+                if airSlots.insert(index).inserted || !mesh.isVisible { installActor(model,mesh: mesh) }
+                // AirPose already applied the native root, bank, turn and bend.
+                mesh.update(positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                            unitsPerMeter: 1, originHeight: 0)
             }
         }
+    }
+
+    package func render(camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
+                        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil) {
+        updateEnemies(combat)
         let weapon = player != nil && combat?.fall == nil ? combat?.weapon : nil
         if equipped != weapon {
             item.clear()

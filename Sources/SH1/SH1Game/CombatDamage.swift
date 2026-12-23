@@ -47,6 +47,7 @@ struct PlayerInjury: Sendable {
     private(set) var health = 100 * 4096
     private(set) var pending = 0
     private(set) var attacker: Int?
+    private(set) var hurtSound = CombatCue.bite
     private(set) var protection: Int?
     private(set) var animation: CombatPlayback?
     private var cueActive = false
@@ -55,10 +56,11 @@ struct PlayerInjury: Sendable {
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
 
-    mutating func contact(_ damage: Int, from slot: Int) {
+    mutating func contact(_ damage: Int, from slot: Int, sound: CombatCue = .bite) {
         guard damage > 0 && !dead else { return }
         pending += damage
         attacker = slot
+        hurtSound = sound
     }
 
     // Player_ReceiveDamage uses the difference of the two actors' Q12

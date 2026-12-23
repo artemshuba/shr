@@ -34,10 +34,15 @@ package enum BlasterColor: Int, CaseIterable, Sendable {
     case red, yellow, green
 }
 
+package enum CombatOpponents: Sendable {
+    case groaners, ground, hover, glide
+}
+
 /// Settings used when creating the practice encounter. The later town option
 /// supplies event 134 to Groaner_Init without advancing the story save.
 package struct CombatRules: Equatable, Sendable {
     package var difficulty: CombatDifficulty = .normal
+    package var opponents: CombatOpponents = .groaners
     package var laterTown = false
     package var blasterColor: BlasterColor = .red
     var aim = AimRules()

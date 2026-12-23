@@ -5,6 +5,20 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
+private extension CombatScene {
+    var dogs: [Groaner] {
+        enemies.compactMap { actor in
+            if case .groaner(let dog) = actor { return dog }
+            return nil
+        }
+    }
+
+    var bird: AirScreamer? {
+        guard case .air(let bird) = enemies.first else { return nil }
+        return bird
+    }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
 func combatBanks() throws {
     let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
@@ -1312,7 +1326,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
                     collision: collision, random: &random, targeted: locked)
     }
     func selected() -> Int? {
-        let trace = CombatTrace(dogs: [dog], collision: collision) { _ in aimBody([0,0,-2]) }
+        let trace = CombatTrace(enemies: [.groaner(dog)], collision: collision) { _ in aimBody([0,0,-2]) }
         return trace.lock(from: .zero, yaw: 0, previous: 0, search: search)?.index
     }
     for _ in 0..<151 { step(locked: true) }
@@ -1386,7 +1400,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     func select(_ distance: Int = 3072, height: Int = 0, angle: Int = 0,
                 gait: Bool = false, gun: Bool = false, hold: Bool = false) -> FinishingMove? {
         FinishingMove.select(from: [0,Float(height)/4096,0], yaw: -Float(angle) * .pi / 2048,
-                             changingGait: gait, aimedGun: gun, held: hold, dogs: [first, second]) { dog in
+                             changingGait: gait, aimedGun: gun, held: hold, enemies: [.groaner(first), .groaner(second)]) { dog in
             // Deliberately offset the box and lift its centre above the height gate.
             aimBody([0,1,-Float(distance)/4096 + (dog.point.y + 0.75)])
         }
@@ -6798,4 +6812,175 @@ func combatAirRecovery() throws {
         for _ in 0..<75 { _ = bird.advance(field,delta: 163,random: &random) }
         #expect(bird.healthQ12 == -1)
     }
+}
+
+private func airPractice() throws -> World {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    return try World(map: disc.map(.opening,loadStory: false),combatAssets: CombatAssets(disc))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirSlots() throws {
+    // All consumers use the NPC index even if an actor has zero HP.
+    var world = try airPractice()
+    let pair = try #require(world.combat)
+    #expect(pair.status.enemies == 2 && pair.dogs.count == 2)
+    #expect(pair.rules.opponents == .groaners)
+    let pairPositions = pair.dogs.map(\.position)
+    world.reset(combatRules: CombatRules(opponents: .glide))
+    let snapshot = world
+    let player = try #require(world.presentation.player)
+    var scene = try #require(world.combat)
+    let bird = try #require(scene.bird)
+    let start = bird.positionQ12
+    #expect(scene.enemies.count == 1 && scene.dogs.isEmpty)
+    let camera = try #require(scene.cameraSubject(player,turnRate: 0,elapsed: 0).enemy)
+    #expect(camera.slot == 0 && camera.height == 6553 && camera.distance == 12288)
+    world.combatKey(.aim,down: true)
+    world.advance(seconds: 1.0/30,controls: [],running: false)
+    #expect(world.combat?.target == 0)
+    #expect(world.combat?.bird?.positionQ12 != start)
+    #expect(snapshot.combat?.target == nil && snapshot.combat?.bird?.positionQ12 == start)
+    world.reset()
+    #expect(world.combat?.status == snapshot.combat?.status)
+    #expect(world.combat?.bird?.positionQ12 == start)
+    world.reset(combatRules: CombatRules())
+    #expect(world.combat?.dogs.map(\.position) == pairPositions)
+    #expect(world.combat?.bird == nil)
+    #expect(snapshot.combat?.bird?.control == 38)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirStreet() throws {
+    // Exercise weapon_data.c 40–42 through World on the same street at
+    // both render rates. Compare common presentation instants, including RNG.
+    var world = try airPractice()
+    for (preset,kind) in [(CombatOpponents.ground,AirAttack.standBite),(.hover,.hoverBite),(.glide,.scratch)] {
+        var baseline: [[Int]]?
+        for rate in [120,30] {
+            world.reset(combatRules: CombatRules(opponents: preset))
+            let start = try #require(world.combat?.bird?.positionQ12)
+            var trace: [[Int]] = []
+            var hit = false, engaged = false
+            for i in 1...rate*2 {
+                world.advance(seconds: 1.0/Double(rate),controls: [],running: false)
+                guard let scene = world.combat, let bird = scene.bird else { Issue.record("Lost practice slot"); return }
+                let status = scene.status
+                hit = hit || status.hurt
+                engaged = engaged || bird.attack == kind
+                if i.isMultiple(of: rate/30) {
+                    let p = bird.positionQ12
+                    trace.append([p.x,p.y,p.z,bird.yaw,bird.clock.key,bird.clock.time,bird.control,bird.step,
+                                  scene.injury.health,scene.injury.pending,Int(scene.random.seed)])
+                }
+            }
+            if let baseline { #expect(trace == baseline) }
+            else { baseline = trace }
+            let scene = try #require(world.combat)
+            #expect(engaged && hit && scene.bird?.positionQ12 != start)
+            #expect(scene.status.rules.opponents == preset && scene.status.enemies == 1)
+            #expect(scene.hp < 100 && !world.inCutscene)
+            world.reset()
+            #expect(world.combat?.bird?.positionQ12 == start)
+            #expect(world.combat?.status.hp == 100)
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirInjury() throws {
+    // Combat_HitApply followed on the next player update by Player_ReceiveDamage.
+    // The opening doubles the randomized amount on all three difficulties.
+    var world = try airPractice()
+    for (preset,id,base,sound) in [(CombatOpponents.ground,40,22,1329),(.hover,41,18,1329),(.glide,42,10,1327)] {
+        world.reset(combatRules: CombatRules(opponents: preset))
+        world.combatKey(.aim,down: true)
+        var pending = 0, delivered = 0
+        for _ in 0..<220 {
+            world.advance(seconds: 1.0/120,controls: [],running: false)
+            guard let s = world.combat, let b = s.bird else { Issue.record("Missing Air Screamer"); return }
+            if pending > 0 {
+                #expect(s.injury.pending == 0 && s.injury.attacker == nil)
+                #expect(s.injury.health == 409600 - pending * 2)
+                #expect(s.injury.animation?.clip.keys == 718...732)
+                #expect(s.sounds.map { $0.sample.id }.contains(sound))
+                #expect(s.target == nil && s.reacting && s.phase == .lowered)
+                delivered += 1
+                pending = 0
+            } else if s.injury.pending > 0 {
+                #expect(b.attack?.rawValue == id && b.strike.hit)
+                #expect(s.injury.attacker == 0 && s.hp == 100)
+                #expect(s.injury.pending % base == 0 && (3584...4608).contains(s.injury.pending/base))
+                #expect(s.target == 0 && !s.reacting)
+                pending = s.injury.pending
+            }
+        }
+        #expect(delivered == 1 && pending == 0)
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirWeapons() throws {
+    // Ranged attacks use the current 3D hull. A pipe strike while
+    // facing the hovered target selects the separate rear reaction.
+    var world = try airPractice()
+    for (preset,weapon,reaction) in [(CombatOpponents.ground,Weapon.handgun,16),(.hover,.pipe,30),
+                                    (.hover,.rifle,32),(.glide,.rifle,45)] {
+        world.reset(combatRules: CombatRules(opponents: preset))
+        let initial = try #require(world.combat?.bird?.healthQ12)
+        world.combatKey(.select(weapon),down: true)
+        world.combatKey(.aim,down: true)
+        var connected = false, knockdown = false, injured = false, retired = false
+        for t in 0..<540 {
+            if t >= 60 && (t-60) % 40 == 0 { world.combatKey(.attack,down: true) }
+            if t >= 60 && (t-60) % 40 == 13 { world.combatKey(.attack,down: false) }
+            world.advance(seconds: 1.0/120,controls: [],running: false)
+            guard let scene = world.combat, let bird = scene.bird else { Issue.record("Missing slot"); return }
+            if bird.control == reaction && scene.status.hit && bird.healthQ12 < initial { connected = true }
+            if bird.control == 31 { injured = true }
+            if bird.control == 2 && bird.positionQ12.y >= -128 { knockdown = true }
+            if bird.healthQ12 < 0 && scene.target == nil && scene.status.enemies == 0 { retired = true }
+        }
+        #expect(connected)
+        if weapon == .pipe { #expect(injured) }
+        else { #expect(knockdown && retired) }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirDeath() throws {
+    // No input. One attack may not queue damage twice during a single
+    // animation, even if Harry stays in the volume until the last key.
+    var world = try airPractice()
+    world.reset(combatRules: CombatRules(opponents: .ground))
+    var contacts = 0, pending = 0, expected = 409600
+    for _ in 0..<(120*40) {
+        world.advance(seconds: 1.0/120,controls: [],running: false)
+        guard let s = world.combat, let bird = s.bird else { Issue.record("Lost actor"); return }
+        if pending > 0 {
+            expected -= pending * 2
+            #expect(s.injury.health == (expected < 0 ? -1 : expected))
+            #expect(s.injury.pending == 0)
+            pending = 0
+        }
+        if s.injury.dead {
+            #expect(s.status.hp == 0 && s.fall != nil)
+            #expect(s.injury.animation?.clip.keys == 678...713)
+            break
+        }
+        if s.injury.protection != nil {
+            #expect(bird.attack == nil)
+            #expect(s.injury.pending == 0)
+        }
+        if s.injury.pending > 0 {
+            #expect(bird.strike.hit)
+            pending = s.injury.pending
+            contacts += 1
+        }
+    }
+    #expect(contacts >= 3 && world.combat?.injury.dead == true)
+    world.reset()
+    #expect(world.combat?.hp == 100 && world.combat?.injury.protection == nil)
+    #expect(world.combat?.bird?.control == 10)
 }

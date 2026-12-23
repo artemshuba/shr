@@ -148,7 +148,7 @@ package struct World: Sendable {
         let unlimited = encounter?.scene.ammunition.unlimited ?? true
         let settings = rules ?? encounter?.scene.rules ?? CombatRules()
         encounter = combatAssets.map {
-            Encounter(CombatScene(collision: collision, rig: CombatRig($0), rules: settings))
+            Encounter(CombatScene(collision: collision, rig: CombatRig($0), rules: settings, player: player))
         }
         encounter?.scene.ammunition.unlimited = unlimited
         openingAmbience = encounter != nil

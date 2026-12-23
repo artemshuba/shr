@@ -51,6 +51,12 @@ struct SHRApp: App {
                     .disabled(session.game == nil || session.loading || session.game?.combatStatus != nil)
                 if let game = session.game, let status = game.combatStatus {
                     Menu("Restart Combat") {
+                        Picker("Opponents", selection: game.restartOption(\.opponents, in: status.rules)) {
+                            Text("Two Groaners").tag(CombatOpponents.groaners)
+                            Text("Air Screamer — Ground").tag(CombatOpponents.ground)
+                            Text("Air Screamer — Hover").tag(CombatOpponents.hover)
+                            Text("Air Screamer — Glide").tag(CombatOpponents.glide)
+                        }
                         Picker("Difficulty", selection: game.restartOption(\.difficulty, in: status.rules)) {
                             Text("Easy").tag(CombatDifficulty.easy)
                             Text("Normal").tag(CombatDifficulty.normal)

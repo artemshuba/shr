@@ -58,7 +58,8 @@ struct AirField {
     let collision: TownCollision
     let ceilings: AirCeilings
     var others: [ActorCylinder] = []
-    var playerBody: ActorCylinder { .harry(CombatSpace.world(player)) }
+    var box: SIMD2<Int> = .zero
+    var playerBody: ActorCylinder { .harry(CombatSpace.world(player),box: box) }
     var lowerLimit: Int { min(-12288, player.y - 8192) }
 
     func ground(_ p: Vector) -> CombatMove { collision.streetSurface([p.x,p.z]) }

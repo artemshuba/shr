@@ -146,13 +146,13 @@ struct FinishingMove: Equatable, Sendable {
     }
 
     static func select(from position: SIMD3<Float>, yaw: Float, changingGait: Bool,
-                       aimedGun: Bool, held: Bool, dogs: [Groaner],
-                       body: (Groaner) -> BodyVolume) -> Self? {
+                       aimedGun: Bool, held: Bool, enemies: [CombatActor],
+                       body: (CombatActor) -> BodyVolume) -> Self? {
         guard !changingGait && !aimedGun else { return nil }
         let facing = Int((yaw * 2048 / .pi).rounded())
-        for (i, dog) in dogs.enumerated() where dog.healthQ12 > 0 && dog.lowAimPriority {
-            var point = body(dog).center
-            point.y = dog.position.y
+        for (i, enemy) in enemies.enumerated() where enemy.healthQ12 > 0 && enemy.lowAimPriority {
+            var point = body(enemy).center
+            point.y = enemy.position.y
             let delta = AimOffset(from: position, to: point)
             // Math_Distance2dCheck rejects either axis first and truncates
             // each square separately. Q12(0.85) = 3481, Q12(0.3) = 1228.
@@ -177,9 +177,9 @@ struct CombatTrace {
         self.flagged = flagged
     }
 
-    init(dogs: [Groaner], collision: TownCollision, body: (Groaner) -> BodyVolume) {
-        self.init(bodies: dogs.map { $0.healthQ12 >= 0 ? body($0) : nil }, collision: collision,
-                  flagged: Set(dogs.indices.filter { dogs[$0].lowAimPriority }))
+    init(enemies: [CombatActor], collision: TownCollision, body: (CombatActor) -> BodyVolume) {
+        self.init(bodies: enemies.map { $0.healthQ12 >= 0 ? body($0) : nil }, collision: collision,
+                  flagged: Set(enemies.indices.filter { enemies[$0].lowAimPriority }))
     }
 
     func contact(from origin: SIMD3<Float>, along delta: SIMD3<Float>) -> CombatRay.Hit? {
@@ -674,6 +674,7 @@ struct ActorCylinder: Sendable {
 
 struct CombatRig: Sendable {
     typealias Grip = (hand: SIMD3<Float>, tip: SIMD3<Float>)
+    let assets: CombatAssets?
     let cylinder: @Sendable (Groaner) -> ActorCylinder
     let body: @Sendable (Groaner) -> BodyVolume
     let restingFoot: @Sendable (TownPlayer, Weapon) -> SIMD3<Float>
@@ -689,6 +690,7 @@ struct CombatRig: Sendable {
     init(body: @escaping @Sendable (Groaner) -> BodyVolume,
          foot: @escaping @Sendable (TownPlayer, PoseSample) -> MeleeLine,
          grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float, Int?) -> Grip) {
+        assets = nil
         cylinder = { dog in
             ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14, inner: body(dog))
         }
@@ -700,6 +702,7 @@ struct CombatRig: Sendable {
     }
 
     init(_ assets: CombatAssets) {
+        self.assets = assets
         cylinder = { dog in
             let shape = assets.dogCollision.shape(dog.playback.rows)
             let local = shape.cylinder
