@@ -362,7 +362,12 @@ struct PlayerMotor: Sendable {
             }
             return legs.status >= 58 || legs.weaponTrack?.finished == true
         }
-        if legs.weaponTrack != nil || starting || legs.resetIdle || (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {
+        // Player_LowerBodyUpdate 4663–4670. A stop can reach idle while
+        // the run-to-walk link still owns the pose. Re-enter idle on
+        // the first active walk frame after that link finishes.
+        let activeWalk = legs.motion == .walk && !legs.linking
+        if legs.weaponTrack != nil || starting || activeWalk || legs.resetIdle ||
+            (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {
             let tired = !stance.armed && legs.exhaustion.tired(health: health)
             legs.select(tired ? .exhausted : .idle, restart: true)
         }

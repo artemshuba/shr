@@ -753,6 +753,7 @@ func combatCrashSite() throws {
     checkStreetBarrier(map)
     checkStreetSteps(world)
     checkStreetGait(world)
+    checkStreetRunRelease(world)
     checkCombatRestart(world)
     try checkStreetExchange(world)
     checkStreetRetreat(world)
@@ -842,6 +843,16 @@ private func checkStreetSteps(_ world: World) {
         }
     }
     #expect(runContacts == [31,41])
+}
+
+private func checkStreetRunRelease(_ initial: World) {
+    var world = initial
+    world.combatKey(.select(.blaster), down: true)
+    for _ in 0..<20 { world.advance(seconds: 1.0 / 60, controls: [.forward], running: true) }
+    #expect(world.visiblePlayer?.action == .run)
+    for _ in 0..<60 { world.advance(seconds: 1.0 / 60, controls: [], running: true) }
+    #expect(world.visiblePlayer?.speed == 0 && world.visiblePlayer?.action == .idle)
+    #expect(world.visiblePlayer?.locomotion?.motion == .idle)
 }
 
 private func checkStreetGait(_ world: World) {
@@ -3284,6 +3295,42 @@ private extension PlayerLocomotion {
 private func motorControls(_ mask: Int) -> Set<Control> {
     let buttons: [Control] = [.forward,.backward,.left,.right,.stepLeft,.stepRight]
     return Set(buttons.enumerated().compactMap { mask & (1 << $0.offset) != 0 ? $0.element : nil })
+}
+
+// EUR ae9ba34, player_control.c 4663–4717, 4984–4995, 5322–5357,
+// 1248–1279. At delta 164, run starts at 26 on update 3 and reaches
+// 30 / 41 on 7 / 16. The 10/s link takes three updates, then idle
+// blends at 5/s for five. Keep this independent of display timing.
+@Test func combatRunRelease() throws {
+    let street = try combatStreet()
+    for (lastForward, lastShift, destination) in [(6, 40, 8), (15, 15, 20), (17, 15, 20)] {
+        var player = TownPlayer(collision: street)
+        player.place(at: .zero, facing: 0, collision: street)
+        let link = destination == 8 ? 8 : 17
+        for tick in 1...40 {
+            player.updateCombat(CombatStep(vCount: 634), controls: tick <= lastForward ? [.forward] : [],
+                                running: tick <= lastShift, stance: .init(weapon: .blaster),
+                                health: 69 * 4096, contacts: 0, actors: [], collision: street)
+            let motor = try #require(player.motor)
+            let legs = motor.legs
+            switch tick - link {
+            case -1:
+                #expect(legs.status == 7 && legs.key == (destination == 8 ? 30 : 41))
+            case 0:
+                #expect(motor.state == .walk && legs.gaitKey == destination)
+            case 1:
+                #expect(motor.state == .idle && legs.changingGait)
+            case 2:
+                #expect(legs.status == 5 && legs.key == destination)
+            case 3:
+                #expect(legs.status == 52 && legs.key == destination && legs.alpha == 820)
+            case 7, 8, 40 - link:
+                #expect(player.speed == 0 && player.action == .idle)
+                #expect(legs.status == 53 && motor.torso.status == 53)
+            default: break
+            }
+        }
+    }
 }
 
 // EUR ae9ba34. Isolated player_control.c 647–731, 2520–2689,
