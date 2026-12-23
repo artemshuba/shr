@@ -1,4 +1,6 @@
 import AtomicBase
+import Foundation
+import SH1Assets
 
 /// An optional addition to the opening street that lives outside the base game.
 ///
@@ -7,6 +9,9 @@ import AtomicBase
 package protocol StreetMod: Sendable {
     /// Names the option in the Graphics menu. Unique among the mods.
     var title: String { get }
+
+    /// Whether the menu has a switch for the mod. One that only offers ``surfaces(of:pictures:)`` needs none.
+    var hasSwitch: Bool { get }
 
     /// Whether the option has an effect only with ``LightingMode/enhanced``. The menu then disables it in other modes.
     var needsEnhancedLighting: Bool { get }
@@ -18,6 +23,14 @@ package protocol StreetMod: Sendable {
     /// shaders of the street, so ``Stage`` asks once at the start.
     func surfaceLayer() throws -> SurfaceLayer?
 
+    /// The shader for the looks of ``surfaces(of:pictures:)``, or `nil` for a mod without any. ``Stage`` asks once at the
+    /// start.
+    func surfaceDetail() throws -> SurfaceDetail?
+
+    /// The surfaces that the mod can draw in other looks. ``Stage`` asks each time it builds the street.
+    /// - Parameter directory: The player's own pictures. They are not part of the app.
+    func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface]
+
     /// Registers the shaders of the mod's own materials. ``Stage`` asks once, before the first addition.
     @MainActor func registerShaders(on renderer: MetalRenderer) throws
 
@@ -27,10 +40,17 @@ package protocol StreetMod: Sendable {
 }
 
 extension StreetMod {
+    package var hasSwitch: Bool { true }
     package var needsEnhancedLighting: Bool { false }
     package var needsCombat: Bool { false }
 
     package func surfaceLayer() throws -> SurfaceLayer? { nil }
 
+    package func surfaceDetail() throws -> SurfaceDetail? { nil }
+
+    package func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] { [] }
+
     package func registerShaders(on renderer: MetalRenderer) throws {}
+
+    @MainActor package func addition(to street: StreetScene) throws -> StreetAddition { StreetAddition() }
 }

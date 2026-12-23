@@ -3,7 +3,7 @@ import AtomicBase
 /// A layer that a mod draws over the surfaces of the street, inside their own shader. It can follow the grain of a
 /// detailed surface and takes its shadows and fog.
 ///
-/// Surfaces with a standard material, such as Physical asphalt, show no layer. A material has room for one.
+/// Surfaces with a standard material, such as a ``SurfaceLook`` with one, show no layer. A material has room for one.
 package struct SurfaceLayer: Sendable {
     /// What a layer shows in one location.
     package struct Content {

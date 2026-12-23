@@ -38,21 +38,22 @@ package final class Stage {
     private var variants: [TextureVariant] = []
     package var hasEnhancedTextures: Bool { !variants.isEmpty }
 
-    private struct SurfaceInstances {
-        let hasWear: Bool
-        var mode = LayeredMaterial.Mode.original
-        var materials = [ShaderMaterial]()
+    private struct SurfaceChoice {
+        /// What the mods offer, in the order of the menu.
+        var looks = [String]()
+        let presetLook: String
+        /// `nil` for the original.
+        var look: String?
     }
-
-    private var surfaces = [String: SurfaceInstances]()
+    private var surfaces = [String: SurfaceChoice]()
+    /// The surfaces that the mods can draw in other looks.
     package var surfaceNames: [String] { surfaces.keys.sorted() }
-    package func hasWear(_ name: String) -> Bool { surfaces[name]?.hasWear == true }
 
     private struct OpeningDraw {
         let shader: ShaderMaterial
         let enhanced: TextureMaterial
-        /// One of ``surfaceNames``.
-        var surface: String?
+        var surface: (any StreetSurface)?
+        var looks = [SurfaceLook]()
     }
 
     private var openingMaterials: [OpeningDraw] = []
@@ -95,7 +96,7 @@ package final class Stage {
         // Original SH1 uses authored lighting without character shadows.
         scene.renderSettings.shadow.isEnabled = false
         if let metal = runtime.renderer as? MetalRenderer {
-            try OpeningFog.register(on: metal, layer: self.mods.layer)
+            try OpeningFog.register(on: metal, shaders: self.mods.shaders)
         }
     }
 
@@ -181,7 +182,7 @@ package final class Stage {
     private struct SurfaceGroup {
         let corners: [MapScene.Corner]
         var cafe = CafeTextures.Surface.original
-        var street: StreetMaterials.Binding?
+        var street: (any StreetSurface)?
     }
 
     /// Keep a ready-to-switch standard material for every draw, including pages without detail maps.
@@ -200,17 +201,17 @@ package final class Stage {
     }
 
     private func streetMaterial(
-        _ original: TextureMaterial, image: TextureAsset, atlas: Atlas, binding: StreetMaterials.Binding?
+        _ original: TextureMaterial, image: TextureAsset, atlas: Atlas, surface: (any StreetSurface)?
     ) -> ShaderMaterial {
         let material = OpeningFog.material(original, image: image, enabled: true)
-        if let binding {
-            binding.apply(to: material, atlas: atlas)
-            let instances = SurfaceInstances(hasWear: binding.surface.hasWear)
-            surfaces[binding.name, default: instances].materials.append(material)
+        let looks = surface?.prepare(material, atlas: atlas, cullMode: original.cullMode) ?? []
+        if let surface {
+            var choice = surfaces[surface.name] ?? SurfaceChoice(presetLook: surface.presetLook)
+            choice.looks += looks.map(\.name).filter { !choice.looks.contains($0) }
+            surfaces[surface.name] = choice
         }
-        let pbr = binding?.physicalMaterial(atlas: atlas, cullMode: original.cullMode)
         openingMaterials.append(
-            OpeningDraw(shader: material, enhanced: pbr ?? Self.litTexture(original), surface: binding?.name))
+            OpeningDraw(shader: material, enhanced: Self.litTexture(original), surface: surface, looks: looks))
         return material
     }
 
@@ -218,8 +219,7 @@ package final class Stage {
         _ map: MapScene, under root: Node, environment: MapEnvironment, materialDirectory: URL?
     ) {
         let cafe = map.location == .cafe ? CafeTextures() : nil
-        let street = StreetMaterials(
-            directory: opening != nil && runtime.renderer is MetalRenderer ? materialDirectory : nil)
+        let street = StreetSurfaces(supportsEnhancedLighting ? mods.surfaces(of: map, pictures: materialDirectory) : [])
         for batch in map.batches {
             let atlas = batch.atlas
             let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
@@ -242,7 +242,7 @@ package final class Stage {
                             let v = $0.position - renderOrigin, n = $0.normal
                             return Vertex(
                                 position: Vector3(v.x, v.y, v.z),
-                                color: group.street == nil ? environment.light : StreetPatches.color(at: $0.position),
+                                color: group.street?.color(at: $0.position) ?? environment.light,
                                 normal: Vector3(n.x, n.y, n.z),
                                 uv: Vector2($0.uv.x, $0.uv.y),
                                 uv1: group.street == nil
@@ -251,7 +251,7 @@ package final class Stage {
                     let part = MeshComponent(mesh: mesh)
                     part.depthBias = bias
                     if opening != nil {
-                        part.material = streetMaterial(original, image: image, atlas: atlas, binding: group.street)
+                        part.material = streetMaterial(original, image: image, atlas: atlas, surface: group.street)
                     } else {
                         part.material = original
                     }
@@ -398,19 +398,20 @@ package final class Stage {
     private func registerLitStreet(on metal: MetalRenderer) throws {
         guard !hasLitStreet else { return }
 
-        try LitStreet.register(on: metal, layer: mods.layer)
+        try LitStreet.register(on: metal, shaders: mods.shaders)
         hasLitStreet = true
     }
 
-    /// In Enhanced, a surface with a chosen detail mode keeps the look it has in Dynamic. The others use the standard
-    /// materials.
+    /// In Enhanced, a look that the shader of the street draws keeps its appearance from Dynamic. The other looks and
+    /// the original use standard materials.
     private func light(_ draw: OpeningDraw) {
         let enhanced = lightingMode == .enhanced
-        let detailed = draw.surface.flatMap { surfaces[$0] }.map { $0.mode != .original } ?? false
-        let painted = enhanced && detailed
+        let chosen = draw.surface.flatMap { surfaces[$0.name]?.look }
+        let look = draw.looks.first { $0.name == chosen }
+        let painted = enhanced && look != nil && look?.material == nil
         LitStreet.setDistanceFog(painted, on: draw.shader)
         draw.shader.shaderID = painted ? LitStreet.id : streetShader
-        draw.shader.baked = enhanced && !detailed ? draw.enhanced : nil
+        draw.shader.baked = enhanced && !painted ? look?.material ?? draw.enhanced : nil
     }
 
     /// Sets the lights, fog and sky of the current mode.
@@ -432,11 +433,29 @@ package final class Stage {
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
     }
 
-    package func setSurfaceMode(_ mode: LayeredMaterial.Mode, for name: String) {
-        guard let surface = surfaces[name], mode != .layered || surface.hasWear else { return }
-        surfaces[name]?.mode = mode
-        for material in surface.materials { LayeredMaterial.setMode(mode, on: material) }
-        for draw in openingMaterials where draw.surface == name { light(draw) }
+    /// The looks of a surface beside the original.
+    /// - Parameter name: One of ``surfaceNames``.
+    package func looks(of name: String) -> [String] { surfaces[name]?.looks ?? [] }
+
+    /// Whether a look appears only with ``LightingMode/enhanced``. The other modes show the original instead.
+    package func lookNeedsEnhancedLighting(_ look: String, of name: String) -> Bool {
+        openingMaterials.contains { draw in
+            draw.surface?.name == name && draw.looks.contains { $0.name == look && $0.material != nil }
+        }
+    }
+
+    /// Changes the look of a surface. ``install(_:materialDirectory:)`` returns to the original one.
+    /// - Parameter look: One of ``looks(of:)``, or `nil` for the original.
+    package func setSurfaceLook(_ look: String?, for name: String) {
+        guard let choice = surfaces[name], look.map(choice.looks.contains) ?? true else { return }
+
+        surfaces[name]?.look = look
+        for draw in openingMaterials {
+            guard let surface = draw.surface, surface.name == name else { continue }
+
+            surface.show(look, on: draw.shader)
+            light(draw)
+        }
         runtime.requestRender()
     }
 
@@ -484,7 +503,7 @@ package final class Stage {
 
         if supportsLayeredFog { settings.fog = .layered }
         if supportsEnhancedLighting { settings.lighting = .enhanced }
-        for name in surfaceNames { settings[surface: name] = hasWear(name) ? .layered : .upscaled }
+        for (name, choice) in surfaces { settings[surface: name] = choice.presetLook }
         for title in modTitles { settings[mod: title] = true }
         settings.enhancedTextures = hasEnhancedTextures
         return settings

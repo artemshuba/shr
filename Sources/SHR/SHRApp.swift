@@ -143,11 +143,8 @@ struct SHRApp: App {
                     }
                     ForEach(game.stage.surfaceNames, id: \.self) { name in
                         Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
-                            // Without a detail mode, Enhanced lighting uses the baked maps.
-                            Text(game.graphics.lighting == .enhanced ? "Physical" : "Original")
-                                .tag(LayeredMaterial.Mode.original)
-                            Text("Upscaled").tag(LayeredMaterial.Mode.upscaled)
-                            if game.stage.hasWear(name) { Text("Layered").tag(LayeredMaterial.Mode.layered) }
+                            Text("Original").tag(String?.none)
+                            ForEach(looks(of: name, in: game), id: \.self) { Text($0).tag(Optional($0)) }
                         }.pickerStyle(.menu)
                     }
                     ForEach(game.stage.modTitles, id: \.self) { title in
@@ -185,6 +182,15 @@ struct SHRApp: App {
             roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
         }
         return roots
+    }
+
+    /// Leaves out what the current lighting cannot show, unless it is already chosen.
+    private func looks(of surface: String, in game: LocationSession) -> [String] {
+        let stage = game.stage, graphics = game.graphics
+        return stage.looks(of: surface).filter {
+            graphics.lighting == .enhanced || graphics[surface: surface] == $0
+                || !stage.lookNeedsEnhancedLighting($0, of: surface)
+        }
     }
 
     private func graphicsBinding<Value>(

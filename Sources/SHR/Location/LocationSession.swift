@@ -110,7 +110,7 @@ final class LocationSession {
             graphics.shadows = settings.shadows
         }
         for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
-            stage.setSurfaceMode(settings[surface: name], for: name)
+            stage.setSurfaceLook(settings[surface: name], for: name)
             graphics[surface: name] = settings[surface: name]
         }
         for title in stage.modTitles where settings[mod: title] != graphics[mod: title] {

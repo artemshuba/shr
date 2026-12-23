@@ -1,25 +1,11 @@
-// The selection of a palette happens once per triangle. Local UVs are used only
-// to soften detail over bright paint and circular features authored inside a page.
-inline float protected_disc(float2 pixel, float4 disc) {
-    return disc.w > 0 ? smoothstep(disc.z, disc.w, distance(pixel, disc.xy)) : 1.0f;
-}
-
-inline float3 street_detail(float3 base, ShaderMaterialVertex in, float3 eye,
-                            constant ShaderMaterialParameters& params,
-                            texture2d<float> atlas, texture2d<float> detail, texture2d<float> wear) {
-    if (params.vector4.x == 0) return base;
-    float4 page = params.vector9;
-    float2 pixel = fmod(in.uv * float2(atlas.get_width(), atlas.get_height()), page.xy);
-    float weight = min(protected_disc(pixel, params.vector10), protected_disc(pixel, params.vector11));
-    if (page.w > 0) weight *= 1.0f - smoothstep(page.z, page.w, base.g);
-    return layered_color(base, weight, in.worldPos, eye, params, detail, wear);
-}
-
-// SurfaceLayer defines STREET_LAYER while a mod draws over the street.
+// SurfaceShaders defines STREET_DETAIL and STREET_LAYER for the mods that change the surfaces of the street.
 inline float3 street_color(float3 base, ShaderMaterialVertex in, float3 eye,
                            constant ShaderMaterialParameters& params, texture2d<float> atlas,
                            texture2d<float> detail, texture2d<float> wear, texture2d<float> layer) {
-    float3 color = street_detail(base, in, eye, params, atlas, detail, wear);
+    float3 color = base;
+#ifdef STREET_DETAIL
+    color = STREET_DETAIL(color, in, eye, params, atlas, detail, wear);
+#endif
 #ifdef STREET_LAYER
     color = STREET_LAYER(color, in, params, detail, layer);
 #endif

@@ -42,13 +42,15 @@ private struct PaintMod: StreetMod {
 @Test
 @MainActor func aStreetWithoutModsIsUntouched() throws {
     let mods = try StreetMods([])
-    #expect(mods.titles.isEmpty && mods.layer == nil && mods.materials.isEmpty)
+    #expect(mods.titles.isEmpty && mods.shaders.source.isEmpty && mods.materials.isEmpty)
 
     for fragment in ["OpeningFog", "LitStreet"] {
-        let plain = try OpeningFog.source(header: "", fragment: fragment, layer: mods.layer)
-        #expect(!plain.contains("#define STREET_LAYER"))
-        let painted = try OpeningFog.source(header: "", fragment: fragment, layer: PaintMod().surfaceLayer())
+        let plain = try OpeningFog.source(header: "", fragment: fragment, shaders: mods.shaders)
+        #expect(!plain.contains("#define STREET_"))
+        let shaders = try StreetMods([PaintMod(), LookMod()]).shaders
+        let painted = try OpeningFog.source(header: "", fragment: fragment, shaders: shaders)
         #expect(painted.contains("#define STREET_LAYER test_paint"))
+        #expect(painted.contains("#define STREET_DETAIL test_look"))
     }
 }
 
@@ -58,6 +60,7 @@ private struct PaintMod: StreetMod {
     #expect(try StreetMods([PaintMod(), PaintMod(title: "Objects", paints: false)]).titles == ["Paint", "Objects"])
     #expect(throws: StreetMods.ModError.self) { try StreetMods([PaintMod(), PaintMod(paints: false)]) }
     #expect(throws: StreetMods.ModError.self) { try StreetMods([PaintMod(), PaintMod(title: "Second")]) }
+    #expect(throws: StreetMods.ModError.self) { try StreetMods([LookMod(), LookMod(title: "Second")]) }
 }
 
 /// A layer covers the street under the original and the dynamic lighting and goes away without a trace.
@@ -187,4 +190,90 @@ private struct FrameMod: StreetMod {
     #expect(stage.modTitles == ["Paint"])
     #expect(stage.settings(for: .enhanced)[mod: "Paint"] && !stage.settings(for: .enhanced)[mod: "Frames"])
     #expect(throws: StreetMods.ModError.self) { try stage.setMod("Frames", enabled: true) }
+}
+
+/// Offers the road in green, and in another texture for Enhanced.
+private struct LookMod: StreetMod {
+    struct Road: StreetSurface {
+        let name = "Road", page = "THR0001F", palette = 4, presetLook = "Green"
+
+        func color(at position: SIMD3<Float>) -> Vector3 { Vector3(1, 1, 1) }
+
+        @MainActor func prepare(_ shader: ShaderMaterial, atlas: Atlas, cullMode: MaterialCullMode) -> [SurfaceLook] {
+            let blue = TextureAsset(width: 1, height: 1, bytes: [0, 0, 255, 255])
+            let material = TextureMaterial(diffuse: .generated(blue), lightingEnabled: false, cullMode: cullMode)
+            return [SurfaceLook(name: "Green"), SurfaceLook(name: "Blue", material: material)]
+        }
+
+        @MainActor func show(_ look: String?, on shader: ShaderMaterial) {
+            shader.parameters.vector4.x = look == "Green" ? 1 : 0
+        }
+    }
+
+    var title = "Looks"
+    let hasSwitch = false
+
+    func surfaceDetail() throws -> SurfaceDetail? {
+        SurfaceDetail(
+            function: "test_look",
+            source: """
+                inline float3 test_look(float3 base, ShaderMaterialVertex in, float3 eye,
+                                        constant ShaderMaterialParameters& params, texture2d<float> atlas,
+                                        texture2d<float> detail, texture2d<float> wear) {
+                    return params.vector4.x == 0 ? base : float3(0.0f, 1.0f, 0.0f);
+                }
+                """)
+    }
+
+    func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] { [Road()] }
+}
+
+/// Whether two pictures are the same. A shader that also holds the function of a mod can round a few values differently
+/// even where that function does nothing.
+private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
+    let steps = zip(first, second).map { abs(Int($0) - Int($1)) }.filter { $0 > 0 }
+    return first.count == second.count && steps.count <= 4 && steps.allSatisfy { $0 == 1 }
+}
+
+/// The original texture is always a choice, in every lighting mode, and it is the one of a game without mods.
+@Test(.needsDisc, .needsMetal)
+@MainActor func aSurfaceKeepsItsOriginalLook() async throws {
+    let disc = try TestDisc.library()
+    let resources = try CombatAssets(disc)
+    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage(mods: [LookMod()]) { _ in }, bare = try Stage { _ in }
+    for stage in [stage, bare] { stage.install(world) }
+    func pixels(_ stage: Stage) async throws -> [UInt8] {
+        stage.render(
+            camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+            combat: world.combat)
+        let size = CGSize(width: 320, height: 180)
+        return try #require(await stage.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
+    }
+
+    // A picker without a switch.
+    #expect(bare.surfaceNames.isEmpty && stage.surfaceNames == ["Road"] && stage.modTitles.isEmpty)
+    #expect(stage.looks(of: "Road") == ["Green", "Blue"])
+    #expect(stage.lookNeedsEnhancedLighting("Blue", of: "Road"))
+    #expect(!stage.lookNeedsEnhancedLighting("Green", of: "Road"))
+    #expect(stage.settings(for: .enhanced)[surface: "Road"] == "Green")
+    #expect(stage.settings(for: .original)[surface: "Road"] == nil)
+
+    for lighting in [LightingMode.original, .dynamic, .enhanced] {
+        for stage in [stage, bare] { try stage.setLighting(lighting) }
+        let original = try await pixels(bare)
+        #expect(try await matches(pixels(stage), original))
+        stage.setSurfaceLook("Green", for: "Road")
+        #expect(try await !matches(pixels(stage), original))
+        stage.setSurfaceLook("Blue", for: "Road")
+        #expect(try await matches(pixels(stage), original) == (lighting != .enhanced))
+        // An unknown look changes nothing.
+        stage.setSurfaceLook("Red", for: "Road")
+        #expect(try await matches(pixels(stage), original) == (lighting != .enhanced))
+        stage.setSurfaceLook(nil, for: "Road")
+        #expect(try await matches(pixels(stage), original))
+    }
+
+    stage.install(World(map: try disc.map(.town, loadStory: false)))
+    #expect(stage.surfaceNames.isEmpty)
 }
