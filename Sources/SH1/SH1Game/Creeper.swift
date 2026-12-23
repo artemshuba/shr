@@ -27,7 +27,7 @@ package struct Creeper: Sendable {
     var body: BodyVolume { BodyVolume(position: position,yaw: yaw,shape: hull.shape) }
 
     init(at p: Vector, yaw: Int, difficulty: CombatDifficulty, assets: CreeperAssets,
-         random: inout CombatRandom) {
+         step: Int = 3, random: inout CombatRandom) {
         self.assets = assets
         self.difficulty = difficulty
         positionQ12 = p
@@ -40,6 +40,9 @@ package struct Creeper: Sendable {
         let limit = (base + random.rand16(.spawn) % (difficulty == .hard ? 1638 : 819)) * 2
         let idle = CreeperPlayback(.idle, tracks: assets.tracks)
         state = CreeperControl(mode: .idle, clock: idle, yaw: yaw, limit: limit)
+        state.target = [p.x,p.z]
+        if step == 12 || step == 13 { state.home = state.target }
+        state.paired = step == 3 || step == 13
         hull = CreeperHull(assets: assets)
         pose = EnemyPose(model: assets.model, sample: idle.sample, position: p, yaw: yaw)
     }

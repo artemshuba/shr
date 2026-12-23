@@ -777,6 +777,14 @@ struct PursuitTrace {
         return first(from: origin, along: ray, outer: true) != nil
     }
 
+    // Los_CharaToCharaDistCheck returns false if an actor is first.
+    func wall(yaw: Int, distance: Int) -> Bool {
+        let move = step(yaw,distance)
+        let ray = SIMD3<Float>(Float(move.x),0,-Float(move.y)) / 4096
+        if case .street = first(from: origin, along: ray, outer: true) { return true }
+        return false
+    }
+
     func blocked(yaw: Int, distance: Int) -> Bool {
         blocked(step(yaw, distance))
     }

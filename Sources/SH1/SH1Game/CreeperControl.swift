@@ -29,6 +29,13 @@ struct CreeperControl: Sendable {
     var chirpTimer = 0
     var direction = 0
     var hasAttacked = false
+    var target = SIMD2<Int>.zero
+    var home: SIMD2<Int>?
+    var returning = false
+    var detected = false
+    var alerted = false
+    var paired = false
+    var waiting = false
     var locked: Bool { mode == .attack }
 
     mutating func approach(_ goal: Int, acceleration: Int, delta: Int) {
@@ -83,5 +90,116 @@ struct CreeperControl: Sendable {
             direction = findHeading()
         }
         return nil
+    }
+}
+
+extension CreeperControl {
+    enum Signal { case alert, reply }
+
+    // MAP2_S00 daylight, no flashlight. Idle sharpens the sight cone
+    // with an extra fixed point multiply. Hearing ignores obstructions.
+    func detects(_ player: EnemyBearing, noise: Int, wall: @autoclosure () -> Bool) -> Bool {
+        if (noise >> 1) > (player.distance >> 8) { return true }
+        let weight = 4096 - 2 * abs(player.turn)
+        var scale = (weight * weight) >> 12
+        if mode == .idle { scale = (scale * weight) >> 12 }
+        return player.distance <= 16384 + 12 * scale && !wall()
+    }
+
+    // NPCs have distinct spawn indices. Apply to other slots in place,
+    // before running their controls, using Math_Distance2dCheck.
+    mutating func listen(_ signal: Signal, offset: SIMD3<Int>, pending: inout Int) {
+        let x = offset.x, z = offset.z
+        guard abs(x) <= 65536 && abs(z) <= 65536,
+              ((x*x) >> 12) + ((z*z) >> 12) <= 1048576 else { return }
+        switch signal {
+        case .alert: alerted = true
+        case .reply:
+            guard paired, mode == .idle else { return }
+            chirpTimer = 0
+            pending += 1
+            waiting = true
+        }
+    }
+
+    mutating func idle(aware: Bool, delta: Int, random: inout CombatRandom,
+                       pending: inout Int, signal: inout Signal?) -> CombatCue? {
+        approach(0,acceleration: 16384,delta: delta)
+        chirpTimer += delta
+        if aware { detected = true }
+        let wake = aware && random.rand16(.decision) & 7 == 0 && clock.active && clock.motion == .idle
+        if wake || alerted {
+            mode = .walk
+            clock.link(.walk)
+            attackTimer = 2048
+            chirpTimer = 0
+        } else if paired {
+            if waiting {
+                if random.rand16(.voice) & 7 == 0 && chirpTimer > 2048 && chirpTimer < 10240 {
+                    chirpTimer = 0
+                    pending -= 1
+                    waiting = false
+                    return .bugCall
+                }
+            } else if pending == 0 {
+                if random.rand16(.voice) & 511 == 0 && chirpTimer > 16384 {
+                    signal = .reply
+                    chirpTimer = 0
+                    return .bugCall
+                } else if random.rand16(.voice) & 63 == 0 && chirpTimer > 8192 {
+                    chirpTimer = 3276 + (random.rand16(.voice) & 4095)
+                    return .bugChirp
+                }
+            }
+        }
+        return nil
+    }
+
+    mutating func walk(from point: SIMD2<Int>, player: SIMD2<Int>, bearing: EnemyBearing,
+                       aware: Bool, available: Bool, delta: Int, random: inout CombatRandom,
+                       blocked: () -> Bool, wall: (Int) -> Bool,
+                       findHeading: (SIMD2<Int>, inout CombatRandom) -> Int?) {
+        if aware || alerted {
+            target = player
+            returning = false
+        }
+        let offset = target &- point
+        let distance = EnemyBearing([offset.x,0,offset.y],yaw: yaw).distance
+        let turn = abs(bearing.turn)
+        let threshold = (delta >> 2) + 1
+        if distance < 4915 && !hasAttacked && !blocked() {
+            if bearing.distance > 4915 {
+                if let home, !returning {
+                    returning = true
+                    target = home
+                } else {
+                    mode = .idle
+                    clock.link(.idle)
+                    attackTimer = 0
+                }
+            } else if !tryAttack(bearing,available: available) {
+                if turn >= 1024 {
+                    approach(0,acceleration: 16384,delta: delta)
+                } else {
+                    approach((limit * (1024 - turn)) >> 10,acceleration: 6144,delta: delta)
+                }
+                if turn > threshold && random.rand16(.decision) & 7 != 0 {
+                    yaw += bearing.turn.signum() * (delta >> 1)
+                }
+            }
+        } else {
+            approach(limit,acceleration: 6144,delta: delta)
+            attackTimer += delta
+            if (turn > 113 && wall(direction)) ||
+                (random.rand16(.decision) & 7 == 0 && attackTimer > (hasAttacked ? 8192 : 2048)) {
+                if attackTimer > 8192 { hasAttacked = false }
+                if let next = findHeading(offset,&random) {
+                    direction = next
+                    attackTimer = 0
+                } else { direction = yaw }
+            }
+            let change = GroanerMovement.signed(direction - yaw)
+            if abs(change) > threshold { yaw += change.signum() * (delta >> 1) }
+        }
     }
 }

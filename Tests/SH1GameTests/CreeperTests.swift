@@ -316,3 +316,122 @@ func combatCreeperDamage() throws {
         }
     }
 }
+
+// EUR Creeper_Init, ControlUpdate, movement, animation and collision.
+// Original sight/hearing with controlled ray results, steering return and
+// a level surface. Hash 19 independent outputs after each C update.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperRoutes() throws {
+    let assets = try CreeperAssets(creeperDisc())
+    let checks: [[UInt32]] = [
+        [2927295930,1400671426,2383407752,4114354018,510095456,1602019287,
+         1646378115,1144501248,1481254439,3887724306,2612308734,199566905],
+        [2833002497,4006089560,2965895918,722984833,3963480858,2052359561,
+         416130681,3395898816,331002851,4155580499,1023119639,1988217146]
+    ]
+    for (rate,hz) in [25,120].enumerated() {
+        for i in 0..<12 {
+            var r = CombatRandom()
+            let angle = [192,-255,1054,-811][i%4]
+            let step = [3,12,13][i%3]
+            var a = Creeper(at: .zero, yaw: angle, difficulty: CombatDifficulty.allCases[i%3],
+                            assets: assets, step: step, random: &r)
+            var pending = 0
+            var check: UInt32 = 0
+            for tick in 0..<(hz*4) {
+                let dt = ((tick+1)*4096)/hz - tick*4096/hz
+                let z = [24576,10472,5050,1024,1800,2510,40000,67080,960,16000,2848,14000][i]
+                var player = SIMD3<Int>(i == 0 ? 0 : 1000,0,z)
+                let old = a.positionQ12
+                if i == 6 || i == 7 { player = old &+ SIMD3(0,0,z) }
+                let moves = [1,2,11].contains(i)
+                if moves && tick*2 > hz { player = [12000,0,24000] }
+                let visible = i != 6 && i != 9 && (!moves || 2*tick <= hz)
+                let heard = i == 6 || i == 7 ? 320 : 0
+                if i == 9 && tick == hz/5 { a.state.alerted = true }
+                let wall = i == 0 && tick > hz/2 && tick < hz
+                let blocked = (i == 4 && tick > hz) || (i == 5 && tick < hz*3)
+                let heading = tick%3 == 0 ? 4096 : [0,-840,124,517][i%4]
+                let bearing = EnemyBearing(player &- old,yaw: a.yaw)
+                let aware = a.state.detects(bearing, noise: heard, wall: !visible)
+                var cue: CombatCue?, signal: CreeperControl.Signal?
+                var id = 0
+                switch a.state.mode {
+                case .idle:
+                    cue = a.state.idle(aware: aware, delta: dt, random: &r, pending: &pending, signal: &signal)
+                case .walk:
+                    a.state.walk(from: [old.x,old.z], player: [player.x,player.z], bearing: bearing,
+                                 aware: aware, available: i != 8 && i != 10, delta: dt, random: &r,
+                                 blocked: { blocked }, wall: { _ in wall },
+                                 findHeading: { _,_ in heading == 4096 ? nil : heading })
+                case .attack:
+                    let hit = a.state.bite(from: old,at: player,strikeHeight: a.hull.strikeHeight,
+                                           floor: 0, playerFloor: 0, blocked: blocked,delta: dt) { heading }
+                    if let hit { id = 53; if hit.audible { cue = .bugBite } }
+                default: break
+                }
+                a.state.alerted = false
+                let offset = a.travel(delta: dt,gravity: (dt*40141) >> 12)
+                a.integrate(CombatMove(offset: offset,height: 0,material: 1))
+                a.animate(delta: dt)
+                let key = a.clock.motion.rawValue*2 + (a.clock.active ? 1 : 0)
+                let s = a.state
+                var flags = s.hasAttacked ? 1 : 0
+                if a.falling { flags += 4 }
+                if s.home != nil { flags += 16 }
+                if s.returning { flags += 32 }
+                if s.paired { flags += 64 }
+                let data = [s.mode.rawValue,key,a.clock.time,s.speed,a.yaw,a.positionQ12.x,a.positionQ12.z,
+                            s.limit,s.target.x,s.target.y,s.attackTimer,s.direction,s.chirpTimer,flags,
+                            s.detected ? 1 : 0,(s.locked || i == 8) ? 1 : 0,cue?.rawValue ?? 0,id,Int(r.seed)]
+                for v in data { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
+            }
+            #expect(check == checks[rate][i])
+        }
+    }
+}
+
+// Two original idle controls over 45 seconds. Prime an eligible call
+// on the first update, then follow the unmodified random stream.
+// At exactly 16 m a reply is scheduled, at (65536,64) it is not.
+// An unanswered call outside the original time window remains pending.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperCalls() throws {
+    let assets = try CreeperAssets(creeperDisc())
+    let checks: [[UInt32]] = [
+        [2765666314,1764610562,737624222,3391799506,1152066464],
+        [1363488013,1132826207,3561409688,1149565698,678787968]
+    ]
+    for (rate,hz) in [25,120].enumerated() {
+        for i in 0..<5 {
+            var r = CombatRandom()
+            let points: [SIMD3<Int>] = [.zero,[i == 2 ? 65537 : 65536,0,i == 3 ? 64 : 0]]
+            var slots = points.indices.map { k in
+                Creeper(at: points[k],yaw: 0,difficulty: .normal,assets: assets,
+                        step: i == 1 && k == 1 ? 12 : 3,random: &r).state
+            }
+            var pending = 0
+            if i == 4 { slots[0].waiting = true; slots[0].chirpTimer = 10240; pending = 1 }
+            if i != 4 {
+                r = CombatRandom(seed: 3119446496)
+                slots[i == 3 ? 1 : 0].chirpTimer = 16384
+            }
+            var check: UInt32 = 0
+            for tick in 0..<(hz*45) {
+                let dt = ((tick+1)*4096)/hz - tick*4096/hz
+                for j in 0..<2 {
+                    let k = i == 3 ? 1-j : j
+                    var signal: CreeperControl.Signal?
+                    let cue = slots[k].idle(aware: false,delta: dt, random: &r, pending: &pending, signal: &signal)
+                    if let signal {
+                        slots[1-k].listen(signal,offset: points[1-k] &- points[k],pending: &pending)
+                    }
+                    let data = [cue?.rawValue ?? 0,slots[0].chirpTimer,slots[1].chirpTimer,
+                                slots[0].waiting ? 1 : 0,slots[1].waiting ? 1 : 0,pending,Int(r.seed)]
+                    for v in data { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
+                }
+            }
+            #expect(check == checks[rate][i])
+        }
+    }
+}
