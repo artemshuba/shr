@@ -186,19 +186,6 @@ package struct Armament: Sendable {
         return (bone.world(), bone.world(handOffset(reach: reach)))
     }
 
-    package func vertices(
-        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
-        mapBank: Data? = nil
-    ) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
-        guard
-            let pose = skeleton(
-                hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper,
-                weight: weight, pitch: pitch, yaw: yaw, mapBank: mapBank)
-        else { return ([], []) }
-        return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
-    }
-
     /// Harry's pose with the weapon, which hangs on the same joints. `nil` for another rig.
     package func pose(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
@@ -213,7 +200,7 @@ package struct Armament: Sendable {
         }
     }
 
-    private func skeleton(
+    func skeleton(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
         upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?
     ) -> [Transform]? {
@@ -302,13 +289,6 @@ package final class CombatAssets: Sendable {
             exhaust: right.world(weapon == .chainsaw ? [2, 20, 57] : [2, 24, 67]))
     }
 
-    package func deathPositions(
-        _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
-        reaction: HarryReaction = .torso
-    ) -> [SIMD3<Float>] {
-        hero.vertices(pose: deathSkeleton(sample, from: from, blend: blend, reaction: reaction))
-    }
-
     package func deathPose(
         _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
         reaction: HarryReaction = .torso
@@ -317,7 +297,7 @@ package final class CombatAssets: Sendable {
             deathSkeleton(sample, from: from, blend: blend, reaction: reaction), variants: hero.visibleHands())
     }
 
-    private func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction)
+    func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction)
         -> [Transform]
     {
         hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction))

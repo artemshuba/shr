@@ -31,7 +31,7 @@ let package = Package(
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic
         ]),
-        .target(name: "SH1TestSupport", dependencies: ["SH1Assets"], path: "Tests/SH1TestSupport"),
+        .target(name: "SH1TestSupport", dependencies: [core, "SH1Assets"], path: "Tests/SH1TestSupport"),
         .testTarget(name: "SH1AssetsTests", dependencies: [core, "SH1Assets", "SH1TestSupport"]),
         .testTarget(name: "SH1GameTests", dependencies: [core, "SH1Game", "SH1Assets", "SH1TestSupport"]),
         .testTarget(name: "SH1RenderingTests", dependencies: [

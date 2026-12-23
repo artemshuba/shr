@@ -21,7 +21,7 @@ package final class Stage {
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
     private var enemyModels: [Int: String] = [:]
-    var visibleEnemies: Int { enemies.filter(\.isVisible).count }
+    var visibleEnemies: Int { enemies.count(where: \.isInstalled) }
     private(set) var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
@@ -541,22 +541,25 @@ package final class Stage {
         _ actor: CharacterMesh, model: CharacterModel, pose: CharacterPose?,
         at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0
     ) {
-        if !actor.isVisible { installActor(model, mesh: actor) }
+        if !actor.isInstalled { installActor(model, mesh: actor) }
         if let pose { actor.pose(pose.joints, variants: pose.variants) }
         actor.place(at: position + [0, height, 0] - renderOrigin, yaw: yaw)
     }
 
     private func updateEnemies(_ combat: CombatScene?) {
         let figures = combat?.figures ?? []
-        for i in enemies.indices where i >= figures.count && enemies[i].isVisible {
-            enemies[i].clear()
-            enemyModels[i] = nil
+        // A slot without a figure has nothing to show, such as a Stalker whose body is gone.
+        for slot in enemies.indices where enemies[slot].isInstalled {
+            guard slot >= figures.count || figures[slot] == nil else { continue }
+
+            enemies[slot].clear()
+            enemyModels[slot] = nil
         }
 
         for (slot, figure) in figures.enumerated() {
             guard let figure else { continue }
 
-            if enemies.count == slot { enemies.append(CharacterMesh(parent: scene.root)) }
+            while enemies.count <= slot { enemies.append(CharacterMesh(parent: scene.root)) }
             let mesh = enemies[slot]
             if enemyModels[slot] != figure.model.name {
                 mesh.clear()
@@ -609,7 +612,7 @@ package final class Stage {
             updateActor(
                 harry, model: hero, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)
-        } else if harry.isVisible {
+        } else if harry.isInstalled {
             harry.clear()
         }
         if let cheryl, let model = cherylModel, mapNode != nil {
@@ -617,32 +620,23 @@ package final class Stage {
             updateActor(
                 cherylActor, model: model, pose: pose,
                 at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
-        } else if cherylActor.isVisible {
+        } else if cherylActor.isInstalled {
             cherylActor.clear()
         }
-        let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
+        let view = CameraView(pose, origin: renderOrigin)
         lights?.update(combat?.effects.flash, origin: renderOrigin)
         if let combat {
-            combatParticles?.update(
-                combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
-            impacts?.update(
-                combat.strayShots,
-                view: ImpactBurst.View(
-                    eye: p, right: SIMD3(cos(yaw), 0, sin(yaw)),
-                    up: SIMD3(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))),
-                origin: renderOrigin)
+            combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
+            impacts?.update(combat.strayShots, view: view, origin: renderOrigin)
         }
         beamMesh?.update(
-            combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,
-            origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
-        snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
-        if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
-            lastAngles = SIMD2(yaw, pitch)
-            let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-            let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
+            combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
+        snow?.update(view: view, fov: fov, time: Float(sceneTime))
+        if let (layer, part) = foliage, lastAngles != SIMD2(pose.yaw, pose.pitch) {
+            lastAngles = SIMD2(pose.yaw, pose.pitch)
             part.mesh.mutateVertices { vertices in
                 for (i, sprite) in layer.sprites.enumerated() {
-                    let x = right * sprite.halfWidth, y = up * sprite.halfHeight
+                    let x = view.right * sprite.halfWidth, y = view.up * sprite.halfHeight
                     for (k, offset) in [y, x, -x, -x, x, -y].enumerated() {
                         let v = sprite.center - renderOrigin + offset
                         vertices[i * 6 + k].position = Vector3(v.x, v.y, v.z)

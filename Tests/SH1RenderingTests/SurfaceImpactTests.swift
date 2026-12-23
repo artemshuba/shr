@@ -117,7 +117,7 @@ func streetRaysFindTheVisibleSurface() throws {
 @MainActor func oldBulletMarksGiveWay() throws {
     let map = try TestDisc.library().map(.opening, loadStory: false)
     let impacts = SurfaceImpacts(parent: Node(name: "Test"), batches: map.batches, fog: true, after: nil)
-    let view = ImpactBurst.View(eye: [-10, 1.4, -152], right: [0, 0, -1], up: [0, 1, 0])
+    let view = CameraView(CameraPose(position: [-10, 1.4, -152], yaw: -.pi / 2, pitch: 0))
     let pellets = GunAttack.shotgun.pellets
     var shots = StrayShots()
 
@@ -190,8 +190,7 @@ func streetRaysFindTheVisibleSurface() throws {
     func pixels(_ effects: CombatEffects, smooth: Bool) async throws -> [UInt8] {
         stage.render(camera: camera, fov: world.defaultFOV, player: nil, hero: resources.hero)
         particles.fadesSmoothly = smooth
-        particles.update(
-            effects, eye: camera.position - origin, origin: origin, yaw: camera.yaw, pitch: camera.pitch, fog: true)
+        particles.update(effects, view: CameraView(camera, origin: origin), origin: origin, fog: true)
         let size = CGSize(width: 560, height: 315)
         return try #require(await stage.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
     }

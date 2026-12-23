@@ -2,6 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 import SH1Game
+import SHCore
 import simd
 
 /// Particle_HyperBlasterBeamDraw and Particle_BeamDraw both use
@@ -38,17 +39,15 @@ final class BeamMesh {
         install(starter, name: "Starter cord", shader: CombatPalette.cordID, additive: false)
     }
 
-    func update(_ beam: BlasterBeam?, cord: StarterCord?, eye: V, origin: V, yaw: Float, pitch: Float, fov: Float) {
+    func update(_ beam: BlasterBeam?, cord: StarterCord?, view: CameraView, origin: V, fov: Float) {
         if activeSight || beam != nil {
             activeSight = beam != nil
-            let vertices =
-                beam.map { Self.vertices($0, eye: eye, origin: origin, yaw: yaw, pitch: pitch, fov: fov) } ?? []
+            let vertices = beam.map { Self.vertices($0, view: view, origin: origin, fov: fov) } ?? []
             sight.mesh.mutateVertices { $0 = vertices }
         }
         if activeCord || cord != nil {
             activeCord = cord != nil
-            let vertices =
-                cord.map { Self.vertices($0, eye: eye, origin: origin, yaw: yaw, pitch: pitch, fov: fov) } ?? []
+            let vertices = cord.map { Self.vertices($0, view: view, origin: origin, fov: fov) } ?? []
             starter.mesh.mutateVertices { $0 = vertices }
         }
     }
@@ -57,12 +56,12 @@ final class BeamMesh {
         let eye, right, up, forward, rgb: V
         let pixel: Float
 
-        init(eye: V, yaw: Float, pitch: Float, fov: Float, rgb: V) {
-            self.eye = eye
+        init(_ view: CameraView, fov: Float, rgb: V) {
             self.rgb = rgb
-            right = V(cos(yaw), 0, sin(yaw))
-            up = V(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
-            forward = simd_cross(up, right)
+            eye = view.eye
+            right = view.right
+            up = view.up
+            forward = view.forward
             pixel = 2 * tan(fov * .pi / 360) / 255
         }
 
@@ -88,8 +87,8 @@ final class BeamMesh {
         }
     }
 
-    static func vertices(_ cord: StarterCord, eye: V, origin: V, yaw: Float, pitch: Float, fov: Float) -> [Vertex] {
-        let view = Projection(eye: eye, yaw: yaw, pitch: pitch, fov: fov, rgb: [1, 1, 1])
+    static func vertices(_ cord: StarterCord, view: CameraView, origin: V, fov: Float) -> [Vertex] {
+        let view = Projection(view, fov: fov, rgb: [1, 1, 1])
         let a = cord.right - origin, b = cord.left - origin
         let z0 = view.depth(a), z1 = view.depth(b)
         let bucket = Int(z0 * 32)
@@ -98,14 +97,14 @@ final class BeamMesh {
         return view.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: 255, to: 255)
     }
 
-    static func vertices(_ beam: BlasterBeam, eye: V, origin: V, yaw: Float, pitch: Float, fov: Float) -> [Vertex] {
+    static func vertices(_ beam: BlasterBeam, view: CameraView, origin: V, fov: Float) -> [Vertex] {
         let rgb: V =
             switch beam.color {
             case .red: [1, 0, 0]
             case .yellow: [1, 1, 0]
             case .green: [0, 1, 0]
             }
-        let view = Projection(eye: eye, yaw: yaw, pitch: pitch, fov: fov, rgb: rgb)
+        let view = Projection(view, fov: fov, rgb: rgb)
         // gte_stszotz reads SZ >> 2. One further shift gives 32
         // buckets per metre. Equal buckets are drawn in reverse order.
         var packets: [(depth: Int, vertices: [Vertex])] = []
