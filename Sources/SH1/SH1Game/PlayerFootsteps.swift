@@ -134,14 +134,14 @@ struct PlayerFootsteps: Sendable {
     }
 
     mutating func advance(_ frame: Frame, material: Int, wall: Int = 0, grounded: Bool = true,
-                          random: inout ShotSpread) -> [Request] {
+                          random: inout CombatRandom) -> [Request] {
         if previous != frame.motion { runStepCount = 0 }
         previous = frame.motion
         let cue = Self.sound(on: material)
         let narrow = material == 5 || cue == .metal
         // Both pitches are drawn even when this key produces no sound.
-        let low = random.rand16() % (narrow ? 8 : 32) - (narrow ? 4 : 16)
-        let high = random.rand16() % (narrow ? 16 : 64) + (narrow ? 56 : 32)
+        let low = random.rand16(.footsteps) % (narrow ? 8 : 32) - (narrow ? 4 : 16)
+        let high = random.rand16(.footsteps) % (narrow ? 16 : 64) + (narrow ? 56 : 32)
         var requests = [Request]()
         if let step = contact(frame, grounded: grounded, cue: cue, low: low, high: high) { requests.append(step) }
         if let hit = upper(frame, wall: wall) { requests.append(hit) }

@@ -111,7 +111,7 @@ private struct RangeFixture {
     var scene: CombatScene
 
     init(distance: Float, blocked: Bool = false, health: Int = 210, second: SIMD2<Float> = [-25,-143],
-         lateralRecoil: Float = 0, barriers: [StreetBarrier] = []) {
+         lateralRecoil: Float = 0, barriers: [StreetBarrier] = [], random: CombatRandom = CombatRandom()) {
         let wall = StreetBarrier(start: [-10,-148], end: [-3,-148], radius: 0.1, height: 2)
         collision = TownCollision(map: MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [],
                                                barriers: blocked ? [wall] : barriers, foliage: nil, location: .opening,
@@ -126,7 +126,7 @@ private struct RangeFixture {
             return (hand, hand + [0,-0.2,0.75])
         })
         scene = CombatScene(collision: collision, rig: rig, spawns: [[-5.5,-146], second],
-                            stats: GroanerStats(healthQ12: health * 4096, speedQ12: 4096))
+                            stats: GroanerStats(healthQ12: health * 4096, speedQ12: 4096), random: random)
         player = TownPlayer(collision: collision)
         player.place(at: scene.dogs[0].point - [0, distance], facing: .pi, collision: collision)
     }
@@ -162,12 +162,13 @@ private struct RangeFixture {
     #expect(f.scene.upper.frame == 594 && f.scene.status.rounds == 15)
     f.advance(1)
     #expect(f.scene.upper.frame == 594 && f.scene.upper.fraction == 850.0/4096)
-    // Handgun draws spread radius, pellet offset and ring angle before
-    // Combat_HitApply draws 3555, giving floor((18432 - 3555)/4) = 3719.
+    // At draw 262 the same schedule as combatRandomOrder (2 m case)
+    // has consumed 242 earlier draws, both pitches, 14 muzzle samples,
+    // the spread multiplier, radius and angle.
     #expect(f.scene.status.rounds == 14)
-    #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - 100 * 3719)
+    #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - 449200)
     f.advance(1)
-    #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - 100 * 3719)
+    #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - 449200)
     #expect(f.scene.sound == nil)
     f.tap(.reload)
     f.advance(50) // 604 at 98, recovery at 99, R at 100, active at 102
@@ -435,7 +436,9 @@ private struct RangeFixture {
         #expect(f.scene.upper.frame == (heavy ? 596 : 644))
         // The stationary synthetic cylinder cannot reach a metre away.
         #expect(f.scene.hp == 100)
-        let damage = (heavy ? 90 : 70) * 4128
+        // At 1 m the attack skips the 1.5–3 m decision roll. With
+        // both actors active the damage rolls are draws 371 and 441.
+        let damage = heavy ? 414450 : 304640
         #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - damage)
         f.advance(30)
         #expect(f.scene.dogs[0].healthQ12 == 210 * 4096 - damage)
@@ -446,7 +449,7 @@ private struct RangeFixture {
     // At 7 m a 2 m radius and 4 m height cover the whole 170-unit cone.
     let body = BodyVolume(center: [0,0,-7], bottom: -2, top: 2, radius: 2)
     let trace = CombatTrace(bodies: [body], collision: RangeFixture(distance: 7).collision)
-    var random = ShotSpread()
+    var random = CombatRandom()
     let ray = GunRay(origin: .zero, yaw: 0, pitch: 1024)
     let hits = random.fire(weapon: .shotgun, ray: ray, ticks: 0, distance: 7, trace: trace)
     #expect(hits.count == 12)
@@ -468,16 +471,16 @@ private struct RangeFixture {
     // the random stream for the rest of the 341-unit ring.
     let body = BodyVolume(center: [0,0.6,2], bottom: 0.3, top: 0.8, radius: 0.25)
     let trace = CombatTrace(bodies: [body], collision: f.collision)
-    var stream = ShotSpread()
+    var stream = CombatRandom()
     let ray = GunRay(origin: [0,205.0/256,0], yaw: 2048, pitch: 959)
     let hits = stream.fire(weapon: .shotgun, ray: ray, ticks: 0, distance: 2, trace: trace)
     let rolls = [3864,4146,4344,4498]
     let points: [SIMD3<Float>] = [[-23,92,452],[3,138,449],[-39,184,461],[38,113,462]]
     #expect(hits.map { $0.point * 256 } == points)
     #expect(hits.map { $0.damage } == rolls.map { $0 * 50 })
-    let damage = 50 * rolls.reduce(0,+)
-    let health = f.scene.dogs[0].healthQ12
-    #expect(health == 210 * 4096 - damage)
+    // The full encounter includes muzzle, audio and blood draws.
+    // combatRandomOrder checks the uncapped seven-pellet total.
+    #expect(f.scene.dogs[0].healthQ12 == 0)
     #expect(f.scene.dogs[1].hp == 210)
     f.advance(325)
     #expect(f.scene.status.rounds == 0)
@@ -657,10 +660,10 @@ private struct RangeFixture {
     #expect(f.scene.dogs[0].sample.frame == 222)
     #expect(f.scene.injury.pending == 0)
     f.advance(1)
-    #expect(f.scene.hp == 100 && f.scene.injury.pending == 41280)
+    #expect(f.scene.hp == 100 && f.scene.injury.pending == 43580)
     #expect(!f.scene.spatial.contains { $0.cue == .bite })
     f.advance(1)
-    #expect(f.scene.hp == 80 && f.scene.injury.health == 327040)
+    #expect(f.scene.hp == 79 && f.scene.injury.health == 409600 - 2 * 43580)
     #expect(f.scene.spatial.map { $0.cue } == [.bite] && f.scene.noise == 32)
     #expect(f.scene.fullBody?.frame == 718 && f.scene.damageBlend < 1)
     // Host Q12 elapsed from t=89. Link ends at 101, final key 213.
@@ -742,7 +745,7 @@ private func checkStreetMovement(_ world: World, map: MapScene) {
                                             barriers: [fence], foliage: nil, location: .opening,
                                             batches: map.batches, instances: 0))
     let goal: SIMD3<Float> = [-5.5,0,-151]
-    var decisions = ShotSpread()
+    var decisions = CombatRandom()
     var dog = Groaner([-5.5,-146], collision: arena, stats: GroanerStats(healthQ12: 210*4096, speedQ12: 3276))
     var time = NativeSteps()
     var passedEnd = false
@@ -870,26 +873,30 @@ private func checkStreetExchange(_ initial: World) throws {
 }
 
 private func checkStreetRetreat(_ world: World) {
-    // Exercise both kills as well. Aim for one second, then back up
-    // under sustained fire. The world clock and input sequence are fixed.
+    // Retreat under fire for two seconds, then close on the second
+    // slot. The shotgun has a 12 m reach even if the lock lasts longer.
     var retreat = world
     retreat.reset()
     retreat.combatKey(.select(.shotgun), down: true)
     retreat.combatKey(.aim, down: true)
     for _ in 0..<60 { retreat.advance(seconds: 1.0 / 60, controls: [], running: false) }
     retreat.combatKey(.attack, down: true)
+    var reloaded = false, reacquired = false
     for tick in 0..<840 {
-        // A dog can leap behind Harry while he is tracking the other
-        // slot. Release fire and turn once when the shotgun is ready.
-        if tick == 360, let h = retreat.visiblePlayer, let dog = retreat.combat?.dogs.first(where: { $0.hp > 0 }),
-           simd_dot(dog.point - h.groundPosition, .forward(h.yaw)) < 0 {
-            retreat.combatKey(.attack, down: false)
-            retreat.advance(seconds: 1.0/60, controls: [.stepLeft, .stepRight], running: false)
-            continue
+        // Advance on the last enemy after reloading. Back away
+        // once within four metres, as on the first approach.
+        var movement: Set<Control> = []
+        if tick < 120 {
+            movement = [.backward]
+        } else if let c = retreat.combat, !c.status.reloading,
+                  let h = retreat.visiblePlayer, let dog = c.dogs.first(where: { $0.hp > 0 }) {
+            movement = simd_distance(h.groundPosition, dog.point) < 4 ? [.backward] : [.forward]
         }
-        if tick == 390 { retreat.combatKey(.attack, down: true) }
-        retreat.advance(seconds: 1.0 / 60, controls: [.backward], running: false)
+        retreat.advance(seconds: 1.0 / 60, controls: movement, running: false)
+        if retreat.combat?.status.reloading == true { reloaded = true }
+        if reloaded && retreat.combat?.target == 1 { reacquired = true }
     }
+    #expect(reloaded && reacquired)
     #expect(retreat.combat?.status.enemies == 0)
     #expect((retreat.combat?.hp ?? 0) > 0)
 }
@@ -897,23 +904,27 @@ private func checkStreetRetreat(_ world: World) {
 // ae9ba34 EUR rng.c + player_control.c Rng_RandQ12, seed 1514.
 // Start with the top 15 bits of each LCG state, XOR with twice that value.
 @Test func combatSpreadAndContact() {
-    var random = ShotSpread()
+    var random = CombatRandom()
     #expect((0..<4).map { _ in random.randomQ12() } == [1918,2814,2436,3555])
-    #expect(ShotSpread.handgunRadius(ticks: 0, distance: 2) == 0)
-    #expect(ShotSpread.handgunRadius(ticks: 60, distance: 4) == 60)
-    #expect(ShotSpread.handgunRadius(ticks: 60, distance: 4.01) == 119)
-    #expect(ShotSpread.handgunRadius(ticks: 150, distance: nil) == 68)
-    #expect(ShotSpread.handgunRadius(ticks: 240, distance: 5) == 17)
-    #expect(ShotSpread.handgunRadius(ticks: 360, distance: 5) == 17)
+    #expect(CombatRandom.handgunRadius(ticks: 0, distance: 2) == 0)
+    #expect(CombatRandom.handgunRadius(ticks: 60, distance: 4) == 60)
+    #expect(CombatRandom.handgunRadius(ticks: 60, distance: 4.01) == 119)
+    #expect(CombatRandom.handgunRadius(ticks: 150, distance: nil) == 68)
+    #expect(CombatRandom.handgunRadius(ticks: 240, distance: 5) == 17)
+    #expect(CombatRandom.handgunRadius(ticks: 360, distance: 5) == 17)
 
     // First random pair scales the initial 119 to 55 then 37 angle
     // units. At six metres the vertical miss exceeds 0.30 m. Holding
     // for two seconds reduces the same offset to four units.
-    var quick = RangeFixture(distance: 6)
-    quick.tap(.attack)
-    quick.advance(79)
-    #expect(quick.scene.dogs[0].hp == 210)
-    #expect(quick.scene.effects.sprites.allSatisfy { $0.smoke })
+    // Isolate only those draws with a fixed Q8 ray and body.
+    let six = BodyVolume(center: [0,0.6,6], bottom: 0.3, top: 0.8, radius: 0.25)
+    let line = CombatTrace(bodies: [six], collision: RangeFixture(distance: 6).collision)
+    let gun = GunRay(origin: [0,205.0/256,0], yaw: 2048, pitch: 1002)
+    for ticks in [0,240] {
+        var stream = CombatRandom()
+        let hits = stream.fire(weapon: .handgun, ray: gun, ticks: ticks, distance: 6, trace: line)
+        #expect(hits.map { $0.damage } == (ticks == 0 ? [] : [371900]))
+    }
     var careful = RangeFixture(distance: 6)
     careful.scene.key(.aim, down: true)
     careful.advance(309)
@@ -930,6 +941,13 @@ private func checkStreetRetreat(_ world: World) {
     #expect(trace.first(from: [0,0.5,0], along: [0,0,-12])?.index == 1)
     #expect(trace.lock(from: [0,0.5,0], yaw: 0, previous: nil, search: AimRules().raise)?.index == 1)
     #expect(trace.lock(from: [0,0.5,0], yaw: .pi / 3, previous: 1, search: AimRules().raise)?.index == nil)
+    // weapon_data.c, 12 m reach. Collision_HitAlphaGet rejects
+    // tangency when the last point is exactly one radius away.
+    for q8 in 3135...3137 {
+        let cylinder = BodyVolume(center: [0,0.5,-Float(q8)/256], bottom: 0.3, top: 0.8, radius: 0.25)
+        let ray = CombatTrace(bodies: [cylinder], collision: collision)
+        #expect((ray.first(from: [0,0.5,0], along: [0,0,-12]) != nil) == (q8 < 3136))
+    }
     let near = BodyVolume(center: [1,0.5,-2], bottom: 0.3, top: 0.8, radius: 0.25)
     let pair = CombatTrace(bodies: [near, body], collision: collision)
     #expect(pair.lock(from: [0,0.5,0], yaw: 0, previous: nil, search: AimRules().raise)?.index == 1)
@@ -952,7 +970,7 @@ private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height
     #expect(mark(3264).row == 7 && mark(3264).radius == 384.0/4096)
 
     let impact = SIMD3<Float>(0,1,0)
-    var flat = CombatEffects(), random = ShotSpread()
+    var flat = CombatEffects(), random = CombatRandom()
     flat.hit(at: impact, size: 2, owner: 0, anchor: impact, camera: particleCamera,
              surface: pavement, random: &random)
     var edge = flat, edgeRandom = random
@@ -998,7 +1016,7 @@ private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height
 // ae9ba34 EUR Groaner_Init, sharedFunc_800E33DC_2_s00, Groaner_ControlStun.
 // Use the first three LCG outputs (26962, 19794, 15330) at Normal, flag 134 clear.
 @Test func combatDirectionalKnockdown() {
-    var random = ShotSpread()
+    var random = CombatRandom()
     let stats = GroanerStats(random: &random)
     #expect(stats.healthQ12 == 210 * 4096 + 26962)
     #expect(stats.speedQ12 == (4322 * 3276) >> 12)
@@ -1157,11 +1175,11 @@ private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height
             f.advance(1)
             #expect(f.scene.upper.frame == 614)
             f.advance(38)
-            let first = 210 * 4096 - 70 * 4128
+            let first = 210 * 4096 - 304640
             #expect(f.scene.dogs[0].healthQ12 == first)
             f.advance(1)
             #expect(f.scene.upper.frame == 619)
-            #expect(f.scene.dogs[0].healthQ12 == first - 50 * 3904)
+            #expect(f.scene.dogs[0].healthQ12 == first - 202450)
         }
     }
 }
@@ -1238,7 +1256,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     let fallen = CombatTrace(bodies: tied.bodies, collision: collision, flagged: [0])
     #expect(fallen.lock(from: .zero, yaw: 0, previous: nil, search: search)?.index == 1)
 
-    var random = ShotSpread()
+    var random = CombatRandom()
     var dog = Groaner([0,0], collision: collision, stats: GroanerStats(healthQ12: 4096, speedQ12: 4096))
     dog.hit(damageQ12: 4096, heading: .pi)
     var time = NativeSteps()
@@ -1497,7 +1515,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
             #expect(ray.origin == hands[i] && hand == hands[i + 1])
             #expect(ray.yaw == i * 1024)
             #expect(ray.pitch == (i == 2 ? 1536 : 1024))
-            var random = ShotSpread()
+            var random = CombatRandom()
             let hits = random.fire(weapon: weapon, ray: ray, ticks: 0, distance: 1.5, trace: trace)
             let first = try #require(hits.first)
             #expect(first.index == (i == 1 ? 1 : 0))
@@ -1520,8 +1538,8 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     }
 
     // A fallen target at 3 m scales 119 by (9 - 0.5)/16 before halving.
-    #expect(ShotSpread.handgunRadius(ticks: 0, distance: 3, fallen: true) == 32)
-    #expect(ShotSpread.handgunRadius(ticks: 0, distance: 2, dark: true) == 144)
+    #expect(CombatRandom.handgunRadius(ticks: 0, distance: 3, fallen: true) == 32)
+    #expect(CombatRandom.handgunRadius(ticks: 0, distance: 2, dark: true) == 144)
 }
 
 @Test func combatPronePriority() {
@@ -1539,7 +1557,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     let target: SIMD2<Float> = [0,-5]
     let clear = PursuitTrace(origin: origin, collision: RangeFixture(distance: 5).collision, actors: [])
     let blocked = PursuitTrace(origin: origin, collision: RangeFixture(distance: 5, blocked: true).collision, actors: [])
-    var approach = ShotSpread(), retreat = ShotSpread(), turn = ShotSpread()
+    var approach = CombatRandom(), retreat = CombatRandom(), turn = CombatRandom()
     #expect(clear.heading(to: target, distance: 4096, approach: true, random: &approach) == -239)
     #expect(clear.heading(to: target, distance: 4096, approach: false, random: &retreat) == 1900)
     #expect(approach.rand16() == 19062 && retreat.rand16() == 19062)
@@ -1549,7 +1567,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     #expect(blocked.heading(to: target, distance: 12288, approach: true, random: &turn) == -558)
     // The first offset (-14) hits the barrier. Both +/-45 degree rays
     // clear it at 2.5 m. +530 wins over -546 by absolute signed angle.
-    var alternate = ShotSpread()
+    var alternate = CombatRandom()
     #expect(blocked.fallback(yaw: 0, distance: 10240, random: &alternate) == 530)
     #expect(alternate.rand16() == 5993)
     let other = ActorCylinder(point: [-5.5,-147], bottom: 0, top: 0.8, radius: 0.2)
@@ -1572,7 +1590,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     #expect(!GroanerNavigation.detects(distance: 119*256, relative: 2048, noise: 200, wall: true))
     let fixture = RangeFixture(distance: 15)
     var dog = fixture.scene.dogs[0]
-    var random = ShotSpread()
+    var random = CombatRandom()
     var time = NativeSteps()
     func tick(_ distance: Float) {
         dog.advance(time.next(), towards: dog.position - [0,0,distance], awake: true, canAttack: true,
@@ -1599,7 +1617,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     var time = NativeSteps()
     for units in [76,77] {
         var dog = f.scene.dogs[0]
-        var random = ShotSpread()
+        var random = CombatRandom()
         for _ in 0..<2 {
             dog.advance(time.next(), towards: dog.position - [0,0,Float(units)/64], awake: true, canAttack: false,
                         collision: f.collision, random: &random)
@@ -1618,9 +1636,10 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
             #expect(step.volume == 24.0/256)
         }
     }
-    // EUR func_8007B924, two draws per update, seed 1514. Three updates
+    // EUR func_8007B924, low pitch at draws 285 and 409. Two idle
+    // actors roll growls until ticks 12 and 30, then only pitch. Three updates
     // of blend then 15 keys/s with floor(t * 4096 / 120) elapsed time.
-    #expect(contacts == [[61,200,0,127],[92,204,252,107]])
+    #expect(contacts == [[61,200,240,47],[92,204,13,65]])
     f.tap(.attack)
     for _ in 1...100 {
         f.advance(1)
@@ -1650,7 +1669,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     var resting = Groaner(.zero, collision: f.collision, stats: stats)
     resting.hit(damageQ12: 70 * 4096, heading: .pi, impulse: [1,0,0])
     #expect(resting.side == .left && resting.phase == .recoil)
-    var random = ShotSpread()
+    var random = CombatRandom()
     resting.hit(damageQ12: 1, heading: .pi, impulse: [0,1,0])
     var time = NativeSteps()
     resting.advance(time.next(), towards: [0,0,-1], awake: true, canAttack: true, collision: f.collision, random: &random)
@@ -1683,7 +1702,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
         #expect(hit.object == object)
         #expect(hit.distance == distance)
         #expect(hit.point * 256 == SIMD3<Float>(0,256,-Float(distance)))
-        var stream = ShotSpread()
+        var stream = CombatRandom()
         let hits = stream.fire(weapon: .handgun, ray: GunRay(origin: origin, yaw: 0, pitch: 1024),
                                ticks: 0, distance: 2, trace: trace)
         switch object {
@@ -1908,7 +1927,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
 // speed Q12(3.6), field_114 = 4096. Timers below are Q12 seconds.
 @Test func combatVoiceRequests() {
     var voice = GroanerVoice()
-    var random = ShotSpread()
+    var random = CombatRandom()
     func check(_ dt: Int, _ key: Int, _ motion: GroanerVoice.Motion, _ request: GroanerVoice.Request?,
                _ timer: Int, _ cues: [[Int]], health: Int = 210, prone: Bool = false) {
         var requests: [[Int]] = []
@@ -1941,7 +1960,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     // Start the negative timer, then enter both paw windows on its
     // expiry. The voice precedes both paws. No repeat at the same key.
     voice = GroanerVoice()
-    random = ShotSpread()
+    random = CombatRandom()
     check(164, 214, .jumping, .jump, -1228, [])
     check(1228, 368, .running, nil, 8192, [[1411,128],[1413,128,34],[1413,128,34]])
     check(164, 368, .running, nil, 8028, [])
@@ -2020,15 +2039,15 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
                 case 37: #expect(dog.sample.frame == 221 && f.scene.phase == .priming)
                 case 38,39:
                     #expect(dog.sample.frame == 222 && f.scene.upper.frame == 594)
-                    #expect(f.scene.injury.pending == 0 && f.scene.status.rounds == 15 && cues.isEmpty)
+                    #expect(f.scene.injury.pending == 0 && f.scene.status.rounds == 15 && cues == (tick == 38 ? [1406] : []))
                 case 40,41:
-                    // LCG draws 4 and 5 give Q12 multipliers 3719 and 3864.
+                    // Damage rolls 276 and 305 bracket blood emission.
                     #expect(f.scene.status.rounds == 14 && f.scene.noise == 200)
-                    #expect(dog.healthQ12 == 210 * 4096 - 371900 && dog.phase == .leap)
-                    #expect(f.scene.injury.pending == 38640 && f.scene.hp == 100)
+                    #expect(dog.healthQ12 == 210 * 4096 - 439700 && dog.phase == .leap)
+                    #expect(f.scene.injury.pending == 36810 && f.scene.hp == 100)
                     #expect(cues == (tick == 40 ? [1283,1286,1414] : []))
                 case 42,43:
-                    #expect(f.scene.injury.health == 409600 - 2 * 38640 && f.scene.injury.pending == 0)
+                    #expect(f.scene.injury.health == 409600 - 2 * 36810 && f.scene.injury.pending == 0)
                     #expect(f.scene.phase == .lowered && f.scene.status.rounds == 14)
                     #expect(f.scene.noise == (tick == 42 ? 32 : 16))
                     #expect(f.scene.injury.animation?.blend == (tick == 42 ? 1640 : 2460))
@@ -2211,7 +2230,7 @@ func combatGroanerDispatch() throws {
     let stats = GroanerStats(healthQ12: 210 * 4096, speedQ12: 4096)
     var dog = Groaner(.zero, collision: collision, stats: stats, spawn: .patrol)
     #expect(dog.control == .walk && dog.sample.frame == 371 && dog.playback.rows.first == 54)
-    var time = NativeSteps(), random = ShotSpread()
+    var time = NativeSteps(), random = CombatRandom()
     func step(_ distance: Float) {
         dog.advance(time.next(), towards: [0,0,-distance], awake: true, canAttack: true,
                     collision: collision, random: &random)
@@ -2246,7 +2265,7 @@ func combatGroanerDispatch() throws {
     // With no other RNG consumers, seed 1514 yields its first multiple
     // of eight on draw 22. Controller polls 32...53 end on t=255.
     dog = Groaner(.zero, collision: collision, stats: stats)
-    random = ShotSpread()
+    random = CombatRandom()
     time = NativeSteps()
     dog.hit(damageQ12: 60 * 4096, heading: .pi)
     for _ in 1...90 { step(15) }
@@ -2325,7 +2344,7 @@ func combatGroanerLeap() throws {
         let curb: Float = route == 1 ? 0.125 : 0
         let street = try combatStreet(curb: curb)
         var dog = Groaner(.zero, collision: street, stats: .init(healthQ12: 210*4096, speedQ12: 4096))
-        var time = NativeSteps(), random = ShotSpread()
+        var time = NativeSteps(), random = CombatRandom()
         var hits = [Int]()
         for tick in 1...177 {
             let targetX: Float = route == 2 ? Float(max(0,tick-51) * 26) / 4096 : 0
@@ -2474,7 +2493,7 @@ private func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -
         ],
     ]
     for (route, rows) in traces.enumerated() {
-        var time = NativeSteps(), random = ShotSpread()
+        var time = NativeSteps(), random = CombatRandom()
         var dog = Groaner(.zero, collision: street, stats: .init(healthQ12: 210*4096, speedQ12: 4096))
         func advance() {
             dog.advance(time.next(), towards: [0,0,-1], awake: true, canAttack: true, collision: street, random: &random)
@@ -2660,7 +2679,7 @@ private func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -
         var dog = Groaner(.zero, collision: clear, stats: .init(healthQ12: 210*4096,speedQ12: 4096),
                           spawn: patrol ? .patrol : .practice)
         var player: SIMD3<Float> = [0,0,patrol ? -5 : route == 4 ? -1 : -8]
-        var random = ShotSpread()
+        var random = CombatRandom()
         if !patrol {
             dog.advance(time, towards: player, awake: true, canAttack: true, collision: clear, random: &random)
         }
@@ -2696,14 +2715,14 @@ private func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -
 // Groaner_ControlRunForward 560–614. The first draw divisible by
 // 128 from seed 1514 is 71. Beyond 12 m the random test short-circuits.
 @Test func combatGroanerDetectionBounds() {
-    var before = ShotSpread()
+    var before = CombatRandom()
     for _ in 1...70 { _ = before.rand16() }
     var after = before
     #expect(after.rand16() & 127 == 0)
     let nav = GroanerNavigation()
     for distance in [383,384,385,767,768,769] {
         for lucky in [false,true] {
-            var stream = lucky ? before : ShotSpread()
+            var stream = lucky ? before : CombatRandom()
             var expected = stream
             let next = nav.next(distance: distance*64, angle: 0, height: 0, wall: true,
                                 canAttack: true, random: &stream)
@@ -2716,7 +2735,7 @@ private func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -
     // Jump eligibility excludes exactly Q12_ANGLE(30) or Q12(0.8).
     for angle in [-341,-340,340,341] {
         for height in [-3276,-3275,3275,3276] {
-            var stream = ShotSpread()
+            var stream = CombatRandom()
             let next = nav.next(distance: 5504, angle: angle, height: height, wall: false,
                                 canAttack: true, random: &stream)
             #expect((next == .windup) == (abs(height) < 3276 && abs(angle) < 341))
@@ -2990,7 +3009,7 @@ private extension PlayerLocomotion {
         var legs = PlayerLocomotion(exhaustion: PlayerExhaustion(timer: timer))
         var heard = [Int]()
         var feet = PlayerFootsteps()
-        var random = ShotSpread()
+        var random = CombatRandom()
         for tick in 1...end {
             legs.advance(.idle, delta: 164, health: hp, phase: .lowered)
             if feet.advance(legs.contact, material: 1, random: &random).contains(where: { $0.cue == .breath }) { heard.append(tick) }
@@ -3051,7 +3070,7 @@ private extension PlayerLocomotion {
 // Positive updates halve field_10C before each injected control frame.
 // The wall type is a separate input from the floor under Harry.
 @Test func combatMaterialContacts() {
-    var random = ShotSpread()
+    var random = CombatRandom()
     var feet = PlayerFootsteps()
     var heard = [[Int]]()
     var noise: UInt8 = 0
@@ -3097,7 +3116,7 @@ private extension PlayerLocomotion {
 // Same source, every key of three forward loops, then
 // Player_MovementStateReset and two active idle updates.
 @Test func combatRunContacts() {
-    var random = ShotSpread()
+    var random = CombatRandom()
     var feet = PlayerFootsteps()
     var events = [[Int]]()
     for _ in 0..<3 {
@@ -3176,7 +3195,7 @@ private func motorControls(_ mask: Int) -> Set<Control> {
             var player = TownPlayer(collision: street)
             player.place(at: .zero, facing: 0, collision: street)
             var feet = PlayerFootsteps()
-            var random = ShotSpread()
+            var random = CombatRandom()
             for tick in 1...(rows.last?[0] ?? 1) {
                 let mask = keys(tick)
                 let input = motorControls(mask)
@@ -3855,7 +3874,7 @@ func combatWeaponGrip() throws {
 // No snow or other callers consume the stream. Coordinates are PS1 Q12.
 private struct BloodFixture {
     var effects = CombatEffects()
-    var random = ShotSpread()
+    var random = CombatRandom()
     var camera = particleCamera
     static let step = CombatStep(vCount: 625)
 
@@ -4102,6 +4121,111 @@ func combatParticleBuffer() throws {
             #expect(first.tile.texel(3) == [223,min(7,age/327)*32])
         } else {
             #expect(f.effects.sprites.isEmpty)
+        }
+    }
+}
+
+// ae9ba34 EUR. Record only the deterministic calls in a practice room
+// with fixed stats, no weather and FloorType_Default. Each fragment
+// starts with the same seed. The two patrol distances always take both
+// short-circuit tests. Use the original voice timers, shot and blood
+// loops, and an independent 64-bit calculation for the raw samples.
+@Test func combatRandomOrder() throws {
+    for distance: Float in [25, 2, 0.55] {
+        let miss = distance == 25, shotgun = distance == 2, bite = distance < 1
+        let last = miss ? 96 : shotgun ? 51 : 39
+        let health = shotgun ? 600 : 210
+        var f = RangeFixture(distance: distance, health: health, random: CombatRandom(recording: true))
+        if shotgun { f.tap(.select(.shotgun)) }
+        if !bite { f.tap(.attack) }
+        var expected = [CombatRandom.Draw]()
+        var seed = 1514
+        func roll(_ caller: CombatRandom.Caller, _ count: Int = 1, dog: Int? = nil) {
+            for _ in 0..<count {
+                seed = (1664525 * seed + 1013904223) % 4294967296
+                expected.append(.init(actor: dog, caller: caller, value: seed / 131072))
+            }
+        }
+
+        for t in 1...last {
+            if bite {
+                if t == 16 { f.tap(.attack) }
+                f.scene.tick(CombatStep(vCount: 317), player: &f.player, controls: [], running: false, collision: f.collision)
+            } else {
+                f.advance(1)
+            }
+            roll(.footsteps, 2)
+            if t == last {
+                roll(.flash, 2)
+                roll(.smokeSpawn, shotgun ? 22 : 12)
+                if shotgun {
+                    // Combat_AttackUpdate 579–592 and Ray_TraceSetup,
+                    // func_8006EEB8, Combat_HitApply, func_8005F6B0.
+                    // Yaw 2048, pitch 959. Floor type 0 rejects each
+                    // drop after the three position draws.
+                    for pellet in 0..<12 {
+                        roll(.radius)
+                        roll(.angle)
+                        if [0,2,3,4,8,9,11].contains(pellet) {
+                            roll(.damage)
+                            roll(.blood, 14)
+                            roll(.drop, 3)
+                        }
+                    }
+                } else {
+                    roll(.spread)
+                    roll(.radius)
+                    roll(.angle)
+                    if !miss {
+                        roll(.damage)
+                        roll(.blood, 22)
+                        roll(.drop, 6)
+                    }
+                }
+            }
+
+            // Groaner_ControlRunForward, WalkForward and
+            // sharedFunc_800E71E8. Raw vCount advances AI on each
+            // positive update. Native AI polls at 25 Hz and on entry.
+            for dog in 0...1 {
+                let far = dog == 1 || miss
+                if t == 1 { roll(.voice, dog: dog) }
+                if t == 2 {
+                    roll(.steering, far ? 16 : 1, dog: dog)
+                    if !far && shotgun { roll(.decision, dog: dog) }
+                }
+                if far && t >= 3 && (t == 3 || bite || t * 25 / 120 != (t - 1) * 25 / 120) {
+                    roll(.patrol, 2, dog: dog)
+                }
+                if bite && dog == 0 && t == last {
+                    roll(.damage, dog: 0)
+                    roll(.blood, 14, dog: 0)
+                    roll(.drop, 3, dog: 0)
+                }
+                if bite && dog == 1 && (27...38).contains(t) { roll(.voice, t == 38 ? 2 : 1, dog: 1) }
+                if miss && dog == 1 && (63...72).contains(t) { roll(.voice, t == 72 ? 2 : 1, dog: 1) }
+                if miss && dog == 0 && (67...85).contains(t) { roll(.voice, t == 85 ? 2 : 1, dog: 0) }
+                roll(.pitch, dog: dog)
+            }
+            if t == last { roll(.smokeUpdate, shotgun ? 5 : 3) }
+            try #require(f.scene.random.draws?.count == expected.count, "distance \(distance), update \(t)")
+        }
+
+        let draws = try #require(f.scene.random.draws)
+        if let n = draws.indices.first(where: { draws[$0] != expected[$0] }) {
+            Issue.record("distance \(distance), draw \(n + 1) expected \(expected[n]), got \(draws[n])")
+        }
+        #expect(draws.count == (miss ? 553 : shotgun ? 425 : 329))
+        #expect(f.scene.random.seed == UInt32(seed))
+        #expect(f.scene.target == (miss ? nil : 0))
+        #expect(f.scene.dogs.map(\.phase) == [miss ? .patrol : .leap, .patrol])
+        #expect(f.scene.dogs[0].healthQ12 == health * 4096 - (miss ? 0 : shotgun ? 1443750 : 439700))
+        #expect(f.scene.dogs[1].healthQ12 == health * 4096)
+        #expect(f.scene.injury.pending == (bite ? 36810 : 0))
+        if miss { #expect(f.scene.effects.sprites.allSatisfy { $0.smoke }) }
+        if bite {
+            f.scene.tick(CombatStep(vCount: 634), player: &f.player, controls: [], running: false, collision: f.collision)
+            #expect(f.scene.injury.health == 335980)
         }
     }
 }

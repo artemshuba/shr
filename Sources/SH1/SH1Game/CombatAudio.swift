@@ -131,7 +131,7 @@ struct GroanerVoice: Sendable {
     var firstFall = false
 
     mutating func update(delta: Int, request: Request?, motion: Motion, health: Int, prone: Bool,
-                         key: Int, speed: Int, limit: Int, random: inout ShotSpread,
+                         key: Int, speed: Int, limit: Int, random: inout CombatRandom,
                          emit: (CombatCue, Int, Int?) -> Void) {
         guard delta > 0 else { return }
         if timer > 0 {
@@ -155,11 +155,11 @@ struct GroanerVoice: Sendable {
         } else if active == nil && request == nil && health > 0 {
             if motion == .running {
                 emit(.chase, 64, nil)
-                timer = 2048 + random.rand16() % 409
+                timer = 2048 + random.rand16(.voice) % 409
                 active = .chase
-            } else if motion != .jumping && random.rand16() & 15 == 0 {
+            } else if motion != .jumping && random.rand16(.voice) & 15 == 0 {
                 emit(.growl, 32 + ((health / 280) >> 7), nil)
-                timer = 19660 + random.rand16() % 13107
+                timer = 19660 + random.rand16(.voice) % 13107
                 active = .growl
             }
         }
@@ -167,7 +167,7 @@ struct GroanerVoice: Sendable {
         // Draw even in the absence of contacts. Both paws share the draw.
         let ratio = speed * 4096 / limit
         let gain = 64 + (ratio >> 6)
-        let pitch = (ratio >> 7) + (random.rand16() & 7)
+        let pitch = (ratio >> 7) + (random.rand16(.pitch) & 7)
         let a = (366...369).contains(key) || (375...381).contains(key)
         let b = (368...372).contains(key) || (391...396).contains(key)
         if a && !left { emit(.step, gain, pitch) }

@@ -574,25 +574,7 @@ extension CombatTrace {
     }
 }
 
-/// Separate gameplay stream so rendering an extra frame never changes a shot.
-struct ShotSpread: Sendable {
-    private var seed: UInt32 = 1514
-
-    mutating func rand16() -> Int {
-        seed = seed &* 1664525 &+ 1013904223
-        return Int(seed >> 17)
-    }
-
-    mutating func randomQ12() -> Int {
-        let r = rand16()
-        return (((r * 2) ^ r) >> 3) & 4095
-    }
-
-    mutating func damageQ12(_ base: Int) -> Int {
-        // Combat_HitApply scales each contact independently by 87.5...112.5%.
-        base * ((18432 - randomQ12()) / 4)
-    }
-
+extension CombatRandom {
     static func handgunRadius(ticks: Int, distance: Float?, dark: Bool = false, fallen: Bool = false) -> Int {
         // field_104 in [0.5, 2] seconds scales the table's 68 by 1.75...0.25.
         let elapsed = min(8192, max(2048, ticks * 4096 / 120))
@@ -610,19 +592,22 @@ struct ShotSpread: Sendable {
     }
 
     mutating func fire(weapon: Weapon, ray: GunRay, ticks: Int, distance: Float?,
-                       trace: CombatTrace, dark: Bool = false, fallen: Bool = false)
+                       trace: CombatTrace, dark: Bool = false, fallen: Bool = false,
+                       onImpact: (Int, SIMD3<Float>, inout CombatRandom) -> Void = { _,_,_ in })
         -> [(index: Int, point: SIMD3<Float>, damage: Int)] {
         let shotgun = weapon == .shotgun
         let spread = Self.handgunRadius(ticks: ticks, distance: distance, dark: dark, fallen: fallen)
-        let error = shotgun ? 170 : (spread * randomQ12()) >> 12
+        let error = shotgun ? 170 : (spread * randomQ12(.spread)) >> 12
         let ring = shotgun ? 341 : 4096
         var hits = [(Int, SIMD3<Float>, Int)]()
         for pellet in 0..<(shotgun ? 12 : 1) {
-            let radius = (error * randomQ12()) >> 12
-            let angle = pellet * 5 * ring + ((ring * (randomQ12() - 2048)) >> 12)
+            let radius = (error * randomQ12(.radius)) >> 12
+            let angle = pellet * 5 * ring + ((ring * (randomQ12(.angle) - 2048)) >> 12)
             let delta = ray.direction(radius: radius, ring: angle) * 12
             if let hit = trace.first(from: ray.origin, along: delta) {
                 hits.append((hit.index, hit.point, damageQ12(shotgun ? 50 : 100)))
+                // Combat_HitApply spawns particles before the next pellet draws its radius.
+                onImpact(hit.index, hit.point, &self)
             }
         }
         return hits
@@ -740,12 +725,12 @@ struct PursuitTrace {
 
     // Los_CharaHeadingAngleGet with a full turn. Compare the squared Q6
     // distance from each free endpoint to the remembered player position.
-    func heading(to offset: SIMD2<Float>, distance: Int, approach: Bool, random: inout ShotSpread) -> Int? {
+    func heading(to offset: SIMD2<Float>, distance: Int, approach: Bool, random: inout CombatRandom) -> Int? {
         let x = Int((offset.x * 4096).rounded()), z = Int((-offset.y * 4096).rounded())
         var best: Int?
         var score = approach ? Int.max : 0
         for sector in 0..<12 {
-            let angle = ((sector * 30 + random.rand16() % 30) * 4096) / 360
+            let angle = ((sector * 30 + random.rand16(.steering) % 30) * 4096) / 360
             let end = step(angle, distance)
             guard !blocked(end) else { continue }
             let dx = (x - end.x) >> 6, dz = (z - end.y) >> 6
@@ -760,10 +745,10 @@ struct PursuitTrace {
 
     // func_8006F99C uses a signed short for the exponentially wider probes.
     // Always consume all 15 draws, even when the first ray is clear.
-    func fallback(yaw base: Int, distance: Int, random: inout ShotSpread) -> Int? {
+    func fallback(yaw base: Int, distance: Int, random: inout CombatRandom) -> Int? {
         var best = -1
         for i in 0..<15 {
-            let jitter = random.rand16() & 63
+            let jitter = random.rand16(.steering) & 63
             let span = (256 << ((i + 1) / 2)) + jitter
             let delta = i == 0 ? jitter - 32 : Int(Int16(truncatingIfNeeded: i.isMultiple(of: 2) ? -span : span))
             if best != -1 && abs(best) < abs(delta) { continue }

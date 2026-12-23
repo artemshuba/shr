@@ -106,18 +106,18 @@ package struct CombatEffects: Sendable {
     }
 
     mutating func shoot(at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, shotgun: Bool,
-                        random: inout ShotSpread) {
+                        random: inout CombatRandom) {
         guard let slot = freeSlot() else { return }
         let value = Flash(muzzle: muzzle, yaw: yaw, pitch: pitch, shotgun: shotgun,
-                          mirrored: random.rand16() & 1 != 0, roll: random.rand16() & 1023)
+                          mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023)
         slots[slot] = .flash(value)
         for i in 0..<(shotgun ? 5 : 3) {
             guard let slot = freeSlot() else { return }
-            let p = ParticlePoint(particle: muzzle) &+ ParticlePoint(random.rand16() % 256 - 128,
-                                                                    random.rand16() % 256 - 128,
-                                                                    random.rand16() % 256 - 128)
-            let tile = i < 3 ? i : random.rand16() % 3
-            slots[slot] = .sprite(Sprite(position: p, pattern: random.rand16() & 4095, size: tile,
+            let p = ParticlePoint(particle: muzzle) &+ ParticlePoint(random.rand16(.smokeSpawn) % 256 - 128,
+                                                                    random.rand16(.smokeSpawn) % 256 - 128,
+                                                                    random.rand16(.smokeSpawn) % 256 - 128)
+            let tile = i < 3 ? i : random.rand16(.smokeSpawn) % 3
+            slots[slot] = .sprite(Sprite(position: p, pattern: random.rand16(.smokeSpawn) & 4095, size: tile,
                                          anchor: -1, elapsed: 0))
         }
     }
@@ -125,7 +125,7 @@ package struct CombatEffects: Sendable {
     // func_8005F6B0 first scores every entry, including ones behind
     // the camera. Empty entries outrank settled marks. Keep the exact
     // partial selection order because it also orders future random draws.
-    private mutating func select(_ count: Int, from focus: SIMD2<Int>, random: inout ShotSpread) -> Int {
+    private mutating func select(_ count: Int, from focus: SIMD2<Int>, random: inout CombatRandom) -> Int {
         var scores = [Int](repeating: 0, count: splats.count)
         for j in splats.indices {
             let slot = splats[j]
@@ -140,7 +140,7 @@ package struct CombatEffects: Sendable {
                 splats[j] = -1
                 scores[j] = .max
             } else {
-                scores[j] = distance + (random.rand16() & 16383)
+                scores[j] = distance + (random.rand16(.replacement) & 16383)
             }
         }
         for j in 0..<count where scores[j] != .max {
@@ -155,21 +155,21 @@ package struct CombatEffects: Sendable {
     }
 
     mutating func hit(at point: SIMD3<Float>, size: Int, owner: Int, anchor: SIMD3<Float>, camera: CameraPose,
-                      surface: (SIMD2<Int>) -> BloodSurface, random: inout ShotSpread) {
+                      surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom) {
         // The three weapon tables, finishers and Groaner use sizes 2–4.
-        let count = size == 4 ? 1 + (random.rand16() & 3) : size == 3 ? 1 + (random.rand16() & 1) : 1
+        let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
         let source = ParticlePoint(particle: point)
         let index = anchors.firstIndex { $0.flags == 0 } ?? 24
         if index < 24 { anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor)) }
         for _ in 0..<min(3,size) {
             guard let slot = freeSlot() else { return }
-            let p = source &+ ParticlePoint(random.rand16() % 512 - 255, random.rand16() % 512 - 255,
-                                            random.rand16() % 512 - 255)
-            let pattern = random.rand16() & 1 != 0
-                ? random.rand16() % 3 + (random.rand16() & 7) * 8
-                : 3 + (random.rand16() & 1) + (random.rand16() & 1) * 8
+            let p = source &+ ParticlePoint(random.rand16(.blood) % 512 - 255, random.rand16(.blood) % 512 - 255,
+                                            random.rand16(.blood) % 512 - 255)
+            let pattern = random.rand16(.blood) & 1 != 0
+                ? random.rand16(.blood) % 3 + (random.rand16(.blood) & 7) * 8
+                : 3 + (random.rand16(.blood) & 1) + (random.rand16(.blood) & 1) * 8
             slots[slot] = .sprite(Sprite(position: p, pattern: pattern, size: 6 * size, anchor: index,
-                                         elapsed: random.rand16() & 255))
+                                         elapsed: random.rand16(.blood) & 255))
         }
 
         let accepted = select(count, from: View(camera).focus, random: &random)
@@ -182,16 +182,16 @@ package struct CombatEffects: Sendable {
                 splats[j] = -1
             }
             guard let slot = freeSlot() else { return }
-            var p = source &+ ParticlePoint(random.rand16() % 2048 - 1023, random.rand16() % 4096 - 2047,
-                                            random.rand16() % 2048 - 1023)
+            var p = source &+ ParticlePoint(random.rand16(.drop) % 2048 - 1023, random.rand16(.drop) % 4096 - 2047,
+                                            random.rand16(.drop) % 2048 - 1023)
             let floor = surface([p.x,p.z])
             guard floor.acceptsBlood, floor.height >= source.y - 819 else {
                 release(slot)
                 continue
             }
             p.y = min(p.y, floor.height)
-            slots[slot] = .drop(Drop(position: p, velocity: -(random.rand16() & 2048), floor: floor.height,
-                                     pattern: random.rand16() & 15, size: 6 + (random.rand16() & 15), anchor: index))
+            slots[slot] = .drop(Drop(position: p, velocity: -(random.rand16(.drop) & 2048), floor: floor.height,
+                                     pattern: random.rand16(.drop) & 15, size: 6 + (random.rand16(.drop) & 15), anchor: index))
             splats[j] = slot
             added = true
         }
@@ -220,7 +220,7 @@ package struct CombatEffects: Sendable {
     // Game_NpcUpdate precedes func_8005E89C. Iterate by particle slot,
     // including slots allocated by this tick's attacks.
     mutating func advance(_ step: CombatStep, camera: CameraPose, rain: Bool = false,
-                          surface: (SIMD2<Int>) -> BloodSurface, random: inout ShotSpread,
+                          surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom,
                           center: (Int) -> SIMD3<Float>) {
         guard step.delta > 0 else { return }
         flash = nil
@@ -246,7 +246,7 @@ package struct CombatEffects: Sendable {
                 if drop.anchor < 24 { anchors[drop.anchor].flags &= ~2 }
                 if drop.supported(surface) {
                     slots[i] = .stain(Stain(slot: i, position: drop.position, pattern: drop.pattern,
-                                            size: drop.size, time: random.rand16() & 255))
+                                            size: drop.size, time: random.rand16(.landing) & 255))
                 } else {
                     release(i)
                 }
@@ -267,7 +267,7 @@ package struct CombatEffects: Sendable {
                     slots[i] = .flash(value)
                 }
             case .sprite(var sprite) where sprite.smoke:
-                let duration = (step.delta * (3276 + random.rand16() % 1638)) >> 12
+                let duration = (step.delta * (3276 + random.rand16(.smokeUpdate) % 1638)) >> 12
                 sprite.sample = sprite.elapsed
                 sprite.expansion = sprite.travel
                 sprite.elapsed += duration

@@ -32,10 +32,10 @@ struct GroanerStats: Sendable {
     let healthQ12: Int
     let speedQ12: Int
 
-    init(random: inout ShotSpread) {
-        let base = 210 * 4096 + random.rand16() % (70 * 4096)
-        healthQ12 = random.rand16() % 8 == 0 ? base * 2 : base
-        speedQ12 = ((3840 + random.rand16() % 512) * 3276) >> 12
+    init(random: inout CombatRandom) {
+        let base = 210 * 4096 + random.rand16(.spawn) % (70 * 4096)
+        healthQ12 = random.rand16(.spawn) % 8 == 0 ? base * 2 : base
+        speedQ12 = ((3840 + random.rand16(.spawn) % 512) * 3276) >> 12
     }
 
     init(healthQ12: Int, speedQ12: Int) {
@@ -170,12 +170,19 @@ package struct Groaner: Sendable {
 
     @discardableResult
     mutating func advance(_ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
-                          collision: TownCollision, random: inout ShotSpread, actors: [ActorCylinder] = [],
+                          collision: TownCollision, random: inout CombatRandom, actors: [ActorCylinder] = [],
                           noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
                           playerCylinder: ActorCylinder? = nil) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
+        }
+        if healthQ12 > 0 {
+            let at = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
+            if collision.streetSurface(at).material == 12,
+               16384 + random.rand16(.floor) % 12288 < GroanerMovement.q(-position.y) {
+                hit(damageQ12: 1000 * 4096, heading: 0)
+            }
         }
         var previousYaw = movement.yaw
         let target = SIMD2(player.x, player.z)
@@ -231,7 +238,7 @@ package struct Groaner: Sendable {
                 enter(.circle)
             }
         case .recoil:
-            if playback.motion == .idle && !playback.linking && !movement.reacting && decide && random.rand16() & 7 == 0 {
+            if playback.motion == .idle && !playback.linking && !movement.reacting && decide && random.rand16(.decision) & 7 == 0 {
                 enter(.patrol)
             }
         case .stunFront, .stunRight, .stunLeft:
@@ -290,7 +297,7 @@ package struct Groaner: Sendable {
     // ControlDeath leaves the shape active until target release.
     var collidable: Bool { healthQ12 >= 0 }
 
-    mutating func audio(delta: Int, random: inout ShotSpread, emit: (CombatCue, Int, Int?) -> Void) {
+    mutating func audio(delta: Int, random: inout CombatRandom, emit: (CombatCue, Int, Int?) -> Void) {
         let motion: GroanerVoice.Motion = switch playback.motion {
         case .run where !playback.linking: .running
         case .windup, .jump: .jumping
