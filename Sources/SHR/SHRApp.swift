@@ -133,6 +133,17 @@ struct SHRApp: App {
                         .pickerStyle(.menu)
                         .disabled(game.lighting == .original)
                     }
+                    if game.stage.supportsSurfaceImpacts {
+                        Toggle(
+                            "Surface Impacts",
+                            isOn: Binding(
+                                get: { game.surfaceImpacts },
+                                set: { enabled in
+                                    do { try game.setSurfaceImpacts(enabled) } catch {
+                                        session.error = error.localizedDescription
+                                    }
+                                }))
+                    }
                     if game.stage.hasEnhancedTextures {
                         Toggle("Enhanced Textures", isOn: Bindable(game).enhanced)
                     }

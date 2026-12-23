@@ -37,6 +37,7 @@ final class LocationSession {
     private(set) var subtitleImage: CGImage?
     private(set) var fog = FogMode.original
     private(set) var lighting = LightingMode.original
+    private(set) var surfaceImpacts = false
     var shadows = ShadowStyle.soft {
         didSet { stage.setShadows(shadows) }
     }
@@ -64,6 +65,11 @@ final class LocationSession {
     func setLighting(_ mode: LightingMode) throws {
         try stage.setLighting(mode)
         lighting = mode
+    }
+
+    func setSurfaceImpacts(_ enabled: Bool) throws {
+        try stage.setSurfaceImpacts(enabled, combat: world.combat)
+        surfaceImpacts = enabled
     }
 
     private(set) var fov: Float

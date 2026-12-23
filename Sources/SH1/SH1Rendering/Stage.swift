@@ -47,6 +47,12 @@ package final class Stage {
     private var shadowStyle = ShadowStyle.soft
     private var lights: StreetLights?
     private var hasLitStreet = false
+    /// An enhancement for the combat test's street.
+    package var supportsSurfaceImpacts: Bool { supportsDynamicLighting }
+    var bulletMarks: Int { impacts?.marks.count ?? 0 }
+    private var impacts: SurfaceImpacts?
+    private var hasImpactShader = false
+    private var streetBatches: [MapScene.Batch] = []
     private var snow: Snowfall?
     private var opening: OpeningTrack?
     private var mapNode: Node?
@@ -89,6 +95,8 @@ package final class Stage {
         clearOutdoorFog()
         clearLighting()
         shadowStyle = .soft
+        clearSurfaceImpacts()
+        streetBatches = map.opening != nil && world.combatAssets != nil ? map.batches : []
         variants.removeAll()
         mapNode?.removeFromParent()
         harry.clear()
@@ -230,6 +238,7 @@ package final class Stage {
             let enabled = mode != .off
             if opening != nil {
                 for material in openingMaterials { material.parameters.vector0.w = enabled ? 1 : 0 }
+                impacts?.setFog(enabled)
                 for mesh in [harry, cherylActor, item] + enemies {
                     (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
                 }
@@ -269,6 +278,7 @@ package final class Stage {
         }
 
         for material in openingMaterials { material.shaderID = streetShader }
+        impacts?.marks.material.shaderID = streetShader
         for mesh in [harry, cherylActor, item] + enemies {
             (mesh.material as? ShaderMaterial)?.shaderID = streetShader
         }
@@ -282,6 +292,32 @@ package final class Stage {
 
         scene.renderSettings.shadow = StreetLights.shadows(style)
         runtime.requestRender()
+    }
+
+    /// Lets the street answer stray bullets. ``install(_:)`` turns this off again.
+    package func setSurfaceImpacts(_ enabled: Bool, combat: CombatScene?) throws {
+        guard enabled != (impacts != nil) else { return }
+        if enabled {
+            guard supportsSurfaceImpacts, let mapNode, let metal = runtime.renderer as? MetalRenderer else {
+                throw SurfaceImpacts.ImpactError.unavailable
+            }
+            if !hasImpactShader {
+                try ImpactShader.register(on: metal)
+                hasImpactShader = true
+            }
+            let impacts = SurfaceImpacts(
+                parent: mapNode, batches: streetBatches, fog: fogMode != .off, after: combat?.strayShots)
+            impacts.marks.material.shaderID = streetShader
+            self.impacts = impacts
+        } else {
+            clearSurfaceImpacts()
+        }
+        runtime.requestRender()
+    }
+
+    private func clearSurfaceImpacts() {
+        impacts?.remove()
+        impacts = nil
     }
 
     package func setEnhancedTextures(_ enabled: Bool) {
@@ -378,6 +414,12 @@ package final class Stage {
         if let combat {
             combatParticles?.update(
                 combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
+            impacts?.update(
+                combat.strayShots,
+                view: ImpactBurst.View(
+                    eye: p, right: SIMD3(cos(yaw), 0, sin(yaw)),
+                    up: SIMD3(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))),
+                origin: renderOrigin)
         }
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,

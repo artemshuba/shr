@@ -6,6 +6,7 @@ import SH1Assets
 struct CombatField: Sendable {
     var random: CombatRandom
     var effects = CombatEffects()
+    var strayShots = StrayShots()
     var sounds: [CombatSound] = []
     var listener = CombatListener(player: .zero, camera: CameraPose(position: .zero, yaw: 0, pitch: 0))
     /// The noise that enemies hear. It halves on each player update.
