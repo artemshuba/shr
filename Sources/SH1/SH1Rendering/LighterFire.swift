@@ -35,7 +35,8 @@ final class LighterFire {
     static func register(on renderer: MetalRenderer) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
         let source = try OpeningFog.source(
-            header: header + "\n" + CombatPalette.kernel + CombatPalette.display, fragment: "Fire")
+            header: header + "\n" + CombatPalette.kernel + CombatPalette.display, fragment: "Fire",
+            shaders: SurfaceShaders())
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "lighter_fire", library: library))
@@ -45,26 +46,22 @@ final class LighterFire {
 
     /// - Parameters:
     ///   - share: How far the light of the lighter has replaced the darkness.
-    ///   - eye: The camera in the renderer's space.
-    func update(
-        _ motion: FlameMotion, share: Float, time: Double, eye: SIMD3<Float>, yaw: Float, pitch: Float
-    ) {
+    ///   - view: In the renderer's space.
+    func update(_ motion: FlameMotion, share: Float, time: Double, view: CameraView) {
         node.isVisible = motion.flame != nil
         guard let flame = motion.flame else { return }
 
-        let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-        let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
-        let center = flame + simd_normalize(eye - flame) * Self.advance
+        let center = flame + simd_normalize(view.eye - flame) * Self.advance
         part.mesh.mutateVertices { vertices in
             for (index, corner) in Self.corners.enumerated() {
-                let point = center + (right * (corner.x - 0.5) + up * (0.5 - corner.y)) * Self.side
+                let point = center + (view.right * (corner.x - 0.5) + view.up * (0.5 - corner.y)) * Self.side
                 vertices[index] = Vertex(
                     position: Vector3(point.x, point.y, point.z), color: Vector3(1, 1, 1),
                     uv: Vector2(corner.x, corner.y))
             }
         }
         material.parameters.vector0 = SIMD4(
-            Float(time.truncatingRemainder(dividingBy: Self.period)), simd_dot(motion.lean, right),
+            Float(time.truncatingRemainder(dividingBy: Self.period)), simd_dot(motion.lean, view.right),
             motion.brightness * share, Self.side)
     }
 }

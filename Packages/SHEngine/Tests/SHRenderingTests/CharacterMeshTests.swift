@@ -29,17 +29,17 @@ struct CharacterMeshTests {
         let parent = Node(name: "Actors")
         let actor = CharacterMesh(parent: parent)
         let node = try #require(parent.children.first)
-        #expect(!actor.isVisible)
+        #expect(!actor.isInstalled)
 
         actor.install(skin, material: material)
-        #expect(actor.isVisible && meshes(node).count == 3)
+        #expect(actor.isInstalled && meshes(node).count == 3)
         #expect(meshes(node).allSatisfy { $0.component.castsShadows })
         actor.clear()
-        #expect(!actor.isVisible && node.children.isEmpty && actor.material == nil)
+        #expect(!actor.isInstalled && node.children.isEmpty && actor.material == nil)
 
         actor.install(
             CharacterSkin(jointCount: 1, parts: [.init(corners: Self.triangle(joint: 0))]), material: material)
-        #expect(actor.isVisible && meshes(node).count == 1)
+        #expect(actor.isInstalled && meshes(node).count == 1)
         #expect(parent.children.count == 1 && parent.children.first === node)
     }
 

@@ -8,9 +8,12 @@ struct EnemySight {
     /// Narrows the cone quadratically instead of linearly.
     let squared: Bool
 
-    func covers(_ player: EnemyBearing) -> Bool {
-        let turn = 4096 - 2 * abs(player.turn)
-        let weight = squared ? (turn * turn) >> 12 : turn
-        return player.distance <= base + ((reach * weight) >> 12)
+    func covers(_ player: EnemyBearing) -> Bool { covers(distance: player.distance, turn: player.turn) }
+
+    /// `turn` is the signed angle from the enemy's nose to Harry.
+    func covers(distance: Int, turn: Int) -> Bool {
+        let ahead = 4096 - 2 * abs(turn)
+        let weight = squared ? (ahead * ahead) >> 12 : ahead
+        return distance <= base + ((reach * weight) >> 12)
     }
 }

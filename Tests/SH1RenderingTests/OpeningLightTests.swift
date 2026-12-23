@@ -100,10 +100,7 @@ func environmentPresetsMatchTheDisc() throws {
     #expect(mean(night) < mean(bright) * 0.6)
     try stage.setLighting(.original)
     #expect(try await picture(1) == dark)
-    try stage.setOvercastSky(true)
     try stage.setLighting(.enhanced)
-    #expect(mean(try await picture(1)) < mean(bright) * 0.6)
-    try stage.setOvercastSky(false)
     #expect(try await picture(1) == night)
     #expect(try await picture(0) == bright)
 

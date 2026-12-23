@@ -1,24 +1,15 @@
-// The selection of a palette happens once per triangle. Local UVs are used only
-// to soften detail over bright paint and circular features authored inside a page.
-inline float protected_disc(float2 pixel, float4 disc) {
-    return disc.w > 0 ? smoothstep(disc.z, disc.w, distance(pixel, disc.xy)) : 1.0f;
-}
-
-inline float3 street_detail(float3 base, ShaderMaterialVertex in, float3 eye,
-                            constant ShaderMaterialParameters& params,
-                            texture2d<float> atlas, texture2d<float> detail, texture2d<float> wear) {
-    if (params.vector4.x == 0) return base;
-    float4 page = params.vector9;
-    float2 pixel = fmod(in.uv * float2(atlas.get_width(), atlas.get_height()), page.xy);
-    float weight = min(protected_disc(pixel, params.vector10), protected_disc(pixel, params.vector11));
-    if (page.w > 0) weight *= 1.0f - smoothstep(page.z, page.w, base.g);
-    return layered_color(base, weight, in.worldPos, eye, params, detail, wear);
-}
-
+// SurfaceShaders defines STREET_DETAIL and STREET_LAYER for the mods that change the surfaces of the street.
 inline float3 street_color(float3 base, ShaderMaterialVertex in, float3 eye,
                            constant ShaderMaterialParameters& params, texture2d<float> atlas,
-                           texture2d<float> detail, texture2d<float> wear, texture2d<float> gutters) {
-    return street_silt(street_detail(base, in, eye, params, atlas, detail, wear), in, params, detail, gutters);
+                           texture2d<float> detail, texture2d<float> wear, texture2d<float> layer) {
+    float3 color = base;
+#ifdef STREET_DETAIL
+    color = STREET_DETAIL(color, in, eye, params, atlas, detail, wear);
+#endif
+#ifdef STREET_LAYER
+    color = STREET_LAYER(color, in, params, detail, layer);
+#endif
+    return color;
 }
 
 inline float opening_fog(float3 position, constant ShaderMaterialFrame& frame,
@@ -26,8 +17,8 @@ inline float opening_fog(float3 position, constant ShaderMaterialFrame& frame,
     // Perspective clip W is forward depth. Interpolate adjacent
     // entries for continuous movement at native display resolution.
     float z = (frame.viewProj * float4(position, 1)).w;
-    // OpeningLight.apply stretches the ramp and lifts the picture in vector14.
-    float sample = clamp(z * 8.0f * (1.0f + params.vector14.x), 0.0f, 127.0f);
+    // OpeningLight.apply stretches the ramp and lifts the picture in vector3.
+    float sample = clamp(z * 8.0f * (1.0f + params.vector3.x), 0.0f, 127.0f);
     int i = int(sample);
     return mix(float(depthRamp[i]), float(depthRamp[min(i + 1, 127)]),
                fract(sample)) * (params.vector0.w / 255.0f);

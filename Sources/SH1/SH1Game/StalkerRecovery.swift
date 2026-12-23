@@ -7,6 +7,14 @@ extension StalkerControl {
     enum RestingPose {
         case back, front, thrown
 
+        /// The scatter of the pool around the body.
+        var pool: BloodLayout {
+            switch self {
+            case .back: .mumblerBack
+            case .front: .mumblerFront
+            case .thrown: .mumblerThrown
+            }
+        }
         var twitch: StalkerMotion {
             switch self {
             case .back: .hitBack
@@ -46,13 +54,15 @@ extension StalkerControl {
         }
     }
 
-    /// The dying motion is over.
-    var isStill: Bool {
-        guard clock.playback.active else { return false }
+    /// The pose of the body once the dying motion is over.
+    var finalPose: RestingPose? {
+        guard clock.playback.active else { return nil }
 
         return switch clock.playback.motion {
-        case .deadBack, .deadFront, .deadThrown: true
-        default: false
+        case .deadBack: .back
+        case .deadFront: .front
+        case .deadThrown: .thrown
+        default: nil
         }
     }
 
@@ -89,7 +99,7 @@ extension StalkerControl {
         if standsUp(view.step, random: &random) { resume() }
 
         let harry = EnemyBearing(view.point &- p, yaw: yaw)
-        let sees = StalkerSenses(view.light).rising.covers(harry) && !hidden()
+        let sees = StalkerSenses(view.light, short: shortSighted).rising.covers(harry) && !hidden()
         if sees || StalkerSenses.hears(view.noise, at: harry.distance, keenness: 4096) { target = view.spot }
     }
 

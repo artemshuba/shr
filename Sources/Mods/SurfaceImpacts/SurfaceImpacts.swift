@@ -1,0 +1,18 @@
+import AtomicBase
+import SH1Rendering
+
+/// The street's answer to bullets that miss: dust and chips from stone, sparks from metal, splinters from wood, and a
+/// mark that stays. The original shows and plays nothing there.
+struct SurfaceImpacts: StreetMod {
+    let title = "Surface Impacts"
+    let needsCombat = true
+
+    func registerShaders(on renderer: MetalRenderer) throws { try ImpactShader.register(on: renderer) }
+
+    func addition(to street: StreetScene) throws -> StreetAddition {
+        let impacts = StreetImpacts(in: street)
+        return StreetAddition(
+            node: impacts.root, materials: [impacts.marks.material], fogMaterials: [impacts.particleMaterial],
+            update: impacts.update)
+    }
+}

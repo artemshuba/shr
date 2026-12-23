@@ -60,32 +60,31 @@ final class Rainfall {
     static func register(on renderer: MetalRenderer) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
         let source = try OpeningFog.source(
-            header: header + "\n" + CombatPalette.kernel + CombatPalette.display, fragment: "Rain")
+            header: header + "\n" + CombatPalette.kernel + CombatPalette.display, fragment: "Rain",
+            shaders: SurfaceShaders())
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "rain_surface", library: library))
     }
 
     /// - Parameters:
+    ///   - view: On the map, where the drops are.
     ///   - origin: The renderer's origin on the map.
     ///   - splashShift: See ``StreetWeather/splashShift``.
     ///   - isLit: Whether Harry has the lighter.
     func update(
-        _ drops: [RainDrop], camera: CameraPose, origin: SIMD3<Float>, fov: Float, splashShift: Int,
+        _ drops: [RainDrop], view: CameraView, origin: SIMD3<Float>, fov: Float, splashShift: Int,
         light: OpeningLight, isLit: Bool
     ) {
         node.isVisible = !drops.isEmpty
         guard !drops.isEmpty else { return }
 
-        let yaw = camera.yaw, pitch = camera.pitch
-        let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-        let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
-        let forward = simd_cross(up, right)
+        let right = view.right, forward = view.forward
         let pixel = 2 * tan(fov * .pi / 360) / Self.logicalLines
         part.mesh.mutateVertices { vertices in
             for i in 0..<vertices.count / 6 {
                 let drop = i < drops.count ? drops[i] : nil
-                let depth = drop.map { simd_dot($0.point - camera.position, forward) } ?? 0
+                let depth = drop.map { simd_dot($0.point - view.eye, forward) } ?? 0
                 guard let drop, depth > Self.nearest else {
                     for k in 0..<6 { vertices[i * 6 + k].position = .zero }
                     continue

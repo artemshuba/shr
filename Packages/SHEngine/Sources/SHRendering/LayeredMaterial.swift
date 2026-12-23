@@ -49,6 +49,7 @@ public struct LayeredMaterial {
     private let directory: URL
     private let textures: [TextureReference]
     public var hasWear: Bool { definition.wear != nil }
+    public var wearTexture: TextureReference? { hasWear ? textures.last : nil }
 
     /// The caller owns the source of the JSON. Image references are local filenames only.
     public init(json: Data, directory: URL) throws {

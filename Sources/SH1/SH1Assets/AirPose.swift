@@ -4,7 +4,7 @@ import SHCore
 /// displayed mesh must read the same post-bend coordinates on the same tick.
 package struct AirPose: Sendable {
     package typealias Vector = SIMD3<Int>
-    private let bones: [CombatBone]
+    let bones: [CombatBone]
 
     package enum Scale: Int, Sendable {
         case normal = 4096, large = 4608, small = 3584
@@ -58,8 +58,4 @@ package struct AirPose: Sendable {
 
     /// The same joints for the renderer, in world space.
     package var characterPose: CharacterPose { CharacterPose(bones) }
-
-    package func positions(model: CharacterModel) -> [SIMD3<Float>] {
-        model.combatPositions(bones)
-    }
 }

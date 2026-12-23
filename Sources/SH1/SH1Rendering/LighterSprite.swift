@@ -33,23 +33,18 @@ final class LighterSprite {
 
     /// - Parameters:
     ///   - placement: From Harry's own space to the renderer's.
-    ///   - eye: The camera in the renderer's space.
-    func update(
-        _ flame: LighterFlame?, pose: CharacterPose?, placement: simd_float4x4, eye: SIMD3<Float>, yaw: Float,
-        pitch: Float
-    ) {
+    ///   - view: In the renderer's space.
+    func update(_ flame: LighterFlame?, pose: CharacterPose?, placement: simd_float4x4, view: CameraView) {
         node.isVisible = flame != nil && pose != nil
         guard let flame, let pose else { return }
 
         let point = placement * pose.joints[Self.hand] * SIMD4(flame.offset, 1)
         let center = SIMD3(point.x, point.y, point.z)
-        let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-        let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
-        let front = center + simd_normalize(eye - center) * Self.advance
+        let front = center + simd_normalize(view.eye - center) * Self.advance
         part.mesh.mutateVertices { vertices in
             for (index, corner) in Self.triangles.enumerated() {
                 let offset = flame.corners[corner]
-                let point = front + right * offset.x + up * offset.y
+                let point = front + view.right * offset.x + view.up * offset.y
                 vertices[index] = Vertex(
                     position: Vector3(point.x, point.y, point.z),
                     color: Vector3(flame.shade, flame.shade, flame.shade),

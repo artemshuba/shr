@@ -1,7 +1,7 @@
 import Foundation
 import SH1Assets
 
-/// MAP2_S00 patrol, pursuit and circling. Flags 5, 7, 8 and 10
+/// Patrol, pursuit and circling. Flags 5, 7, 8 and 10
 /// have different lifetimes from the permanent CharaFlag_Hit latch.
 struct GroanerNavigation: Sendable {
     let tracksPlayer: Bool  // 5, stateStep 3
@@ -23,21 +23,13 @@ struct GroanerNavigation: Sendable {
         return Float(Int(sqrt(Double(x * x + z * z)))) / 64
     }
 
-    // func_80070360 and func_8006FD90. For MAP2_S00 daylight, row 2
-    // at +0x25830 adds up to 4 m to 3 m, with a squared angle weight.
-    static func detects(distance: Int, relative: Int, noise: Int, wall: @autoclosure () -> Bool) -> Bool {
-        if ((2457 * noise) >> 12) > (distance >> 8) { return true }
-        let weight = 4096 - 2 * abs(GroanerMovement.signed(relative))
-        return distance <= 12288 + 4 * ((weight * weight) >> 12) && !wall()
-    }
-
     mutating func sense(
         player: SIMD3<Float>, distance: Int, angle: Int, noise: Int, eye: Float,
-        trace: PursuitTrace
+        trace: PursuitTrace, map: GroanerMap = .map2S00, light: EnemyLight = .day
     ) {
-        detecting = Self.detects(
-            distance: distance, relative: angle, noise: noise,
-            wall: trace.sightBlocked(to: player, eyeHeight: eye))
+        detecting = GroanerSenses(map, light: light).detect(
+            distance: distance, turn: GroanerMovement.signed(angle), noise: noise,
+            wall: trace.sightBlocked(to: player, eyeHeight: eye, light: light))
         if tracksPlayer && detecting { target = [player.x, player.z] }
     }
 

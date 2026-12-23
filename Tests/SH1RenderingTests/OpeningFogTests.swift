@@ -1,6 +1,7 @@
 import Foundation
 import SH1Assets
 import SH1TestSupport
+import SHCore
 import Testing
 @testable import SH1Game
 @testable import SH1Rendering
@@ -270,8 +271,8 @@ func openingSubtitleBitmaps() throws {
             pose.pitch = 0
             for distance: Float in [0.01, 0.5, 1.25, 4.125, 7.875, 8.0] {
                 let vertices = BeamMesh.vertices(
-                    beam, eye: side * distance, origin: a, yaw: pose.yaw,
-                    pitch: 0, fov: world.defaultFOV)
+                    beam, view: CameraView(CameraPose(position: side * distance, yaw: pose.yaw, pitch: 0)),
+                    origin: a, fov: world.defaultFOV)
                 if distance < 1 / 32 || distance >= 255 / 32 {
                     #expect(vertices.isEmpty)
                     continue
@@ -335,8 +336,8 @@ func openingSubtitleBitmaps() throws {
             let a = line.right, b = line.left
             for bucket in [0, 24, 32, 63, 64, 127, 158, 159] {
                 let vertices = BeamMesh.vertices(
-                    line, eye: [0, 0, Float(bucket) / 32], origin: a, yaw: 0,
-                    pitch: 0, fov: world.defaultFOV)
+                    line, view: CameraView(CameraPose(position: [0, 0, Float(bucket) / 32], yaw: 0, pitch: 0)),
+                    origin: a, fov: world.defaultFOV)
                 if bucket == 0 || bucket == 159 {
                     #expect(vertices.isEmpty)
                     continue
@@ -407,6 +408,26 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.stalkers])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatMumblerFrame() async throws {
+        try await checkEnemyFrames([.mumblers])
+    }
+
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatWormheadFrame() async throws {
+        try await checkEnemyFrames([.wormheads])
+    }
+
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatNightFlutterFrame() async throws {
+        try await checkEnemyFrames([.nightFlutter])
+    }
+
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatPuppetFrame() async throws {
+        try await checkEnemyFrames([.nurses])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -415,6 +436,9 @@ func openingSubtitleBitmaps() throws {
             case .creepers: try await fixture.checkCreepers()
             case .rompers: try await fixture.checkRompers()
             case .stalkers: try await fixture.checkStalkers()
+            case .mumblers: try await fixture.checkMumblers()
+            case .wormheads: try await fixture.checkWormheads()
+            case .nurses: try await fixture.checkPuppets()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -556,6 +580,81 @@ func openingSubtitleBitmaps() throws {
             #expect(try await silhouette().count > 200)
         }
 
+        /// The Stalkers' slots with an opaque model. It hides what is behind it, so
+        /// some of its pixels are brighter than the street. The next preset turns
+        /// the same slots translucent.
+        func checkMumblers() async throws {
+            for i in [1, 0] {
+                slot = 3 + i
+                try frameStalker(i, of: resources.mumbler.model)
+                #expect(stage.visibleEnemies == 2)
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+                #expect(try await brightens())
+            }
+
+            reset(.stalkers)
+            try frameStalker(0)
+            #expect(try await shade() > 1000)
+        }
+
+        /// Both slots draw the Wormhead, and the Groaner takes its place after a restart.
+        func checkWormheads() async throws {
+            var masks = [Set<Int>]()
+            for preset in [CombatOpponents.wormheads, .groaners] {
+                reset(preset)
+                for i in [1, 0] {
+                    slot = 3 + i
+                    let enemy = try #require(world.combat?.enemies[i])
+                    let model = preset == .wormheads ? resources.wormhead : resources.dog
+                    #expect(enemy.figure?.model.name == model.name)
+                    pose.position = enemy.position + [0, 0.5, 2]
+                    pose.yaw = 0
+                    pose.pitch = 0
+                    render()
+                    #expect(stage.visibleEnemies == 2)
+                    let mask = try await silhouette()
+                    #expect(mask.count > 200)
+                    masks.append(mask)
+                }
+            }
+            #expect(masks[1].symmetricDifference(masks[3]).count > 50)
+        }
+
+        /// Two Nurses with different heads and clothes, then the Doctor and the first Nurse again in the same slot.
+        func checkPuppets() async throws {
+            var colors = [SIMD3<Float>](), masks = [Set<Int>]()
+            for (preset, i) in [(CombatOpponents.nurses, 1), (.nurses, 0), (.doctor, 0), (.nurses, 0)] {
+                reset(preset)
+                slot = 3 + i
+                guard let puppet = world.combat?.enemies[i] as? Puppet else { throw EnemyFrameError.noActor }
+                look(at: puppet.pose, of: puppet.assets.model(puppet.look))
+                #expect(stage.visibleEnemies == (preset == .nurses ? 2 : 1))
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+                masks.append(mask)
+                colors.append(try await tint(of: mask))
+            }
+
+            #expect(masks[1] == masks[3] && simd_distance(colors[1], colors[3]) < 0.5)
+            #expect(simd_distance(colors[0], colors[1]) > 4 && simd_distance(colors[1], colors[2]) > 4, "\(colors)")
+        }
+
+        /// The mean colour of the actor in the current slot.
+        private func tint(of pixels: Set<Int>) async throws -> SIMD3<Float> {
+            let picture = try await image(true)
+            let sum = pixels.reduce(SIMD3<Float>.zero) { sum, i in
+                sum + SIMD3(Float(picture[i * 4]), Float(picture[i * 4 + 1]), Float(picture[i * 4 + 2]))
+            }
+            return sum / Float(pixels.count)
+        }
+
+        private func brightens() async throws -> Bool {
+            let without = try await image(false), with = try await image(true)
+            let dither = 1
+            return without.indices.contains { $0 % 4 != 3 && Int(with[$0]) - Int(without[$0]) > dither }
+        }
+
         /// Shoots until one of them is gone and compares its body along the way.
         private func checkFading() async throws {
             rules.difficulty = .easy
@@ -579,6 +678,27 @@ func openingSubtitleBitmaps() throws {
             }
             try #require(shades.count == marks.count)
             #expect(shades[0] > 1000 && shades[1] < shades[0] && shades[2] < shades[1] / 2, "\(shades)")
+            try checkDeparture()
+        }
+
+        /// A body that is gone leaves the stage too, and its slot does not get in the way of a new stage.
+        private func checkDeparture() throws {
+            var ticks = 0
+            while world.combat?.figures.contains(where: { $0 == nil }) == false && ticks < 120 * 6 {
+                world.advance(seconds: 1.0 / 120, controls: [], running: false)
+                ticks += 1
+            }
+            let left = try #require(world.combat).figures.count { $0 != nil }
+            try #require(left < 2)
+            render()
+            #expect(stage.visibleEnemies == left)
+
+            let fresh = try Stage { _ in }
+            fresh.install(world)
+            fresh.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+            #expect(fresh.visibleEnemies == left)
         }
 
         /// How much the actor in the current slot darkens the picture. It must not brighten a single pixel.
@@ -597,9 +717,9 @@ func openingSubtitleBitmaps() throws {
             return sum
         }
 
-        private func frameStalker(_ i: Int) throws {
+        private func frameStalker(_ i: Int, of model: CharacterModel? = nil) throws {
             guard let actor = world.combat?.enemies[i] as? Stalker else { throw EnemyFrameError.noActor }
-            look(at: actor.pose, of: resources.stalker.model)
+            look(at: actor.pose, of: model ?? resources.stalker.model)
         }
 
         /// A pair that runs up to Harry, one JACK on top of him and a different
@@ -750,7 +870,8 @@ func openingSubtitleBitmaps() throws {
             let mask = try await silhouette()
             #expect(mask.count > 200)
             #expect(mask.contains { abs(($0 % 320) - 160) < 32 && abs(($0 / 320) - 90) < 70 })
-            let model = resources.airScreamer
+            let model = first.model
+            #expect(model.name == (first.species == .nightFlutter ? "BD2" : "BIRD"))
             let initial = first.pose.positions(model: model)
             #expect(initial.count == model.uvs.count)
             for _ in 0..<18 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }

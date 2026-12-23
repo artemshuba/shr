@@ -1,12 +1,14 @@
 import SH1Assets
 
-/// An outdoor BIRD slot. The practice preset enters an existing chase
+/// An outdoor BIRD slot, an Air Screamer or a Night Flutter. The practice preset enters an existing chase
 /// instead of running a map event or choosing a patrol spawn.
 package struct AirScreamer: Sendable {
     typealias Vector = SIMD3<Int>
     typealias Shape = AirFrames.Shape
     let assets: CombatAssets
+    let species: AirSpecies
     var frames: AirFrames { assets.airFrames }
+    var model: CharacterModel { species == .airScreamer ? assets.airScreamer : assets.nightFlutter }
 
     var control: AirControl
     var step = 1, mode = 2, timer = 16384
@@ -38,12 +40,13 @@ package struct AirScreamer: Sendable {
     var gliding: Bool { clock.active && clock.motion == .glide }
 
     init(
-        _ kind: AirAttack, at p: Vector, yaw: Int, field: AirField,
+        _ kind: AirAttack, species: AirSpecies = .airScreamer, at p: Vector, yaw: Int, field: AirField,
         assets: CombatAssets, random: inout CombatRandom
     ) {
         self.assets = assets
+        self.species = species
         control = kind.pursue
-        life = AirHealth(difficulty: field.difficulty, random: &random)
+        life = AirHealth(species, difficulty: field.difficulty, random: &random)
         positionQ12 = p
         movement = AirMovement(yaw: yaw)
         if kind == .scratch { movement.forward = 16384 }
@@ -52,7 +55,8 @@ package struct AirScreamer: Sendable {
         waypoint = target
         sense = AirSense(head: field.player &- [0, 6553, 0])
         clock = AirPlayback(kind.approach)
-        pose = AirPose(model: assets.airScreamer, sample: clock.sample, position: p, yaw: yaw)
+        let model = species == .airScreamer ? assets.airScreamer : assets.nightFlutter
+        pose = AirPose(model: model, sample: clock.sample, position: p, yaw: yaw)
         let frames = assets.airFrames
         hull = AirHull(pose: pose, position: p, shape: frames[clock.key].shape, frames: frames)
     }
@@ -105,7 +109,7 @@ package struct AirScreamer: Sendable {
             dead: healthQ12 < 1)
         clock.advance(delta: delta, driver: driver)
         pose = AirPose(
-            model: assets.airScreamer, sample: clock.sample, position: positionQ12,
+            model: model, sample: clock.sample, position: positionQ12,
             yaw: yaw, pitch: movement.pitch, roll: movement.roll, bend: movement.bend)
         var result: Contact?
         if let kind = attack, let player = field.playerBody.inner,

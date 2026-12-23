@@ -26,13 +26,13 @@ struct CombatClip {
     }
 }
 
-/// MAP2_S00 Groaner_Init. Rng_Rand16 actually
+/// Groaner_Init. Rng_Rand16 actually
 /// yields 15 bits, so the Q12 health bonus is less than eight hit points.
 struct GroanerStats: Sendable {
     let healthQ12: Int
     let speedQ12: Int
 
-    init(random: inout CombatRandom, rules: CombatRules = CombatRules()) {
+    init(random: inout CombatRandom, rules: CombatRules = CombatRules(), map: GroanerMap = .map2S00) {
         let base = 210 * 4096 + random.rand16(.spawn) % (70 * 4096)
         switch rules.difficulty {
         case .easy: healthQ12 = base
@@ -44,7 +44,7 @@ struct GroanerStats: Sendable {
             speedQ12 = speed + (speed >> 3)
         } else {
             let adjusted = rules.difficulty == .easy ? speed - (speed >> 4) : speed
-            speedQ12 = (adjusted * (rules.laterTown ? 3686 : 3276)) >> 12
+            speedQ12 = map.early ? (adjusted * (rules.laterTown ? 3686 : 3276)) >> 12 : adjusted
         }
     }
 
@@ -115,10 +115,11 @@ package struct Groaner: Sendable {
     enum Spawn { case practice, patrol }
 
     init(
-        _ point: SIMD2<Float>, collision: TownCollision, stats: GroanerStats, spawn: Spawn = .practice,
-        form: GroanerForm = .upright
+        _ point: SIMD2<Float>, yaw: Int = 0, collision: TownCollision, stats: GroanerStats,
+        spawn: Spawn = .practice, form: GroanerForm = .upright
     ) {
         self.form = form
+        movement.yaw = yaw
         position = [point.x, collision.ground(point) ?? 0, point.y]
         healthQ12 = stats.healthQ12
         speedLimitQ12 = (stats.speedQ12 * 14745) >> 12
@@ -194,7 +195,7 @@ package struct Groaner: Sendable {
         collision: TownCollision, random: inout CombatRandom, actors: [ActorCylinder] = [],
         noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
         playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal,
-        spill: BloodLayout.Emit = BloodLayout.ignore
+        light: EnemyLight = .day, spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
         updateLife(targeted: targeted, collision: collision, difficulty: difficulty, random: &random)
@@ -208,7 +209,8 @@ package struct Groaner: Sendable {
         firstUpdate = false
         let trace = PursuitTrace(
             origin: position, collision: collision, actors: actors, player: playerCylinder ?? .harry(player))
-        sense(player, distance: distance, bearing: bearing, noise: noise, cylinder: cylinder, trace: trace)
+        sense(
+            player, distance: distance, bearing: bearing, noise: noise, cylinder: cylinder, trace: trace, light: light)
         let key = playback.key
         var contact: SIMD3<Float>?
         var extra = SIMD2<Int>.zero
@@ -287,13 +289,13 @@ package struct Groaner: Sendable {
 
     private mutating func sense(
         _ player: SIMD3<Float>, distance: Int, bearing: Int, noise: Int,
-        cylinder: ActorCylinder?, trace: PursuitTrace
+        cylinder: ActorCylinder?, trace: PursuitTrace, light: EnemyLight
     ) {
         guard control != nil else { return }
         let eye = (cylinder?.inner?.center.y ?? (position.y + 0.5)) - position.y
         navigation.sense(
             player: player, distance: distance, angle: bearing - movement.yaw,
-            noise: noise, eye: eye, trace: trace)
+            noise: noise, eye: eye, trace: trace, map: form.map, light: light)
         if navigation.detecting { hasDetectedPlayer = true }
     }
 

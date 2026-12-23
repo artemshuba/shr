@@ -14,8 +14,8 @@ public final class CharacterMesh {
         let component: MeshComponent
     }
 
-    /// Whether a skin is installed.
-    public var isVisible: Bool { animator != nil }
+    /// Whether there is a character to draw.
+    public var isInstalled: Bool { animator != nil }
     public var material: (any Material)? {
         didSet { parts.forEach { $0.component.material = material } }
     }

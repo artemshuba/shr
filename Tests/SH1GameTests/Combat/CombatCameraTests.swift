@@ -170,15 +170,21 @@ func combatCameraAnchors() throws {
         (-1500, [2048, 1764, 1764, 1764, 1764, 1764]),
     ]
 
+    let puppet: [(Float, [Float])] = [
+        (0, [3680, 3680, 3680, 3680, 3680, 3680]), (9000, [12680, 12680, 12680, 12680, 12680, 12680]),
+        (-1500, [2180, 2180, 2180, 2180, 2180, 2180]),
+    ]
+
     let disc = try TestDisc.library()
     var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =
             switch opponents {
-            case .groaners: groaner
+            case .groaners, .wormheads: groaner
             case .creepers: creeper
-            case .stalkers: stalker
+            case .stalkers, .mumblers: stalker
+            case .nurses, .doctor: puppet
             default: hanging
             }
         world.reset(combatRules: CombatRules(difficulty: .normal, opponents: opponents))

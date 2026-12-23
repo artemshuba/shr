@@ -2,6 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 import SH1Game
+import SHCore
 import simd
 
 /// BLD.TIM, PAL texture page 11. A single destination-aware mesh on
@@ -96,14 +97,12 @@ final class CombatParticles {
         }
     }
 
-    func update(_ effects: CombatEffects, eye: V, origin: V, yaw: Float, pitch: Float, fog: Bool) {
+    func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool) {
         let visible =
             effects.flash != nil || !effects.sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
         guard visible || active else { return }
         active = visible
-        let right = V(cos(yaw), 0, sin(yaw))
-        let up = V(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
-        let forward = simd_cross(up, right)
+        let eye = view.eye, right = view.right, up = view.up, forward = view.forward
         var packets = [Quad]()
         func add(_ tile: CombatTile, _ corners: [V], bias: Float = 0) {
             let distance = simd_dot(corners.reduce(.zero, +) * 0.25 - eye, forward) + bias

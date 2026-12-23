@@ -2,7 +2,7 @@
 
 A local Swift 6.4 package for macOS 27. It exposes three libraries that games can consume separately.
 
-- **SHCore** provides the simulation clock, the update gate for pausing, animation playback and blending, timeline, camera poses, control axes, controller snapshots, actions held on several devices, static collision queries and the character skin format. It has no target dependencies.
+- **SHCore** provides the simulation clock, the update gate for pausing, animation playback and blending, timeline, camera poses and views, control axes, controller snapshots, actions held on several devices, static collision queries and the character skin format. It has no target dependencies.
 - **SHInput** uses SHCore and Apple's GameController framework to follow the controller in use.
 - **SHRendering** uses SHCore, AtomicBase and AtomicAnimation for scene updates, camera presentation, GPU-skinned characters and layered fog.
 

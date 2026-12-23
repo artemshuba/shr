@@ -76,6 +76,12 @@ struct OpeningLight: Equatable {
         return lift * (1 - Self.nightDepth * night)
     }
 
+    /// For the sky of a mod.
+    var dimming: StreetDimming {
+        guard self != .street else { return .none }
+        return StreetDimming(haze: linearBackground / Self.street.linearBackground, surfaces: gain)
+    }
+
     var backgroundLuminance: Float { simd_dot(linearBackground, Self.luminance) }
 
     /// For lights and materials of Enhanced: how a midtone surface changes from the street, in linear light.
@@ -90,12 +96,20 @@ struct OpeningLight: Equatable {
     private var reach: Float { lamp.map { $0.base / 128 } ?? 1 }
 
     /// Sets the light on a material of ``OpeningFog`` or ``LitStreet``.
-    @MainActor func apply(to material: ShaderMaterial, enhanced: Bool = false) {
-        material.parameters.vector0 = SIMD4(fog, material.parameters.vector0.w)
+    /// - Parameter masked: See ``OpeningFog/material(_:image:enabled:actor:masked:)``.
+    @MainActor func apply(to material: ShaderMaterial, enhanced: Bool = false, masked: Bool = false) {
+        applyFog(to: material, enhanced: enhanced)
+        if masked { material.parameters.vector0 = SIMD4(.zero, material.parameters.vector0.w) }
         material.parameters.vector1 = SIMD4(tint, material.parameters.vector1.w)
-        material.parameters.vector14 = SIMD4(rampOffset, enhanced ? enhancedLift : lift, 0, 0)
         material.parameters.vector2 = SIMD4(lamp?.position ?? .zero, reach)
         material.parameters.vector15 = lamp.map { SIMD4($0.direction * $0.intensity, $0.levelMax) } ?? .zero
+    }
+
+    /// Sets only what `opening_fog` and the lift of `opening_linear` read.
+    @MainActor func applyFog(to material: ShaderMaterial, enhanced: Bool = false) {
+        material.parameters.vector0 = SIMD4(fog, material.parameters.vector0.w)
+        material.parameters.vector3.x = rampOffset
+        material.parameters.vector3.y = enhanced ? enhancedLift : lift
     }
 
     static func linear(_ color: SIMD3<Float>) -> SIMD3<Float> {

@@ -2,7 +2,7 @@ import AtomicBase
 import simd
 
 /// The PS1 lights a body once per bone, so `opening_vertex` needs the bones' origins. Actors leave the vectors of
-/// ``LayeredMaterial`` from 5 to 11 free. Two coordinates share one number there.
+/// ``SurfaceDetail`` from 5 to 11 free. Two coordinates share one number there.
 enum BoneOrigins {
     static let limit = 18
 

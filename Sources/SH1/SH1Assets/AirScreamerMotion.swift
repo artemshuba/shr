@@ -209,6 +209,8 @@ package struct AirFrames: Sendable {
         package let volume: Int
     }
     package let sounds: [Sound]
+    /// The same requests with the cries that the Night Flutter's maps load.
+    package let nightSounds: [Sound]
     package let drive: [Drive]
     private let keys: [Key]
     private let next, current: [Preset]
@@ -225,6 +227,7 @@ package struct AirFrames: Sendable {
             else { throw FormatError("Invalid BIRD sound record.") }
             return Sound(cue: cue, volume: data.u8(row + 2))
         }
+        nightSounds = sounds.map { Sound(cue: $0.cue.nocturnal, volume: $0.volume) }
         glide = (0..<48).map { data.u8(0x254a8 + $0) }
         guard glide.allSatisfy({ (8...10).contains($0) }) else { throw FormatError("Invalid BIRD glide table.") }
         drive = try (0..<39).map { index in
