@@ -4,7 +4,7 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-// The six PAL overlays with a Mumbler in their enemy groups. Offsets from the
+// The seven PAL overlays with a Mumbler in their enemy groups. Offsets from the
 // update pointer of character ID 9. The pairs and the motions equal those of
 // MAP7_S02, and CLD4.ILM has 256 triangles without a semitransparent packet.
 @Test(.needsDisc, arguments: StalkerMap.allCases.filter { $0 != .map7S02 })

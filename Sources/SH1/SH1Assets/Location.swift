@@ -60,6 +60,8 @@ public struct MapScene: Sendable {
     package var rayGrids: [IPDRayGrid] = []
     /// The moving parts, which ``batches`` leaves out.
     package var props: [MapProp] = []
+    /// What the nightmare makes of the courtyard. Only the opening has it, and only with its story.
+    package var nightmare: SectorChange?
     /// Background music. Only the opening has it, and only with its story.
     package var music: MapMusic?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
@@ -80,16 +82,14 @@ extension Library {
         var builder = MapBuilder(library: self)
         var grids = [IPDRayGrid]()
         var props = [MapProp]()
+        let changes = loadStory && location == .opening
         for id in location.files {
             do {
                 let chunk = try MapChunk(file("BG/\(id).IPD"))
                 grids.append(try IPDRayGrid(chunk.local.data))
                 for tree in chunk.trees { try builder.canopy(tree) }
-                for instance in chunk.instances {
-                    try builder.add(
-                        instance.name, in: instance.external ? global : chunk.local,
-                        transform: instance.transform)
-                }
+                if changes && id == SectorChange.courtyard { builder.beginSector() }
+                try builder.add(chunk, global: global)
                 if location == .cafe {
                     try builder.cafeObjects(id, bank: chunk.local)
                 }
@@ -101,6 +101,7 @@ extension Library {
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
         guard !builder.batches.isEmpty else { throw FormatError("No map geometry.") }
+        let nightmare = try changes ? sectorChange(after: builder, grids: grids, global: global) : nil
         var foliage: MapScene.Foliage?
         if !builder.sprites.isEmpty {
             let atlas = try Atlas(file("TIM/BG_ETC.TIM"))
@@ -121,8 +122,26 @@ extension Library {
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-            props: props, music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
+            props: props, nightmare: nightmare,
+            music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
             disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+    }
+
+    /// Builds the sector that takes the place of the last one of the opening.
+    private func sectorChange(
+        after builder: MapBuilder, grids: [IPDRayGrid], global: ModelBank
+    ) throws -> SectorChange {
+        let data = try MapChunk.moved(
+            file("BG/\(SectorChange.nightmare).IPD"), to: file("BG/\(SectorChange.courtyard).IPD"))
+        let chunk = try MapChunk(data)
+        guard chunk.trees.isEmpty else { throw FormatError("Unexpected trees in \(SectorChange.nightmare).") }
+
+        var sector = MapBuilder(library: self)
+        try sector.add(chunk, global: global)
+        let changed = try grids.dropLast() + [IPDRayGrid(data)]
+        return SectorChange(
+            removed: builder.sectorStart..<builder.batches.count, batches: sector.batches,
+            barriers: changed.flatMap(\.barriers), rayGrids: Array(changed))
     }
 }
 
@@ -171,6 +190,11 @@ struct MapChunk {
         let position: SIMD3<Float>
         let kind: Int
     }
+    /// Where the header of a sector keeps its place, in sectors along X and Z.
+    private static let place = 2..<4
+    /// Where the collision keeps the same place, in Q8 metres.
+    private static let collisionOrigin = 0x54..<0x5c
+
     let trees: [Tree]
     let local: ModelBank
     let instances: [Instance]
@@ -216,6 +240,17 @@ struct MapChunk {
         self.trees = trees
         instances = result
     }
+
+    /// The same sector at the place of another one. The game sets it when it loads a sector, collision included.
+    static func moved(_ data: Data, to other: Data) throws -> Data {
+        try data.check(0, collisionOrigin.upperBound)
+        try other.check(0, collisionOrigin.upperBound)
+        var result = data
+        for range in [place, collisionOrigin] {
+            for byte in range { result[byte] = other[byte] }
+        }
+        return result
+    }
 }
 
 private struct MapBuilder {
@@ -225,6 +260,8 @@ private struct MapBuilder {
     var corners = 0
 
     var sprites = [MapScene.Sprite]()
+    /// The first batch of the sector that keeps its batches to itself.
+    private(set) var sectorStart = 0
 
     // PAL BG_ETC tree crowns use diamond-shaped camera-facing quads.
     // The IPD stores anchors, while the two layouts are shared by all sectors.
@@ -280,8 +317,18 @@ private struct MapBuilder {
         }
     }
 
+    /// From here on, corners go to batches of their own, so that they can disappear together.
+    mutating func beginSector() { sectorStart = batches.count }
+
+    mutating func add(_ chunk: MapChunk, global: ModelBank) throws {
+        for instance in chunk.instances {
+            try add(
+                instance.name, in: instance.external ? global : chunk.local, transform: instance.transform)
+        }
+    }
+
     mutating func batch(_ texture: String) throws -> Int {
-        if let index = batches.firstIndex(where: { $0.texture == texture }) { return index }
+        if let index = batches[sectorStart...].firstIndex(where: { $0.texture == texture }) { return index }
         guard batches.count < 48 else { throw FormatError("Too many background textures.") }
         let atlas = try Atlas(library.file("BG/\(texture).TIM"))
         batches.append(MapScene.Batch(texture: texture, atlas: atlas))

@@ -151,6 +151,7 @@ struct CherylScene: Sendable {
     private(set) var footstep = false
     private(set) var voice: Int?
     var subtitle: String? { dialogue?.text }
+    var rollout: TextRollout? { dialogue?.rollout }
 
     init(track: OpeningTrack, cheryl: OpeningCheryl) {
         messages = track.messages
@@ -174,6 +175,8 @@ struct CherylScene: Sendable {
                 Float(-532889 + tween(16384))) / 4096
         command = .shot(eye: eye, target: cheryl.position + [0, 1, 0], cuts: steps.main == 0)
     }
+
+    mutating func completeLine() { dialogue?.complete() }
 
     mutating func tick(raw: Int, seconds: Double, player: inout TownPlayer, collision: TownCollision) -> Bool {
         frameCamera(raw)
@@ -215,7 +218,7 @@ struct CherylScene: Sendable {
         case 6:
             if run?.advance(seconds, player: &player, collision: collision) == true {
                 if steps.substep == 0 {
-                    run?.beginRun()
+                    run?.begin()
                     steps.increment(.substep)
                 } else {
                     player.place(at: player.groundPosition, facing: player.yaw, collision: collision, blendToIdle: true)

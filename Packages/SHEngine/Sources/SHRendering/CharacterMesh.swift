@@ -24,6 +24,12 @@ public final class CharacterMesh {
         didSet { parts.forEach { $0.component.castsShadows = castsShadows } }
     }
 
+    /// A hidden character keeps its pose.
+    public var isVisible: Bool {
+        get { node.isVisible }
+        set { node.isVisible = newValue }
+    }
+
     private let node = Node(name: "Character")
     private var animator: AnimatorComponent?
     private var parts: [Part] = []

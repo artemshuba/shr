@@ -10,18 +10,18 @@ extension MusicCue {
     /// The event flag that brings in each layer of MAP0_S00. The table is at 0x15d04 of the PAL overlay.
     ///
     /// Flag 3 follows the movie. Boxes on the way to the courtyard set flags 20...23, rows 34...37.
-    /// Only the nightmare sets flag 24, and SHR cannot reach it yet.
+    /// The nightmare sets flag 24.
     static let crashSiteFlags = [1: 3, 2: 20, 3: 22, 4: 23, 5: 21, 6: 24]
-    private static let firstBoxFlag = 20
+    static let firstBoxFlag = 20
     private static let lastBoxFlag = 23
     /// Q12(0.1) and Q12(0.3).
     private static let slowFade = 409
     private static let quickFade = 1228
 
-    /// `Map_RoomBgmInit` of MAP0_S00 for a living Harry. The branch for his death also clears
-    /// flag 20. No story scene in SHR can kill him.
-    static func crashSite(flags: Set<Int>) -> MusicCue {
-        guard !flags.contains(lastBoxFlag) || flags.contains(firstBoxFlag) else {
+    /// `Map_RoomBgmInit` of MAP0_S00. Without ``firstBoxFlag``, which Harry's death also clears, the last box
+    /// silences the song.
+    static func crashSite(flags: Set<Int>, isDead: Bool = false) -> MusicCue {
+        guard !isDead, !flags.contains(lastBoxFlag) || flags.contains(firstBoxFlag) else {
             return MusicCue(layers: [], fadeSpeed: quickFade)
         }
 

@@ -12,7 +12,7 @@ Walk straight ahead from the wreck to hear the distant footsteps. Harry stops, t
 
 Follow Cheryl across the intersection. Both entrance sequences lead to the garage alley. If Harry strays, **Return** acknowledges the reminder and he turns back. **Space** fast-forwards the current scripted movement. After the camera moves behind Harry, run down the alley and turn left at the wall. The [pursuit](../Sources/SH1/SH1Game/CherylPursuit.swift) ends at the gate. Press **Return** in front of it to go through.
 
-Three alley rooms follow. **Return** opens doors, tries locked ones, looks at things and turns message pages. Going back through a door can lead somewhere else, as in the original. It grows dark on the way and starts to rain. In the second room Harry stops, notices the darkness and lights his lighter, which he carries from then on. The way ends in the courtyard: the Grey Children and the nightmare are still missing.
+Three alley rooms follow. **Return** opens doors, tries locked ones, looks at things and turns message pages. Going back through a door can lead somewhere else, as in the original. It grows dark on the way and starts to rain. In the second room Harry stops, notices the darkness and lights his lighter, which he carries from then on. In the courtyard at the end the nightmare begins. Harry has no weapon there and cannot win: after his fall the story goes on in the café. The cutscene that opens the café is still missing.
 
 ## Café and Old Silent Hill
 

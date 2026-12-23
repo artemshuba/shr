@@ -3,7 +3,10 @@ import Foundation
 /// SLES-01514, MAP0_S00. Preserve compressed frames until presentation.
 package struct OpeningMedia: Sendable {
     package let frames: [Data]
+    /// Three lines of the sighting, then two of the nightmare.
     package let voices: [Data]
+    /// The place of the first line of the nightmare in ``voices``.
+    package static let firstNightmareVoice = 3
     package static let fps = 15  // 150 sectors per second, ten slots per frame.
 
     init(overlay: Data, movie: Int, count: Int, dialogue: Int, read: (Int) throws -> Data) throws {
@@ -33,16 +36,19 @@ package struct OpeningMedia: Sendable {
         }
         frames = pictures
 
-        // g_Cutscene_MapMsgAudioCmds in the English PAL overlay. The sector
+        // The commands of both scenes in the English PAL overlay. The sector
         // offsets and XA filters are gSDXATable[command & 0xFFF] in sd_dat.c.
-        let commands = 0x800e1834 - MapEvent.overlayBase
-        try overlay.check(commands, 6)
-        voices = try (0..<3).map { index in
+        let sighting = 0x800e1834 - MapEvent.overlayBase, nightmare = sighting + 12
+        try overlay.check(sighting, 16)
+        let commands = [sighting, sighting + 2, sighting + 4, nightmare, nightmare + 2]
+        voices = try commands.map { command in
             let offset, file, channel: Int
-            switch overlay.u16(commands + index * 2) {
+            switch overlay.u16(command) {
             case 0x100d: (offset, file, channel) = (619, 2, 3)
             case 0x1023: (offset, file, channel) = (1691, 5, 3)
             case 0x1024: (offset, file, channel) = (1693, 5, 5)
+            case 0x101e: (offset, file, channel) = (1457, 4, 1)
+            case 0x1017: (offset, file, channel) = (1145, 3, 1)
             default: throw FormatError("Unknown MAP0_S00 dialogue command.")
             }
             var decoder = StereoXA()

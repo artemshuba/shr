@@ -65,6 +65,7 @@ struct Stalker: Sendable {
         positionQ12 = p
         health = StalkerHealth(difficulty, map: assets.map)
         voice = StalkerVoice(assets.map.species)
+        detected = spawn == .relentless
         pose = Self.pose(state, at: p, assets: assets)
     }
 
@@ -123,7 +124,7 @@ struct Stalker: Sendable {
         let hidden = { trace.sightBlocked(to: harry, eyeHeight: aim, light: view.light) }
 
         switch state.state {
-        case .chase, .wander, .swipe:
+        case .haunt, .chase, .wander, .swipe:
             var voice = voice
             state.pursue(
                 view, from: p, probe: trace, random: &random, hidden: hidden,

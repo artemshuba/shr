@@ -3,7 +3,7 @@ import SHCore
 import SH1Assets
 import simd
 
-/// Isolated practice encounter. The story dispatcher has no rows in this mode.
+/// Harry among enemies: the practice encounter, or the nightmare of the story, where he has no weapon.
 ///
 /// The scene owns the update order and Harry's full-body actions: finishing moves,
 /// injuries and the struggle in a hold. ``WeaponController`` owns the armed
@@ -14,7 +14,18 @@ package struct CombatScene: Sendable {
     /// Where a lock looks from, metres above the ground.
     private static let eyeHeight: Float = 1.4
 
+    /// The row that ends Harry's death: its last key.
+    private static let lastFallKey = 713
+
     package var weapon: Weapon { arms.weapon }
+    /// Whether Harry can fight back. Without a weapon he also has no finishing moves.
+    package let isArmed: Bool
+    /// Harry lies still. The story goes on from here.
+    var fallIsOver: Bool { injury.dead && injury.animation?.key == Self.lastFallKey }
+    /// Whether an enemy, or what it did, keeps Harry from acting on his own.
+    var isBusy: Bool { injury.dead || reacting }
+    /// What the enemies see Harry by.
+    private let light: EnemyLight
     package var sounds: [CombatSound] { field.sounds }
     package var effects: CombatEffects { field.effects }
     package var strayShots: StrayShots { field.strayShots }
@@ -79,6 +90,8 @@ package struct CombatScene: Sendable {
         player: TownPlayer? = nil
     ) {
         self.rig = rig
+        isArmed = true
+        light = .day
         arms = WeaponController(rules: rules)
         night = rules.time == .night ? NightLight() : nil
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
@@ -88,9 +101,25 @@ package struct CombatScene: Sendable {
                 .spawn(assets: rig.assets, player: player, points: spawns, stats: stats, random: &field.random))
     }
 
+    /// An encounter of the story. Harry has nothing to fight with.
+    init(
+        enemies: [any CombatEnemy], rig: CombatRig, light: EnemyLight, random: CombatRandom,
+        difficulty: CombatDifficulty, location: Location
+    ) {
+        self.rig = rig
+        self.light = light
+        isArmed = false
+        arms = WeaponController(rules: CombatRules(difficulty: difficulty))
+        injury = PlayerInjury(difficulty: difficulty, location: location)
+        field = CombatField(random: random)
+        group = CombatEnemyGroup(enemies)
+    }
+
     // MARK: - Host
 
     mutating func key(_ key: CombatKey, down: Bool) {
+        guard isArmed else { return }
+
         arms.input.set(key, down: down, phase: arms.phase, reacting: reacting, finishing: finisher != nil)
     }
 
@@ -171,7 +200,8 @@ package struct CombatScene: Sendable {
 
         defer { advanceEffects(step, player: player, collision: collision) }
         // Death in a hold does not end it. JACK keeps draining until game over.
-        guard !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
+        // In the story the enemies go on around his body as well.
+        guard !isArmed || !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
 
         if injury.pin != nil {
             hold(step, &player, pressed: pressed, collision: collision)
@@ -191,7 +221,7 @@ package struct CombatScene: Sendable {
                 step: step, player: player, collision: collision, difficulty: arms.rules.difficulty,
                 armed: arms.phase != .lowered, aiming: arms.tracking, aimTime: arms.aim.time,
                 target: arms.aim.target, finisher: finisher, noise: Int(field.noise),
-                light: night?.enemyLight ?? .day),
+                light: night?.enemyLight ?? light),
             harry: &injury, field: &field)
     }
 
@@ -225,6 +255,14 @@ package struct CombatScene: Sendable {
         heading: MoveHeading?, running: Bool, collision: TownCollision, demoSeed: UInt32?
     ) {
         let actors = group.obstacles
+        guard isArmed else {
+            moveLegs(
+                step, &player, controls: controls, stick: stick, heading: heading, running: running, actors: actors,
+                collision: collision)
+            field.listener.player = player.position
+            return
+        }
+
         if updateFinisher(step, &player, actors: actors, collision: collision) {
             motorEffects(step, player)
             return

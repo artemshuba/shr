@@ -19,6 +19,8 @@ struct AlleyCameraTests {
         var entrance: CameraDoor.Sway?
         /// Whether Harry runs after Cheryl, func_800DCA30.
         var isChase = false
+        /// Whether the camera of the nightmare turns after him, no faster than its own limit.
+        var isWaiting = false
         let checkpoints: [Checkpoint]
     }
 
@@ -101,6 +103,20 @@ struct AlleyCameraTests {
                 ]))
     }
 
+    /// The camera of callback 15 waits behind the fence, and its turn stays behind Harry's walk.
+    @Test func nightmare() {
+        check(
+            Walk(
+                start: [-1_032_192, 912_000], yaw: 2048, speed: 5550, step: [9, -222], isWaiting: true,
+                checkpoints: [
+                    Checkpoint(0, road: 70, [-1_042_964, -3153, 899_317], [-27, 459, 0]),
+                    Checkpoint(20, road: 71, [-1_042_964, -3153, 899_317], [-33, 563, 0]),
+                    Checkpoint(60, road: 71, [-1_042_964, -3153, 899_317], [-40, 803, 0]),
+                    Checkpoint(100, road: 71, [-1_042_964, -3153, 899_317], [-32, 1043, 0]),
+                    Checkpoint(140, road: 71, [-1_042_964, -3153, 899_317], [-22, 1283, 0]),
+                ]))
+    }
+
     private func check(_ walk: Walk) {
         var camera = RoadCamera(zones: map.cameraZones, entrance: walk.entrance)
         let yaw = Float(walk.yaw) * .pi / 2048
@@ -113,6 +129,11 @@ struct AlleyCameraTests {
             if walk.isChase {
                 let spot = scene([point.x, 0, point.y])
                 camera.apply(chase.command(at: [spot.x, spot.z], yaw: yaw))
+            } else if walk.isWaiting {
+                camera.apply(
+                    .slowShot(
+                        eye: [-254.63, 0.77, -219.56], target: scene([point.x, 0, point.y]) + [0, 0.6, 0],
+                        cuts: step == 0, panLimit: NightmareScene.panLimit))
             }
 
             camera.update(
@@ -125,7 +146,7 @@ struct AlleyCameraTests {
             #expect(camera.zoneID == next.road)
             #expect(simd_distance(camera.pose.position, next.pose.position) < Self.distance)
             let turn = (camera.pose.angles.rotation.inverse * next.pose.angles.rotation).angle
-            #expect(min(turn, 2 * .pi - turn) < Self.angle)
+            #expect(min(turn, 2 * .pi - turn) < Self.angle, "Step \(step)")
         }
     }
 }

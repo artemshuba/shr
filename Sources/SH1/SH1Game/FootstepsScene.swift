@@ -18,6 +18,7 @@ struct FootstepsScene: Sendable {
     private(set) var playStep = false
     static let source = SIMD2<Float>(-29.5, -128.7)
     var subtitle: String? { phase == .speak ? dialogue?.text : nil }
+    var rollout: TextRollout? { phase == .speak ? dialogue?.rollout : nil }
 
     init?(callback: MapEvent.Callback, track: OpeningTrack, player: TownPlayer) {
         let route: [SIMD2<Float>]
@@ -42,6 +43,8 @@ struct FootstepsScene: Sendable {
         var path = motion
         path.finish(running: phase == .run, player: &player, collision: collision)
     }
+
+    mutating func completeLine() { dialogue?.complete() }
 
     mutating func advance(_ seconds: Double, raw: Int, player: inout TownPlayer, collision: TownCollision) -> Bool {
         playStep = false
@@ -80,7 +83,7 @@ struct FootstepsScene: Sendable {
             }
         case .faceRoute:
             if motion.advance(seconds, player: &player, collision: collision) {
-                motion.beginRun()
+                motion.begin()
                 phase = .run
             }
         case .run:
@@ -102,6 +105,20 @@ struct FootstepMotion: Sendable {
     private enum Phase: Sendable {
         case brake, face(Int), start, acquire, steer(previousDistance: Int), align, stop, done
     }
+    enum Gait: Sendable {
+        case walk, run
+
+        var action: TownPlayer.Action { self == .walk ? .walk : .run }
+        /// Q12 metres a second.
+        var limit: Int { self == .walk ? 5734 : 4 * 4096 }
+        /// Q12 metres a second for each of 30 pictures a second.
+        var gain: Int { self == .walk ? 1638 : 3072 }
+        /// 0.15 m in Q8, or twice as much.
+        var arrival: Int { self == .walk ? 38 : 76 }
+        /// PAL frames before the legs carry Harry. He leaves for a walk with its second key.
+        var delay: Int { self == .walk ? 2 : 0 }
+    }
+
     private struct Sample: Sendable {
         var position: SIMD2<Float>
         var yaw: Int
@@ -112,17 +129,20 @@ struct FootstepMotion: Sendable {
 
     private let finalHeading: Int
     private let route: [SIMD2<Float>]
+    private let gait: Gait
+    private var delay = 0
     private var index = 0
     private var phase = Phase.brake
     private var previous, current: Sample
     private var fraction = 1.0
+    /// Whether the way follows the first turn without a stop.
+    private var startsWalking = false
 
     // One revolution is 4096 angle units. Delta time and speed are Q12.
     private static let unit = Float.pi / 2048
     private static let tick = 164
     private static let snapAngle = 64  // 5.625°
     private static let lookLimit = 512  // 45°
-    private static let arrival = 76  // 2 × Q12(0.15 m) converted to Q8
 
     private static func scaled(_ perFrame: Int) -> Int { perFrame * tick / 136 }
 
@@ -137,7 +157,8 @@ struct FootstepMotion: Sendable {
         return delta
     }
 
-    init(route: [SIMD2<Float>], player: TownPlayer, finalHeading: Int = -1024) {
+    init(route: [SIMD2<Float>], player: TownPlayer, finalHeading: Int = -1024, gait: Gait = .run) {
+        self.gait = gait
         self.finalHeading = finalHeading & 4095
         self.route = route
         current = Sample(position: player.groundPosition, yaw: Int((player.yaw / Self.unit).rounded()))
@@ -150,12 +171,14 @@ struct FootstepMotion: Sendable {
         fraction = 1
     }
 
-    mutating func faceRoute() {
+    /// - Parameter startsWalking: Whether Harry leaves as soon as he faces the first point.
+    mutating func faceRoute(startsWalking: Bool = false) {
+        self.startsWalking = startsWalking
         phase = .face(Self.bearing(route[0] - current.position))
         fraction = 1
     }
 
-    mutating func beginRun() {
+    mutating func begin() {
         phase = .start
         fraction = 1
     }
@@ -168,7 +191,7 @@ struct FootstepMotion: Sendable {
                 while current.speed > 0 { step(collision) }
             }
             current.yaw = Self.bearing(route[0] - current.position)
-            beginRun()
+            begin()
         }
         for _ in 0..<(25 * 30) {
             step(collision)
@@ -206,7 +229,8 @@ struct FootstepMotion: Sendable {
         case .brake:
             if current.speed == 0 { return }
         case .start:
-            current.action = .run
+            current.action = gait.action
+            delay = gait.delay
             phase = .acquire
         case .acquire, .steer:
             // Measure progress against this point, but steer toward the next.
@@ -222,7 +246,7 @@ struct FootstepMotion: Sendable {
                 let turn = abs(delta) < Self.snapAngle ? delta : delta.signum() * limit
                 current.yaw += turn
                 delta -= turn
-                if distance < Self.arrival || (last < distance && index < route.count - 1) {
+                if distance < gait.arrival || (last < distance && index < route.count - 1) {
                     index += 1
                     phase = index == route.count ? .align : .acquire
                 } else {
@@ -239,8 +263,8 @@ struct FootstepMotion: Sendable {
             let delta = turnTo(goal)
             if abs(delta) < Self.snapAngle {
                 current.yaw += delta
-                if current.action != .run { current.action = .idle }
-                if case .face = phase { phase = .done } else { phase = .stop }
+                if current.action != gait.action { current.action = .idle }
+                if case .face = phase { phase = startsWalking ? .start : .done } else { phase = .stop }
             } else {
                 let sign = delta > 0 ? 1 : -1
                 current.action = sign > 0 ? .turnRight : .turnLeft
@@ -254,10 +278,10 @@ struct FootstepMotion: Sendable {
             return
         }
 
-        // PlayerState_RunForward accelerates to 4 m/s. Turn and reset states
+        // PlayerState_RunForward accelerates to 4 m/s, a walk to 1.4 m/s. Turn and reset states
         // brake while still moving along the new facing, without a final snap.
-        if current.action == .run {
-            current.speed = min(4 * 4096, current.speed + Self.scaled(3072))
+        if current.action == gait.action {
+            if delay > 0 { delay -= 1 } else { current.speed = min(gait.limit, current.speed + Self.scaled(gait.gain)) }
         } else {
             current.speed = max(0, current.speed - Self.scaled(1638) * 2)
         }

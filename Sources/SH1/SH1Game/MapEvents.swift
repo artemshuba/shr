@@ -112,6 +112,8 @@ struct EventDispatcher: Sendable {
         if id != 0 { flags.insert(id) }
     }
 
+    mutating func clearFlag(_ id: Int) { flags.remove(id) }
+
     /// Selection never executes its target in the same tick. The current player
     /// has no combat or incapacitated states.
     ///
@@ -201,25 +203,37 @@ struct EventDispatcher: Sendable {
 /// Drawing the page installs its timer after the countdown phase. Reaching
 /// another page yields until the next call, without carrying excess time.
 struct Dialogue: Sendable {
-    private var index: Int
+    /// The page of the group's messages that is on or comes next.
+    private(set) var page: Int
     private var remaining: Int?
     private(set) var text: String?
+    private(set) var rollout: TextRollout?
 
-    init(id: Int) { index = id - 16 }
+    init(id: Int) { page = id - 16 }
+
+    init(page: Int) { self.page = page }
 
     mutating func poll(raw: Int, messages: [OpeningTrack.Message]) -> Bool {
-        let page = messages[index]
+        let message = messages[page]
         if let remaining {
+            // A page that is still being typed cannot end.
+            let isTyped = rollout?.isComplete == true
+            rollout?.advance(raw: raw)
             self.remaining = max(0, remaining - raw)
-            guard remaining <= raw else { return false }
+            guard remaining <= raw && isTyped else { return false }
             text = nil
+            rollout = nil
             self.remaining = nil
-            if page.endsGroup || index + 1 == messages.count { return true }
-            index += 1
+            if message.endsGroup || page + 1 == messages.count { return true }
+            page += 1
         } else {
-            text = page.text
-            remaining = Int(page.duration * 4096)
+            text = message.text
+            rollout = TextRollout(message.text)
+            remaining = Int(message.duration * 4096)
         }
         return false
     }
+
+    /// A press shows the whole page. Its voice cannot be skipped.
+    mutating func complete() { rollout?.complete() }
 }

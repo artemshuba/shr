@@ -12,8 +12,12 @@ package struct Darkness: Sendable {
         case frozen
     }
 
-    /// Both start sound 1359. The first siren plays on under the second.
-    package enum Cue: Sendable { case begins, deepens }
+    /// All of them start sound 1359. An earlier siren plays on under a later one.
+    package enum Cue: Sendable {
+        case begins, deepens
+        /// The scene in the courtyard, once the dark is complete.
+        case nightmare
+    }
 
     private enum Flag {
         static let entered = 13, secondRoom = 14, nearlyDark = 15, dark = 16, rains = 18

@@ -261,6 +261,8 @@ package final class CombatAssets: Sendable {
     package let romper: RomperAssets
     package let stalker, mumbler: StalkerAssets
     package let larvalStalker: LarvalStalkerAssets
+    /// The Grey Child of the prologue, as European discs show it.
+    package let child: StalkerAssets
     package let nurse, doctor: PuppetAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
@@ -325,18 +327,30 @@ package final class CombatAssets: Sendable {
             exhaust: right.world(weapon == .chainsaw ? [2, 20, 57] : [2, 24, 67]))
     }
 
+    /// A full-body action of an unarmed Harry, such as his fall.
     package func deathPose(
         _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
-        reaction: HarryReaction = .torso
+        reaction: HarryReaction = .torso, raisesLighter: Bool = false
     ) -> CharacterPose {
         CharacterPose(
-            deathSkeleton(sample, from: from, blend: blend, reaction: reaction), variants: hero.visibleHands())
+            deathSkeleton(sample, from: from, blend: blend, reaction: reaction, raisesLighter: raisesLighter),
+            variants: hero.visibleHands(raisesLighter: raisesLighter))
     }
 
-    func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction)
-        -> [Transform]
-    {
-        hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction))
+    func deathSkeleton(
+        _ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction, raisesLighter: Bool = false
+    ) -> [Transform] {
+        hero.skeleton(
+            sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction),
+            raisesLighter: raisesLighter)
+    }
+
+    /// Where Harry sees from: 38/256 m above the joint of his head.
+    package func eyes(_ sample: PoseSample, position: SIMD3<Float>, heading: Float) -> SIMD3<Float> {
+        hero.motion.combatBone(
+            2, bank: Data(), lower: sample, upper: nil, position: position,
+            heading: CombatBone.angle(heading), pitch: 0, yaw: 0
+        ).world([0, -38, 0])
     }
 
     package init(_ library: Library) throws {
@@ -351,6 +365,7 @@ package final class CombatAssets: Sendable {
         stalker = try StalkerAssets(library)
         mumbler = try StalkerAssets(library, map: .map1S00)
         larvalStalker = try LarvalStalkerAssets(library)
+        child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)
         let birds = [airScreamer, nightFlutter]

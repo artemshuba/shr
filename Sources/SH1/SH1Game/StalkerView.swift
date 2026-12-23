@@ -14,6 +14,8 @@ struct StalkerView {
     let protected: Bool
     /// Another enemy holds Harry, or another Stalker is about to.
     let held: Bool
+    /// CharaGroupFlag_0. Another Stalker reaches for Harry or holds him.
+    var grabbed = false
     /// attackReceived. Harry has yet to react to an attack, or is still in a hold.
     var struck = false
     let step: CombatStep

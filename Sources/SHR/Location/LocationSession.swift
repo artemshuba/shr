@@ -31,6 +31,10 @@ final class LocationSession {
     /// How long a run outlasts the stick, in seconds. It can cross the center on its way to the other side.
     private static let runGrace = 0.2
 
+    /// Called once when the story goes on in another location. The picture is black by then.
+    private let onLeaving: (Location) -> Void
+    @ObservationIgnored private var nextLocation: Location?
+
     // Only publish changes needed by the menus, input and subtitles.
     @ObservationIgnored private var world: World
     @ObservationIgnored private var gate = UpdateGate()
@@ -76,6 +80,7 @@ final class LocationSession {
     private(set) var isFramed = false
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
+    @ObservationIgnored private var subtitleLength = 0
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {
@@ -152,9 +157,10 @@ final class LocationSession {
 
     init(
         world: World, hero: CharacterModel, stage: Stage,
-        onSoundFailure: @escaping (SoundFailure) -> Void
+        onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location) -> Void
     ) {
         self.world = world
+        self.onLeaving = onLeaving
         self.hero = hero
         self.stage = stage
         map = world.map
@@ -253,7 +259,7 @@ final class LocationSession {
         storyAudio.stopVoice()
         combatAudio.stop()
         world.reset(combatRules: combatRules)
-        combatStatus = world.combat?.status
+        combatStatus = world.combatStatus
         prepareNight()
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
         fov = world.defaultFOV
@@ -428,7 +434,7 @@ final class LocationSession {
 
     func setUnlimitedAmmunition(_ enabled: Bool) {
         world.setUnlimitedAmmunition(enabled)
-        combatStatus = world.combat?.status
+        combatStatus = world.combatStatus
     }
 
     func stopMoving() {
@@ -463,11 +469,15 @@ final class LocationSession {
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
         render()
+        if let next = world.nextLocation, nextLocation == nil {
+            nextLocation = next
+            onLeaving(next)
+        }
     }
 
     func render() {
         presentMovie()
-        let status = world.combat?.status
+        let status = world.combatStatus
         if combatStatus != status { combatStatus = status }
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
@@ -478,9 +488,12 @@ final class LocationSession {
             inCutscene = playing
         }
         let line = world.subtitle
-        if subtitle != line {
+        // Beyond the end of the page the length no longer matters.
+        let length = min(world.subtitleLength, line?.utf8.count ?? 0)
+        if subtitle != line || subtitleLength != length {
             subtitle = line
-            subtitleImage = line.flatMap(makeSubtitle)
+            subtitleLength = length
+            subtitleImage = line.flatMap { makeSubtitle($0, length: length) }
         }
         guard world.movieFrame == nil else { return }
         let frame = world.presentation
@@ -488,12 +501,14 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown)
+            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown,
+            hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
+            lostLevels: world.lostLevels)
     }
 
-    private func makeSubtitle(_ line: String) -> CGImage? {
+    private func makeSubtitle(_ line: String, length: Int) -> CGImage? {
         guard let font = map.opening?.subtitleFont,
-            let bitmap = SubtitleBitmap(line, font: font),
+            let bitmap = SubtitleBitmap(line, font: font, length: length),
             let provider = CGDataProvider(data: Data(bitmap.rgba) as CFData)
         else { return nil }
         return CGImage(

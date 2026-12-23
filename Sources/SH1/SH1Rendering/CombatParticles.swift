@@ -22,11 +22,18 @@ final class CombatParticles {
 
     /// Draws the effects as in a dark map, without fog. `nil` for the day.
     func setNight(_ environment: LightEnvironment?) {
+        setDark(tint: environment.map { SIMD3<Float>($0.tint &>> 5) }, lift: NightStreet.brightness - 4)
+    }
+
+    /// - Parameters:
+    ///   - tint: The 8-bit color of the light where the dark has no fog, or `nil` by day.
+    ///   - lift: What the brightness setting adds to every pixel, in 8-bit levels.
+    func setDark(tint: SIMD3<Float>?, lift: Float) {
         guard let material = light.material as? ShaderMaterial else { return }
 
-        let floor = (NightStreet.brightness - 4) / 8
-        material.parameters.vector0.y = environment == nil ? 0 : floor
-        material.parameters.vector1 = environment.map { SIMD4(SIMD3<Float>($0.tint &>> 5), 0) } ?? .zero
+        // Zero is the day, so the level of the brightness screen counts from one.
+        material.parameters.vector0.y = tint == nil ? 0 : (lift / 8).rounded(.down) + 1
+        material.parameters.vector1 = tint.map { SIMD4($0, 0) } ?? .zero
     }
 
     init(parent: Node, atlas: Atlas, programmable: Bool) {
