@@ -31,7 +31,7 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 - **Graphics → Shadows** chooses **Soft** (default) or **Hard** edges for Enhanced and Dynamic.
 - **Graphics → Overcast Sky** is off by default and works with Enhanced. The sky brightens above the fog, lights the street and reflects in the road. File → Save Frame does not include the bright sky yet, only its light on the street.
 - **Graphics → Surface Impacts** appears in Combat Test and starts off. Bullets that miss then raise dust and chips from walls and roads, sparks from metal and splinters from trees, and leave marks. Beyond 512 marks, the oldest shrink away. The original shows nothing there.
-- **Graphics → Leaves and Litter** appears in Crash site and Combat Test and starts off. Leaves, both green and withered, and twigs gather under the trees and along the curbs, with dirt in the gutters and a few newspapers and notes from the game's own pictures. The original street is bare.
+- **Graphics → Leaves and Litter** appears in Crash site and Combat Test and starts off. Leaves, both green and withered, and twigs gather under the trees and along the curbs, with dirt in the gutters and a few newspapers and notes from the game's own pictures. The original street is bare. This option comes from a [mod](ARCHITECTURE.md#mods).
 - **Graphics → Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
 - **File → Save Frame** (⌘S) saves a 1280 × 800 PNG without overlays.
 
