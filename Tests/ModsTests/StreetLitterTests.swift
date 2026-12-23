@@ -133,7 +133,7 @@ func litterUsesThePapersOfTheDisc() throws {
         (World(map: map, combatAssets: try CombatAssets(disc)), EnabledMods.street), (World(map: map), peaceful),
     ] {
         stage.install(world)
-        #expect(stage.modTitles == mods.map(\.title))
+        #expect(stage.modTitles == mods.filter(\.hasSwitch).map(\.title))
         let enhanced = stage.settings(for: .enhanced), original = stage.settings(for: .original)
         #expect(stage.modTitles.allSatisfy { enhanced[mod: $0] && !original[mod: $0] })
     }
