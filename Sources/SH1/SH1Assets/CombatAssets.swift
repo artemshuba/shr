@@ -164,6 +164,7 @@ package final class CombatAssets: Sendable {
     package let dog, airScreamer: CharacterModel
     package let scratcher: ScratcherAssets
     package let creeper: CreeperAssets
+    package let romper: RomperAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     /// Only combat damage uses this bank. The opening's independent
@@ -230,6 +231,7 @@ package final class CombatAssets: Sendable {
         airScreamer = try library.model("BIRD")
         scratcher = try ScratcherAssets(library)
         creeper = try CreeperAssets(library)
+        romper = try RomperAssets(library)
         guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
               airScreamer.motion.scale == 2, airScreamer.motion.translations == 1 else {
             throw FormatError("Unexpected BIRD skeleton or animation bank.")
