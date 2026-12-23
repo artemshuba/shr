@@ -45,7 +45,9 @@ struct SHRApp: App {
                     .disabled(session.game == nil || session.loading)
             }
             CommandMenu("Game") {
-                Button("Restart Scene") { session.game?.reset() }
+                Toggle("Pause", isOn: $session.paused)
+                    .disabled(session.game == nil || session.loading || session.game?.inCutscene == true)
+                Button("Restart Scene") { session.restart() }
                     .keyboardShortcut("r")
                     .disabled(session.game == nil || session.loading)
                 Button("Combat Test") { session.select(.opening, combat: true) }
@@ -81,6 +83,22 @@ struct SHRApp: App {
                     )
                     .disabled(session.loading)
                 }
+                Picker("Movement", selection: $session.movement) {
+                    Text("Original").tag(MovementStyle.original)
+                    Text("Relative to Camera").tag(MovementStyle.cameraRelative)
+                }
+                .pickerStyle(.menu)
+                Picker("Camera Look", selection: $session.lookStyle) {
+                    Text("Original").tag(LookStyle.original)
+                    Text("Limited").tag(LookStyle.limited)
+                    Text("Free").tag(LookStyle.free)
+                }
+                .pickerStyle(.menu)
+                Picker("Controller Layout", selection: $session.padLayout) {
+                    Text("Original").tag(PadLayout.original)
+                    Text("Modern").tag(PadLayout.modern)
+                }
+                .pickerStyle(.menu)
                 Menu("Location") {
                     ForEach(Location.allCases, id: \.self) { place in
                         Button(place.rawValue) { session.select(place) }

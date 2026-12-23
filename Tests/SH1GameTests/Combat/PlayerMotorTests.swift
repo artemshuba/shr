@@ -453,3 +453,46 @@ import Testing
         }
     }
 }
+
+/// Updates of 1/60 s until the gait changes, for a press on every update of one stride.
+private func gaitDelays(to motion: PlayerMotor.Motion, prompt: Bool) throws -> [Int] {
+    let street = try combatStreet()
+    return try (60..<130).map { press in
+        var player = TownPlayer(collision: street)
+        player.place(at: .zero, facing: 0, collision: street)
+        var tick = 0
+        while tick < press + 60 {
+            tick += 1
+            let running = (motion == .run) == (tick >= press)
+            // Walking in circles keeps Harry on the short street.
+            player.updateCombat(
+                CombatStep(vCount: 262), controls: [.forward, .left], running: running,
+                stance: .init(promptGait: prompt), health: 409600, contacts: 0, actors: [], collision: street)
+            if tick >= press, try #require(player.motor).state == motion { return tick - press }
+        }
+        Issue.record("The gait never changed")
+        return tick
+    }
+}
+
+@Test func promptGaitDoesNotWaitForAFootfall() throws {
+    for motion in [PlayerMotor.Motion.run, .walk] {
+        let original = try #require(try gaitDelays(to: motion, prompt: false).max())
+        let prompt = try #require(try gaitDelays(to: motion, prompt: true).max())
+        print("gait delay, updates:", motion, "original", original, "prompt", prompt)
+        #expect(original >= 15 && prompt <= 1)
+    }
+}
+
+@Test func promptGaitJoinsTheSamePhase() {
+    for key in 1...23 {
+        let run = GaitLink.runKey(fromWalk: key)
+        #expect((26...45).contains(run))
+        #expect(GaitLink.walkStride.contains(key) == GaitLink.runStride.contains(run))
+    }
+    for key in 26...45 {
+        let walk = GaitLink.walkKey(fromRun: key)
+        #expect((1...23).contains(walk))
+        #expect(GaitLink.runStride.contains(key) == GaitLink.walkStride.contains(walk))
+    }
+}

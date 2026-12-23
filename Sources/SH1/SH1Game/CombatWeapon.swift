@@ -244,6 +244,11 @@ struct AimSteering: Sendable {
         self.aim = aim & 4095
     }
 
+    /// Something else turned the body.
+    mutating func face(_ heading: Int) {
+        body = heading & 4095
+    }
+
     // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
     static func difference(_ from: Int, _ to: Int) -> Int {
         let d = to - from
@@ -300,12 +305,16 @@ struct AimSwitch: Sendable {
     var aim: Int { steering.aim }
     private(set) var track: WeaponTrack
     var key: Int { track.key }
-    private let throughAttack: Bool
+    let throughAttack: Bool
 
     init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int? = nil) {
         steering = AimSteering(body: body, aim: aim)
         self.track = WeaponTrack(.change, weapon: weapon, key: key ?? weapon.lockKey)
         self.throughAttack = throughAttack
+    }
+
+    mutating func face(_ heading: Int) {
+        steering.face(heading)
     }
 
     // Player_UpperBodyMainUpdate reads the previous key. Only then does

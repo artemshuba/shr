@@ -29,6 +29,9 @@ struct AimRules: Equatable, Sendable {
         .side(sign: turn, angle: dark ? 1365 : 2730, radius: dark ? 12288 : 40960)
     }
 
+    /// The reach of a modern lock, metres.
+    var lockRadius: Float { dark ? 3 : 10 }
+
     var moved: Search { .cone(angle: dark ? 284 : 568, radius: dark ? 12288 : 40960) }
     var sustained: Search { .cone(angle: 568, radius: dark ? 12288 : 40960) }
 }

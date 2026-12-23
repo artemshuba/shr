@@ -9,6 +9,11 @@ import simd
 /// injuries and the struggle under a Romper. ``WeaponController`` owns the armed
 /// upper body, ``CombatEnemyGroup`` the enemies. Both write to ``CombatField``.
 package struct CombatScene: Sendable {
+    /// Radians per second for a body that follows a locked enemy.
+    private static let focusTurnRate: Float = 2 * .pi
+    /// Where a lock looks from, metres above the ground.
+    private static let eyeHeight: Float = 1.4
+
     package var weapon: Weapon { arms.weapon }
     package var sounds: [CombatSound] { field.sounds }
     package var effects: CombatEffects { field.effects }
@@ -28,6 +33,8 @@ package struct CombatScene: Sendable {
             reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt)
     }
 
+    /// Whether a modern lock holds an enemy.
+    package var isTargetLocked: Bool { arms.aim.focus?.slot != nil }
     package var twist: Float { arms.aim.flex.yawAngle }
     package var pitch: Float { arms.aim.flex.pitchAngle }
     package var overlay: PoseSample? { arms.overlay }
@@ -58,6 +65,7 @@ package struct CombatScene: Sendable {
     private var markers = CombatMarkers()
     private var cameraTracker = CameraEnemy.Tracker()
     private let rig: CombatRig
+    private var assist = ControlAssist()
 
     init(
         collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5, -146], [-8, -143]],
@@ -77,6 +85,19 @@ package struct CombatScene: Sendable {
 
     mutating func key(_ key: CombatKey, down: Bool) {
         arms.input.set(key, down: down, phase: arms.phase, reacting: reacting, finishing: finisher != nil)
+    }
+
+    /// Several presses before the next poll keep counting from the pending choice.
+    mutating func cycleWeapon(by step: Int) {
+        let weapons = Weapon.allCases
+        let current = weapons.firstIndex(of: arms.input.selection ?? weapon) ?? 0
+        let next = (current + step + weapons.count) % weapons.count
+        key(.select(weapons[next]), down: true)
+    }
+
+    /// Asks a modern lock for the next enemy on one side, 1 for clockwise.
+    mutating func switchTarget(to side: Int) {
+        arms.aim.focus?.requestSwitch(to: side)
     }
 
     mutating func stop() {
@@ -103,10 +124,13 @@ package struct CombatScene: Sendable {
     // MARK: - Update order
 
     mutating func tick(
-        _ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision,
-        camera: CameraPose? = nil, demoSeed: UInt32? = nil
+        _ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, stick: PlayerStick = .neutral,
+        heading: MoveHeading? = nil, running: Bool, collision: TownCollision, camera: CameraPose? = nil,
+        assist: ControlAssist = ControlAssist(), demoSeed: UInt32? = nil
     ) {
         guard step.delta > 0 else { return }
+
+        self.assist = assist
 
         // GameState_InGame restores the frame seed before player, combat and NPC updates.
         field.random.restoreDemoSeed(demoSeed)
@@ -141,7 +165,9 @@ package struct CombatScene: Sendable {
                 step, carrySpeed: injury.headReaction, actors: group.obstacles, collision: collision)
             motorEffects(step, player)
         } else {
-            updatePlayer(step, &player, controls: controls, running: running, collision: collision, demoSeed: demoSeed)
+            updatePlayer(
+                step, &player, controls: controls, stick: stick, heading: heading, running: running,
+                collision: collision, demoSeed: demoSeed)
         }
 
         field.random.restoreDemoSeed(demoSeed)
@@ -176,8 +202,8 @@ package struct CombatScene: Sendable {
     // MARK: - Harry in control
 
     private mutating func updatePlayer(
-        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
-        collision: TownCollision, demoSeed: UInt32?
+        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, stick: PlayerStick,
+        heading: MoveHeading?, running: Bool, collision: TownCollision, demoSeed: UInt32?
     ) {
         let actors = group.obstacles
         if updateFinisher(step, &player, actors: actors, collision: collision) {
@@ -190,8 +216,11 @@ package struct CombatScene: Sendable {
             return
         }
 
+        updateFocus(step, &player, collision: collision)
         let changingGait = player.changingGait
-        moveLegs(step, &player, controls: controls, running: running, actors: actors, collision: collision)
+        moveLegs(
+            step, &player, controls: controls, stick: stick, heading: heading, running: running, actors: actors,
+            collision: collision)
 
         var raiseTrace: CombatTrace?
         if arms.phase == .raising && arms.aim.target != nil {
@@ -216,21 +245,54 @@ package struct CombatScene: Sendable {
         if hit { markers.markHit() }
     }
 
+    /// Picks the enemy for a modern lock and keeps Harry's body on it.
+    private mutating func updateFocus(_ step: CombatStep, _ player: inout TownPlayer, collision: TownCollision) {
+        guard assist.tracksTargets && arms.input.aim else {
+            arms.aim.focus = nil
+            return
+        }
+
+        var focus = arms.aim.focus ?? TargetFocus()
+        focus.update(
+            in: TargetFocus.Scene(
+                eye: player.position + [0, Self.eyeHeight, 0], yaw: player.yaw, radius: arms.rules.aim.lockRadius,
+                trace: CombatTrace(enemies: enemies, collision: collision),
+                living: Set(enemies.indices.filter { enemies[$0].healthQ12 > 0 })))
+        arms.aim.focus = focus
+
+        guard arms.tracking, let slot = focus.slot else { return }
+
+        player.aim(
+            at: enemies[slot].point - player.groundPosition,
+            limit: Self.focusTurnRate * Float(step.delta) / 4096)
+    }
+
     private mutating func moveLegs(
-        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
-        actors: [ActorCylinder], collision: TownCollision
+        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, stick: PlayerStick,
+        heading: MoveHeading?, running: Bool, actors: [ActorCylinder], collision: TownCollision
     ) {
-        let input = arms.locomotion(controls)
+        // A ready weapon keeps the original controls. They also switch targets and guide the drill.
+        // A modern lock steps around its enemy instead.
+        let locked =
+            isTargetLocked
+            ? LockedSteps(controls, stick: stick, heading: heading, facing: player.yaw) : nil
+        let heading = arms.phase == .lowered && !arms.input.aim ? heading : nil
+        if let heading { player.steer(toward: heading.yaw, seconds: Float(step.delta) / 4096) }
+        let input = heading?.controls(from: controls) ?? arms.locomotion(controls, steps: locked?.controls)
+        var stance = arms.stance(prior: player.locomotion?.weaponTrack)
+        stance.promptGait = assist.promptGait
+        stance.strafes = locked != nil
         let material = player.floorMaterial, grounded = player.grounded, sample = player.sample
         player.updateCombat(
-            step, controls: input, running: running && !arms.tracking,
-            stance: arms.stance(prior: player.locomotion?.weaponTrack), health: injury.health,
+            step, controls: input, stick: heading?.stick ?? locked?.stick ?? stick,
+            running: running && !arms.tracking && arms.aim.focus == nil, stance: stance, health: injury.health,
             contacts: feet.runStepCount, actors: actors, collision: collision)
         arms.follow(player.motor, sample: sample)
 
         guard let motor = player.motor else { return }
 
         if motor.skipFirstContact { feet.skipFirstContact() }
+        if motor.skipSecondContact { feet.skipSecondContact() }
         let events = feet.advance(
             motor.legs.contact, material: material, wall: motor.wall.material,
             grounded: grounded, random: &field.random)
