@@ -234,8 +234,7 @@ import Testing
 // and crash-site IPD. Repeat at two presentation frequencies.
 @Test(.needsDisc)
 func combatStreetRifle() throws {
-    let library = try TestDisc.library()
-    var world = try World(map: library.map(.opening, loadStory: false), combatAssets: CombatAssets(library))
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
     world.setUnlimitedAmmunition(false)
     var prior: [CombatSound]?
     for hz in [120, 30] {

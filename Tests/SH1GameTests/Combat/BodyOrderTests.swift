@@ -97,7 +97,7 @@ private func pass(_ enemy: any CombatEnemy, _ placement: Placement, on street: T
 // bird (0, 0, -5004, 1966).
 @Test(.needsDisc)
 func combatEnemiesMeetHarryLast() throws {
-    let disc = try TestDisc.library(), assets = try CombatAssets(disc)
+    let disc = try TestDisc.library(), assets = try TestDisc.combatAssets()
     let street = try combatStreet()
     var random = CombatRandom()
 

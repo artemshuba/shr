@@ -202,7 +202,7 @@ func combatGroanerDispatch() throws {
 // Input key, post-move XYZ, speed, fall speed, yaw and movement heading.
 @Test(.needsDisc)
 func combatGroanerLeap() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let rig = CombatRig(assets)
     let checkpoints: [Int: [Int]] = [
         41: [361, 0, 0, 2, 0, 0, 0, 0],

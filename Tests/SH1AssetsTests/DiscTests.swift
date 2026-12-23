@@ -85,6 +85,38 @@ func localImage() throws {
     #expect(throws: FormatError.self) { try Atlas(tim.dropLast()) }
 }
 
+/// Five palettes make three columns and two rows. The sixth tile stays transparent.
+@Test func everyPaletteGetsItsOwnTile() throws {
+    let palettes = 5, width = 8, height = 2
+    let indices: [UInt8] = [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe]
+    /// Distinct colors, all opaque.
+    func color(_ palette: Int, _ index: Int) -> Int { 1 + palette * 1000 + index * 37 }
+
+    var tim = Data([16, 0, 0, 0, 8, 0, 0, 0, UInt8(12 + palettes * 32), 0, 0, 0, 0, 0, 0, 0])
+    tim.append(contentsOf: [16, 0, UInt8(palettes), 0])
+    for palette in 0..<palettes {
+        for index in 0..<16 {
+            let value = color(palette, index)
+            tim.append(contentsOf: [UInt8(value & 255), UInt8(value >> 8)])
+        }
+    }
+    tim.append(contentsOf: [UInt8(12 + indices.count), 0, 0, 0, 0, 0, 0, 0, UInt8(width / 4), 0, UInt8(height), 0])
+    tim.append(contentsOf: indices)
+    let atlas = try Atlas(tim)
+
+    #expect(atlas.columns == 3 && atlas.atlasWidth == 24 && atlas.atlasHeight == 4)
+    for y in 0..<atlas.atlasHeight {
+        for x in 0..<atlas.atlasWidth {
+            let palette = y / height * atlas.columns + x / width
+            // The texels count 0, 1, 2... along the rows of a tile.
+            let value = palette < palettes ? color(palette, y % height * width + x % width) : 0
+            let channels = [0, 5, 10].map { UInt8(((value >> $0) & 31) * 255 / 31) }
+            let texel = (y * atlas.atlasWidth + x) * 4
+            #expect(Array(atlas.rgba[texel..<texel + 4]) == channels + [value == 0 ? 0 : 255], "\(x), \(y)")
+        }
+    }
+}
+
 @Test func parentOrderingAndCycleDetection() throws {
     func skeleton(rootParent: Int8) -> Data {
         MotionFixture(

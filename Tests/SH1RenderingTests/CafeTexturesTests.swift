@@ -14,8 +14,7 @@ import Testing
 
 @Test(.needsDisc)
 func cafeSurfaceAssignments() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.cafe)
+    let map = try TestDisc.map(.cafe)
     var seen = Set<CafeTextures.Surface>()
     var floorUVs: [SIMD3<Float>: SIMD2<Float>] = [:]
     var repeatedCorners = 0

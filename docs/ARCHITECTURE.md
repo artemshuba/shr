@@ -72,4 +72,4 @@ The scene, the weapon code, the stage and the app need no changes. An enemy that
 
 ## Tests
 
-Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.
+Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Take locations and combat assets from `TestDisc.map(_:loadStory:)` and `TestDisc.combatAssets()`. They are loaded once per test process and shared, because decoding them takes longer than most tests. Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.

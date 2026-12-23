@@ -32,7 +32,7 @@ import Testing
     }
 
     for location in [Location.opening, .town] {
-        let map = try disc.map(location)
+        let map = try TestDisc.map(location)
         var world = World(map: map)
         world.controlHarry(false)
         world.controlHarry(true)
@@ -67,7 +67,7 @@ import Testing
         }
         // Leave the mesh attached when changing maps.
     }
-    var cafe = World(map: try disc.map(.cafe))
+    var cafe = World(map: try TestDisc.map(.cafe))
     cafe.controlHarry(true)
     try showActors(in: cafe)
     #expect(!stage.supportsLayeredFog)

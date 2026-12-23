@@ -22,9 +22,8 @@ import Testing
 
 @Test(.needsDisc)
 func originalMaps() throws {
-    let library = try TestDisc.library()
     for location in Location.allCases {
-        let map = try library.map(location)
+        let map = try TestDisc.map(location)
         try #require(map.cameraZones.count == 99)
         let street = map.cameraZones[26]
         #expect(street.rail.low == [-8, -211] && street.rail.high == [16, 18])
@@ -239,7 +238,7 @@ private func checkBachmanSign(_ map: MapScene) throws {
 
 @Test(.needsDisc)
 func openingMedia() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let media = try #require(map.media)
     #expect(media.frames.count == 119)
     #expect(media.voices.map(\.count) == [55, 28, 27].map { 44 + $0 * 2016 * 4 })

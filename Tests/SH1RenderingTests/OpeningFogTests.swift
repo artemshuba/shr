@@ -8,8 +8,7 @@ import Testing
 
 @Test(.needsDisc)
 func openingSubtitleBitmaps() throws {
-    let library = try TestDisc.library()
-    let track = try #require(library.map(.opening).opening)
+    let track = try #require(TestDisc.map(.opening).opening)
     let frames = try track.messages.map { message in
         try #require(SubtitleBitmap(message.text, font: track.subtitleFont))
     }
@@ -38,8 +37,7 @@ func openingSubtitleBitmaps() throws {
 
     @Test(.needsDisc)
     func openingFootstepAudio() throws {
-        let disc = try TestDisc.library()
-        let map = try disc.map(.opening)
+        let map = try TestDisc.map(.opening)
         let track = try #require(map.opening)
         let media = try #require(map.media)
         let gate = try AVAudioPlayer(data: track.alley.wave)
@@ -80,9 +78,8 @@ func openingSubtitleBitmaps() throws {
 
     @Test(.needsDisc, .needsMetal)
     @MainActor func combatParticleFrame() async throws {
-        let disc = try TestDisc.library()
-        let resources = try CombatAssets(disc)
-        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let resources = try TestDisc.combatAssets()
+        var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)
@@ -126,8 +123,7 @@ func openingSubtitleBitmaps() throws {
     // Exact 5-bit display RGB after the sRGB render-target round trip.
     @Test(.needsDisc, .needsMetal)
     @MainActor func combatPaletteReadback() throws {
-        let disc = try TestDisc.library()
-        let atlas = try CombatAssets(disc).effects
+        let atlas = try TestDisc.combatAssets().effects
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
         let source = """
@@ -230,8 +226,7 @@ func openingSubtitleBitmaps() throws {
     // ae9ba34 EUR Particle_HyperBlasterBeamDraw, regular map variant.
     @Test(.needsDisc, .needsMetal)
     @MainActor func combatBeamFrame() async throws {
-        let disc = try TestDisc.library()
-        let resources = try CombatAssets(disc)
+        let resources = try TestDisc.combatAssets()
         let atlas = resources.beamAtlas.rgba
         func pixel(_ x: Int, _ y: Int) -> [UInt8] {
             let start = (16 * y + x) * 4
@@ -245,7 +240,7 @@ func openingSubtitleBitmaps() throws {
             }
         }
 
-        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)
@@ -309,9 +304,8 @@ func openingSubtitleBitmaps() throws {
     // the right-hand depth, rows 104–108 and no additive blend.
     @Test(.needsDisc, .needsMetal)
     @MainActor func combatStarterCordFrame() async throws {
-        let disc = try TestDisc.library()
-        let resources = try CombatAssets(disc)
-        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let resources = try TestDisc.combatAssets()
+        var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)
@@ -460,9 +454,8 @@ func openingSubtitleBitmaps() throws {
         private var slot = 3
 
         init() throws {
-            let disc = try TestDisc.library()
-            resources = try CombatAssets(disc)
-            let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+            resources = try TestDisc.combatAssets()
+            let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
             stage = try Stage { _ in }
             self.world = world
             rules = try #require(world.combat?.status.rules)
@@ -919,9 +912,8 @@ func openingSubtitleBitmaps() throws {
 #if canImport(Metal)
     @Test(.needsDisc, .needsMetal)
     @MainActor func combatPoolFrame() async throws {
-        let disc = try TestDisc.library()
-        let resources = try CombatAssets(disc)
-        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let resources = try TestDisc.combatAssets()
+        var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)

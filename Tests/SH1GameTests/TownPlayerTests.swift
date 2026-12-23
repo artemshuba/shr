@@ -9,7 +9,7 @@ import SH1Assets
 @Test(.needsDisc)
 func moveThroughOldTown() throws {
     let disc = try TestDisc.library()
-    let grid = TownCollision(map: try disc.map(.town))
+    let grid = TownCollision(map: try TestDisc.map(.town))
     let hero = try disc.model("HERO")
     let start = TownPlayer(collision: grid)
     #expect(abs(start.position.y - 38 / 256) < 0.001)

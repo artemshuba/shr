@@ -66,7 +66,7 @@ import Testing
 // SLES-01514 SND/B.KDT and B.VAB, counted by a separate Python reader. Steps are four units.
 @Test(.needsDisc)
 func crashSiteSong() throws {
-    let music = try #require(try TestDisc.library().map(.opening).music)
+    let music = try #require(try TestDisc.map(.opening).music)
     let tracks = music.score.tracks
     try #require(tracks.count == 17)
 

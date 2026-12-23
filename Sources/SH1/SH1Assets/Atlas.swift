@@ -2,6 +2,9 @@ import Foundation
 
 /// One tile for each palette row of an indexed PlayStation TIM.
 public struct Atlas: Sendable {
+    /// Colors in one palette row.
+    private static let paletteSize = 16
+
     public let width, height, palettes, columns: Int
     public var atlasWidth: Int { width * columns }
     public var atlasHeight: Int { height * ((palettes + columns - 1) / columns) }
@@ -37,27 +40,69 @@ public struct Atlas: Sendable {
                     return color == 0 || color & 0x8000 != 0
                 }
             })
-        var pixels = [UInt8](repeating: 0, count: w * h * cols * ((count + cols - 1) / cols) * 4)
-        for row in 0..<count {
-            let colors = (0..<16).map { index -> UInt32 in
-                let color = data.u16(20 + row * 32 + index * 2)
-                func channel(_ shift: Int) -> UInt32 { UInt32(((color >> shift) & 31) * 255 / 31) }
-                return color == 0 ? 0 : channel(0) | channel(5) << 8 | channel(10) << 16 | 0xff000000
-            }
-            for y in 0..<h {
-                let dst = ((row / cols * h + y) * cols + row % cols) * w
-                for x in 0..<w {
-                    let byte = data.u8(block + 12 + (y * w + x) / 2)
-                    let color = colors[(byte >> ((x % 2) * 4)) & 15]
-                    let p = (dst + x) * 4
-                    pixels[p] = UInt8(truncatingIfNeeded: color)
-                    pixels[p + 1] = UInt8(truncatingIfNeeded: color >> 8)
-                    pixels[p + 2] = UInt8(truncatingIfNeeded: color >> 16)
-                    pixels[p + 3] = UInt8(truncatingIfNeeded: color >> 24)
+        let colors = (0..<count * Self.paletteSize).map { Self.color(data.u16(20 + $0 * 2)) }
+        rgba = Self.tiles(
+            indices: [UInt8](data[(block + 12)..<(block + 12 + w * h / 2)]), colors: colors,
+            rowBytes: w / 2, height: h, columns: cols)
+    }
+
+    /// An RGB555 color as RGBA bytes in memory order. Zero is transparent.
+    private static func color(_ value: Int) -> UInt32 {
+        func channel(_ shift: Int) -> UInt32 { UInt32(((value >> shift) & 31) * 255 / 31) }
+        return value == 0 ? 0 : channel(0) | channel(5) << 8 | channel(10) << 16 | 0xff00_0000
+    }
+
+    /// Paints the image once with every palette, `columns` tiles side by side. Tiles left over stay transparent.
+    ///
+    /// Every load decodes dozens of these. In a debug build, going texel by texel through array subscripts took most
+    /// of the loading time, so this looks up both texels of a byte together and writes through pointers.
+    private static func tiles(indices: [UInt8], colors: [UInt32], rowBytes: Int, height: Int, columns: Int) -> [UInt8] {
+        let palettes = colors.count / paletteSize
+        let rows = (palettes + columns - 1) / columns
+        let size = rowBytes * columns * height * rows * MemoryLayout<UInt64>.size
+        return [UInt8](unsafeUninitializedCapacity: size) { bytes, initialized in
+            bytes.initialize(repeating: 0)
+            initialized = size
+
+            bytes.withMemoryRebound(to: UInt64.self) { atlas in
+                guard let atlas = atlas.baseAddress else { return }
+                for palette in 0..<palettes {
+                    let first = palette * paletteSize
+                    let corner = (palette / columns * height * columns + palette % columns) * rowBytes
+                    paint(
+                        indices, with: texelPairs(colors[first..<first + paletteSize]), into: atlas + corner,
+                        rowBytes: rowBytes, stride: rowBytes * columns)
                 }
             }
         }
-        rgba = pixels
+    }
+
+    /// The two texels that each possible byte stands for. The low four bits are the left one.
+    private static func texelPairs(_ palette: ArraySlice<UInt32>) -> [UInt64] {
+        let colors = palette.map { UInt64($0) }
+        return (0..<256).map { colors[$0 & 15] | colors[$0 >> 4] << 32 }
+    }
+
+    /// Paints one tile. `stride` is the length of an atlas row in texel pairs.
+    private static func paint(
+        _ indices: [UInt8], with pairs: [UInt64], into tile: UnsafeMutablePointer<UInt64>, rowBytes: Int, stride: Int
+    ) {
+        let height = indices.count / rowBytes
+        indices.withUnsafeBufferPointer { indices in
+            pairs.withUnsafeBufferPointer { pairs in
+                guard let indices = indices.baseAddress, let pairs = pairs.baseAddress else { return }
+
+                for y in 0..<height {
+                    let source = indices + y * rowBytes, target = tile + y * stride
+                    // Iterating over a range would cost more than the body in a debug build.
+                    var x = 0
+                    while x < rowBytes {
+                        target[x] = pairs[Int(source[x])]
+                        x += 1
+                    }
+                }
+            }
+        }
     }
 
     func uv(_ x: Int, _ y: Int, _ palette: Int) throws -> SIMD2<Float> {
