@@ -139,9 +139,10 @@ package final class Stage {
                     let node = Node(name: batch.texture)
                     let mesh = Mesh(
                         vertices: group.map {
-                            let v = $0.position - renderOrigin
+                            let v = $0.position - renderOrigin, n = $0.normal
                             return Vertex(
                                 position: Vector3(v.x, v.y, v.z), color: environment.light,
+                                normal: Vector3(n.x, n.y, n.z),
                                 uv: Vector2($0.uv.x, $0.uv.y), uv1: surface.coordinates($0, atlas: atlas))
                         })
                     let part = MeshComponent(mesh: mesh)

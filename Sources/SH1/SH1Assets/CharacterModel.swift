@@ -6,12 +6,14 @@ public struct CharacterModel: Sendable {
     struct Point: Sendable {
         let joint: Int
         let local: SIMD3<Float>
+        /// The authored unit normal in the joint's space, pointing out of the surface.
+        var normal = SIMD3<Float>.zero
     }
 
     public let name, texturePath, motionPath: String
     public let atlas: Atlas
     let motion: Motion
-    private let points: [Point]
+    let points: [Point]
     let hands: [Int: Range<Int>]
     private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
@@ -35,6 +37,7 @@ public struct CharacterModel: Sendable {
         try d.check(sequence, count)
         var variants = [Int: Range<Int>]()
         var slots = [Point?](repeating: nil, count: 256)
+        var normalSlots = [(joint: Int, direction: SIMD3<Float>)?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
         for item in 0..<count {
             let id = d.u8(sequence + item)
@@ -44,7 +47,7 @@ public struct CharacterModel: Sendable {
             guard let joint = attachment ?? Int(label.prefix(2)), motion.joints.indices.contains(joint) else {
                 throw FormatError("Unknown joint for \(label).")
             }
-            let base = d.u8(o + 9), header = d.u32(o + 12)
+            let base = d.u8(o + 9), normalBase = d.u8(o + 10), header = d.u32(o + 12)
             try d.check(header, 24)
             let faces = d.u8(header), vertices = d.u8(header + 1)
             let packets = d.u32(header + 4), xy = d.u32(header + 8), z = d.u32(header + 12)
@@ -58,6 +61,12 @@ public struct CharacterModel: Sendable {
                 let local = SIMD3(Float(d.i16(xy + i * 4)), Float(d.i16(xy + i * 4 + 2)), Float(d.i16(z + i * 2)))
                 slots[base + i] = Point(joint: joint, local: local)
             }
+            let normals = try MeshNormals(d, header: header).slots
+            guard normalBase + normals.count <= normalSlots.count else { throw FormatError("ILM normal overflow.") }
+            // Later pieces reuse these across joints too, together with the vertex.
+            for (i, direction) in normals.enumerated() {
+                normalSlots[normalBase + i] = (joint, direction)
+            }
             // Alternate weapon grips are mutually exclusive with the relaxed hands.
             if name == "HERO", !combatHands, (17...22).contains(id), id != 17 && id != 19 { continue }
             let first = corners.count
@@ -66,7 +75,13 @@ public struct CharacterModel: Sendable {
                 let palette = (d.u16(p + 2) >> 6) & 511
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
                 for corner in indices {
-                    guard let point = slots[d.u8(p + 12 + corner)] else { throw FormatError("Missing ILM vertex.") }
+                    guard var point = slots[d.u8(p + 12 + corner)] else { throw FormatError("Missing ILM vertex.") }
+                    // A corner's normal always belongs to its vertex's joint, so one bone can turn both.
+                    guard let normal = normalSlots[d.u8(p + MeshNormals.packetSlots + corner)],
+                        normal.joint == point.joint
+                    else { throw FormatError("Missing ILM normal.") }
+                    point.normal = normal.direction
+
                     let uv = p + [0, 4, 8, 10][corner]
                     corners.append(point)
                     coords.append(try atlas.uv(d.u8(uv), d.u8(uv + 1), palette))

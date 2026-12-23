@@ -23,6 +23,8 @@ public enum Location: String, Sendable, CaseIterable {
 public struct MapScene: Sendable {
     public struct Corner: Sendable {
         public let position: SIMD3<Float>
+        /// The authored unit normal, pointing out of the surface.
+        public internal(set) var normal: SIMD3<Float> = [0, 1, 0]
         public let uv: SIMD2<Float>
     }
 
@@ -286,6 +288,8 @@ private struct MapBuilder {
         // the wall. Give them the same depth treatment as MAT_NEAR.
         let overlay = priority == 1 || Self.cafePosters.contains(name)
         try d.check(meshes, d.u8(h + 8) * 24)
+        // Some café placements are stretched. Their inverse transpose keeps normals square to the surface.
+        let normalBasis = transform.basis.inverse.transpose
         count += 1
         guard count <= 4096 else { throw FormatError("Too many map objects.") }
         for i in 0..<d.u8(h + 8) {
@@ -299,6 +303,9 @@ private struct MapBuilder {
             for j in 0..<vertices {
                 let v = SIMD3(Float(d.i16(xy + j * 4)), Float(d.i16(xy + j * 4 + 2)), Float(d.i16(z + j * 2)))
                 points.append(transform.point(v / 256) * SIMD3<Float>(1, -1, -1))
+            }
+            let normals = try MeshNormals(d, header: m, base: bank.base).slots.map {
+                simd_normalize(normalBasis * $0) * SIMD3<Float>(1, -1, -1)
             }
             for j in 0..<faces {
                 let p = packets + j * 20, material = d.u8(p + 7) & 127
@@ -314,12 +321,14 @@ private struct MapBuilder {
                 for c in order {
                     let v = d.u8(p + 12 + c), uv = p + [0, 4, 8, 10][c]
                     guard points.indices.contains(v) else { throw FormatError("Invalid vertex for \(name).") }
+                    let n = d.u8(p + MeshNormals.packetSlots + c)
+                    guard normals.indices.contains(n) else { throw FormatError("Invalid normal for \(name).") }
                     // One strip of the wreck uses U 247...255 on the second half
                     // of a PS1 texture page. THRB502H stores only the 128 px tile.
                     let u = texture == "THRB502H" ? d.u8(uv) & 127 : d.u8(uv)
                     let coord = try batches[index].atlas.uv(u, d.u8(uv + 1), palette)
                     let position = street ? Self.streetEdge(points[v]) : points[v]
-                    let corner = MapScene.Corner(position: position, uv: coord)
+                    let corner = MapScene.Corner(position: position, normal: normals[n], uv: coord)
                     if overlay { batches[index].overlays.append(corner) } else { batches[index].corners.append(corner) }
                 }
             }
