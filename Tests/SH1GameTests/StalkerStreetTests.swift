@@ -8,8 +8,7 @@ import Testing
 private func stalkerPractice(
     _ difficulty: CombatDifficulty = .normal, opponents: CombatOpponents = .stalkers
 ) throws -> World {
-    let disc = try TestDisc.library()
-    var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(difficulty: difficulty, opponents: opponents))
     return world
 }
@@ -190,7 +189,7 @@ func combatStalkerKick(_ hold: Bool) throws {
     let slot = try #require(fallen)
 
     var scene = try #require(world.combat), player = try #require(world.visiblePlayer)
-    let map = try TestDisc.library().map(.opening, loadStory: false), street = TownCollision(map: map)
+    let map = try TestDisc.map(.opening, loadStory: false), street = TownCollision(map: map)
     scene.stop()
     let body = scene.enemies[slot].body.center
     player.place(at: [body.x, body.z + 0.6], facing: 0, collision: street)

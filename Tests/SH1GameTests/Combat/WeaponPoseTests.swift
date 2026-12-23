@@ -69,7 +69,7 @@ import Testing
 // No screen projection, idle smoothing, or floating transform tolerance.
 @Test(.needsDisc)
 func combatFlexBones() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let lower = PoseSample(frame: 24, next: 25, fraction: 0.75)
     let upper = PoseSample(frame: 591, next: 592, fraction: 0.5)
     let position = SIMD3<Float>(-22031, 19, -638777) / 4096
@@ -384,7 +384,7 @@ private func weaponPoseChecks(_ assets: CombatAssets? = nil) throws {
 
 @Test(.needsDisc)
 func combatWeaponGrip() throws {
-    try weaponPoseChecks(CombatAssets(TestDisc.library()))
+    try weaponPoseChecks(TestDisc.combatAssets())
 }
 
 // EUR ae9ba34, weapon_data.c, WEAPON_ATTACK, combat.c:20-26, 447-457.
@@ -446,7 +446,7 @@ func combatPALBindings() throws {
 // env_effects.c 2155–2163. Check both tools with no flex at the origin.
 @Test(.needsDisc)
 func combatMotorAnchors() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let rows: [(Weapon, Int, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = [
         (.chainsaw, 573, [16, -287, 68], [-26, -300, 54], [-15, -272, 114]),
         (.chainsaw, 580, [12, -254, 45], [-24, -251, 68], [-13, -223, 87]),

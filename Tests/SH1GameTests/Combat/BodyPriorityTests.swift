@@ -171,7 +171,7 @@ private struct Move {
 // romper.c 66, air_screamer.c 13694 and hanged_scratcher.c 1570-1581.
 @Test(.needsDisc)
 func combatEnemyPriorities() throws {
-    let disc = try TestDisc.library(), assets = try CombatAssets(disc)
+    let disc = try TestDisc.library(), assets = try TestDisc.combatAssets()
     let street = try combatStreet()
     var random = CombatRandom()
     let creeper = Creeper(at: .zero, yaw: 0, difficulty: .normal, assets: try CreeperAssets(disc), random: &random)

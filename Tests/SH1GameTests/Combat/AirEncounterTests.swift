@@ -7,8 +7,7 @@ import Testing
 @testable import SH1Game
 
 private func airPractice() throws -> World {
-    let disc = try TestDisc.library()
-    return try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    return try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
 }
 
 @Test(.needsDisc)
@@ -280,7 +279,7 @@ func combatAirNavigation() throws {
     // inputs fold the resulting control, step, timer, draw count, raw
     // animation status and target XYZ in that order. Keep the hashes
     // separate by control to isolate discrepancies in the state graph.
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     var field = AirField(
         player: [0, 0, 20480], yaw: 2048, collision: try combatStreet(), ceilings: AirCeilings([], around: .zero))
     let references: [(control: Int, last: Int, expected: UInt32)] = [
@@ -349,7 +348,7 @@ func combatAirNavigation() throws {
 
 @Test(.needsDisc)
 func combatAirDetour() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let wall = StreetBarrier(start: [-0.8, -2.5], end: [0.8, -2.5], radius: 0, height: 3)
     let field = AirField(
         player: [0, 0, 20480], yaw: 2048, collision: try combatStreet(walls: [wall]),
@@ -394,7 +393,7 @@ func combatAirDetour() throws {
 func combatAirSignals() throws {
     // EUR 800D3758 records the old bearing/distance before proximity
     // and sound move the remembered head. A successful ray wins over both.
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let wall = StreetBarrier(start: [-3, -2.5], end: [3, -2.5], radius: 0, height: 3)
     let ceilings = AirCeilings([], around: .zero)
     let hidden = AirField(player: [0, 0, 20480], collision: try combatStreet(walls: [wall]), ceilings: ceilings)

@@ -554,7 +554,7 @@ import Testing
 @Test(.needsDisc)
 func combatHeadBank() throws {
     let disc = try TestDisc.library()
-    let assets = try CombatAssets(disc)
+    let assets = try TestDisc.combatAssets()
     let opening = try disc.file("ANIM/HB_M0S00.ANM"), town = try disc.file("ANIM/HB_M2S00.ANM")
     let range = (125 * 156)..<(140 * 156)
     #expect(assets.mapBank[range] == town[range])

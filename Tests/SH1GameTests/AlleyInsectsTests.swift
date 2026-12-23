@@ -87,7 +87,7 @@ struct AlleyInsectsTests {
     }
 
     @Test(.needsDisc) func insectsHaveFourPicturesEach() throws {
-        let sprites = try #require(try TestDisc.library().map(.opening).opening).insectSprites
+        let sprites = try #require(try TestDisc.map(.opening).opening).insectSprites
         #expect(sprites.width == 64 && sprites.height == 32 && sprites.rgba.count == 64 * 32 * 4)
         for kind in 0..<InsectSprites.kinds {
             for step in 0..<InsectSprites.steps {
@@ -104,7 +104,7 @@ struct AlleyInsectsTests {
     /// ``TownPlayer/lighterHand`` stands for the hand that the renderer poses.
     @Test(.needsDisc) func lighterHandMatchesTheModel() throws {
         let hero = try TestDisc.library().model("HERO"), rightHand = 10
-        let collision = TownCollision(map: try TestDisc.library().map(.opening))
+        let collision = TownCollision(map: try TestDisc.map(.opening))
         var player = TownPlayer(collision: collision)
         #expect(player.lighterHand == nil)
         player.carryLighter()

@@ -47,7 +47,7 @@ struct AlleyCameraTests {
     private let map: MapScene
 
     init() throws {
-        map = try TestDisc.library().map(.opening)
+        map = try TestDisc.map(.opening)
     }
 
     /// The picture leans to its side and then almost over.

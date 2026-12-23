@@ -8,8 +8,7 @@ import Testing
 
 @Test(.needsDisc)
 func combatCrashSite() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     #expect(map.media == nil && map.cheryl == nil)
     // PAL BG/THRFF03.IPD. Column 15, rows 11–14. Cylinder 2
     // (shape 88) is centred at (-2427,37514) with radius 38.
@@ -27,7 +26,7 @@ func combatCrashSite() throws {
     #expect(reverse.object == .street(chunk: 4, shape: 88))
     #expect(reverse.distance == 948)
     #expect(reverse.point * 256 == [-2427, 256, -37552])
-    let world = try World(map: map, combatAssets: CombatAssets(disc))
+    let world = try World(map: map, combatAssets: TestDisc.combatAssets())
     try checkStreetCamera(world, map: map)
     checkStreetReserve(world)
     checkStreetBarrier(map)

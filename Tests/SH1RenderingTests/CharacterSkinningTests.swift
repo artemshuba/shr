@@ -11,7 +11,7 @@ import Testing
 @Test(.needsDisc)
 @MainActor func skinnedCharactersMatchTheirVertices() throws {
     let disc = try TestDisc.library()
-    let assets = try CombatAssets(disc)
+    let assets = try TestDisc.combatAssets()
 
     // Floating-point rigs: only the order of the same operations differs.
     let tolerance: Float = 2e-5
@@ -74,7 +74,7 @@ import Testing
 /// Every rig turns its authored normals with their joints, whichever way the game builds those.
 @Test(.needsDisc)
 @MainActor func skinnedNormalsFollowTheirJoints() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let tolerance: Float = 1e-3
     let sample = PoseSample(frame: 34)
 

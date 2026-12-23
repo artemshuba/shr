@@ -150,7 +150,7 @@ func channelsChooseTheReverb(reverb: MusicEvent.Reverb, tone: Bool, isHeard: Boo
 
 @Test(.needsDisc)
 func droneStartsAfterTheMovie() throws {
-    var walk = AlleyWalk(World(map: try TestDisc.library().map(.opening)))
+    var walk = AlleyWalk(World(map: try TestDisc.map(.opening)))
     #expect(walk.world.musicMix == nil)
     walk.wait(120)
     #expect(walk.world.musicMix?.layers[1] == 0)
@@ -181,7 +181,7 @@ func droneStartsAfterTheMovie() throws {
 
 /// Sums of the absolute samples in every two seconds from the eighth, and the first sample with sound.
 private func songSums(seconds: Int, flags: (Double) -> Set<Int>) throws -> (sums: [[Int]], first: Int?) {
-    let music = try #require(try TestDisc.library().map(.opening).music)
+    let music = try #require(try TestDisc.map(.opening).music)
     var player = SongPlayer(music), playback = Playback()
     var sums = [[Int]](), first: Int?
 

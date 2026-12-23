@@ -57,7 +57,7 @@ struct WheelchairTests {
     }
 
     @Test(.needsDisc) func wheelIsASeparatePartOfTheMap() throws {
-        let map = try TestDisc.library().map(.opening)
+        let map = try TestDisc.map(.opening)
         let prop = try #require(map.props.first)
         #expect(map.props.count == 1 && prop.kind == .wheel)
         let corners = prop.batches.flatMap { $0.corners + $0.overlays }

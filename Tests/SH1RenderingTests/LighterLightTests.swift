@@ -42,7 +42,7 @@ import Testing
 @MainActor func lighterLightsTheAlley() async throws {
     let disc = try TestDisc.library()
     let hero = try disc.model("HERO")
-    let map = try disc.map(.opening)
+    let map = try TestDisc.map(.opening)
     let world = World(map: map)
     let stage = try Stage { _ in }
     stage.install(world)

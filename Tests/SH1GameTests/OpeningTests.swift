@@ -9,7 +9,7 @@ import Testing
 @Test(.needsDisc)
 func openingPlayback() throws {
     let disc = try TestDisc.library()
-    let map = try disc.map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     try checkOpeningTrack(track, disc: disc)
     var world = World(map: map)
@@ -183,8 +183,7 @@ private func checkOpeningContacts(_ map: MapScene, reference: World) {
 
 @Test(.needsDisc)
 func openingChaseCamera() throws {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     let eye = world.camera
     #expect(abs(world.defaultFOV - 55.959) < 0.001)
@@ -218,7 +217,7 @@ func openingChaseCamera() throws {
 
 @Test(.needsDisc)
 func openingEventsAndRoutes() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let events = checkOpeningTriggers(track)
@@ -367,7 +366,7 @@ private func checkRouteExit(_ finished: World) throws {
 // delta so both the 1.5 s gate and 2.5 s tween midpoint land on exact ticks.
 @Test(.needsDisc)
 func cherylCameraAndWait() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     var actor = TownPlayer(collision: collision, opening: track)
@@ -408,7 +407,7 @@ func cherylCameraAndWait() throws {
 /// Tick 1 starts the run. Coordinates are in metres with PS1 Z negated.
 @Test(.needsDisc)
 func footstepsSteering() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     typealias Check = (tick: Int, point: SIMD2<Float>, body: Float, head: Float)
@@ -560,7 +559,7 @@ func footstepsSteering() throws {
 
 @Test(.needsDisc)
 func openingDispatchBoundaries() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     var world = World(map: map)
     let step = 1.0 / 120
     #expect(world.activeEvent?.row == 0 && world.events.flags.isEmpty)
@@ -692,7 +691,7 @@ func openingDispatchBoundaries() throws {
 
 @Test(.needsDisc)
 func pursuitToGate() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     var world = World(map: map)
     world.finishForExploration()
     for _ in 0..<480 {
@@ -761,7 +760,7 @@ func pursuitToGate() throws {
 // four-metre unsigned depth, even for the 180 degree strip at Z=90.
 @Test(.needsDisc)
 func pursuitTriggersAndPaths() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let rows = track.events[7..<15]

@@ -171,8 +171,7 @@ func combatRomperVoice() throws {
 // pulse of the drain on his next update and the growl ends with the hold.
 @Test(.needsDisc)
 func combatRomperHoldSounds() throws {
-    let disc = try TestDisc.library()
-    var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(opponents: .rompers))
     var heard: [CombatSound.Sample] = [], pulses: [Int] = [], answers: [Int] = [], cry: Int?, caught: Int?
     for tick in 0..<(120 * 12) {

@@ -10,7 +10,7 @@ import Testing
 // read independently of the Swift decoder. Renderer coordinates negate Z.
 @Test(.needsDisc)
 func alleyRows() throws {
-    let track = try #require(try TestDisc.library().map(.opening).opening)
+    let track = try #require(try TestDisc.map(.opening).opening)
     let rows = track.events
     try #require(rows.count == 71)
 
@@ -69,7 +69,7 @@ func alleyRows() throws {
 
 @Test(.needsDisc)
 func messagesAndLockedDoors() throws {
-    let collision = TownCollision(map: try TestDisc.library().map(.opening))
+    let collision = TownCollision(map: try TestDisc.map(.opening))
     var player = TownPlayer(collision: collision)
 
     var scene = MessageScene(["one", "two"])
@@ -106,7 +106,7 @@ func messagesAndLockedDoors() throws {
 // to the first door leads somewhere else, as in the original.
 @Test(.needsDisc)
 func alleyRoomsConnect() throws {
-    var walk = AlleyWalk(World(map: try TestDisc.library().map(.opening)))
+    var walk = AlleyWalk(World(map: try TestDisc.map(.opening)))
     try walk.meetCheryl()
     try walk.go(to: [[-54, -126], [-62, -110], [-62, -60], [-61, -49], [-57.5, -47]])
     #expect(walk.world.events.flags.isSuperset(of: [4, 7, 8]) && !walk.world.events.flags.contains(13))
@@ -176,7 +176,7 @@ func alleyRoomsConnect() throws {
 // Every remark comes from a row of the map's table. Only the light decides whether Harry sees the object.
 @Test(.needsDisc)
 func alleyObjectsAnswer() throws {
-    var walk = AlleyWalk(World(map: try TestDisc.library().map(.opening)))
+    var walk = AlleyWalk(World(map: try TestDisc.map(.opening)))
     try walk.meetCheryl()
     try walk.go(to: [[-54, -126], [-62, -110], [-62, -60], [-61, -49], [-57.5, -47]])
     walk.approach([-56, -47])

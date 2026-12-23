@@ -208,7 +208,7 @@ func demoReplayRunRelease() throws {
     #expect(demo.bindings.run.rawValue == 0x6008)
     #expect(demo.frames[390].interval == 3 && demo.frames[390].seed == 0x4f6d)
     #expect(demo.frames[393...396].map(\.buttons.rawValue) == [0x4010, 0x4000, 0x4000, 0])
-    let samples = try checkedExcerpt(demo, CombatRig(try CombatAssets(disc)), 367...418)
+    let samples = try checkedExcerpt(demo, CombatRig(try TestDisc.combatAssets()), 367...418)
     let run = try #require(samples.first { $0.record == 394 })
     #expect(run.action == .run && run.speed > 0 && run.position.z < 0)
     let stop = try #require(samples.first { $0.record == 417 })
@@ -221,7 +221,7 @@ func demoReplayRunRelease() throws {
 @Test(.needsDisc)
 func demoReplayWeapons() throws {
     let disc = try TestDisc.library()
-    let rig = CombatRig(try CombatAssets(disc))
+    let rig = CombatRig(try TestDisc.combatAssets())
     let handgun = try disc.demoRecording(12)
     #expect(handgun.initialSeed == 9 && handgun.frames[163].seed == 0x7aa4f586)
     let shots = try checkedExcerpt(handgun, rig, 150...195)
@@ -254,7 +254,7 @@ func demoReplayWeapons() throws {
 @Test(.needsDisc)
 func demoReplayTarget() throws {
     let disc = try TestDisc.library()
-    let rig = CombatRig(try CombatAssets(disc))
+    let rig = CombatRig(try TestDisc.combatAssets())
     // Same controlled spawn for a single trigger press and a longer burst.
     // These are SHR combat regressions, not the enemy placements in the saves.
     for (id, range) in [(3, 275...325), (5, 103...199)] {
