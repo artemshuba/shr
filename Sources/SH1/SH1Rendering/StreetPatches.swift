@@ -5,7 +5,7 @@ import simd
 ///
 /// They live in the vertices of the road, which are one metre apart, so unlike a texture they never repeat.
 /// Only the physically based materials read vertex colors on the street.
-enum StreetPatches {
+package enum StreetPatches {
     /// In metres. The sizes share no common multiple.
     private static let sizes: [Float] = [11, 4.7]
     private static let weights: [Float] = [0.65, 0.35]
@@ -26,7 +26,7 @@ enum StreetPatches {
     }
 
     /// Smooth noise from 0 to 1 with one random value per unit.
-    static func noise(_ point: SIMD2<Float>, seed: UInt32) -> Float {
+    package static func noise(_ point: SIMD2<Float>, seed: UInt32) -> Float {
         let cell = point.rounded(.down)
         let t = point - cell
         let s = t * t * (3 - 2 * t)

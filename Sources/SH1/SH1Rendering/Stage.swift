@@ -75,15 +75,12 @@ package final class Stage {
     package var supportsSurfaceImpacts: Bool { supportsDynamicLighting }
     var bulletMarks: Int { impacts?.marks.count ?? 0 }
     private var impacts: SurfaceImpacts?
-    /// An enhancement for the opening street.
-    package var supportsLitter: Bool { opening != nil && runtime.renderer is MetalRenderer }
-    /// Kept while the option is off, since the placement takes a moment.
-    private var litter: StreetLitter?
-    private var showsLitter = false
-    private var streetFoliage: MapScene.Foliage?
-    private var streetPapers: [PaperPicture] = []
     private var hasImpactShader = false
-    private var streetBatches: [MapScene.Batch] = []
+    /// The mods that the current location can use, by title.
+    package var modTitles: [String] { opening != nil && runtime.renderer is MetalRenderer ? mods.titles : [] }
+    private var mods: StreetMods
+    /// The map of the opening street.
+    private var street: MapScene?
     private var snow: Snowfall?
     private var opening: OpeningTrack?
     private var mapNode: Node?
@@ -91,7 +88,8 @@ package final class Stage {
     // Losing low bits here can bury even a biased decal in the wall or floor.
     private var renderOrigin = SIMD3<Float>.zero
 
-    package init(tick: @escaping @MainActor (Double) -> Void) throws {
+    package init(mods: [any StreetMod] = [], tick: @escaping @MainActor (Double) -> Void) throws {
+        self.mods = try StreetMods(mods)
         output = try RenderStage(tick: tick)
         harry = CharacterMesh(parent: output.scene.root)
         item = CharacterMesh(parent: output.scene.root)
@@ -99,7 +97,7 @@ package final class Stage {
         // Original SH1 uses authored lighting without character shadows.
         scene.renderSettings.shadow.isEnabled = false
         if let metal = runtime.renderer as? MetalRenderer {
-            try OpeningFog.register(on: metal)
+            try OpeningFog.register(on: metal, layer: self.mods.layer)
         }
     }
 
@@ -129,11 +127,8 @@ package final class Stage {
         shadowStyle = .soft
         overcastSky = false
         clearSurfaceImpacts()
-        litter = nil
-        showsLitter = false
-        streetBatches = map.opening != nil ? map.batches : []
-        streetFoliage = map.opening != nil ? map.foliage : nil
-        streetPapers = map.papers
+        mods.clear()
+        street = map.opening != nil ? map : nil
         variants.removeAll()
         surfaces.removeAll()
         mapNode?.removeFromParent()
@@ -331,7 +326,7 @@ package final class Stage {
                 air?.isVisible = enabled
                 for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
                 impacts?.setFog(enabled)
-                litter?.setFog(enabled)
+                mods.setFog(enabled)
                 for mesh in [harry, cherylActor, item] + enemies {
                     (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
                 }
@@ -386,7 +381,7 @@ package final class Stage {
         try lightScene()
         let enhanced = mode == .enhanced
         for draw in openingMaterials { light(draw) }
-        for material in [impacts?.marks.material, litter?.material].compactMap({ $0 }) { light(material) }
+        for material in [impacts?.marks.material].compactMap({ $0 }) + mods.materials { light(material) }
         for mesh in [harry, cherylActor, item] + enemies {
             guard let shader = mesh.material as? ShaderMaterial, let original = shader.nonRasterFallback else {
                 continue
@@ -400,7 +395,7 @@ package final class Stage {
     private func registerLitStreet(on metal: MetalRenderer) throws {
         guard !hasLitStreet else { return }
 
-        try LitStreet.register(on: metal)
+        try LitStreet.register(on: metal, layer: mods.layer)
         hasLitStreet = true
     }
 
@@ -479,7 +474,7 @@ package final class Stage {
     package func setSurfaceImpacts(_ enabled: Bool, combat: CombatScene?) throws {
         guard enabled != (impacts != nil) else { return }
         if enabled {
-            guard supportsSurfaceImpacts, let mapNode, let metal = runtime.renderer as? MetalRenderer else {
+            guard supportsSurfaceImpacts, let street, let mapNode, let metal = runtime.renderer as? MetalRenderer else {
                 throw SurfaceImpacts.ImpactError.unavailable
             }
             if !hasImpactShader {
@@ -487,7 +482,7 @@ package final class Stage {
                 hasImpactShader = true
             }
             let impacts = SurfaceImpacts(
-                parent: mapNode, batches: streetBatches, fog: fogMode != .off, after: combat?.strayShots)
+                parent: mapNode, batches: street.batches, fog: fogMode != .off, after: combat?.strayShots)
             light(impacts.marks.material)
             self.impacts = impacts
         } else {
@@ -501,25 +496,24 @@ package final class Stage {
         impacts = nil
     }
 
-    /// Strews leaves and paper over the street. ``install(_:materialDirectory:)`` turns this off again.
-    package func setLitter(_ enabled: Bool) throws {
-        guard enabled != showsLitter else { return }
+    /// Turns a mod on or off. ``install(_:materialDirectory:)`` turns all of them off again.
+    /// - Parameter title: One of ``modTitles``.
+    package func setMod(_ title: String, enabled: Bool) throws {
+        guard enabled != mods.isShown(title) else { return }
+        let addition: StreetAddition?
         if enabled {
-            guard supportsLitter, let mapNode else { throw StreetLitter.LitterError.unavailable }
+            guard modTitles.contains(title), let street, let mapNode else { throw StreetMods.ModError.unavailable }
 
-            let litter =
-                litter
-                ?? StreetLitter(
-                    batches: streetBatches, foliage: streetFoliage, papers: streetPapers, origin: renderOrigin,
-                    fog: fogMode != .off)
-            light(litter.material)
-            litter.show(in: mapNode)
-            self.litter = litter
+            let shown = try mods.show(title, in: StreetScene(map: street, origin: renderOrigin), under: mapNode)
+            shown.setFog(fogMode != .off)
+            for material in shown.materials { light(material) }
+            addition = shown
         } else {
-            litter?.hide()
+            addition = mods.hide(title)
         }
-        for draw in openingMaterials { litter?.setSilt(enabled, on: draw.shader) }
-        showsLitter = enabled
+        if let layer = addition?.layer {
+            for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
+        }
         runtime.requestRender()
     }
 
@@ -535,12 +529,12 @@ package final class Stage {
         }
         for name in surfaceNames { settings[surface: name] = hasWear(name) ? .layered : .upscaled }
         settings.surfaceImpacts = supportsSurfaceImpacts
-        settings.litter = supportsLitter
+        for title in modTitles { settings[mod: title] = true }
         settings.enhancedTextures = hasEnhancedTextures
         return settings
     }
 
-    /// Marks and litter take the street's lighting.
+    /// Marks and mods take the street's lighting.
     private func light(_ material: ShaderMaterial) {
         material.shaderID = streetShader
         material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map(Self.litTexture) : nil

@@ -121,9 +121,9 @@ final class LocationSession {
             try stage.setSurfaceImpacts(settings.surfaceImpacts, combat: world.combat)
             graphics.surfaceImpacts = settings.surfaceImpacts
         }
-        if settings.litter != graphics.litter {
-            try stage.setLitter(settings.litter)
-            graphics.litter = settings.litter
+        for title in stage.modTitles where settings[mod: title] != graphics[mod: title] {
+            try stage.setMod(title, enabled: settings[mod: title])
+            graphics[mod: title] = settings[mod: title]
         }
         if settings.enhancedTextures != graphics.enhancedTextures {
             stage.setEnhancedTextures(settings.enhancedTextures)

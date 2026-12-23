@@ -73,6 +73,7 @@
 		C0101D2E6B4070AC0026AB6B /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E84B332AE32325BCD19EC56B /* RootView.swift */; };
 		C1F8F30EB203A7820333EA38 /* LocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E938985661B09A6E60CCED3 /* LocationSession.swift */; };
 		C291B4366FED9D867234CD87 /* PlayerMotorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5E07033B51CB36E8F166A9 /* PlayerMotorTests.swift */; };
+		48ECEA806480D65262CB9D00 /* StreetModTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */; };
 		C36473549CB23E081E110ECA /* SurfaceImpactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */; };
 		C722593205A4A38C474B5AAF /* SoundOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DD7CF39ABF44418629B99BE /* SoundOutput.swift */; };
 		CC5106F74B8BE15B687AF895 /* BodyOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F7F80913EEEF6357B0DC696 /* BodyOrderTests.swift */; };
@@ -151,6 +152,7 @@
 		A806A6475A4DC6828B3A483E /* RifleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RifleTests.swift; sourceTree = "<group>"; };
 		A900005F1B42D24D5F0E687A /* AirEncounterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirEncounterTests.swift; sourceTree = "<group>"; };
 		AC7D0FB6605B2DBAEAFA88AE /* CombatBloodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatBloodTests.swift; sourceTree = "<group>"; };
+		0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetModTests.swift; sourceTree = "<group>"; };
 		AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceImpactTests.swift; sourceTree = "<group>"; };
 		B3580EBBBFE621A81219B7F1 /* SHEngine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SHEngine; path = Packages/SHEngine; sourceTree = SOURCE_ROOT; };
 		B964053A0AF3FE748FB8D927 /* ScratcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratcherTests.swift; sourceTree = "<group>"; };
@@ -373,6 +375,7 @@
 				3F1546C4AA99CB85EDC24C1A /* FogParticlesTests.swift */,
 				68A515E06DFBED34B6335E7A /* MetalTrait.swift */,
 				D0C5061FEA16999BA2105C5E /* OpeningFogTests.swift */,
+				0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */,
 				AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */,
 			);
 			path = SH1RenderingTests;
@@ -547,6 +550,7 @@
 				5EA7A50188FB6FA9DC2D16E1 /* StalkerTests.swift in Sources */,
 				F336922B79B98A0E6FFFDD28 /* StalkerVoiceTests.swift in Sources */,
 				223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */,
+				48ECEA806480D65262CB9D00 /* StreetModTests.swift in Sources */,
 				C36473549CB23E081E110ECA /* SurfaceImpactTests.swift in Sources */,
 				B01733909150A2576470A789 /* TargetFocusTests.swift in Sources */,
 				83E8AF6A803D4825AE8BD61A /* TownPlayerTests.swift in Sources */,

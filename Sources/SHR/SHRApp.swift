@@ -155,8 +155,8 @@ struct SHRApp: App {
                     if game.stage.supportsSurfaceImpacts {
                         Toggle("Surface Impacts", isOn: graphicsBinding(\.surfaceImpacts, in: game))
                     }
-                    if game.stage.supportsLitter {
-                        Toggle("Leaves and Litter", isOn: graphicsBinding(\.litter, in: game))
+                    ForEach(game.stage.modTitles, id: \.self) { title in
+                        Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
                     }
                     if game.stage.hasEnhancedTextures {
                         Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))

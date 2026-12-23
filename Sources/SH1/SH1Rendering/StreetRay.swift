@@ -4,8 +4,8 @@ import simd
 
 /// Finds the visible surface along a ray. The PS1 collision shapes are too coarse for that: marks placed on them
 /// would hang in the air beside poles and cars.
-struct StreetRay {
-    struct Hit {
+package struct StreetRay {
+    package struct Hit {
         let point: SIMD3<Float>
         /// Square to the triangle, toward the shooter.
         let normal: SIMD3<Float>
@@ -30,7 +30,7 @@ struct StreetRay {
     private var triangles = [Triangle]()
     private var cells = [SIMD2<Int>: [Int]]()
 
-    init(_ batches: [MapScene.Batch]) {
+    package init(_ batches: [MapScene.Batch]) {
         atlases = batches.map(\.atlas)
         for (index, batch) in batches.enumerated() {
             add(batch.corners, surfaces: batch.surfaces, batch: index)
@@ -38,7 +38,7 @@ struct StreetRay {
         }
     }
 
-    func first(from origin: SIMD3<Float>, along delta: SIMD3<Float>) -> Hit? {
+    package func first(from origin: SIMD3<Float>, along delta: SIMD3<Float>) -> Hit? {
         var nearest: Float = 1
         var found: (triangle: Triangle, uv: SIMD2<Float>)?
         for cell in Self.cells(origin, origin + delta) {

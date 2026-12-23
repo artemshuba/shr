@@ -54,8 +54,8 @@ public struct MapScene: Sendable {
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     package var rayGrids: [IPDRayGrid] = []
-    /// Loose paper for the street. Only the opening has it.
-    package var papers: [PaperPicture] = []
+    /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
+    package var disc: Library?
     public let foliage: Foliage?
     public let location: Location
     public let batches: [Batch]
@@ -106,8 +106,7 @@ extension Library {
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-            papers: location == .opening ? try PaperPicture.all(in: self) : [],
-            foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
 
