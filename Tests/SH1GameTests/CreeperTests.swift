@@ -547,6 +547,8 @@ func combatCreeperStreet() throws {
     var world = try streetPair()
     for arm in [Optional<Weapon>.none, .handgun, .shotgun, .rifle, .hammer] {
         var baseline: [[Int]]?
+        // With the hammer the second Creeper walks away and has to come back.
+        let seconds = arm == .hammer ? 16 : 10
         for hz in [120, 30] {
             world.reset(combatRules: CombatRules(opponents: .creepers))
             try #require(world.combat?.status.enemies == 2)
@@ -558,9 +560,9 @@ func combatCreeperStreet() throws {
             var changes = 0, contacts = 0
             var lastHP = 100
             var alert = false, injury = false, spray = false, pool = false, knocked = false
-            for tick in 0..<(hz * 10) {
+            for tick in 0..<(hz * seconds) {
                 if arm != nil && tick == hz * 2 / 5 { world.combatKey(.attack, down: true) }
-                if tick == hz * 8 {
+                if tick == hz * (seconds - 2) {
                     world.combatKey(.attack, down: false)
                     world.combatKey(.aim, down: false)
                 }

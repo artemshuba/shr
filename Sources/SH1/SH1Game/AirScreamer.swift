@@ -96,7 +96,7 @@ package struct AirScreamer: Sendable {
         movement.steer(drive, gliding: incoming == .gliding, delta: delta)
         let damage = movement.move(
             from: &positionQ12, hull: hull, shape: incoming, frames: frames,
-            delta: delta, collision: field.collision, others: [field.playerBody] + field.others)
+            delta: delta, collision: field.collision, others: field.bodies)
         if damage > 0 { life.contact(damage, attack: -1) }
         positionQ12.y = max(positionQ12.y, field.ceilings.query(positionQ12).height - hull.top)
         let driver = AirPlayback.Driver(

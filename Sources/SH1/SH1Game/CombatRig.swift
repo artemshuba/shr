@@ -65,11 +65,14 @@ struct BodyVolume: Sendable {
 }
 
 /// The outer cylinder uses bottomExtent, not the hit box's height.
-/// Both actors have CharaCollisionState_Npc, so the two radii add.
+/// The two radii add, less a margin if the other body has a lower priority.
 struct ActorCylinder: Sendable {
     let point: SIMD2<Float>
     let bottom, top, radius: Float
     var inner: BodyVolume?
+    var priority = CollisionPriority.normal
+    /// The most that this body slows one of higher priority, Q12.
+    var slowdown = Self.defaultSlowdown
 
     var outer: BodyVolume {
         BodyVolume(center: [point.x, 0, point.y], bottom: bottom, top: top, radius: radius)
@@ -93,12 +96,15 @@ struct ActorCylinder: Sendable {
 }
 
 extension ActorCylinder {
-    init(position: SIMD3<Float>, yaw: Int, shape: EnemyShape) {
+    init(
+        position: SIMD3<Float>, yaw: Int, shape: EnemyShape, priority: CollisionPriority = .normal,
+        slowdown: Int = Self.defaultSlowdown
+    ) {
         let offset = GroanerMovement.rotate(shape.cylinder, by: yaw)
         self.init(
             point: [position.x + offset.x, position.z + offset.y],
             bottom: position.y + shape.floor, top: position.y + shape.top, radius: shape.outerRadius,
-            inner: BodyVolume(position: position, yaw: yaw, shape: shape))
+            inner: BodyVolume(position: position, yaw: yaw, shape: shape), priority: priority, slowdown: slowdown)
     }
 }
 

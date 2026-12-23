@@ -86,17 +86,22 @@ private struct PushCone {
 private struct CylinderBounds {
     let point: Pair
     let top, bottom, radius: Int
+    let priority: CollisionPriority
 
     init(_ shape: ActorCylinder, moving: Bool) {
-        let bias = moving ? 81 : 0  // Collision_CharaCollisionSetup subtracts 0.02 m.
+        let bias = moving ? ActorCylinder.lift : 0
         point = [GroanerMovement.q(shape.point.x) >> 4, GroanerMovement.q(-shape.point.y) >> 4]
         top = (GroanerMovement.q(-shape.top) - bias) >> 4
         bottom = (GroanerMovement.q(-shape.bottom) - bias) >> 4
         radius = GroanerMovement.q(shape.radius) >> 4
+        priority = shape.priority
     }
 }
 
 private struct Sweep {
+    /// CHARA_RADIUS_BUFFER, Q8(0.06). How far a body presses into one of lower priority.
+    static let yieldDepth = 15
+
     struct Contact {
         let id, alpha, distance: Int
         let normal: Pair
@@ -105,6 +110,7 @@ private struct Sweep {
 
     let from, to, delta, axis: Pair
     let distance, top, bottom, radius: Int
+    let priority: CollisionPriority
     let first: Bool
     var floor: StreetFloor
     var consumed: Set<Int>
@@ -122,6 +128,7 @@ private struct Sweep {
         top = shape.top
         bottom = shape.bottom
         radius = shape.radius
+        priority = shape.priority
         first = previous == nil
         floor = previous?.floor ?? StreetFloor(origin: from)
         consumed = previous?.consumed ?? []
@@ -136,7 +143,7 @@ private struct Sweep {
         guard Pair(overhang, p.y).length < radius else { return nil }
         guard distance > 0 else { return 0 }
         let chord = Int(Double(radius * radius - p.y * p.y).squareRoot())
-        return min(4096, max(0, (p.x - chord) * 4096 / distance))
+        return HitFraction.along(entry: p.x - chord, length: distance)
     }
 
     mutating func record(_ id: Int, alpha: Int, normal: Pair, endpoint: Bool = false) {
@@ -152,7 +159,8 @@ private struct Sweep {
         let id = -1 - slot
         guard !consumed.contains(id) else { return }
         let other = CylinderBounds(shape, moving: false)
-        let sum = radius + other.radius, bound = sum + distance
+        let sum = radius + other.radius - (other.priority < priority ? Self.yieldDepth : 0)
+        let bound = sum + distance
         let normal = from &- other.point
         guard normal.x <= bound, to.x >= other.point.x - bound,
             normal.y <= bound, to.y >= other.point.y - bound,
@@ -431,14 +439,18 @@ extension TownCollision {
             material: sample.floor.material, slope: sample.floor.slope)
     }
 
-    /// func_8006A4A8 with the shared NPC collision state of Harry and
-    /// Groaners. The caller supplies other actors in their update order.
+    /// Collision_CharaCollisionSetup and func_8006A4A8. The priorities of the
+    /// bodies decide who counts, who slows the step and how close they get.
+    /// The caller supplies the other enemies in slot order, then Harry. The
+    /// first one wins where two push cones touch at one end and where two
+    /// contacts are equally far.
     func sweep(
         _ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
         triggers: Int = 1, player: (position: SIMD3<Int>, yaw: Int)? = nil
     ) -> CombatMove {
+        let actors = actors.filter(body.meets)
         let cylinder = CylinderBounds(body, moving: true)
-        var request = Pair(offset.x, offset.z)
+        var request = body.slowed([offset.x, offset.z], by: actors)
         var pass = Sweep(cylinder, from: cylinder.point, request: request)
         var total = Pair.zero
         while true {

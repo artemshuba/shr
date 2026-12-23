@@ -247,7 +247,7 @@ func combatRomperStreet() throws {
                 difficulty: .normal, canLeap: free, step: step)
             let result = slots[i].advance(
                 view, harry: harry, held: injury.held, collision: street,
-                others: [slots[1 - i].cylinder], random: &random)
+                others: [slots[1 - i].cylinder], slotsBefore: i, random: &random)
             if result.contact != nil {
                 injury.grab(from: i, .ground)
                 catches.append(i)

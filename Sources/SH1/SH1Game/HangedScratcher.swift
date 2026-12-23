@@ -16,6 +16,8 @@ package struct HangedScratcher: Sendable {
     var targetHeading = 0
     private var frontRate: Int
     var airborne = false, drop = false, down = false, recorded = false
+    /// Set with the hull at the end of an update. The next one moves with it.
+    private var priority = CollisionPriority.low
     var healthQ12: Int
     private var damage = 0
     private var impulse = Vector.zero
@@ -29,7 +31,7 @@ package struct HangedScratcher: Sendable {
     var yaw: Int { state.yaw }
     var clock: ScratcherPlayback { state.clock }
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
-    var cylinder: ActorCylinder { hull.cylinder(at: position, yaw: yaw) }
+    var cylinder: ActorCylinder { hull.cylinder(at: position, yaw: yaw, priority: priority) }
     var body: BodyVolume { BodyVolume(position: position, yaw: yaw, shape: hull.shape) }
     var lowAimPriority: Bool { down && healthQ12 > 0 }
 
@@ -261,6 +263,7 @@ package struct HangedScratcher: Sendable {
         lastYaw = yaw
         pose = EnemyPose(model: assets.model, sample: clock.sample, position: positionQ12, yaw: yaw, roll: roll)
         hull.update(clock, assets: assets)
+        priority = drop && airborne && !down && healthQ12 > 0 ? .high : .low
     }
 }
 
@@ -279,7 +282,6 @@ extension HangedScratcher {
         let target = ActorCylinder.harry(CombatSpace.world(player), box: box)
         let wasRecorded = recorded
         let delta = time.delta
-        let falling = healthQ12 > 0 && drop && airborne
         hurt = takeDamage(player: player, material: surface.material, random: &random)
         struck = false
         var contact: Contact?
@@ -301,7 +303,10 @@ extension HangedScratcher {
                 delta: delta, gravity: time.gravityQ12, material: surface.material,
                 targeted: targeted, random: &random)
         default:
-            let trace = PursuitTrace(origin: position, collision: collision, actors: others, player: target)
+            let mover = cylinder
+            let trace = PursuitTrace(
+                origin: position, collision: collision, actors: others.filter(mover.meets),
+                player: mover.meets(target) ? target : nil)
             let offset = CombatSpace.world(player &- positionQ12)
             let blocked = control == .groundChase && trace.wallToPlayer([offset.x, offset.z])
             navigate(
@@ -312,8 +317,7 @@ extension HangedScratcher {
             spill(.scratcher, positionQ12, yaw, &random)
             _ = difficulty.removesEnemy(random: &random)
         }
-        // State 4 filters lower-priority actors during an airborne drop.
-        let actors = falling ? [] : [target] + others
+        let actors = healthQ12 < 0 ? [] : others + [target]
         let offset = travel(delta: delta, gravity: time.gravityQ12)
         let result = collision.combatMove(cylinder, at: position, offset: offset, actors: actors)
         landing = integrate(result)

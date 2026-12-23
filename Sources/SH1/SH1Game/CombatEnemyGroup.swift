@@ -59,11 +59,11 @@ struct CombatEnemyGroup: Sendable {
 
     private func turn(_ slot: Int, frame: EnemyFrame, harry: PlayerInjury) -> EnemyTurn {
         let vulnerable = harry.protection == nil
+        let others = enemies.indices.filter { $0 != slot && enemies[$0].collidable }
+
         return EnemyTurn(
             frame: frame, slot: slot,
-            obstacles: enemies.indices.compactMap { other in
-                other != slot && enemies[other].collidable ? enemies[other].cylinder : nil
-            },
+            obstacles: others.map { enemies[$0].cylinder }, slotsBefore: others.count { $0 < slot },
             awake: awake, vulnerable: vulnerable,
             mayLeap: vulnerable && !enemies.contains(where: \.leaping))
     }
