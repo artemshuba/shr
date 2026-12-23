@@ -53,6 +53,7 @@ struct PlayerInjury: Sendable {
     private var cueActive = false
     private var pendingAttack = 43
     private(set) var headReaction = false
+    private(set) var footBank = false
 
     var hp: Int { (max(0, health) + 4095) >> 12 }
     var dead: Bool { health <= 0 }
@@ -91,8 +92,19 @@ struct PlayerInjury: Sendable {
             // Player_ReceiveDamage uses the strike ID, independently
             // of the hurt cue (40 and 41 play the same sound).
             headReaction = !dead && (pendingAttack == 41 || pendingAttack == 42)
-            let clip = dead ? CombatClip(678...713, 10)
-                : (headReaction ? CombatClip(801...815, 15) : Self.reaction(heading))
+            let clip: CombatClip
+            if dead {
+                clip = CombatClip(678...713, 10)
+            } else {
+                footBank = pendingAttack == 53
+                if footBank {
+                    // player_control.c 7329, 2421. The unsigned cutoff
+                    // is Q12_ANGLE(179.95), one unit short of half a turn.
+                    clip = CombatClip((heading & 4095) < 2047 ? 816...830 : 801...815, 18)
+                } else {
+                    clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading)
+                }
+            }
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
         }
@@ -121,6 +133,7 @@ struct PlayerInjury: Sendable {
             if current.complete {
                 animation = nil
                 headReaction = false
+                footBank = false
                 return nil
             }
         }

@@ -280,12 +280,13 @@ package final class Stage {
                                         weight: action == nil ? 1 : 1 - combat.actionBlend,
                                         pitch: combat.pitch, yaw: combat.twist,
                                         running: running && combat.overlay == nil && action == nil,
-                                        mapBank: combat.reacting ? combatAssets?.mapBank : nil)
+                                        mapBank: combat.reacting ? combatAssets?.damageBank(feet: combat.footBank) : nil)
                 positions = pose.hero
                 updateActor(item, model: arm.model, positions: pose.item, at: player.position,
                             yaw: player.yaw, height: HeroStance.originHeight)
             } else if let combat, let fall = combat.fall, let combatAssets {
-                positions = combatAssets.deathPose(fall, from: combat.actionFrom, blend: combat.actionBlend)
+                positions = combatAssets.deathPose(fall, from: combat.actionFrom, blend: combat.actionBlend,
+                                                  feet: combat.footBank)
             } else {
                 positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
                                            stabilizeIdle: true, opening: opening, headYaw: player.headYaw)

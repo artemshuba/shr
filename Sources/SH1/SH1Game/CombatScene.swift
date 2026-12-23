@@ -90,6 +90,7 @@ package struct CombatScene: Sendable {
     private(set) var finisher: FinisherPlayback?
     package var fullBody: PoseSample? { reacting ? injury.animation?.pose : finisher?.playback.pose }
     package var reacting: Bool { injury.reacting }
+    package var footBank: Bool { injury.footBank }
     package private(set) var actionFrom: PoseSample?
     package private(set) var actionUpper: PoseSample?
     package var actionBlend: Float { Float(injury.animation?.blend ?? finisher?.playback.blend ?? 4096) / 4096 }
@@ -814,7 +815,9 @@ package struct CombatScene: Sendable {
         let pulling = fullBody == nil && StarterCord.visible(attack: attack.rawValue,
                                                              lower: player.sample.frame, upper: upper.frame)
         guard puff || pulling,
-              let hands = rig.motor(player, weapon, torsoPose, fullBody, pitch, twist) else { return }
+              let hands = rig.assets?.motorAnchors(weapon, lower: player.sample, upper: torsoPose, action: fullBody,
+                                                    position: player.position, heading: player.yaw, pitch: pitch,
+                                                    yaw: twist, feet: footBank) else { return }
         if puff { effects.smoke(at: hands.exhaust, weapon: weapon, random: &random) }
         if pulling {
             effects.starterCord = StarterCord(right: hands.right, left: hands.left, player: player.position)

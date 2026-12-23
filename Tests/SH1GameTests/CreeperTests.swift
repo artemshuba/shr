@@ -78,3 +78,184 @@ func combatCreeperClock() throws {
         #expect(check == expected[status-2])
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperHull() throws {
+    // EUR Creeper_CollisionUpdate with PAL rows, Collision_CharaCollisionSet
+    // and Chara_CollisionShapeOffsetsUpdate. Rows 5 and 6 have no cases.
+    let assets = try CreeperAssets(creeperDisc())
+    let expected: [UInt32] = [
+        0x998e0ce8,0x121cd12f,0xa23ef225,0x293448f2,0,0,
+        0x4ddc986e,0x09760257,0x5c4abe00,0x88173659,0x504a55c7,
+        0xd3b9145d,0x0aa15321,0x681c2520,0x9d64fca0,0x4ddc986e,0x09760257
+    ]
+    var count = 0
+    for motion in CreeperMotion.allCases where motion != .recoil && motion != .unused {
+        let keys = assets.tracks[motion].keys
+        var check: UInt32 = 0
+        for active in [false,true] {
+            for key in keys.lowerBound..<(active ? keys.upperBound : keys.lowerBound+1) {
+                for tag in [0,3,23,33,35] {
+                    for alpha in stride(from: 0, to: 4096, by: 1001) {
+                        var hull = CreeperHull(assets: assets)
+                        hull.previous = tag
+                        hull.update(motion, active: active, frame: key, fraction: alpha, assets: assets)
+                        let cylinder = ActorCylinder(position: .zero, yaw: (key*17 + alpha)&4095, shape: hull.shape)
+                        let box = try #require(cylinder.inner)
+                        let c = CombatSpace.native(box.center)
+                        let o = CombatSpace.native([cylinder.point.x,0,cylinder.point.y])
+                        let q = GroanerMovement.q
+                        let row = [hull.previous,-q(box.top),-q(cylinder.bottom),-q(box.bottom),c.y,
+                                   q(cylinder.radius),q(box.radius),c.x,c.z,o.x,o.z]
+                        for x in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+                        count += 1
+                    }
+                }
+            }
+        }
+        #expect(check == expected[motion.rawValue-1], "COC collision, motion \(motion)")
+    }
+    #expect(count == 3350)
+    var hull = CreeperHull(assets: assets)
+    hull.update(.attack, active: true, frame: 9, fraction: 0, assets: assets)
+    #expect(hull.strikeHeight == -655 && GroanerMovement.q(hull.shape.aim) == 737)
+}
+
+// Isolated ae9ba34 Creeper_ControlAttack, Creeper_AnimUpdate and
+// Creeper_CollisionUpdate. At the Combat_AttackPerform boundary record
+// every request including misses, the cue latch and the group lock.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperBite() throws {
+    let assets = try CreeperAssets(creeperDisc())
+    let expected: [[UInt32]] = [
+        [0x06eddfa9,0xd21391ab,0xfa20ac17,0x36c9e500,0x9db54475],
+        [0x0fc265a4,0x64924deb,0x32619c55,0xd8a7af56,0xd6dd8d86]
+    ]
+    for (row,hz) in [25,120].enumerated() {
+        for path in 0..<5 {
+            var state = CreeperControl(mode: .attack, clock: CreeperPlayback(.walk, tracks: assets.tracks),
+                                        yaw: [0,371,-371,-90,105][path], limit: 8600, speed: 3200)
+            state.clock.link(.windup)
+            var hull = CreeperHull(assets: assets)
+            let player = SIMD3<Int>(0,path == 3 ? 512 : 0,path == 0 ? 1536 : 2300)
+            var times: [Int] = [], release = -1, sounds = 0
+            var check: UInt32 = 0
+            for tick in 0..<(hz*2) {
+                let delta = ((tick+1)*4096)/hz - (tick*4096)/hz
+                let bite = state.bite(from: .zero, at: player, strikeHeight: hull.strikeHeight,
+                                      floor: 0, playerFloor: 0, blocked: path == 4 && tick*10 >= hz,
+                                      delta: delta, findHeading: { 0 })
+                if let bite {
+                    times.append(tick)
+                    if bite.audible { sounds += 1 }
+                }
+                state.clock.advance(delta: delta, tracks: assets.tracks)
+                hull.update(state.clock, assets: assets)
+                let clock = state.clock
+                let status = clock.motion.rawValue * 2 + (clock.active ? 1 : 0)
+                let data = [state.mode.rawValue,status,clock.time,state.speed,state.yaw,
+                            bite != nil ? CreeperBite.attack.rawValue : 0,bite?.aim.yaw ?? 0,
+                            bite?.aim.pitch ?? 0,bite?.origin.y ?? 0,bite?.audible == true ? 1424 : 0,
+                            state.locked ? 1 : 0,state.hasAttacked ? 1 : 0]
+                for x in data { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+                if !state.locked { release = tick; break }
+            }
+            #expect(check == expected[row][path], "attack \(hz) Hz path \(path)")
+            #expect(times == (path == 4 ? [] : Array(hz == 25 ? 15...16 : 65...73)))
+            #expect(sounds == (path == 4 ? 0 : 1))
+            #expect(release == (path == 4 ? [3,12][row] : [26,112][row]))
+        }
+    }
+    for (distance,angle,free,result) in [(2047,112,true,true),(2048,0,true,false),(1000,113,true,false),
+                                         (1000,-113,true,false),(1000,-112,true,true),(500,0,false,false)] {
+        var state = CreeperControl(mode: .walk,clock: CreeperPlayback(.walk,tracks: assets.tracks),
+                                   yaw: angle,limit: 8600)
+        let started = state.tryAttack(EnemyBearing([0,0,distance],yaw: angle),available: free)
+        #expect(started == result && state.locked == result)
+    }
+}
+
+@Test func combatCreeperContacts() throws {
+    // EUR attack row 53, Combat_AttackHitLineUpdate, Combat_MeleeHitCheck
+    // and Combat_HitApply against the default player box. Keep the same
+    // sweep for the repeated key and stop at the first contact.
+    let street = try combatStreet()
+    var hits = 0, errors = 0
+    for z in 0..<8192 {
+        let target = BodyVolume.harry(CombatSpace.world([0,0,z]))
+        var sweep = MeleeSweep()
+        let bite = CreeperBite(origin: [0,-655,0],aim: CombatAngles(yaw: 0,pitch: 1024),offset: 5,audible: true)
+        let result = bite.contact(&sweep,eye: [0,0.18,0],player: target,collision: street)
+        if (result != nil) != (z <= 2580) { errors += 1 }
+        if result != nil { hits += 1 }
+        if z == 1536 {
+            let contact = try #require(result?.contacts.first)
+            #expect(CombatSpace.native(contact.point) == [0,-655,1434])
+            #expect(result?.impulse == .zero)
+            var r = CombatRandom()
+            let damage = r.damageQ12(CreeperBite.attack.damage)
+            #expect(damage == 24768)
+            let repeatHit = bite.contact(&sweep, eye: [0,0.18,0], player: target, collision: street)
+            #expect(sweep.finished && repeatHit == nil)
+        }
+    }
+    #expect(errors == 0 && hits == 2581)
+}
+
+// MAP5_S00 +0xfb08, rows 7–8, and active records +0xfa08/+0xfa28.
+// Independent reads of the two 15 × 156 byte HB_M5S00 clips.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatCreeperFeet() throws {
+    let disc = try creeperDisc()
+    let assets = try CombatAssets(disc)
+    let map = try disc.file("VIN/MAP5_S00.BIN")
+    for offset in [0x38,0x3c,0xf9f8,0xfa10,0xfa24,0xfa34,0xfb42,0xfb4c] {
+        var mutated = map
+        mutated[offset] ^= 1
+        #expect(throws: FormatError.self) { try CreeperAssets.validate(mutated) }
+    }
+    for (heading,start) in [(0,816),(2046,816),(2047,801),(2048,801),(-1,801),(4096,816)] {
+        let bytes = (start - 676)*156..<(start - 676 + 15)*156
+        let key = PoseSample(frame: start, next: start+1, fraction: 0.25)
+        let bank = assets.damageBank(feet: true)
+        let expected = assets.hero.vertices(pose: assets.hero.skeleton(sample: key,from: nil,blend: 1,stabilizeIdle: false,
+                                                                      mapBank: try disc.file("ANIM/HB_M5S00.ANM")))
+        #expect(assets.deathPose(key, feet: true) == expected)
+        #expect(assets.deathPose(key) != expected)
+        let check = bank[bytes].reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
+        #expect(check == (start == 801 ? 0x47b32bdf : 0x889b93ed))
+        for hz in [25,120] {
+            var injury = PlayerInjury()
+            injury.contact(24768,from: 0,sound: .beak,attack: 53)
+            let delayed = injury.receive(heading: heading, changingGait: true)
+            #expect(!delayed && injury.health == 409600 && !injury.footBank)
+            let accepted = injury.receive(heading: heading, changingGait: false)
+            #expect(accepted && injury.hurtSound == .beak && injury.health == 360064)
+            #expect(injury.footBank && !injury.headReaction)
+            #expect(injury.animation?.clip.keys == start...(start+14))
+            var linked = 0, last = 0
+            for i in 1...hz {
+                let delta = (i*4096)/hz - ((i-1)*4096)/hz
+                _ = injury.advance(delta: delta)
+                if injury.animation?.active == true && linked == 0 { linked = i }
+                if injury.animation?.complete == true { last = i }
+            }
+            #expect(linked == (hz == 25 ? 3 : 13))
+            #expect(last == (hz == 25 ? 23 : 107))
+            #expect(injury.animation == nil && !injury.footBank)
+        }
+    }
+    // A fatal re-hit keeps the previous bank available throughout
+    // the transition. A second nonfatal hit cannot restart the action.
+    var life = PlayerInjury()
+    life.contact(4096, from: 0, attack: 53)
+    _ = life.receive(heading: 2048, changingGait: false)
+    for _ in 0..<8 { _ = life.advance(delta: 164) }
+    let old = try #require(life.animation?.key)
+    life.contact(4096, from: 0, attack: 53)
+    _ = life.receive(heading: 0, changingGait: false)
+    #expect(life.animation?.key == old)
+    life.contact(55*4096, from: 0, attack: 53)
+    _ = life.receive(heading: 0, changingGait: false)
+    #expect(life.footBank && life.dead && life.animation?.clip.keys == 678...713)
+}
