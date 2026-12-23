@@ -4535,3 +4535,94 @@ func combatPALBindings() throws {
         }
     }
 }
+
+// ae9ba34 EUR, Player_UpperBodyMainUpdate 3862–4077, outer update 2520,
+// func_8007D090, delta 162. Run the initial raise with search fixed on
+// slot zero, ratan2 rounded to 4096 units/turn. Update 1 only arms the
+// lock. On bank 52 the target moves on updates 11 and 15, after the
+// second change only the upper body should follow.
+@Test func combatRaiseSteering() {
+    var right = AimSteering(body: 0, aim: 0)
+    var left = AimSteering(body: 0, aim: 0)
+    let headings = [0,3944,3761,3677,3677,3677,3677,3677,3677,3677,3932,3936,3936]
+    for tick in 2...13 {
+        let target = tick < 11 ? 3677 : 3936
+        left.step(from: left.body, to: target, extra: false, atEnd: tick == 13, delta: 162)
+        #expect(left.body == headings[tick - 1])
+        let prior = headings[tick - 2]
+        #expect(left.aim == (left.aligned ? target : prior))
+        right.step(from: right.body, to: 512, extra: true, atEnd: tick == 13, delta: 162)
+        #expect(right.body == 0)
+        #expect(right.aim == (tick < 5 ? (tick - 1) * 151 : 384))
+        #expect(right.aligned == (tick >= 5))
+    }
+    for (delta, body) in [(-129,3944), (-128,3944), (-127,3969), (127,127), (128,151), (129,151)] {
+        #expect(AimSteering.pipe(body: 0, target: delta, delta: 162) == body)
+        var s = AimSteering(body: 0, aim: 0)
+        s.step(from: 0, to: delta, extra: true, atEnd: false, delta: 162)
+        #expect(s.aligned == (abs(delta) <= 128))
+        s.step(from: s.body, to: 2048, extra: false, atEnd: true, delta: 162)
+        #expect(s.aligned && s.body == 2048 && s.aim == 2048)
+    }
+}
+
+// Same isolated player update, with a fixed unblocked target (−1, 0, 2)
+// in game coordinates. A one-poll press at update 12 yields tap on 13.
+// Verify search -> turn -> hit interval independently of the rig or AI.
+@Test func combatPipeSteering() {
+    for extra in [true, false] {
+        let collision = RangeFixture(distance: 6).collision
+        let rig = CombatRig(body: { _ in
+            BodyVolume(center: [-1,0.6,-2], bottom: 0.3, top: 0.8, radius: 0.25)
+        }, foot: { _, _ in
+            MeleeLine(hand: .zero, direction: [0,0,-1])
+        }, grip: { _, _, _, _, _ in
+            ([0,0.8,0], [0,0.6,-0.75])
+        })
+        var scene = CombatScene(collision: collision, rig: rig, spawns: [[0,-30]])
+        var player = TownPlayer(collision: collision)
+        player.place(at: .zero, facing: 0, collision: collision)
+        scene.aimRules.extraAutoAiming = extra
+        scene.key(.select(.pipe), down: true)
+        scene.key(.aim, down: true)
+        for tick in 1...25 {
+            scene.key(.attack, down: tick == 12)
+            scene.tick(CombatStep(vCount: 625), player: &player, controls: [], running: false, collision: collision)
+            let expected = extra || tick < 14 ? 0 : tick == 14 ? 3944 : tick == 15 ? 3792 : 3794
+            #expect(GroanerMovement.units(player.yaw) & 4095 == expected, "update \(tick)")
+            if tick == 12 { #expect(scene.target == nil) }
+            if tick == 13 { #expect(scene.target == 0 && scene.phase == .swing) }
+            if tick == 25 { #expect(scene.upper.frame == 645) }
+        }
+    }
+}
+
+// Replay the shotgun case in combatRaiseSteering through the whole scene.
+// Translate the player relative to a fixed target for the two bearing changes.
+// Stub the hand on the centreline so the mode 4/0 probes remain unobstructed.
+@Test func combatMovingRaise() {
+    let collision = RangeFixture(distance: 6).collision
+    let rig = CombatRig(body: { _ in
+        BodyVolume(center: [-3,0.6,-4], bottom: 0.3, top: 0.8, radius: 0.25)
+    }, foot: { player, _ in
+        MeleeLine(hand: player.position + [0,0.2,0], direction: [0,0,-1])
+    }, grip: { player, _, _, _, _ in
+        (player.position + [0,0.8,0], player.position + [0,0.6,-0.75])
+    })
+    var scene = CombatScene(collision: collision, rig: rig, spawns: [[0,-30]])
+    var player = TownPlayer(collision: collision)
+    player.place(at: .zero, facing: 0, collision: collision)
+    scene.aimRules.extraAutoAiming = false
+    scene.key(.select(.shotgun), down: true)
+    scene.key(.aim, down: true)
+    for tick in 1...16 {
+        if tick == 11 || tick == 15 {
+            player.place(at: [tick == 11 ? -2 : -1,0], facing: player.yaw, collision: collision)
+        }
+        scene.tick(CombatStep(vCount: 625), player: &player, controls: [], running: false, collision: collision)
+        let headings = [0,3944,3761,3677,3677,3677,3677,3677,3677,3677,3932,3936,3936,3936,3936,3936]
+        #expect(GroanerMovement.units(player.yaw) & 4095 == headings[tick-1], "update \(tick)")
+        #expect(scene.target == 0 && scene.phase == (tick < 13 ? .raising : .aiming))
+        #expect(scene.flex.yaw == (tick == 11 ? -255 : tick >= 15 ? -142 : 0), "update \(tick)")
+    }
+}

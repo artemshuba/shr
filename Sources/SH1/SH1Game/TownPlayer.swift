@@ -161,6 +161,12 @@ package struct TownPlayer: Sendable {
         return result.offset
     }
 
+    mutating func faceInCombat(_ heading: Int) {
+        guard action != .aboutFace else { return }
+        let start = GroanerMovement.units(yaw)
+        yaw = Float(start + GroanerMovement.signed(heading - start)) * .pi / 2048
+    }
+
     mutating func aim(at direction: SIMD2<Float>, limit: Float = .pi / 120) {
         guard action != .aboutFace else { return }
         yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)

@@ -132,52 +132,80 @@ struct CombatTrigger: Sendable {
     }
 }
 
+/// AimStartTargetLock and AimTargetLockSwitch share the same controller.
+/// The body can move during the raise, but angleToTarget keeps its own history.
+struct AimSteering: Sendable {
+    private(set) var body, aim: Int
+    private(set) var aligned = false
+    private var updates = 0
+
+    init(body: Int, aim: Int) {
+        self.body = body & 4095
+        self.aim = aim & 4095
+    }
+
+    // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
+    private static func difference(_ from: Int, _ to: Int) -> Int {
+        let d = to - from
+        return abs(d) < 2048 ? d : d - d.signum() * 4096
+    }
+
+    mutating func step(from heading: Int, to bearing: Int, extra: Bool, atEnd: Bool, delta: Int) {
+        guard delta > 0 else { return }
+        updates += 1
+        body = heading & 4095
+        let target = bearing & 4095
+        let offset = Self.difference(body, target)
+        if extra {
+            let error = Self.difference(aim, target)
+            if abs(error) <= 128 {
+                aim = (body + max(-384, min(384, offset))) & 4095
+                aligned = true
+                return
+            }
+            // The sign is applied before the arithmetic shift.
+            aim = (aim + ((error.signum() * min(4095, 15 * delta)) >> 4)) & 4095
+        } else {
+            if atEnd || abs(offset) < 128 {
+                body = target
+                aim = target
+                aligned = true
+                return
+            }
+            aim = body
+            let speed = min(4095, (12 + 3 * updates) * delta)
+            body = (body + ((offset.signum() * speed) >> 4)) & 4095
+        }
+        aligned = false
+    }
+
+    // Player_CombatAnimUpdate 2927–2958. The pipe repeats search mode 5
+    // and only turns when the same slot wins again with extra aim off.
+    static func pipe(body: Int, target: Int, delta: Int) -> Int {
+        let offset = difference(body & 4095, target & 4095)
+        guard delta > 0 else { return body & 4095 }
+        if abs(offset) < 128 { return target & 4095 }
+        return (body + ((offset.signum() * delta * 15) >> 4)) & 4095
+    }
+}
+
 /// AimTargetLockSwitch on the player update clock. The angle to the
 /// target and Harry's body yaw are distinct, in 4096 units per turn.
 struct AimSwitch: Sendable {
     enum Stage { case turning, locked, attack, fire, lost }
 
     private(set) var stage = Stage.turning
-    private(set) var body, aim: Int
+    private var steering: AimSteering
+    var body: Int { steering.body }
+    var aim: Int { steering.aim }
     private(set) var track: WeaponTrack
     var key: Int { track.key }
-    private var updates = 0
     private let throughAttack: Bool
 
     init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int = 592) {
-        self.body = body & 4095
-        self.aim = aim & 4095
+        steering = AimSteering(body: body, aim: aim)
         self.track = WeaponTrack(.change, weapon: weapon, key: key)
         self.throughAttack = throughAttack
-    }
-
-    // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
-    private func difference(_ from: Int, _ to: Int) -> Int {
-        let d = to - from
-        return abs(d) < 2048 ? d : d - d.signum() * 4096
-    }
-
-    private mutating func steer(to target: Int, extra: Bool, delta: Int) -> Bool {
-        let offset = difference(body, target)
-        if extra {
-            let error = difference(aim, target)
-            if abs(error) <= 128 {
-                aim = (body + max(-384, min(384, offset))) & 4095
-                return true
-            }
-            // The sign is applied before the arithmetic shift.
-            aim = (aim + ((error.signum() * min(4095, 15 * delta)) >> 4)) & 4095
-        } else {
-            if (!track.linking && key == 592) || abs(offset) < 128 {
-                body = target
-                aim = target
-                return true
-            }
-            aim = body
-            let speed = min(4095, (12 + 3 * updates) * delta)
-            body = (body + ((offset.signum() * speed) >> 4)) & 4095
-        }
-        return false
     }
 
     // Player_UpperBodyMainUpdate reads the previous key. Only then does
@@ -194,9 +222,10 @@ struct AimSwitch: Sendable {
             return
         }
         guard let target else { stage = .lost; return }
-        updates += 1
-        if stage == .turning, steer(to: target & 4095, extra: extra, delta: delta), key == 592 {
-            stage = throughAttack ? .attack : .locked
+        if stage == .turning {
+            let from = body
+            steering.step(from: from, to: target, extra: extra, atEnd: track.finished, delta: delta)
+            if steering.aligned && key == 592 { stage = throughAttack ? .attack : .locked }
         }
         track.advance(delta)
     }

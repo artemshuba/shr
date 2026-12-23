@@ -45,6 +45,7 @@ package struct CombatScene: Sendable {
     private(set) var target: Int?
     private var cameraTracker = CameraEnemy.Tracker()
     private var switching: AimSwitch?
+    private var raising: AimSteering?
     private var attackEntryKey = 592
     private var directShot = false
     private(set) var flex = PlayerFlex()
@@ -153,6 +154,7 @@ package struct CombatScene: Sendable {
     private mutating func enter(_ next: Phase) {
         phase = next
         switching = nil
+        raising = nil
         // The empty trigger requests a reload only. A shot after the
         // transfer requires a held button or a new press.
         if next == .reload { trigger.consume() }
@@ -225,7 +227,8 @@ package struct CombatScene: Sendable {
         case .lowered: track = nil
         case .raising:
             let row: WeaponTrack.Row = target == nil ? .ready : .locked
-            guard track?.row == row && track?.finished == true else {
+            guard track?.row == row && track?.finished == true,
+                  target == nil || raising?.aligned == true else {
                 playRow(row, delta: step.delta)
                 return
             }
@@ -348,6 +351,24 @@ package struct CombatScene: Sendable {
         }
     }
 
+    /// Re-evaluate the incoming AimStartTargetLock before the weapon can
+    /// consume the end key. No turn is due on the initial button press.
+    private mutating func advanceRaise(_ step: CombatStep, _ player: inout TownPlayer, trace: CombatTrace) {
+        guard let origin = previousAttackOrigin else { return }
+        updateLock(player, origin: origin, turn: 0, trace: trace)
+        guard let target, let body = trace.bodies[target] else {
+            enter(.aiming)
+            return
+        }
+        let heading = GroanerMovement.units(player.yaw)
+        let direction = SIMD2(body.center.x, body.center.z) - player.groundPosition
+        var state = raising ?? AimSteering(body: heading, aim: heading)
+        state.step(from: heading, to: GroanerMovement.units(direction.yaw), extra: aimRules.extraAutoAiming,
+                   atEnd: track?.row == .locked && track?.finished == true, delta: step.control)
+        raising = state
+        if !aimRules.extraAutoAiming && step.control > 0 { player.faceInCombat(state.body) }
+    }
+
     private mutating func beginSwitch(_ player: TownPlayer, reference: Float?, throughAttack: Bool, key: Int = 592) {
         let start = Int((player.yaw * 2048 / .pi).rounded())
         let bearing = Int(((reference ?? player.yaw) * 2048 / .pi).rounded())
@@ -369,7 +390,7 @@ package struct CombatScene: Sendable {
         switching = state
         track = state.track
         if !aimRules.extraAutoAiming {
-            player.aim(at: .forward(Float(state.body) * .pi / 2048), limit: .pi)
+            player.faceInCombat(state.body)
         }
         switch state.stage {
         case .lost:
@@ -459,7 +480,8 @@ package struct CombatScene: Sendable {
         }
     }
 
-    private mutating func targeting(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, collision: TownCollision) {
+    private mutating func targeting(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>,
+                                     collision: TownCollision, raiseTrace: CombatTrace?) {
         guard tracking else {
             target = nil
             // Player_CombatUpdate 7787–7813 stores the right foot below
@@ -474,23 +496,25 @@ package struct CombatScene: Sendable {
             else { flex = PlayerFlex() }
             return
         }
-        let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
+        let trace = raiseTrace ?? CombatTrace(dogs: dogs, collision: collision, body: rig.body)
         // The original passes the last stored attack position to the gun trace.
         let origin = previousAttackOrigin ?? rig.grip(player, weapon, torsoPose, pitch, twist).hand
         let turn = Int(controls.axis(.right, .left))
         let switchingBeforePoll = switching != nil
         if switchingBeforePoll {
             advanceSwitch(step, &player, origin: origin, turn: turn, trace: trace)
-        } else {
+        } else if raiseTrace == nil || phase == .priming {
             updateLock(player, origin: origin, turn: turn, trace: trace)
         }
         if let i = target, let body = trace.bodies[i] {
             let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
-            if switching == nil && (!aimRules.extraAutoAiming || weapon == .pipe) {
-                player.aim(at: direction, limit: .pi * step.seconds)
+            let bearing = GroanerMovement.units(direction.yaw) & 4095
+            if phase.strike != nil && !entered && !aimRules.extraAutoAiming && step.control > 0,
+               trace.lock(from: origin, yaw: player.yaw, previous: i, search: aimRules.attack(.pipe))?.index == i {
+                let yaw = AimSteering.pipe(body: GroanerMovement.units(player.yaw), target: bearing, delta: step.control)
+                player.faceInCombat(yaw)
             }
-            let bearing = Int((direction.yaw * 2048 / .pi).rounded()) & 4095
-            let heading = Int((player.yaw * 2048 / .pi).rounded()) & 4095
+            let heading = GroanerMovement.units(player.yaw) & 4095
             let state: PlayerFlex.Phase
             if let switching {
                 switch switching.stage {
@@ -505,7 +529,7 @@ package struct CombatScene: Sendable {
                 default: state = .locked
                 }
             }
-            let angle = switching.flatMap { $0.stage == .attack ? nil : $0.aim } ?? bearing
+            let angle = switching.flatMap { $0.stage == .attack ? nil : $0.aim } ?? raising?.aim ?? bearing
             if phase != .raising || !entered {
                 flex.aim(weapon: weapon, phase: state, inclination: targetPitch, direction: angle, body: heading,
                          aligned: switching?.stage != .turning, delta: step.control)
@@ -656,6 +680,14 @@ package struct CombatScene: Sendable {
                 noise = event.noise
             }
         }
+        let raiseTrace: CombatTrace?
+        if phase == .raising && target != nil {
+            let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
+            advanceRaise(step, &player, trace: trace)
+            raiseTrace = trace
+        } else {
+            raiseTrace = nil
+        }
         // Player_CombatStateUpdate accepts an initial raise only after
         // returning to a walking or stationary upper state, outside both links.
         if phase == .lowered && (changingGait || player.motor?.canReady == false) {
@@ -664,7 +696,7 @@ package struct CombatScene: Sendable {
             updateWeapon(step)
         }
         listenerPlayer = player.position
-        targeting(step, &player, controls: controls, collision: collision)
+        targeting(step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace)
     }
 
     mutating func tick(_ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision,
