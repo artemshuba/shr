@@ -145,7 +145,7 @@ struct AimSteering: Sendable {
     }
 
     // Math_ShortestAngleGet chooses the opposite sign on an exact half turn.
-    private static func difference(_ from: Int, _ to: Int) -> Int {
+    static func difference(_ from: Int, _ to: Int) -> Int {
         let d = to - from
         return abs(d) < 2048 ? d : d - d.signum() * 4096
     }

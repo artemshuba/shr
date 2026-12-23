@@ -55,14 +55,12 @@ package struct CombatScene: Sendable {
     private var targetPitch = 1024
     private var lastPlayerPosition: SIMD3<Float>?
     private var lastEnemyPosition: SIMD3<Float>?
-    private var action: CombatClip?
-    private var actionTicks = 0.0
-    private var finisher: Int?
-    package var fullBody: PoseSample? { reacting ? injury.animation?.pose : action?.pose(actionTicks) }
+    private(set) var finisher: FinisherPlayback?
+    package var fullBody: PoseSample? { reacting ? injury.animation?.pose : finisher?.playback.pose }
     package var reacting: Bool { injury.reacting }
-    package private(set) var damageFrom: PoseSample?
-    package private(set) var damageUpper: PoseSample?
-    package var damageBlend: Float { Float(injury.animation?.blend ?? 4096) / 4096 }
+    package private(set) var actionFrom: PoseSample?
+    package private(set) var actionUpper: PoseSample?
+    package var actionBlend: Float { Float(injury.animation?.blend ?? finisher?.playback.blend ?? 4096) / 4096 }
     private(set) var aimTime = 0 // player field_104, Q12 seconds
     private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
@@ -136,7 +134,7 @@ package struct CombatScene: Sendable {
             if down && !reacting { selection = value }
         case .aim: aim = down
         case .attack:
-            trigger.set(down, queue: !reacting && action == nil && phase != .swing && phase != .reload)
+            trigger.set(down, queue: !reacting && finisher == nil && phase != .swing && phase != .reload)
         case .reload:
             if down && !reacting { reload = true }
         }
@@ -582,18 +580,24 @@ package struct CombatScene: Sendable {
         } else if let strike = phase.strike, let strikeOffset,
                   let hit = melee.advance(strike, offset: strikeOffset,
                                               player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
-            for contact in hit.contacts {
-                let i = contact.index
-                guard let body = trace.bodies[i] else { continue }
-                play(.impact(weapon), at: contact.point, volume: 192)
-                let multiplier = dogs[i].hasDetectedPlayer ? 1 : 4
-                dogs[i].hit(damageQ12: random.damageQ12(strike.damage) * multiplier,
-                            heading: player.yaw, impulse: hit.impulse)
-                effects.hit(at: contact.point, size: strike.bloodSize, owner: i,
-                            anchor: body.center, camera: listener, surface: collision.bloodSurface, random: &random)
-            }
-            hitTicks = 22
+            apply(hit, strike: strike, trace: trace, heading: player.yaw)
         }
+    }
+
+    private mutating func apply(_ hit: MeleeSweep.Impact, strike: MeleeSweep.Attack,
+                                trace: CombatTrace, heading: Float) {
+        let finish = strike == .kick || strike == .stomp
+        for contact in hit.contacts {
+            let i = contact.index
+            guard let body = trace.bodies[i] else { continue }
+            play(finish ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
+            let multiplier = dogs[i].hasDetectedPlayer ? 1 : 4
+            let amount = finish && trace.flagged.contains(i) ? 1000 : strike.damage
+            dogs[i].hit(damageQ12: random.damageQ12(amount) * multiplier, heading: heading, impulse: hit.impulse)
+            effects.hit(at: contact.point, size: strike.bloodSize, owner: i,
+                        anchor: body.center, camera: listener, surface: trace.collision.bloodSurface, random: &random)
+        }
+        hitTicks = 22
     }
 
     private mutating func resetAction() {
@@ -601,8 +605,6 @@ package struct CombatScene: Sendable {
         track = nil
         splitBase = false
         strikeOffset = nil
-        action = nil
-        actionTicks = 0
         finisher = nil
         reload = false
         selection = nil
@@ -619,45 +621,50 @@ package struct CombatScene: Sendable {
                                               aimedGun: weapon != .pipe && (aim || phase == .aiming),
                                               held: trigger.choice == .hold, dogs: dogs, body: rig.body) else { return false }
         guard trigger.choice != nil else { return true }
+        actionFrom = player.sample
+        actionUpper = torsoPose
         resetAction()
-        action = move.clip
-        finisher = move.slot
+        finisher = FinisherPlayback(move, from: player.sample.frame)
+        previousAttackOrigin = rig.restingFoot(player, weapon)
+        return true
+    }
+
+    private mutating func updateFinisher(_ step: CombatStep, _ player: inout TownPlayer,
+                                         actors: [ActorCylinder], collision: TownCollision) -> Bool {
+        guard var action = finisher else { return false }
+        if action.released {
+            finisher = nil
+            player.resumeCombat(from: action.playback.key)
+            return false
+        }
+        let target = rig.body(dogs[action.move.slot]).center
+        let foot = previousAttackOrigin ?? player.position
+        let delta = SIMD2(target.x - foot.x, target.z - foot.z)
+        let result = action.advance(step, heading: GroanerMovement.units(player.yaw),
+                                    bearing: GroanerMovement.units(delta.yaw))
+        finisher = action
+        player.faceInCombat(result.yaw)
+        player.moveInCombat(step, actors: actors, collision: collision)
+        listenerPlayer = player.position
+        let line = rig.foot(player, action.footPose, weapon: weapon)
+        previousAttackOrigin = line.hand
+        guard let offset = result.offset else { return true }
+
+        // The lock supplies the turn target. Combat_MeleeHitCheck still
+        // tests every live slot, including standing actors crossing the foot.
+        let trace = CombatTrace(dogs: dogs, collision: collision, body: rig.body)
+        if let hit = melee.finish(action.strike, offset: offset, player: player.position, line: line, trace: trace) {
+            apply(hit, strike: action.strike, trace: trace, heading: player.yaw)
+        }
         return true
     }
 
     private mutating func updatePlayer(_ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
                                        collision: TownCollision) {
         let actors = dogs.filter(\.collidable).map(rig.cylinder)
-        if let clip = action {
-            actionTicks += step.frames
-            if actionTicks < clip.duration {
-                player.moveInCombat(step, actors: actors, collision: collision)
-                if let i = finisher, dogs[i].hp > 0 {
-                    let body = rig.body(dogs[i])
-                    let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
-                    player.aim(at: delta, limit: 8.5 * .pi / 180 * 25 * step.seconds)
-                    let strike: MeleeSweep.Attack = clip.keys.lowerBound == 485 ? .stomp : .kick
-                    let pose = clip.pose(actionTicks)
-                    if strike.window.contains(pose.frame - clip.keys.lowerBound), dogs[i].prone {
-                        let line = rig.foot(player, pose)
-                        let trace = CombatTrace(bodies: [body], collision: collision)
-                        guard let hit = melee.finish(strike, offset: pose.frame - clip.keys.lowerBound,
-                                                     player: player.position, line: line, trace: trace),
-                              let point = hit.contacts.first?.point else { return }
-                        dogs[i].hit(damageQ12: random.damageQ12(1000), heading: player.yaw, impulse: hit.impulse)
-                        effects.hit(at: point, size: strike.bloodSize, owner: i, anchor: body.center, camera: listener, surface: collision.bloodSurface, random: &random)
-                        play(.cue(.finish), at: point, volume: 192)
-                        hitTicks = 22
-                    }
-                }
-                return
-            }
-            action = nil
-            finisher = nil
-        }
+        if updateFinisher(step, &player, actors: actors, collision: collision) { return }
         if tryFinish(player) {
             player.moveInCombat(step, actors: actors, collision: collision)
-            player.stage(.idle, seconds: 0, collision: collision)
             return
         }
         let changingGait = player.changingGait
@@ -717,8 +724,8 @@ package struct CombatScene: Sendable {
             let heading = Int((dogs[slot].yaw * 2048 / .pi).rounded()) - Int((player.yaw * 2048 / .pi).rounded())
             let first = injury.receive(heading: heading, changingGait: player.changingGait)
             if first || injury.dead {
-                damageFrom = from
-                damageUpper = torsoPose
+                actionFrom = from
+                actionUpper = torsoPose
                 resetAction()
                 player.stage(.idle, seconds: 0, collision: collision)
                 hurtTicks = 30
@@ -738,9 +745,9 @@ package struct CombatScene: Sendable {
             play(.cue(cue), at: player.position, volume: 128)
             noise = 64
         }
-        if damageBlend >= 1 {
-            damageFrom = nil
-            damageUpper = nil
+        if actionBlend >= 1 {
+            actionFrom = nil
+            actionUpper = nil
         }
         defer {
             effects.advance(step, camera: listener, surface: collision.bloodSurface, random: &random) { i in
@@ -765,7 +772,8 @@ package struct CombatScene: Sendable {
             random.actor = i
             let bite = dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
                                        collision: collision, random: &random, actors: obstacles, noise: Int(noise),
-                                       targeted: target == i, cylinder: cylinder, playerCylinder: .harry(player.position))
+                                       targeted: target == i || finisher?.slot == i, cylinder: cylinder,
+                                       playerCylinder: .harry(player.position, box: finisher?.box ?? .zero))
             if let bite {
                 injury.contact(random.damageQ12(MeleeSweep.Attack.bite.damage), from: i)
                 effects.hit(at: bite, size: MeleeSweep.Attack.bite.bloodSize, owner: -1, anchor: player.position + [0,1.1,0], camera: listener, surface: collision.bloodSurface, random: &random)

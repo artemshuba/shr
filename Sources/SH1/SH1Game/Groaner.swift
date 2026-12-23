@@ -192,7 +192,7 @@ package struct Groaner: Sendable {
         let bearing = CombatAngles.angle(GroanerMovement.q(offset.x), GroanerMovement.q(-offset.y))
         let decide = planning(time)
         firstUpdate = false
-        let trace = PursuitTrace(origin: position, collision: collision, actors: actors, player: .harry(player))
+        let trace = PursuitTrace(origin: position, collision: collision, actors: actors, player: playerCylinder ?? .harry(player))
         if control != nil {
             let eye = (cylinder?.inner?.center.y ?? (position.y + 0.5)) - position.y
             navigation.sense(player: player, distance: distance, angle: bearing - movement.yaw,
@@ -232,7 +232,9 @@ package struct Groaner: Sendable {
             movement.jump(time, motion: motion, key: key, bearing: bearing, distance: distance,
                           height: GroanerMovement.q(position.y) - GroanerMovement.q(player.y), innerRadius: 942)
             if launching { jumpCue = true }
-            if let cylinder { contact = bite(player: player, cylinder: cylinder, collision: collision) }
+            if let cylinder {
+                contact = bite(player: player, cylinder: cylinder, collision: collision, volume: playerCylinder?.inner)
+            }
             if motion == .run {
                 previousYaw += 512
                 enter(.circle)
@@ -315,11 +317,12 @@ package struct Groaner: Sendable {
         [cylinder.point.x, position.y + 3276.0/4096, cylinder.point.y]
     }
 
-    private mutating func bite(player: SIMD3<Float>, cylinder: ActorCylinder, collision: TownCollision) -> SIMD3<Float>? {
+    private mutating func bite(player: SIMD3<Float>, cylinder: ActorCylinder, collision: TownCollision,
+                               volume: BodyVolume?) -> SIMD3<Float>? {
         guard phase == .leap else { return nil }
         let origin = mouth(at: cylinder)
         let eye = SIMD3(position.x, cylinder.top, position.z)
         return biteSweep.bite(key: playback.key, mouth: origin, yaw: movement.yaw, eye: eye,
-                              player: player, collision: collision)?.contacts.first?.point
+                              player: player, collision: collision, volume: volume)?.contacts.first?.point
     }
 }

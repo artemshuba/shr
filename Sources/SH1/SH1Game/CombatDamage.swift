@@ -110,3 +110,52 @@ struct PlayerInjury: Sendable {
         return cue
     }
 }
+
+/// func_80070DF0. The selector arms a full-body action, then the
+/// controller reads the incoming key on each positive update. The right
+/// foot sampled after animation is the origin of the next facing check.
+struct FinisherPlayback: Sendable {
+    let move: FinishingMove
+    private(set) var playback: CombatPlayback
+    private(set) var released = false
+    private(set) var box = SIMD2<Int>.zero // Q12 X/Z in game space
+    private let fromKey: Int
+
+    init(_ move: FinishingMove, from key: Int) {
+        self.move = move
+        playback = CombatPlayback(move.clip, linkRate: 5)
+        fromKey = key
+    }
+
+    var slot: Int? { released ? nil : move.slot }
+    var strike: MeleeSweep.Attack { move.action == .kick ? .kick : .stomp }
+    var footPose: PoseSample {
+        if playback.active { return playback.pose }
+        return PoseSample(frame: fromKey, next: playback.key, fraction: Float(playback.blend) / 4096)
+    }
+
+    // Lateral displacements in centimetres. The outer cylinder stays put.
+    private static let kick = [0,0,1,2,3,4,6,8,10,12,14,16,18,20,22,20,18,16,14,10,8,6,4,3,2,1,0,0]
+    private static let stomp = [0,0,1,3,5,7,9,11,13,15,17,18,17,15,12,8,4,0]
+
+    mutating func advance(_ time: CombatStep, heading: Int, bearing: Int) -> (yaw: Int, offset: Int?) {
+        guard time.delta > 0 && !released else { return (heading, nil) }
+        var yaw = heading & 4095
+        let error = AimSteering.difference(yaw, bearing & 4095)
+        // 8.5 degrees truncates to 96. There is no snap inside this band.
+        if time.control > 0 && abs(error) >= 96 { yaw = (yaw + error.signum() * 96) & 4095 }
+        let offset = playback.key - playback.clip.keys.lowerBound
+        let check = playback.active && strike.window.contains(offset)
+        if playback.complete {
+            released = true
+            box = .zero
+        } else if playback.active {
+            let cm = move.action == .kick ? Self.kick[offset] : Self.stomp[offset]
+            let side = -(cm * 4096 / 100)
+            box.x = (side * CombatAngles.sine(yaw + 1024)) >> 12
+            box.y = -((side * CombatAngles.sine(yaw)) >> 12)
+        }
+        playback.advance(delta: time.delta)
+        return (yaw, check ? offset : nil)
+    }
+}

@@ -102,7 +102,9 @@ struct PlayerLocomotion: Sendable {
     private var destination: Int { gaitKey ?? motion.track.keys.lowerBound }
     private(set) var contact = PlayerFootsteps.Frame(motion: .idle, status: 53, key: 503)
 
-    init(exhaustion: PlayerExhaustion = PlayerExhaustion(), standing: Bool = false) {
+    init(exhaustion: PlayerExhaustion = PlayerExhaustion(), standing: Bool = false, from key: Int = 503) {
+        self.key = key
+        time = key << 12
         self.exhaustion = exhaustion
         linking = !standing
     }

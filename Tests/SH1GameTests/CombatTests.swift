@@ -637,7 +637,7 @@ private struct RangeFixture {
             let start = stomp ? 288 : 279
             f.advance(start - 270)
             f.scene.key(.attack, down: false)
-            let delay = (stomp ? 48 : 78) + shift
+            let delay = (stomp ? 74 : 105) + shift
             f.advance(delay)
             #expect((f.scene.dogs[0].hp == 0) == committed)
             #expect(f.scene.spatial.contains { $0.cue == .finish } == (shift == 0))
@@ -665,12 +665,12 @@ private struct RangeFixture {
     f.advance(1)
     #expect(f.scene.hp == 79 && f.scene.injury.health == 409600 - 2 * 43580)
     #expect(f.scene.spatial.map { $0.cue } == [.bite] && f.scene.noise == 32)
-    #expect(f.scene.fullBody?.frame == 718 && f.scene.damageBlend < 1)
+    #expect(f.scene.fullBody?.frame == 718 && f.scene.actionBlend < 1)
     // Host Q12 elapsed from t=89. Link ends at 101, final key 213.
     f.advance(10)
-    #expect(f.scene.damageBlend < 1 && f.scene.injury.pending == 0)
+    #expect(f.scene.actionBlend < 1 && f.scene.injury.pending == 0)
     f.advance(1)
-    #expect(f.scene.damageBlend == 1 && f.scene.fullBody?.frame == 718)
+    #expect(f.scene.actionBlend == 1 && f.scene.fullBody?.frame == 718)
     f.advance(111)
     #expect(f.scene.fullBody?.frame == 731)
     f.advance(1)
@@ -1077,9 +1077,20 @@ private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height
         #expect(f.scene.fullBody?.frame == (stomp ? 485 : 457))
         if polls == 5 { f.advance(5) }
         f.scene.key(.attack, down: false)
-        // weapon_data.c, 20 keys/s. Stomp starts at offset 8, kick at 13.
-        f.advance((stomp ? 8 : 13) * 6 - 1 - (polls == 5 ? 5 : 0))
+        // The 5/s link discards overshoot. Isolated Anim_BlendLinear and
+        // Anim_PlayOnce at floor(t * 4096 / 120) reach the active row at
+        // +25. Base t=279 for one poll, t=288 otherwise. The key is read
+        // by func_80070DF0 one update after first appearing on screen.
+        let request = stomp ? 74 : (polls == 1 ? 105 : 104)
+        f.advance(24 - (polls == 5 ? 5 : 0))
+        #expect(f.scene.actionBlend == 4095.0 / 4096)
+        f.advance(1)
+        #expect(f.scene.actionBlend == 1)
+        f.advance(request - 27)
         #expect(f.scene.fullBody?.frame == (stomp ? 492 : 469))
+        #expect(f.scene.dogs[0].hp > 0)
+        f.advance(1)
+        #expect(f.scene.fullBody?.frame == (stomp ? 493 : 470))
         #expect(f.scene.dogs[0].hp > 0)
         f.advance(1)
         #expect(f.scene.fullBody?.frame == (stomp ? 493 : 470))
@@ -4624,5 +4635,94 @@ func combatPALBindings() throws {
         #expect(GroanerMovement.units(player.yaw) & 4095 == headings[tick-1], "update \(tick)")
         #expect(scene.target == 0 && scene.phase == (tick < 13 ? .raising : .aiming))
         #expect(scene.flex.yaw == (tick == 11 ? -255 : tick >= 15 ? -142 : 0), "update \(tick)")
+    }
+}
+
+// EUR ae9ba34 func_80070DF0 565–645 and arms/legs rows 48–51. Isolated
+// with step 162, a fixed incoming right foot at zero, targets X=±2048,
+// Z=2048, initial yaw zero and key 503. Math_ShortestAngleGet is original,
+// sine and ratan2 use host rounding. Compare the incoming box and outgoing
+// pose separately. Release clears the slot before the NPC death update.
+@Test func combatFinisherPlayback() {
+    for stomp in [false,true] {
+        let move = FinishingMove(slot: 1, action: stomp ? .stomp : .kick)
+        var action = FinisherPlayback(move, from: 503)
+        let step = CombatStep(vCount: 625)
+        let bearing = stomp ? 3584 : 512
+        let hit = stomp ? 18 : 24
+        let end = stomp ? 29 : 42
+        let keys = stomp ? [493,494,495] : [470,471,472]
+        let fractions = stomp ? [2872,2016,1160] : [1832,976,120]
+        let offsets: [SIMD2<Int>] = stomp ? [[-334,-302],[-395,-357],[-455,-412]] :
+                                              [[-547,495],[-607,551],[-668,606]]
+        var heading = 0
+        for tick in 1...end {
+            if tick == hit {
+                let frozen = action.advance(CombatStep(vCount: 0), heading: heading, bearing: bearing)
+                #expect(frozen.yaw == heading && frozen.offset == nil)
+                #expect(action.box == offsets[0])
+            }
+            let update = action.advance(step, heading: heading, bearing: bearing)
+            heading = update.yaw
+            #expect(heading == ((stomp ? -96 : 96) * min(5,tick)) & 4095)
+            if tick <= 5 {
+                #expect(action.footPose.frame == 503 && action.playback.blend == tick * 810)
+            } else if tick == 6 {
+                #expect(action.footPose.frame == (stomp ? 485 : 457) && action.playback.time == 0)
+            }
+            if (hit-1...hit+1).contains(tick) {
+                let i = tick - hit + 1
+                #expect(action.playback.key == keys[i] && action.playback.time & 4095 == fractions[i])
+                #expect(action.box == offsets[i])
+                let player = ActorCylinder.harry([2,0,1], box: action.box)
+                #expect(player.point == [2,1])
+                #expect(player.inner?.center.x == 2 + Float(offsets[i].x)/4096)
+                #expect(player.inner?.center.z == 1 - Float(offsets[i].y)/4096)
+            }
+            if tick < hit { #expect(update.offset == nil) }
+            if tick == hit { #expect(update.offset == (stomp ? 8 : 13)) }
+            #expect(action.released == (tick == end))
+            #expect(action.slot == (tick == end ? nil : 1))
+            if tick >= end - 1 { #expect(action.playback.complete) }
+        }
+        #expect(action.box == .zero)
+    }
+    for (angle, expected) in [(95,0), (96,96), (97,96), (-95,0), (-96,4000), (-97,4000), (2048,4000)] {
+        var action = FinisherPlayback(FinishingMove(slot: 0, action: .kick), from: 503)
+        #expect(action.advance(CombatStep(vCount: 625), heading: 0, bearing: angle).yaw == expected)
+    }
+}
+
+@Test func combatFinisherExit() {
+    for stomp in [false,true] {
+        var f = RangeFixture(distance: 0.6, health: 165, second: [-5.5,-120])
+        f.tap(.attack)
+        f.advance(270)
+        f.scene.key(.attack, down: true)
+        if !stomp { f.scene.key(.attack, down: false) }
+        f.advance(stomp ? 18 : 9)
+        f.scene.key(.attack, down: false)
+        #expect(f.scene.actionFrom != nil && f.scene.actionBlend == 0)
+        f.advance(stomp ? 127 : 187)
+        let end = stomp ? 502 : 484
+        #expect(f.scene.fullBody?.frame == end && f.scene.finisher?.slot == 0)
+        #expect(f.scene.dogs[0].healthQ12 == 0)
+        f.advance(1)
+        #expect(f.scene.finisher?.slot == nil && f.scene.fullBody?.frame == end)
+        #expect(f.scene.dogs[0].healthQ12 == -1)
+        f.advance(1, controls: [.forward])
+        #expect(f.scene.finisher == nil && f.scene.fullBody == nil)
+        // In the reference, state None first links both masks to 503,
+        // even with Forward already held. Then WalkForward can enter.
+        #expect(f.player.sample.frame == end)
+        #expect(f.player.sample.next == 503)
+        #expect(f.player.sample.fraction == 170.0 / 4096)
+        f.advance(22, controls: [.forward])
+        #expect(f.player.sample.frame == end)
+        f.advance(2, controls: [.forward])
+        #expect(f.player.sample.frame == 503)
+        f.advance(8, controls: [.forward])
+        #expect(f.player.action == .walk && f.player.speed > 0)
+        #expect(f.scene.status.rounds == 14 && f.scene.target == nil)
     }
 }

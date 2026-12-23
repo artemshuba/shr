@@ -65,6 +65,15 @@ struct PlayerMotor: Sendable {
     private(set) var lift: Int?
     private(set) var skipFirstContact = false
 
+    mutating func resume(from key: Int) {
+        let endurance = legs.exhaustion
+        let distance = runDistance
+        self = PlayerMotor()
+        runDistance = distance
+        legs = PlayerLocomotion(exhaustion: endurance, from: key)
+        torso = legs
+    }
+
     var canReady: Bool {
         guard !legs.changingGait else { return false }
         switch state {

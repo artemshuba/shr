@@ -16,8 +16,8 @@ struct BodyVolume: Sendable {
         self.radius = radius
     }
 
-    static func harry(_ position: SIMD3<Float>) -> Self {
-        Self(center: position + [0,4505.0/4096,0], bottom: position.y, top: position.y + 6553.0/4096,
+    static func harry(_ position: SIMD3<Float>, box: SIMD2<Int> = .zero) -> Self {
+        Self(center: position + [Float(box.x)/4096,4505.0/4096,-Float(box.y)/4096], bottom: position.y, top: position.y + 6553.0/4096,
              radius: 942.0/4096, baseY: position.y)
     }
 
@@ -136,8 +136,8 @@ private struct AimOffset {
 
 /// Player_UpperBodyMainUpdate and func_8007F95C. The box supplies
 /// X/Z, but height is measured between the actors' origins.
-struct FinishingMove: Equatable {
-    enum Action { case kick, stomp }
+struct FinishingMove: Equatable, Sendable {
+    enum Action: Sendable { case kick, stomp }
 
     let slot: Int
     let action: Action
@@ -398,9 +398,9 @@ struct MeleeSweep: Sendable {
     }
 
     mutating func bite(key: Int, mouth: SIMD3<Float>, yaw: Int, eye: SIMD3<Float>, player: SIMD3<Float>,
-                       collision: TownCollision) -> Impact? {
+                       collision: TownCollision, volume: BodyVolume? = nil) -> Impact? {
         guard (222...223).contains(key) else { return nil }
-        let target = BodyVolume.harry(player)
+        let target = volume ?? BodyVolume.harry(player)
         let origin = Pose(origin: mouth, angles: CombatAngles(yaw: yaw, pitch: 1024))
         return advance(.bite, offset: key - 214, eye: eye, current: origin,
                        trace: CombatTrace(bodies: [target], collision: collision))
@@ -661,8 +661,9 @@ struct ActorCylinder: Sendable {
         BodyVolume(center: [point.x,0,point.y], bottom: bottom, top: top, radius: radius)
     }
 
-    static func harry(_ position: SIMD3<Float>) -> Self {
-        Self(point: [position.x, position.z], bottom: position.y, top: position.y + 6553.0/4096, radius: 1228.0/4096, inner: .harry(position))
+    static func harry(_ position: SIMD3<Float>, box: SIMD2<Int> = .zero) -> Self {
+        Self(point: [position.x, position.z], bottom: position.y, top: position.y + 6553.0/4096,
+             radius: 1228.0/4096, inner: .harry(position, box: box))
     }
 }
 
@@ -671,8 +672,12 @@ struct CombatRig: Sendable {
     let cylinder: @Sendable (Groaner) -> ActorCylinder
     let body: @Sendable (Groaner) -> BodyVolume
     let restingFoot: @Sendable (TownPlayer, Weapon) -> SIMD3<Float>
-    let foot: @Sendable (TownPlayer, PoseSample) -> MeleeLine
+    private let footLine: @Sendable (TownPlayer, PoseSample, Weapon?) -> MeleeLine
     let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip
+
+    func foot(_ player: TownPlayer, _ sample: PoseSample, weapon: Weapon? = nil) -> MeleeLine {
+        footLine(player, sample, weapon)
+    }
 
     init(body: @escaping @Sendable (Groaner) -> BodyVolume,
          foot: @escaping @Sendable (TownPlayer, PoseSample) -> MeleeLine,
@@ -680,7 +685,7 @@ struct CombatRig: Sendable {
         cylinder = { dog in
             ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14, inner: body(dog))
         }
-        self.foot = foot
+        footLine = { player, sample, _ in foot(player, sample) }
         restingFoot = { player, _ in foot(player, player.sample).hand }
         self.body = body
         self.grip = grip
@@ -699,8 +704,8 @@ struct CombatRig: Sendable {
         restingFoot = { player, weapon in
             assets.footStrike(player.sample, position: player.position, heading: player.yaw, weapon: weapon).foot
         }
-        foot = { player, sample in
-            let strike = assets.footStrike(sample, position: player.position, heading: player.yaw)
+        footLine = { player, sample, weapon in
+            let strike = assets.footStrike(sample, position: player.position, heading: player.yaw, weapon: weapon)
             return MeleeLine(hand: strike.foot, direction: simd_normalize(strike.toe - strike.foot))
         }
         grip = { player, weapon, sample, pitch, twist in

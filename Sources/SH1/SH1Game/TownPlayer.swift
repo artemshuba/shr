@@ -161,6 +161,15 @@ package struct TownPlayer: Sendable {
         return result.offset
     }
 
+    mutating func resumeCombat(from key: Int) {
+        var motion = motor ?? PlayerMotor()
+        motion.resume(from: key)
+        motor = motion
+        action = .idle
+        speed = 0
+        travelOffset = 0
+    }
+
     mutating func faceInCombat(_ heading: Int) {
         guard action != .aboutFace else { return }
         let start = GroanerMovement.units(yaw)
