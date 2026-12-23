@@ -24,7 +24,7 @@ extension Weapon {
         case .handgun: .handgun
         case .shotgun: .shotgun
         case .rifle: .rifle
-        case .pipe: nil
+        case .pipe, .knife, .axe, .hammer, .katana: nil
         }
     }
 
@@ -108,6 +108,7 @@ struct CombatTrigger: Sendable {
     private var down = false
     private var queued = false
     private var buffered: AttackHistory.Choice?
+    private var consumedTap = false
     private(set) var pulse: AttackHistory.Choice?
     var requested: Bool { queued || down }
     var choice: AttackHistory.Choice? { buffered ?? pulse }
@@ -124,11 +125,17 @@ struct CombatTrigger: Sendable {
         pulse = nil
         guard poll else { return }
         pulse = history.poll(down: down || unpolled, aimedGun: aimedGun)
+        // The carried tap normally falls on the first attack link.
+        // At 120 Hz the link can finish before that poll. Preserve
+        // the original shift register without counting one tap twice.
+        if consumedTap && history.shooting == 2 { pulse = nil }
+        consumedTap = false
         unpolled = false
         if queued && buffered == nil { buffered = pulse }
     }
 
     mutating func consume() {
+        consumedTap = history.shooting == 1
         buffered = nil
         queued = false
     }
@@ -138,6 +145,7 @@ struct CombatTrigger: Sendable {
         unpolled = false
         pulse = nil
         history = AttackHistory()
+        consumedTap = false
     }
 }
 

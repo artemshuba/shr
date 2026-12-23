@@ -20,7 +20,7 @@ struct PlayerFlex: Sendable {
     mutating func aim(weapon: Weapon, phase: Phase, inclination: Int, direction: Int,
                       body: Int, aligned: Bool, delta: Int) {
         guard delta > 0 else { return }
-        guard weapon != .pipe else { self = PlayerFlex(); return }
+        guard !weapon.isMelee else { self = PlayerFlex(); return }
         switch phase {
         case .raising, .switching, .aligning:
             polls += 1
@@ -42,7 +42,7 @@ struct PlayerFlex: Sendable {
         case .handgun: (20, 2)
         case .rifle: (18, 6)
         case .shotgun: (26, 3)
-        case .pipe: (12, 6)
+        case .pipe, .knife, .hammer, .katana, .axe: (12, 6)
         }
         let wait = immediate ? 0 : delay
         var pitch = x, yaw = y

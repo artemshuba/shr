@@ -14,11 +14,12 @@ struct PlayerMotor: Sendable {
         var upperLinked = true
         var restart = false
         var follow: WeaponTrack?
+        var upperKey: Int?
         var armed: Bool { phase != .lowered && phase != .lowering }
         var ready: Bool {
             phase == .lowered || phase == .aiming || phase == .reload || phase == .firing
         }
-        var attacking: Bool { phase.strike != nil || phase == .firing }
+        var attacking: Bool { phase.isSwing || phase == .firing }
     }
 
     private struct Input: Sendable {
@@ -110,7 +111,7 @@ struct PlayerMotor: Sendable {
         skipFirstContact = false
         input.read(controls, running: running, linking: legs.changingGait)
         let obstacle = wall.probe(at: position, heading: heading, speed: speed, in: collision)
-        if stance.phase.strike != nil && state != .idle {
+        if stance.phase.isSwing && state != .idle {
             state = .idle
             starting = false
             stopping = false
@@ -125,8 +126,20 @@ struct PlayerMotor: Sendable {
 
         switch prior {
         case .idle, .exhausted, .turnLeft, .turnRight, .look:
+            let enteringFollow = stance.follow != nil && legs.weaponTrack?.row != .follow
             let resting = idle(stance, health: health)
-            reduce(brake * (stance.armed ? 1 : 2))
+            if stance.weapon == .katana && stance.phase.isSwing {
+                // Player_LowerBodyUpdate 6318–6349. A tap and the
+                // chained cut lunge on entry. The hold waits for key 587.
+                let hold = stance.phase == .heavy
+                if hold ? (speed == 0 && (stance.upperKey ?? 0) >= 587) : (stance.restart || enteringFollow) {
+                    speed = 5 * 4096
+                    headingOffset = 0
+                }
+                reduce(0x444 * dt / 136)
+            } else {
+                reduce(brake * (stance.armed ? 1 : 2))
+            }
             if resting && (speed == 0 || stance.armed) {
                 if input.forward { state = input.run && !stance.armed && obstacle == .clear ? .run : .walk }
                 else if input.back {
@@ -155,7 +168,12 @@ struct PlayerMotor: Sendable {
             if state == .back { turnRate = -turnRate }
             if stance.phase == .aiming && !stance.locked && input.turn != 0 {
                 let rotation = turnRate * input.turn * dt
-                let scaled = stance.weapon == .pipe ? (rotation * 0xD2F) >> 10 : -(rotation * 0x87F0) >> 14
+                let scaled = switch stance.weapon {
+                case .knife: (rotation * 0x465) >> 9
+                case .katana, .axe: (rotation * 0x15F9) >> 11
+                case .pipe, .hammer: (rotation * 0xD2F) >> 10
+                case .handgun, .shotgun, .rifle: -(rotation * 0x87F0) >> 14
+                }
                 speed = Int(Int16(truncatingIfNeeded: scaled)) * 136 / dt
             }
             if speed == 0 || input.turn != 0 { headingOffset = 0 }
@@ -324,8 +342,8 @@ struct PlayerMotor: Sendable {
     private mutating func idle(_ stance: Stance, health: Int) -> Bool {
         if let row = stance.lowerRow {
             legs.equip(row, weapon: stance.weapon, restart: stance.restart, copy: stance.follow)
-            guard !legs.linking, stance.upperLinked, stance.phase.strike == nil else { return false }
-            return legs.status >= 58 || legs.key == 579
+            guard !legs.linking, stance.upperLinked, !stance.phase.isSwing else { return false }
+            return legs.status >= 58 || legs.weaponTrack?.finished == true
         }
         if legs.weaponTrack != nil || starting || legs.resetIdle || (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {
             let tired = !stance.armed && legs.exhaustion.tired(health: health)

@@ -214,7 +214,7 @@ struct PlayerLocomotion: Sendable {
     mutating func advance(from incoming: Motion, to outgoing: Motion, delta: Int, health: Int,
                           phase: CombatScene.Phase, contactStatus: Int? = nil) {
         guard delta > 0 else { return }
-        let attacking = phase == .reload || phase.strike != nil || phase == .firing
+        let attacking = phase == .reload || phase.isSwing || phase == .firing
         let effort: PlayerExhaustion.Effort = attacking ? .moving : outgoing.effort
         exhaustion.update(delta: delta, wasRunning: incoming.running, effort: effort, activeRun: status >= 7 && !linking)
         resetIdle = status == 55 && !exhaustion.tired(health: health)

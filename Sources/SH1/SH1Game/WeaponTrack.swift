@@ -22,6 +22,20 @@ struct WeaponTrack: Sendable {
     }
 
     private var clip: (active: Int, start: Int, end: Int, rate: Int) {
+        if let melee = weapon.melee {
+            let (status, motion): (Int, MeleeWeapon.Clip) = switch row {
+            case .ready: (57, melee.ready)
+            case .heavy: (59, melee.heavy.clip)
+            case .follow: (61, melee.follow.clip)
+            case .light: (63, melee.light.clip)
+            case .lower: (65, melee.lower)
+            default: preconditionFailure("Firearm row requested for a melee weapon")
+            }
+            let keys = motion.keys
+            return motion.rate < 0
+                ? (status, keys.upperBound, keys.lowerBound, motion.rate)
+                : (status, keys.lowerBound, keys.upperBound, motion.rate)
+        }
         let handgun = weapon == .handgun
         return switch row {
         // HARRY_WEAPON_ANIM_INFOS 96...113. Free raising uses
@@ -34,7 +48,6 @@ struct WeaponTrack: Sendable {
         case .reload where weapon == .rifle: (63,608,642,20)
         case .recover where weapon == .rifle: (69,597,597,-30)
         case .lower where weapon == .rifle: (67,597,588,-30)
-        case .ready where weapon == .pipe: (57,568,579,45)
         case .ready: (57,570,579,handgun ? 35 : 40)
         case .locked: (65,570,592,60)
         case .change: (59,582,592,handgun ? 40 : 30)
@@ -42,11 +55,8 @@ struct WeaponTrack: Sendable {
         case .freeShot: (73,582,604,handgun ? 25 : 22)
         case .reload: (63,605,handgun ? 658 : 641,handgun ? 30 : 17)
         case .recover: (69,592,580,handgun ? -35 : -40)
-        case .lower where weapon == .pipe: (65,579,568,-40)
         case .lower: (67,579,570,handgun ? -35 : -40)
-        case .light: (63,637,659,20)
-        case .follow: (61,614,634,16)
-        case .heavy: (59,584,613,25)
+        case .light, .follow, .heavy: preconditionFailure("Melee row requested for a firearm")
         }
     }
 

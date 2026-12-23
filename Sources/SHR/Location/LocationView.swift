@@ -104,11 +104,10 @@ struct LocationView: View {
             kVK_ANSI_D: .right, kVK_ANSI_Q: .stepLeft, kVK_ANSI_E: .stepRight,
             kVK_ANSI_F: .farView
         ]
-        let combat: [Int: CombatKey] = [
-            kVK_ANSI_1: .select(.handgun), kVK_ANSI_2: .select(.shotgun), kVK_ANSI_3: .select(.pipe),
-            kVK_ANSI_4: .select(.rifle),
+        var combat: [Int: CombatKey] = [
             kVK_ANSI_Z: .aim, kVK_Space: .attack, kVK_ANSI_R: .reload
         ]
+        for (code, weapon) in combatWeapons { combat[code] = .select(weapon) }
         movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak session, weak host] event in
             guard let session else { return event }
             if event.type == .flagsChanged {
@@ -153,7 +152,16 @@ struct LocationView: View {
     }
 }
 
+private let combatWeapons: [(Int, Weapon)] = [
+    (kVK_ANSI_1, .handgun), (kVK_ANSI_2, .shotgun), (kVK_ANSI_3, .pipe), (kVK_ANSI_4, .rifle),
+    (kVK_ANSI_5, .knife), (kVK_ANSI_6, .hammer), (kVK_ANSI_7, .axe), (kVK_ANSI_8, .katana)
+]
+
 private struct CombatHUD: View {
+    private static let shortcuts = combatWeapons.enumerated().map { index, entry in
+        "\(index + 1)  \(String(describing: entry.1).capitalized)"
+    }.joined(separator: "    ")
+
     let status: CombatStatus
 
     private var ammunition: String {
@@ -174,7 +182,11 @@ private struct CombatHUD: View {
             if status.hp == 0 || status.enemies == 0 {
                 Text(status.hp == 0 ? "You died   ·   ⌘R  Restart" : "Area clear   ·   ⌘R  Restart")
             } else {
-                Text("1  Handgun    2  Shotgun    3  Pipe     ·     Z  Aim    Space  Attack    R  Reload    ⌘R  Restart")
+                Text(Self.shortcuts)
+                    .font(.caption).foregroundStyle(.white.opacity(0.82))
+                Text(status.weapon.isMelee
+                     ? "Z  Ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart"
+                     : "Z  Aim    Space  Attack    R  Reload    ⌘R  Restart")
                     .font(.caption).foregroundStyle(.white.opacity(0.82))
             }
         }

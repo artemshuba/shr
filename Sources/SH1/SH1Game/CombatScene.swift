@@ -21,15 +21,18 @@ package struct CombatScene: Sendable {
     enum Phase {
         case lowered, raising, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
 
-        var strike: MeleeSweep.Attack? {
-            switch self {
-            case .swing: .light
-            case .followThrough: .chained
-            case .heavy: .heavy
-            default: nil
-            }
+        var isSwing: Bool { self == .swing || self == .heavy || self == .followThrough }
+    }
+
+    private var strike: MeleeSweep.Attack? {
+        switch phase {
+        case .swing: weapon.melee?.light.attack
+        case .heavy: weapon.melee?.heavy.attack
+        case .followThrough: weapon.melee?.follow.attack
+        default: nil
         }
     }
+
     package private(set) var sounds: [CombatSound] = []
     private var listener = CameraPose(position: .zero, yaw: 0, pitch: 0)
     private var listenerPlayer = SIMD3<Float>.zero
@@ -123,8 +126,8 @@ package struct CombatScene: Sendable {
     }
 
     package var status: CombatStatus {
-        CombatStatus(rules: rules, weapon: weapon, rounds: weapon == .pipe ? nil : rounds,
-                     reserve: weapon == .pipe || ammunition.unlimited ? nil : ammunition[weapon].reserve,
+        CombatStatus(rules: rules, weapon: weapon, rounds: weapon.isMelee ? nil : rounds,
+                     reserve: weapon.isMelee || ammunition.unlimited ? nil : ammunition[weapon].reserve,
                      unlimited: ammunition.unlimited, hp: hp,
                      enemies: dogs.filter { $0.hp > 0 }.count,
                      reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
@@ -180,7 +183,7 @@ package struct CombatScene: Sendable {
         case .lowered: row = nil
         case .raising: row = locked ? .locked : weapon.freeRaise
         case .aiming:
-            if weapon != .pipe && !locked && (track?.row == .freeShot || (weapon == .rifle && track?.row == .shot)) {
+            if !weapon.isMelee && !locked && (track?.row == .freeShot || (weapon == .rifle && track?.row == .shot)) {
                 row = .recover
             } else {
                 row = prior?.row ?? .ready
@@ -197,7 +200,7 @@ package struct CombatScene: Sendable {
         let restart = entered && (phase == .priming || phase == .swing || phase == .heavy || phase == .reload)
         return PlayerMotor.Stance(weapon: weapon, phase: phase, locked: locked, lowerRow: row,
                                   upperLinked: track?.linking != true, restart: restart,
-                                  follow: row == .follow ? track : nil)
+                                  follow: row == .follow ? track : nil, upperKey: track?.key)
     }
 
     private mutating func playRow(_ row: WeaponTrack.Row, delta: Int, restart: Bool = false) {
@@ -262,21 +265,23 @@ package struct CombatScene: Sendable {
             let row: WeaponTrack.Row = phase == .heavy ? .heavy : phase == .swing ? .light : .follow
             if !start, let track, track.row == row, !track.linking {
                 let key = track.key
-                if phase == .swing && trigger.pulse != nil && (642..<648).contains(key) { chain = true }
-                if phase == .swing && chain && key >= 648 {
+                guard let melee = weapon.melee else { return }
+                if phase == .swing && trigger.pulse != nil && melee.chain.contains(key) { chain = true }
+                if phase == .swing && chain && key >= melee.chain.upperBound {
                     enter(.followThrough)
                     playRow(.follow, delta: step.delta)
                     entered = false
                     return
                 }
                 if track.finished {
-                    self.track = WeaponTrack(.ready, weapon: weapon, key: 579)
-                    self.track?.seek(579)
+                    let ready = melee.ready.keys.upperBound
+                    self.track = WeaponTrack(.ready, weapon: weapon, key: ready)
+                    self.track?.seek(ready)
                     enter(.aiming)
                     return
                 }
                 let offset = key - track.start
-                if let strike = phase.strike, strike.window.contains(offset) {
+                if let strike, strike.window.contains(offset) {
                     strikeOffset = offset
                     if !swingSoundPlayed {
                         noise = 64
@@ -288,7 +293,7 @@ package struct CombatScene: Sendable {
             playRow(row, delta: step.delta, restart: start)
             return
         case .aiming:
-            if target == nil && weapon != .pipe && !(aimedAttack && trigger.requested) &&
+            if target == nil && !weapon.isMelee && !(aimedAttack && trigger.requested) &&
                (track?.row == .freeShot || track?.row == .recover || (track?.row == .change && weapon != .rifle) ||
                 track?.row == .locked || track?.row == .shot) {
                 playRow(.recover, delta: step.delta)
@@ -324,6 +329,10 @@ package struct CombatScene: Sendable {
             self.selection = nil
             if weapon != selection {
                 weapon = selection
+                // A retained firearm lock cannot drive a melee raise.
+                // The new equipment performs its own search below.
+                target = nil
+                targetPitch = 1024
                 reload = false
                 track = nil
                 enter(.lowered)
@@ -348,7 +357,7 @@ package struct CombatScene: Sendable {
                 enter(.raising)
             }
         } else if wantsAttack && track?.finished == true {
-            if weapon == .pipe {
+            if weapon.isMelee {
                 guard let choice = trigger.choice else { return }
                 trigger.consume()
                 enter(choice == .hold ? .heavy : .swing)
@@ -444,13 +453,13 @@ package struct CombatScene: Sendable {
         if let target, trace.bodies[target] == nil {
             self.target = nil
         }
-        let startsAttack = entered && (phase == .priming || phase.strike != nil)
+        let startsAttack = entered && (phase == .priming || phase.isSwing)
         let search: AimRules.Search?
         if startsAttack {
             search = aimRules.attack(weapon)
-        } else if phase == .aiming && weapon != .pipe && turn != 0 && target != nil {
+        } else if phase == .aiming && !weapon.isMelee && turn != 0 && target != nil {
             search = aimRules.change(turn)
-        } else if weapon != .pipe && (phase == .raising) {
+        } else if !weapon.isMelee && (phase == .raising) {
             let firstRaise = entered && phase == .raising
             search = firstRaise || target != nil ? aimRules.raise : nil
         } else if phase == .aiming, let target,
@@ -500,7 +509,7 @@ package struct CombatScene: Sendable {
             // Aim and the right hand while reloading. The next lock
             // search reads this coordinate before updating the bones.
             if phase == .reload {
-                previousAttackOrigin = rig.grip(player, weapon, torsoPose, 0, 0).hand
+                previousAttackOrigin = rig.grip(player, weapon, torsoPose, 0, 0, nil).hand
             } else {
                 previousAttackOrigin = rig.restingFoot(player, weapon)
             }
@@ -510,7 +519,7 @@ package struct CombatScene: Sendable {
         }
         let trace = raiseTrace ?? CombatTrace(dogs: dogs, collision: collision, body: rig.body)
         // The original passes the last stored attack position to the gun trace.
-        let origin = previousAttackOrigin ?? rig.grip(player, weapon, torsoPose, pitch, twist).hand
+        let origin = previousAttackOrigin ?? rig.grip(player, weapon, torsoPose, pitch, twist, nil).hand
         let turn = Int(controls.axis(.right, .left))
         let switchingBeforePoll = switching != nil
         if switchingBeforePoll {
@@ -521,8 +530,8 @@ package struct CombatScene: Sendable {
         if let i = target, let body = trace.bodies[i] {
             let direction = SIMD2(body.center.x,body.center.z) - player.groundPosition
             let bearing = GroanerMovement.units(direction.yaw) & 4095
-            if phase.strike != nil && !entered && !aimRules.extraAutoAiming && step.control > 0,
-               trace.lock(from: origin, yaw: player.yaw, previous: i, search: aimRules.attack(.pipe))?.index == i {
+            if phase.isSwing && !entered && !aimRules.extraAutoAiming && step.control > 0,
+               trace.lock(from: origin, yaw: player.yaw, previous: i, search: aimRules.attack(weapon))?.index == i {
                 let yaw = AimSteering.pipe(body: GroanerMovement.units(player.yaw), target: bearing, delta: step.control)
                 player.faceInCombat(yaw)
             }
@@ -549,8 +558,8 @@ package struct CombatScene: Sendable {
         } else {
             flex.lower(delta: step.control)
         }
-        let grip = rig.grip(player, weapon, torsoPose, pitch, twist)
-        let hand = weapon == .pipe ? grip.hand : GunRay.joint(grip.hand)
+        let grip = rig.grip(player, weapon, torsoPose, pitch, twist, strike?.range.upperBound)
+        let hand = weapon.isMelee ? grip.hand : GunRay.joint(grip.hand)
         // Preserve the actual sample at the last player poll. Intermediate
         // locomotion and presentation ticks must not move the ray origin.
         if switching == nil || entered || step.control > 0 { previousAttackOrigin = hand }
@@ -593,7 +602,7 @@ package struct CombatScene: Sendable {
             for i in dogs.indices where damage[i] > 0 {
                 dogs[i].hit(damageQ12: damage[i], heading: player.yaw, impulse: impulse[i])
             }
-        } else if let strike = phase.strike, let strikeOffset,
+        } else if let strike, let strikeOffset,
                   let hit = melee.advance(strike, offset: strikeOffset,
                                               player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
             apply(hit, strike: strike, trace: trace, heading: player.yaw)
@@ -634,7 +643,7 @@ package struct CombatScene: Sendable {
         guard trigger.requested, phase == .lowered || phase == .aiming, player.motor?.canReady != false,
               let move = FinishingMove.select(from: player.position, yaw: player.yaw,
                                               changingGait: player.changingGait,
-                                              aimedGun: weapon != .pipe && (aim || phase == .aiming),
+                                              aimedGun: !weapon.isMelee && (aim || phase == .aiming),
                                               held: trigger.choice == .hold, dogs: dogs, body: rig.body) else { return false }
         guard trigger.choice != nil else { return true }
         actionFrom = player.sample
@@ -687,8 +696,8 @@ package struct CombatScene: Sendable {
         let aiming = tracking
         var input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         // Player input 8686–8711 uses the incoming isAiming flag.
-        // Rifle users can still turn and change target while braced.
-        if weapon == .rifle && (aiming || phase == .reload) {
+        // Braced weapons still permit left/right turning.
+        if (weapon == .rifle || weapon == .hammer || weapon == .katana) && (aiming || phase == .reload) {
             input.subtract([.forward, .backward, .stepLeft, .stepRight])
         }
         let material = player.floorMaterial
@@ -760,7 +769,7 @@ package struct CombatScene: Sendable {
         // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
         if hurtCue { noise = 32 }
         else { noise >>= 1 }
-        trigger.sample(poll: poll, aimedGun: weapon != .pipe && phase != .lowered && phase != .lowering)
+        trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
         let blocked = injury.animation != nil
         if let cue = injury.advance(delta: delta) {
             play(.cue(cue), at: player.position, volume: 128)

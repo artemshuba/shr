@@ -43,7 +43,21 @@ package enum CombatCue: Int, Sendable, CaseIterable {
 }
 
 package enum Weapon: Int, CaseIterable, Sendable {
-    case handgun, shotgun, pipe, rifle
+    case handgun, shotgun, pipe, rifle, knife, hammer, axe, katana
+
+    // g_Player_EquippedWeaponInfos, Combat_HitSfxPlay and the FUEL
+    // program in the PAL g_Vab_InfoTable. Notes start at 48.
+    package var fuelTones: (swing: Int, impact: Int)? {
+        switch self {
+        case .knife: (0, 4)
+        case .pipe, .hammer: (1, 3)
+        case .axe: (2, 3)
+        case .katana: (5, 4)
+        case .handgun, .shotgun, .rifle: nil
+        }
+    }
+
+    package var isMelee: Bool { fuelTones != nil }
 }
 
 struct WeaponLayer {
@@ -67,21 +81,34 @@ package struct Armament: Sendable {
         return WeaponLayer(bank: bank, sample: upper, weight: weight, pitch: pitch, yaw: yaw)
     }
 
-    var tip: SIMD3<Int> {
+    var tip: SIMD3<Int> { handOffset(reach: nil) }
+
+    // Player_CombatUpdate 7891–7934, Q12 range to Q8 right-hand
+    // coordinates. The knife uses a longer reach on a held attack.
+    private func handOffset(reach: Int?) -> SIMD3<Int> {
         switch weapon {
         case .handgun: [2, -15, 71]
         case .shotgun: [3, -18, 109]
         case .rifle: [-2, -35, 221]
         case .pipe: [15, -112, 180]
+        case .knife: Self.knifeOffset(reach ?? 1638)
+        case .hammer: [8, -125, 188]
+        case .axe: [0, -140, 77]
+        case .katana: [8, -188, 17]
         }
     }
 
+    private static func knifeOffset(_ range: Int) -> SIMD3<Int> {
+        [(range * 15) >> 12, -((range * 75) >> 11), (range * 75) >> 13]
+    }
+
     package func anchors(hero: CharacterModel, locomotion: PoseSample, upper: PoseSample?,
-                         position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
+                         position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float,
+                         reach: Int? = nil) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
         let bone = hero.motion.combatBone(10, bank: bank, lower: locomotion, upper: upper, position: position,
                                           heading: CombatBone.angle(heading), pitch: CombatBone.angle(pitch),
                                           yaw: CombatBone.angle(yaw))
-        return (bone.world(), bone.world(tip))
+        return (bone.world(), bone.world(handOffset(reach: reach)))
     }
 
     package func vertices(hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
@@ -190,8 +217,15 @@ package final class CombatAssets: Sendable {
             case .shotgun: (name, suffix, sound, last) = ("SHOTGUN", "52", "SHOTGUN", 641)
             case .rifle: (name, suffix, sound, last) = ("RIFLE", "51", "RIFEL", 642)
             case .pipe: (name, suffix, sound, last) = ("PIPE", "2", "FUEL", 659)
+            case .knife: (name, suffix, sound, last) = ("KNIFE", "3", "FUEL", 629)
+            case .hammer: (name, suffix, sound, last) = ("HAMMER", "2", "FUEL", 659)
+            case .axe: (name, suffix, sound, last) = ("AXE", "1", "FUEL", 635)
+            case .katana: (name, suffix, sound, last) = ("KATANA", "9", "FUEL", 625)
             }
-            let texture = weapon == .pipe ? "ITEM/PIPE.TIM" : "CHARA/HERO.TIM"
+            let texture = switch weapon {
+            case .pipe, .katana: "ITEM/\(name).TIM"
+            default: "CHARA/HERO.TIM"
+            }
             let path = "ANIM/HB_WEP\(suffix).ANM"
             let keys = try library.file(path)
             try keys.check(0, (last - 568 + 1) * motion.stride)
@@ -199,12 +233,13 @@ package final class CombatAssets: Sendable {
                                           texture: library.file(texture), motion: base,
                                           texturePath: texture, motionPath: path, attachment: 10)
             let vab = try library.file("SND/\(sound).VAB")
-            let attackTone = weapon == .pipe ? 1 : 0
+            let attackTone = weapon.fuelTones?.swing ?? 0
+            let impactTone = weapon.fuelTones?.impact ?? 3
             return try Armament(model: item, bank: keys,
                                 attack: MapSound(bank: vab, toneIndex: attackTone, note: 48 + attackTone).wave,
-                                reload: weapon == .pipe ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
-                                empty: weapon == .pipe ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
-                                impact: MapSound(bank: vab, toneIndex: 3, note: 51).wave,
+                                reload: weapon.isMelee ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
+                                empty: weapon.isMelee ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
+                                impact: MapSound(bank: vab, toneIndex: impactTone, note: 48 + impactTone).wave,
                                 weapon: weapon)
         }
     }

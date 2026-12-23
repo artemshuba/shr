@@ -72,7 +72,7 @@ struct AimRules: Equatable, Sendable {
     }
 
     func attack(_ weapon: Weapon) -> Search {
-        let reach = weapon == .pipe ? (dark ? 4096 : 12288) : (dark ? 8601 : 28672)
+        let reach = weapon.isMelee ? (dark ? 4096 : 12288) : (dark ? 8601 : 28672)
         return .nearest(ahead: reach, radius: reach)
     }
 
@@ -302,53 +302,6 @@ enum CombatRoot {
 /// Combat_AttackUpdate for blunt strikes and bites. Each sample visits all NPC slots before deciding
 /// whether to stop the sweep. Starting a new clip resets its history.
 struct MeleeSweep: Sendable {
-    // g_Items_WeaponAttackInfos indices, including 10 * input for the pipe.
-    enum Attack: Int, Sendable {
-        case light = 1, heavy = 11, chained = 21, kick = 8, stomp = 9, bite = 43
-
-        var bloodSize: Int {
-            switch self {
-            case .light, .chained, .stomp: 3
-            case .heavy: 4
-            case .kick, .bite: 2
-            }
-        }
-
-        // weapon_data.c. The last offset
-        // is tested once, even if the pose stays on that key.
-        var window: ClosedRange<Int> {
-            switch self {
-            case .light: 7...11
-            case .heavy: 12...18
-            case .chained: 5...8
-            case .kick: 13...20
-            case .stomp: 8...13
-            case .bite: 8...10
-            }
-        }
-
-        // Range minimum, line length and hit box from weapon_data.c.
-        var limits: (min: Int, length: Int, size: SIMD3<Int>) {
-            switch self {
-            case .light, .chained: (-409, 4505, [1638,2048,1228])
-            case .heavy: (-409, 4505, [1638,819,1228])
-            case .kick: (0, 2048, [819,1228,1638])
-            case .stomp: (0, 409, [819,1228,1638])
-            case .bite: (409, 1229, [1228,1228,0])
-            }
-        }
-
-        var damage: Int {
-            switch self {
-            case .light: 70
-            case .heavy: 90
-            case .chained: 50
-            case .kick, .stomp: 100
-            case .bite: 10
-            }
-        }
-    }
-
     struct Contact {
         let index: Int
         let point: SIMD3<Float>
@@ -372,7 +325,7 @@ struct MeleeSweep: Sendable {
 
         init(hand: SIMD3<Float>, tip: SIMD3<Float>) {
             // Player_CombatUpdate measures the transformed local tip
-            // (15,-112,180) against the current right hand in Q8.
+            // against the current right hand in Q8.
             let start = CombatRay.position(GunRay.joint(hand))
             let end = CombatRay.position(GunRay.joint(tip))
             origin = start &* 16
@@ -436,7 +389,7 @@ struct MeleeSweep: Sendable {
                 }
                 let length = CombatRoot.q12(Self.square(push.x) + Self.square(push.y) + Self.square(push.z))
                 if length >= 64 { push = (push &* (4096 * 4096 / length)) &>> 12 }
-                if attack == .kick || attack == .bite { push = push &>> 2 }
+                push = (push &* attack.shock) &>> 12
                 return Impact(sample: step, contacts: contacts, impulse: Self.world(push))
             }
         }
@@ -690,7 +643,7 @@ struct CombatRig: Sendable {
     let body: @Sendable (Groaner) -> BodyVolume
     let restingFoot: @Sendable (TownPlayer, Weapon) -> SIMD3<Float>
     private let footLine: @Sendable (TownPlayer, PoseSample, Weapon?) -> MeleeLine
-    let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip
+    let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float, Int?) -> Grip
 
     func foot(_ player: TownPlayer, _ sample: PoseSample, weapon: Weapon? = nil) -> MeleeLine {
         footLine(player, sample, weapon)
@@ -698,7 +651,7 @@ struct CombatRig: Sendable {
 
     init(body: @escaping @Sendable (Groaner) -> BodyVolume,
          foot: @escaping @Sendable (TownPlayer, PoseSample) -> MeleeLine,
-         grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float) -> Grip) {
+         grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float, Int?) -> Grip) {
         cylinder = { dog in
             ActorCylinder(point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14, inner: body(dog))
         }
@@ -725,9 +678,9 @@ struct CombatRig: Sendable {
             let strike = assets.footStrike(sample, position: player.position, heading: player.yaw, weapon: weapon)
             return MeleeLine(hand: strike.foot, direction: simd_normalize(strike.toe - strike.foot))
         }
-        grip = { player, weapon, sample, pitch, twist in
+        grip = { player, weapon, sample, pitch, twist, reach in
             assets[weapon].anchors(hero: assets.hero, locomotion: player.sample, upper: sample,
-                                   position: player.position, heading: player.yaw, pitch: pitch, yaw: twist)
+                                   position: player.position, heading: player.yaw, pitch: pitch, yaw: twist, reach: reach)
         }
     }
 }
