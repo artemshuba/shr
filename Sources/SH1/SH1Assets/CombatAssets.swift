@@ -136,6 +136,7 @@ package final class CombatAssets: Sendable {
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     package let mapBank: Data
+    package let airFrames: AirFrames
     package let dogCollision: GroanerCollision
     package let effects: Atlas
     package let beamAtlas: BeamAtlas
@@ -226,6 +227,7 @@ package final class CombatAssets: Sendable {
         }
         let enemy = try library.file("VIN/MAP2_S00.BIN")
         try AirScreamerMotion.validate(enemy)
+        airFrames = try AirFrames(enemy)
         dogCollision = try GroanerCollision(enemy)
         // EUR Groaner walking row and sharedData_800EEE3C_2_s00 entry 2.
         guard enemy.u32(0x25730) == 11 * 4096 + 2048,

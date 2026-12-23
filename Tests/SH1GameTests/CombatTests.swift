@@ -6526,3 +6526,93 @@ func combatAirContacts() throws {
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirHull() throws {
+    // PAL MAP2_S00 +0x1848, 524 words. EUR sharedFunc_800D2390,
+    // 800D4A80, 800D82B8 and 800D8714. C run on the joint positions
+    // calculated independently in combatAirPoses, with Q12 root lookup.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let frames = try AirFrames(disc.file("VIN/MAP2_S00.BIN"))
+    let model = try disc.model("BIRD")
+    var flags: UInt32 = 0
+    var shapes = [Int]()
+    for index in 0..<524 {
+        flags = flags &* 31 &+ UInt32(frames[index].flags)
+        shapes.append(frames[index].shape.rawValue)
+    }
+    #expect(flags == 0x62b04550)
+    let runs = [(1,12),(2,14),(3,30),(1,20),(4,24),(1,15),(2,15),(3,24),(2,34),(4,2),
+                (3,26),(4,27),(1,60),(3,9),(2,3),(3,18),(1,7),(3,13),(2,9),(3,3),(2,18),
+                (4,1),(2,24),(1,8),(2,17),(1,29),(3,21),(1,41)]
+    #expect(shapes == runs.flatMap { Array(repeating: $0.0, count: $0.1) })
+    let poses: [(Int, Int, Int, Int, SIMD3<Int>)] = [
+        (2,1588,0,0,.zero), (17,2048,450,318,[5111,-3612,-121]),
+        (39,325,3133,-411,[-879,-6441,208]), (96,0,0,0,.zero)
+    ]
+    let expected = [
+        [-1038,-5378,-3208,695,0,2457,1966,0,328,0,-328],
+        [-1244,-4684,-2964,1214,-327,2662,2293,417,505,-418,-506],
+        [-1305,-4965,-3135,531,-1228,2867,2621,-979,91,978,-92],
+        [-82,-862,-472,1459,0,1433,1433,0,0,0,0]
+    ]
+    for (index, row) in poses.enumerated() {
+        let (key, alpha, yaw, bend, base) = row
+        let sample = PoseSample(frame: key, next: key+1, fraction: Float(alpha)/4096)
+        let pose = AirPose(model: model, sample: sample, position: base, yaw: yaw, bend: bend)
+        let hull = AirHull(pose: pose, position: base, shape: frames[key].shape, frames: frames)
+        var values = [hull.height,hull.top,hull.middle,hull.radius,hull.bottom,hull.outer]
+        for speed in [0,1,-1] {
+            let outer = hull.moving(at: base, shape: hull.shape, speed: speed, yaw: yaw, frames: frames)
+            if speed == 0 { values.append(Int(outer.radius * 4096)) }
+            else {
+                #expect(outer.radius == 1638.0/4096)
+                values += [Int(outer.point.x * 4096) - base.x,Int(-outer.point.y * 4096) - base.z]
+            }
+        }
+        #expect(values == expected[index])
+    }
+
+    // Incoming flags demote the grounded slot. The airborne midpoint is
+    // 11,312 units above the street, 5,578 above the selected gun origin.
+    let street = try combatStreet()
+    func body(_ key: Int, _ base: SIMD3<Int>) -> BodyVolume {
+        let pose = AirPose(model: model, sample: .init(frame: key), position: base, yaw: 0)
+        return AirHull(pose: pose, position: base, shape: frames[key].shape, frames: frames).volume(at: base)
+    }
+    let down = body(96,[0,0,8192])
+    let high = body(365,[0,-8192,16384])
+    let trace = CombatTrace(bodies: [down,high], collision: street, flagged: [0])
+    let origin = SIMD3<Float>(0,5734.0/4096,0)
+    #expect(trace.lock(from: origin, yaw: 0, previous: nil, search: AimRules().raise) == AimLock(index: 1, pitch: 1238))
+    #expect(trace.first(from: origin, along: [0,0,-5]) == nil)
+    #expect(trace.first(from: origin, along: high.center - origin)?.index == 1)
+    #expect(trace.first(from: origin, along: down.center - origin)?.index == 0)
+}
+
+@Test func combatAirFloor() {
+    // EUR sharedFunc_800D6A60. Wall result and floor injected at dt 163.
+    // A floor crossing reports the reflected component only on first contact.
+    let cases = [
+        [-96,95,2392,0,-1,2392,0],[-96,96,2412,0,0,0,-2412],[-96,97,2440,0,0,0,-2440],
+        [-12,112,3000,-16,-16,0,0],[0,-1,-128,0,-1,-128,0],[-700,83,2088,0,-617,2088,0]
+    ]
+    for (i, row) in cases.enumerated() {
+        let offset = SIMD3(41,row[1],-56)
+        let result = AirStep(from: [0,row[0],0], offset: offset, velocity: [1090,row[2],-1492],
+                             contact: .init(offset: offset, height: row[3], material: 1, blocked: i == 5),
+                             shape: .hovering, delta: 163, floorAt: { _ in row[3] })
+        #expect(result.position == [41,row[4],-56])
+        #expect(result.landed == (i == 1 || i == 2))
+        #expect(result.velocity == [i == 5 ? 1030 : 1090,row[5],i == 5 ? -1408 : -1492])
+        #expect(result.response == [i == 5 ? -60 : 0,row[6],i == 5 ? 84 : 0])
+    }
+    for floor in [-2047,-2048,-2049] {
+        let result = AirStep(from: .zero, offset: [128,1,0], velocity: [3216,26,0],
+                             contact: .init(offset: [128,1,0], height: floor, material: 1),
+                             shape: .gliding, delta: 163, floorAt: { $0.x == 0 ? 0 : floor })
+        #expect(result.blocked == (floor < -2048))
+        #expect(result.position.x == (floor < -2048 ? 0 : 128))
+    }
+}

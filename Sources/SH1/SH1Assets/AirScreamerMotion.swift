@@ -148,3 +148,50 @@ package struct AirScreamerPoint: Sendable {
         }
     }
 }
+
+/// The packed state is read from the incoming key. It can still describe
+/// a grounded shape while the new pose is already taking off.
+package struct AirFrames: Sendable {
+    package enum Shape: Int, Sendable {
+        case ignored, standing, hovering, gliding, down
+    }
+    package struct Preset: Sendable, Equatable {
+        package let bottom, radius: Int
+    }
+    package struct Key: Sendable {
+        package let flags: Int
+        package var shape: Shape {
+            if flags & 1 != 0 { return .down }
+            if flags & 2 == 0 { return .standing }
+            return flags & 64 == 0 ? .hovering : .gliding
+        }
+    }
+
+    private let keys: [Key]
+    private let next, current: [Preset]
+
+    init(_ data: Data) throws {
+        try data.check(0, 0x2114)
+        keys = try (0..<524).map { index in
+            let flags = data.u32(0x1848 + index * 4)
+            guard flags <= 255 else { throw FormatError("Invalid BIRD frame flags.") }
+            return Key(flags: flags)
+        }
+        func table(at start: Int) throws -> [Preset] {
+            try (0..<5).map { index in
+                let base = start + index * 4
+                let bottom = data.i16(base), radius = data.i16(base + 2)
+                guard (-4096...0).contains(bottom), (0...4096).contains(radius),
+                      (index == 0) == (radius == 0) else { throw FormatError("Invalid BIRD collision preset.") }
+                return Preset(bottom: bottom, radius: radius)
+            }
+        }
+        current = try table(at: 0x20ec)
+        next = try table(at: 0x2100)
+    }
+
+    package subscript(_ key: Int) -> Key { keys[key] }
+    package func preset(_ shape: Shape, moving: Bool) -> Preset {
+        (moving ? current : next)[shape.rawValue]
+    }
+}
