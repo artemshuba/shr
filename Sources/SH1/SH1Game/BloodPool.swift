@@ -6,6 +6,8 @@ enum BloodLayout: Int, Sendable, CaseIterable {
 
     case groanerFront = 5, groanerRight, groanerLeft, scratcher, air, creeperFront, creeperBack
     case romper = 13
+    /// Under a puppet that went down on its knees first, and under one that fell over.
+    case puppetKneeling = 14, puppetFallen
     case mumblerBack = 1, mumblerFront = 2, mumblerThrown = 12
 
     var source: BloodSource {
@@ -16,6 +18,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .creeperFront, .creeperBack: .creeper
         case .romper: .romper
         case .mumblerBack, .mumblerFront, .mumblerThrown: .mumbler
+        case .puppetKneeling, .puppetFallen: .puppet
         }
     }
 
@@ -27,6 +30,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .creeperFront, .creeperBack: 60
         case .romper: 94
         case .mumblerBack, .mumblerFront, .mumblerThrown: 72
+        case .puppetKneeling, .puppetFallen: 100
         }
     }
 
@@ -45,6 +49,8 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .mumblerBack: [(864, 192, 992, -624), (992, -992, 800, -432), (2496, -1712, 256, -32)]
         case .mumblerFront: [(352, 1504, 448, -464), (864, 240, 704, -592), (864, -656, 704, -448)]
         case .mumblerThrown: [(1568, 288, 576, -400), (2592, 144, 224, -144), (320, 2336, 224, -144)]
+        case .puppetKneeling: [(768, 4832, 736, 240), (2784, 2912, 736, 528)]
+        case .puppetFallen: [(2208, -4624, 672, 544), (768, -4704, 736, -656)]
         }
     }
 }

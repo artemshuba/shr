@@ -117,6 +117,8 @@ Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his
 
 Choose **Wormheads** or **Night Flutter** for the dark relatives of the Groaner and the Air Screamer. Wormheads notice Harry from farther away and are as fast as the Groaners later in the game, whatever **Later Town Speed** says. A Night Flutter can take more damage and has other cries. In the fog both stay dark.
 
+Choose **Puppet Nurses** for a pair from the hospital. When one has company within four metres, she grabs Harry while the other slashes. Press direction, aim, run or attack keys repeatedly to break free. The **Puppet Doctor** comes alone, hits harder and has nobody to hold Harry for. A fallen puppet stays dangerous until a second hit. It bleeds once Harry aims elsewhere.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

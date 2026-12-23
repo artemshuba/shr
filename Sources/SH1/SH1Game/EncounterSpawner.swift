@@ -46,6 +46,8 @@ struct EncounterSpawner {
         case .wormheads: wormheads(before: player, assets: assets, random: &random)
         case .nightFlutter:
             airScreamer(.hoverBite, species: .nightFlutter, before: player, assets: assets, random: &random)
+        case .nurses: nurses(assets.nurse, before: player, random: &random)
+        case .doctor: doctor(assets.doctor, before: player)
         }
     }
 
@@ -69,6 +71,31 @@ struct EncounterSpawner {
         pair(before: player, random: &random) { point, yaw, _ in
             Stalker(at: point, yaw: yaw, spawn: .hunting, difficulty: rules.difficulty, assets: kind)
         }
+    }
+
+    /// The hospital's Nurses mostly come with steps 1 through 9, which cover every head and every colour. Two of
+    /// them make the first one grab, and different colours show two kinds.
+    private func nurses(
+        _ kind: PuppetAssets, before player: TownPlayer, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        let looks = [PuppetLook(head: 0, palette: 0), PuppetLook(head: 1, palette: 1)]
+        return pair(before: player, random: &random) { point, yaw, stream in
+            Puppet(
+                at: point, yaw: yaw, spawn: .wandering, look: looks[stream.actor ?? 0], difficulty: rules.difficulty,
+                assets: kind)
+        }
+    }
+
+    /// The hospital never has more than one Doctor at a time.
+    private func doctor(_ kind: PuppetAssets, before player: TownPlayer) -> [any CombatEnemy] {
+        let yaw = GroanerMovement.units(player.yaw)
+        var point = CombatSpace.native(player.position) &+ AirField.offset(Self.far, yaw)
+        point.y = collision.streetSurface([point.x, point.z]).height
+        return [
+            Puppet(
+                at: point, yaw: (yaw + 2048) & 4095, spawn: .wandering, look: PuppetLook(head: 0, palette: 0),
+                difficulty: rules.difficulty, assets: kind)
+        ]
     }
 
     private func groaners(

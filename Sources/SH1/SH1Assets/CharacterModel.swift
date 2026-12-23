@@ -32,7 +32,8 @@ public struct CharacterModel: Sendable {
 
     init(
         name: String, geometry d: Data, texture: Data, motion bytes: Data,
-        texturePath: String, motionPath: String, attachment: Int? = nil, combatHands: Bool = false
+        texturePath: String, motionPath: String, attachment: Int? = nil, combatHands: Bool = false,
+        hiding hidden: Set<Int> = [], paletteOffset: Int = 0
     ) throws {
         self.name = name
         self.texturePath = texturePath
@@ -52,7 +53,7 @@ public struct CharacterModel: Sendable {
         for item in 0..<count {
             let id = d.u8(sequence + item)
             guard id < count else { throw FormatError("Invalid ILM object order.") }
-            if Self.hiddenObjects[name]?.contains(id) == true { continue }
+            if hidden.contains(id) || Self.hiddenObjects[name]?.contains(id) == true { continue }
 
             let o = table + id * 16
             let label = String(decoding: d[o..<o + 8].prefix { $0 != 0 }, as: UTF8.self)
@@ -84,7 +85,7 @@ public struct CharacterModel: Sendable {
             let first = corners.count
             for i in 0..<faces {
                 let p = packets + i * 20
-                let palette = (d.u16(p + 2) >> 6) & 511
+                let palette = ((d.u16(p + 2) >> 6) & 511) + paletteOffset
                 translucent = translucent && d.u16(p + 6) & 0x8000 != 0
                 masked = masked && atlas.maskedPalettes.contains(palette)
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]

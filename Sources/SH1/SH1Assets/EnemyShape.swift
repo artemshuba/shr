@@ -7,6 +7,22 @@ package struct EnemyShape: Sendable {
     package let floor, outerRadius: Float
     package let offset, cylinder: SIMD2<Float>
 
+    /// Metres and positive heights from native Q12 values, for a volume that code computes.
+    package init(
+        top: Int, floor: Int, bottom: Int, aim: Int, outerRadius: Int, radius: Int, offset: SIMD2<Int>,
+        cylinder: SIMD2<Int>
+    ) {
+        func metres(_ value: Int) -> Float { Float(value) / 4096 }
+        self.top = metres(top)
+        self.floor = metres(floor)
+        self.bottom = metres(bottom)
+        self.aim = metres(aim)
+        self.outerRadius = metres(outerRadius)
+        self.radius = metres(radius)
+        self.offset = [metres(offset.x), metres(offset.y)]
+        self.cylinder = [metres(cylinder.x), metres(cylinder.y)]
+    }
+
     init(_ data: Data, first: Int, second: Int, fraction: Int, outer: Int? = nil) {
         let a = first * 20, b = second * 20
         func q(_ field: Int) -> Float {

@@ -52,6 +52,11 @@ package struct CombatBone: Sendable {
         appending(Self.rotation(pitch: 0, yaw: yaw))
     }
 
+    /// All nine entries times a Q12 factor. Children inherit it.
+    func scaled(by factor: Int) -> Self {
+        Self(x: (x &* factor) &>> 12, y: (y &* factor) &>> 12, z: (z &* factor) &>> 12, offset: offset)
+    }
+
     private func product(_ a: Vector, _ b: Vector) -> Int {
         (a.x * b.x + a.y * b.y + a.z * b.z) >> 12
     }

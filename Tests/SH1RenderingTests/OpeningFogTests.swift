@@ -421,6 +421,11 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.nightFlutter])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatPuppetFrame() async throws {
+        try await checkEnemyFrames([.nurses])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -431,6 +436,7 @@ func openingSubtitleBitmaps() throws {
             case .stalkers: try await fixture.checkStalkers()
             case .mumblers: try await fixture.checkMumblers()
             case .wormheads: try await fixture.checkWormheads()
+            case .nurses: try await fixture.checkPuppets()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -611,6 +617,34 @@ func openingSubtitleBitmaps() throws {
                 }
             }
             #expect(masks[1].symmetricDifference(masks[3]).count > 50)
+        }
+
+        /// Two Nurses with different heads and clothes, then the Doctor and the first Nurse again in the same slot.
+        func checkPuppets() async throws {
+            var colors = [SIMD3<Float>](), masks = [Set<Int>]()
+            for (preset, i) in [(CombatOpponents.nurses, 1), (.nurses, 0), (.doctor, 0), (.nurses, 0)] {
+                reset(preset)
+                slot = 3 + i
+                guard let puppet = world.combat?.enemies[i] as? Puppet else { throw EnemyFrameError.noActor }
+                look(at: puppet.pose, of: puppet.assets.model(puppet.look))
+                #expect(stage.visibleEnemies == (preset == .nurses ? 2 : 1))
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+                masks.append(mask)
+                colors.append(try await tint(of: mask))
+            }
+
+            #expect(masks[1] == masks[3] && simd_distance(colors[1], colors[3]) < 0.5)
+            #expect(simd_distance(colors[0], colors[1]) > 4 && simd_distance(colors[1], colors[2]) > 4, "\(colors)")
+        }
+
+        /// The mean colour of the actor in the current slot.
+        private func tint(of pixels: Set<Int>) async throws -> SIMD3<Float> {
+            let picture = try await image(true)
+            let sum = pixels.reduce(SIMD3<Float>.zero) { sum, i in
+                sum + SIMD3(Float(picture[i * 4]), Float(picture[i * 4 + 1]), Float(picture[i * 4 + 2]))
+            }
+            return sum / Float(pixels.count)
         }
 
         private func brightens() async throws -> Bool {

@@ -13,6 +13,8 @@ struct EnemyPack: Sendable {
     private var call: Call?
     /// Slots that set CharaGroupFlag_0. One keeps it after its hold was interrupted.
     private var grabbers = Set<Int>()
+    /// Native Q12 positions of the puppets that can still fight, by slot.
+    private var puppets: [Int: SIMD3<Int>] = [:]
 
     /// A Stalker reaches for Harry's legs or holds them, so no other may.
     var grabbed: Bool { !grabbers.isEmpty }
@@ -25,6 +27,22 @@ struct EnemyPack: Sendable {
 
     mutating func mark(_ slot: Int, grabbing: Bool) {
         if grabbing { grabbers.insert(slot) } else { grabbers.remove(slot) }
+    }
+
+    /// A slot without a position does not count.
+    mutating func place(_ slot: Int, puppetAt position: SIMD3<Int>?) {
+        puppets[slot] = position
+    }
+
+    /// sharedFunc_800CF90C. Whether another puppet stands within 4 m.
+    func hasPuppet(near point: SIMD3<Int>, besides slot: Int) -> Bool {
+        let radius = 16384
+        return puppets.contains { other, position in
+            let x = abs(position.x - point.x), z = abs(position.z - point.z)
+            guard other != slot, x <= radius, z <= radius else { return false }
+
+            return ((x * x) >> 12) + ((z * z) >> 12) <= (radius * radius) >> 12
+        }
     }
 
     mutating func send(_ call: Call) {
