@@ -80,6 +80,48 @@ private func writeSheet(_ file: URL, width: Int) throws {
     #expect(materials["THR0001F", 0] == nil)
 }
 
+/// The road keeps its paint and covers without the colored dither. The other palettes do not change.
+@Test(.needsDisc)
+func roadTintDropsTheDither() throws {
+    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let atlas = try #require(map.batches.first { $0.texture == "THR0001F" }).atlas
+    let palette = 4
+    let calm = StreetTint.calm(
+        atlas, palette: palette, highlights: [0.20, 0.48], discs: [[208, 16, 13, 16], [208, 48, 13, 16]])
+    let origin = SIMD2(palette % atlas.columns * atlas.width, palette / atlas.columns * atlas.height)
+
+    func texels(_ bytes: [UInt8], _ columns: Range<Int>, _ rows: Range<Int>) -> [SIMD3<Float>] {
+        rows.flatMap { y in
+            columns.map { x in
+                let i = ((origin.y + y) * atlas.atlasWidth + origin.x + x) * 4
+                return SIMD3(Float(bytes[i]), Float(bytes[i + 1]), Float(bytes[i + 2]))
+            }
+        }
+    }
+    func spread(_ texels: [SIMD3<Float>]) -> Float {
+        let green = texels.map(\.y)
+        return (green.max() ?? 0) - (green.min() ?? 0)
+    }
+
+    // The plain tile and a manhole cover.
+    let before = texels(atlas.rgba, 160..<192, 32..<64), after = texels(calm.bytes, 160..<192, 32..<64)
+    #expect(spread(after) < spread(before) / 2)
+    #expect(after.allSatisfy { abs($0.x - $0.y) <= 1 && abs($0.z - $0.y) <= 4 })
+    #expect(spread(texels(calm.bytes, 197..<219, 5..<27)) > spread(after) * 2)
+
+    // The white line stands out as before.
+    let line = texels(calm.bytes, 226..<230, 40..<60)
+    #expect((line.map(\.y).min() ?? 0) > (after.map(\.y).max() ?? 255) * 2)
+
+    let untouched = (0..<atlas.atlasWidth * atlas.atlasHeight).allSatisfy { i in
+        let x = i % atlas.atlasWidth - origin.x, y = i / atlas.atlasWidth - origin.y
+        let inside = (0..<atlas.width).contains(x) && (0..<atlas.height).contains(y)
+        return calm.bytes[i * 4 + 3] == atlas.rgba[i * 4 + 3]
+            && (inside || calm.bytes[i * 4..<i * 4 + 3].elementsEqual(atlas.rgba[i * 4..<i * 4 + 3]))
+    }
+    #expect(untouched)
+}
+
 @Test(.needsDisc, .needsMetal)
 @MainActor func streetMaterialsShareOnePage() async throws {
     let directory = try materialFixture()
@@ -190,7 +232,11 @@ private func writeSheet(_ file: URL, width: Int) throws {
     stage.setSurfaceMode(.upscaled, for: "Asphalt")
     let original = try await street.picture(.original)
     let dynamic = try await street.picture(.dynamic)
+    // With a detail mode, the road looks as it does in Dynamic. Without one, it uses the baked maps.
+    let painted = try await street.picture(.enhanced)
+    stage.setSurfaceMode(.original, for: "Asphalt")
     let enhanced = try await street.picture(.enhanced)
+    #expect(abs(painted.road - dynamic.road) < abs(enhanced.road - dynamic.road))
     #expect(stage.output.scene.renderSettings.fog.isEnabled)
     #expect(stage.output.scene.renderSettings.shadow.isEnabled)
     #expect(abs(enhanced.road - dynamic.road) > 1)
@@ -205,11 +251,14 @@ private func writeSheet(_ file: URL, width: Int) throws {
     let drifting = try await street.picture(.enhanced)
     #expect(!drifting.pixels.elementsEqual(enhanced.pixels))
     try stage.setFog(.original)
+    stage.setSurfaceMode(.upscaled, for: "Asphalt")
+    #expect(try await street.picture(.enhanced).pixels.elementsEqual(painted.pixels))
     #expect(try await street.picture(.dynamic).pixels.elementsEqual(dynamic.pixels))
     #expect(!stage.output.scene.renderSettings.fog.isEnabled)
     #expect(try await street.picture(.original).pixels.elementsEqual(original.pixels))
     #expect(!stage.output.scene.renderSettings.shadow.isEnabled)
 
+    stage.setSurfaceMode(.original, for: "Asphalt")
     _ = try await street.picture(.enhanced)
     try street.fire()
     #expect(try await street.picture(.enhanced).road > enhanced.road)
@@ -223,8 +272,43 @@ private func writeSheet(_ file: URL, width: Int) throws {
     #expect(!stage.output.scene.renderSettings.fog.isEnabled)
 }
 
+/// The overcast sky is a live-frame effect of Enhanced and leaves no trace once it is off.
+@Test(.needsDisc, .needsMetal)
+@MainActor func overcastSkyBrightensAboveTheFog() async throws {
+    let disc = try TestDisc.library()
+    let resources = try CombatAssets(disc)
+    let map = try disc.map(.opening, loadStory: false)
+    let stage = try Stage { _ in }
+    let street = LitScene(stage: stage, world: World(map: map, combatAssets: resources), hero: resources.hero)
+
+    // Enhanced alone has the same fog everywhere. The sky rises above it, brighter toward the top.
+    let original = try await street.livePicture(.original)
+    let flat = try await street.livePicture(.enhanced)
+    try stage.setOvercastSky(true)
+    let overcast = try await street.livePicture(.enhanced)
+    #expect(overcast.top > flat.top + 60)
+
+    // The fog switch hides the sky and brings it back.
+    try stage.setFog(.off)
+    #expect(try await street.livePicture(.enhanced).top < overcast.top - 60)
+    try stage.setFog(.original)
+    #expect(try await street.livePicture(.enhanced).pixels == overcast.pixels)
+
+    // The other modes ignore it, and Enhanced returns to its flat fog.
+    #expect(try await street.livePicture(.original).pixels == original.pixels)
+    #expect(try await street.livePicture(.enhanced).pixels == overcast.pixels)
+    try stage.setOvercastSky(false)
+    #expect(try await street.livePicture(.enhanced).pixels == flat.pixels)
+
+    // A new location starts over.
+    try stage.setOvercastSky(true)
+    stage.install(World(map: map))
+    #expect(try await street.livePicture(.enhanced).top < overcast.top - 60)
+}
+
 private struct Picture {
     static let width = 560, height = 315
+    static let size = CGSize(width: width, height: height)
     /// Open road right of Harry, clear of his shadow and the lamp's.
     private static let roadColumns = 420..<540, roadRows = 250..<310
 
@@ -237,6 +321,13 @@ private struct Picture {
             for x in Self.roadColumns { sum += brightness(y * Self.width + x) }
         }
         return Double(sum) / Double(3 * Self.roadRows.count * Self.roadColumns.count)
+    }
+
+    /// The mean 8-bit value of the topmost rows, where the fog hides the town.
+    var top: Double {
+        let rows = 8
+        let sum = (0..<rows * Self.width).reduce(0) { $0 + brightness($1) }
+        return Double(sum) / Double(3 * rows * Self.width)
     }
 
     func darkerPixels(than other: Picture) -> Int {
@@ -300,12 +391,26 @@ private struct Picture {
     }
 
     func picture(_ mode: LightingMode) async throws -> Picture {
+        try draw(mode)
+        let image = try #require(await stage.output.renderImage(size: Picture.size, shaderTime: 0))
+        return Picture(pixels: image.rgba8Pixels)
+    }
+
+    /// A frame as the window shows it. Unlike a still, it has a scene depth to read.
+    func livePicture(_ mode: LightingMode) async throws -> Picture {
+        try draw(mode)
+        let renderer = try #require(stage.output.runtime.renderer as? MetalRenderer)
+        renderer.applySceneRenderSettings(stage.output.scene.renderSettings)
+        let image = try #require(
+            await renderer.renderAccumulatedImage(
+                scene: stage.output.scene, camera: stage.output.camera, size: Picture.size, frames: 1))
+        return Picture(pixels: image.rgba8Pixels)
+    }
+
+    private func draw(_ mode: LightingMode) throws {
         try stage.setLighting(mode)
         stage.render(
             camera: camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: hero, combat: world.combat)
-        let size = CGSize(width: Picture.width, height: Picture.height)
-        let image = try #require(await stage.output.renderImage(size: size, shaderTime: 0))
-        return Picture(pixels: image.rgba8Pixels)
     }
 
     private func tick() { world.advance(seconds: 1.0 / 120, controls: [], running: false) }

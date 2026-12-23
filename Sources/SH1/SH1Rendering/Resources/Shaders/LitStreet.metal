@@ -11,7 +11,8 @@ fragment float4 lit_street_surface(ShaderMaterialVertex in [[stage_in]],
                                    constant ShaderMaterialParameters& params [[buffer(5)]],
                                    texture2d<float> atlas [[texture(18)]],
                                    texture2d<float> detail [[texture(19)]],
-                                   texture2d<float> wear [[texture(20)]]
+                                   texture2d<float> wear [[texture(20)]],
+                                   texture2d<float> gutters [[texture(21)]]
                                    ATOMIC_SURFACE_LIGHTING_BINDINGS) {
     float4 texel = atlas.sample(textureSampler, in.uv);
     if (texel.a < params.vector1.w) discard_fragment();
@@ -19,7 +20,7 @@ fragment float4 lit_street_surface(ShaderMaterialVertex in [[stage_in]],
     // The leading fields of both views of buffer 1 are the same.
     constant ShaderMaterialFrame& view = reinterpret_cast<constant ShaderMaterialFrame&>(frame);
     texel.rgb = street_color(texel.rgb, in, frame.cameraPositionAndTime.xyz, params,
-                              atlas, detail, wear);
+                              atlas, detail, wear, gutters);
     float3 normal = lit_normal(in, frame.cameraPositionAndTime.xyz);
     float3 sky = params.vector2.xyz;
     float facing = dot(normal, sky);
@@ -31,7 +32,12 @@ fragment float4 lit_street_surface(ShaderMaterialVertex in [[stage_in]],
     float shadow = params.vector2.w * (1.0f - visible) * smoothstep(0.0f, 0.4f, facing);
     float light = mix(params.vector3.x, params.vector3.y, facing * 0.5f + 0.5f) * (1.0f - shadow);
 
+    // Enhanced covers the whole street with the engine's distance fog. Keep the PS1 haze of the first metres below it,
+    // because the texture is painted for that violet veil and looks green and dark without it.
+    const float near_haze = 0.32f;
+    bool distanceFog = params.vector3.z > 0.5f;
     float fog = opening_fog(in.worldPos, view, params);
+    if (distanceFog) fog = min(fog, near_haze);
     float3 surface = texel.rgb * 248.0f * params.vector1.xyz * light * (1.0f - fog);
     float3 color = opening_linear(surface, params.vector0.xyz * fog);
 
@@ -42,5 +48,6 @@ fragment float4 lit_street_surface(ShaderMaterialVertex in [[stage_in]],
                                           spotShadowTexture, rtShadowMask, textureSampler, shadowSampler,
                                           material.attenuation.w, unusedSum);
     color = saturate(color + flash * (1.0f - fog));
-    return float4(atomic_invert_view_transform(color, view), 1.0f);
+    float3 linear = atomic_invert_view_transform(color, view);
+    return float4(distanceFog ? apply_fog(linear, in.worldPos, frame) : linear, 1.0f);
 }

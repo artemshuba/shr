@@ -99,3 +99,30 @@ func characterNormalsFollowTheirJoints() throws {
         #expect(unposed.share < 0.8, "Without their joints' rotation the normals would not fit: \(unposed)")
     }
 }
+
+/// The disc has normals at Harry's waist that point into his body.
+@Test(.needsDisc)
+func skinNormalsPointOutward() throws {
+    let hero = try TestDisc.library().model("HERO")
+    let pose = hero.motion.pose(PoseSample(frame: 503))
+    let outward = OutwardNormals(hero.points, pose: hero.motion.pose(PoseSample(frame: 0))).normals
+    #expect(outward.count == hero.points.count && outward.allSatisfy(isUnit))
+
+    let positions = hero.points.map { pose[$0.joint].point($0.local) }
+    let hips = 11
+    var before = 0, after = 0
+    for start in stride(from: 0, to: positions.count, by: 3) {
+        let side = simd_cross(positions[start + 1] - positions[start], positions[start + 2] - positions[start])
+        let isRigid = (start..<start + 3).allSatisfy { hero.points[$0].joint == hips }
+        for i in start..<start + 3 {
+            let basis = pose[hero.points[i].joint].basis, limit = -0.3 * simd_length(side)
+            let wasInward = simd_dot(basis * hero.points[i].normal, side) < limit
+            let isInward = simd_dot(basis * outward[i], side) < limit
+            #expect(wasInward || !isInward, "Corner \(i) faced outward before.")
+            // Triangles between two joints fold with the pose.
+            if isRigid && wasInward { before += 1 }
+            if isRigid && isInward { after += 1 }
+        }
+    }
+    #expect(before > 20 && after * 4 < before, "\(before) → \(after)")
+}

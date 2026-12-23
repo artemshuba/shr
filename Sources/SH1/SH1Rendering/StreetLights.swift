@@ -13,12 +13,15 @@ final class StreetLights {
     /// In metres. Casters within three radii do not shadow the light, so the barrel does not block it.
     private static let flashRadius: Float = 0.06
 
+    /// The sun of the plain Enhanced look, relative to ``LightingMode/dynamic``.
+    static let enhancedSun: Float = 1.65
+
     private let sky = Node(name: "Overcast sky")
     private let flash = Node(name: "Muzzle flash light")
     private let flashLight: LightComponent
 
-    init(parent: Node, enhanced: Bool) {
-        let skyLight = LightComponent(type: .directional, intensity: enhanced ? 1.65 : 1)
+    init(parent: Node, sun: Float) {
+        let skyLight = LightComponent(type: .directional, intensity: sun)
         skyLight.castsShadows = true
         sky.addComponent(skyLight)
         let direction = LitStreet.towardSky

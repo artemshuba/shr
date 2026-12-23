@@ -42,7 +42,7 @@ enum OpeningFog {
         let values = ramp.map(String.init).joined(separator: ",")
         return try [
             header, LayeredMaterial.shaderSource(), "constant uchar depthRamp[128] = {\(values)};",
-            shader("StreetSurface"), shader(fragment),
+            shader("StreetSilt"), shader("StreetSurface"), shader(fragment),
         ].joined(separator: "\n")
     }
 

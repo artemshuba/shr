@@ -30,9 +30,8 @@ struct StreetMaterials {
         let discs: [SIMD4<Float>]
 
         /// The secondary UV carries RGB only. Cutout palettes need the primary UV for their alpha.
-        @MainActor func physicalMaterial(
-            image: TextureAsset, atlas: Atlas, cullMode: MaterialCullMode
-        ) -> TextureMaterial? {
+        /// The mesh supplies ``StreetPatches`` as its vertex colors.
+        @MainActor func physicalMaterial(atlas: Atlas, cullMode: MaterialCullMode) -> TextureMaterial? {
             guard palette < atlas.palettes else { return nil }
             let x = palette % atlas.columns * atlas.width
             let y = palette / atlas.columns * atlas.height
@@ -42,7 +41,10 @@ struct StreetMaterials {
                     if atlas.rgba[index] != 255 { return nil }
                 }
             }
-            return surface.physicalMaterial(tint: .generated(image), cullMode: cullMode)
+            let tint = StreetTint.calm(atlas, palette: palette, highlights: highlights, discs: discs)
+            let material = surface.physicalMaterial(tint: .generated(tint), cullMode: cullMode)
+            material?.usesVertexColor = true
+            return material
         }
 
         @MainActor func apply(to material: ShaderMaterial, atlas: Atlas) {

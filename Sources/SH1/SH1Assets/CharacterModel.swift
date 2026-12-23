@@ -100,11 +100,13 @@ public struct CharacterModel: Sendable {
 
     /// The mesh for the renderer: the body, then each interchangeable hand on its own.
     package var skin: CharacterSkin {
+        let normals = OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals
         func corners(_ indices: some Sequence<Int>) -> [CharacterSkin.Corner] {
             indices.map {
-                .init(joint: points[$0].joint, point: points[$0].local, normal: points[$0].normal, uv: uvs[$0])
+                .init(joint: points[$0].joint, point: points[$0].local, normal: normals[$0], uv: uvs[$0])
             }
         }
+
         let body = points.indices.filter { index in !hands.values.contains { $0.contains(index) } }
         let variants = hands.sorted { $0.key < $1.key }.map { id, range in
             CharacterSkin.Part(variant: id, corners: corners(range))

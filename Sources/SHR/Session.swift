@@ -91,6 +91,7 @@ final class Session {
             self?.error = failure.localizedDescription
         }
         game?.isPaused = !suspensions.isEmpty
+        do { try game?.restorePreset() } catch { self.error = error.localizedDescription }
     }
 
     private func tick(seconds: Double) {

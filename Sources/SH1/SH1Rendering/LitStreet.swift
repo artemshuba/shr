@@ -31,6 +31,11 @@ enum LitStreet {
                 shaderID: id, fragmentFunctionName: "lit_street_surface", library: library))
     }
 
+    /// Chooses between the PS1 fog and the engine's, which ``LightingMode/enhanced`` uses.
+    @MainActor static func setDistanceFog(_ enabled: Bool, on material: ShaderMaterial) {
+        material.parameters.vector3.z = enabled ? 1 : 0
+    }
+
     /// The vectors this shader reads after the ones of ``OpeningFog``.
     static func parameters(actor: Bool) -> [SIMD4<Float>] {
         let shade = actor ? actorShade : streetShade

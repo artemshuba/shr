@@ -6,11 +6,16 @@
     "strength": 1.40,
     "protectedStrength": 0.38,
     "pbr": {
-        "meters": 4.8,
-        "grainMillimeters": 4,
-        "crackMillimeters": 12,
-        "dryRoughness": 0.86,
-        "wetRoughness": 0.42
+        "meters": 9.6,
+        "grainMillimeters": 1.5,
+        "crackMillimeters": 2,
+        "dryRoughness": 0.66,
+        "wetRoughness": 0.56,
+        "grainContrast": 1.2,
+        "dampShare": 0.5,
+        "dampMeters": 3.2,
+        "dampEdge": 0.25,
+        "dampDarkening": 0.15
     },
     "wear": {
         "meters": 12,

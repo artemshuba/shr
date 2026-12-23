@@ -100,65 +100,48 @@ struct SHRApp: App {
             }
             CommandMenu("Graphics") {
                 if let game = session.game {
-                    Picker(
-                        "Fog",
-                        selection: Binding(
-                            get: { game.fog },
-                            set: { mode in
-                                do { try game.setFog(mode) } catch { session.error = error.localizedDescription }
-                            })
-                    ) {
-                        Text(game.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
+                    if game.hasPresets {
+                        Toggle("Original", isOn: presetBinding(.original, in: game)).keyboardShortcut("1")
+                        Toggle("Enhanced", isOn: presetBinding(.enhanced, in: game)).keyboardShortcut("2")
+                        Divider()
+                    }
+                    Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
+                        Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
                         if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
                         Text("Off").tag(FogMode.off)
                     }.pickerStyle(.menu)
                     if game.stage.supportsEnhancedLighting {
-                        Picker(
-                            "Lighting",
-                            selection: Binding(
-                                get: { game.lighting },
-                                set: { mode in
-                                    do { try game.setLighting(mode) } catch {
-                                        session.error = error.localizedDescription
-                                    }
-                                })
-                        ) {
+                        Picker("Lighting", selection: graphicsBinding(\.lighting, in: game)) {
                             Text("Original").tag(LightingMode.original)
                             if game.stage.supportsDynamicLighting { Text("Dynamic").tag(LightingMode.dynamic) }
                             Text("Enhanced").tag(LightingMode.enhanced)
                         }.pickerStyle(.menu)
-                        Picker("Shadows", selection: Bindable(game).shadows) {
+                        Picker("Shadows", selection: graphicsBinding(\.shadows, in: game)) {
                             Text("Soft").tag(ShadowStyle.soft)
                             Text("Hard").tag(ShadowStyle.hard)
                         }
                         .pickerStyle(.menu)
-                        .disabled(game.lighting == .original)
+                        .disabled(game.graphics.lighting == .original)
+                        Toggle("Overcast Sky", isOn: graphicsBinding(\.overcastSky, in: game))
+                            .disabled(game.graphics.lighting != .enhanced)
                     }
-                    ForEach(game.lighting == .enhanced ? [] : game.stage.surfaceNames, id: \.self) { name in
-                        Picker(
-                            name,
-                            selection: Binding(
-                                get: { game.surfaceModes[name] ?? .original },
-                                set: { game.setSurfaceMode($0, for: name) })
-                        ) {
-                            Text("Original").tag(LayeredMaterial.Mode.original)
+                    ForEach(game.stage.surfaceNames, id: \.self) { name in
+                        Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
+                            // Without a detail mode, Enhanced lighting uses the baked maps.
+                            Text(game.graphics.lighting == .enhanced ? "Physical" : "Original")
+                                .tag(LayeredMaterial.Mode.original)
                             Text("Upscaled").tag(LayeredMaterial.Mode.upscaled)
                             if game.stage.hasWear(name) { Text("Layered").tag(LayeredMaterial.Mode.layered) }
                         }.pickerStyle(.menu)
                     }
                     if game.stage.supportsSurfaceImpacts {
-                        Toggle(
-                            "Surface Impacts",
-                            isOn: Binding(
-                                get: { game.surfaceImpacts },
-                                set: { enabled in
-                                    do { try game.setSurfaceImpacts(enabled) } catch {
-                                        session.error = error.localizedDescription
-                                    }
-                                }))
+                        Toggle("Surface Impacts", isOn: graphicsBinding(\.surfaceImpacts, in: game))
+                    }
+                    if game.stage.supportsLitter {
+                        Toggle("Leaves and Litter", isOn: graphicsBinding(\.litter, in: game))
                     }
                     if game.stage.hasEnhancedTextures {
-                        Toggle("Enhanced Textures", isOn: Bindable(game).enhanced)
+                        Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
                     }
                     Menu("Field of View") {
                         Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
@@ -187,6 +170,27 @@ struct SHRApp: App {
             roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
         }
         return roots
+    }
+
+    private func graphicsBinding<Value>(
+        _ option: WritableKeyPath<GraphicsSettings, Value>, in game: LocationSession
+    ) -> Binding<Value> {
+        Binding(
+            get: { game.graphics[keyPath: option] },
+            set: { value in
+                var settings = game.graphics
+                settings[keyPath: option] = value
+                do { try game.setGraphics(settings) } catch { session.error = error.localizedDescription }
+            })
+    }
+
+    /// Checked while every option matches the preset. Choosing a checked preset changes nothing.
+    private func presetBinding(_ preset: GraphicsPreset, in game: LocationSession) -> Binding<Bool> {
+        Binding(
+            get: { game.preset == preset },
+            set: { _ in
+                do { try game.setPreset(preset) } catch { session.error = error.localizedDescription }
+            })
     }
 
     private func startupDisc() -> URL? {

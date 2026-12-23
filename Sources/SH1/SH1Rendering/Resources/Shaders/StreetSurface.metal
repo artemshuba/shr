@@ -4,15 +4,21 @@ inline float protected_disc(float2 pixel, float4 disc) {
     return disc.w > 0 ? smoothstep(disc.z, disc.w, distance(pixel, disc.xy)) : 1.0f;
 }
 
-inline float3 street_color(float3 base, ShaderMaterialVertex in, float3 eye,
-                           constant ShaderMaterialParameters& params,
-                           texture2d<float> atlas, texture2d<float> detail, texture2d<float> wear) {
+inline float3 street_detail(float3 base, ShaderMaterialVertex in, float3 eye,
+                            constant ShaderMaterialParameters& params,
+                            texture2d<float> atlas, texture2d<float> detail, texture2d<float> wear) {
     if (params.vector4.x == 0) return base;
     float4 page = params.vector9;
     float2 pixel = fmod(in.uv * float2(atlas.get_width(), atlas.get_height()), page.xy);
     float weight = min(protected_disc(pixel, params.vector10), protected_disc(pixel, params.vector11));
     if (page.w > 0) weight *= 1.0f - smoothstep(page.z, page.w, base.g);
     return layered_color(base, weight, in.worldPos, eye, params, detail, wear);
+}
+
+inline float3 street_color(float3 base, ShaderMaterialVertex in, float3 eye,
+                           constant ShaderMaterialParameters& params, texture2d<float> atlas,
+                           texture2d<float> detail, texture2d<float> wear, texture2d<float> gutters) {
+    return street_silt(street_detail(base, in, eye, params, atlas, detail, wear), in, params, detail, gutters);
 }
 
 inline float opening_fog(float3 position, constant ShaderMaterialFrame& frame,
