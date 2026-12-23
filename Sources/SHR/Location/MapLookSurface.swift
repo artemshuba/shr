@@ -33,6 +33,7 @@ struct MapLookSurface: NSViewRepresentable {
 
         override func mouseUp(with event: NSEvent) {
             previous = nil
+            input?.session.endLook()
         }
     }
 }

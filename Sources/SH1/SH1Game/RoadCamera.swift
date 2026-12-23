@@ -54,6 +54,8 @@ struct RoadCamera: Sendable {
     private var motion = CameraMotion()
     private var framing = CameraFraming()
     private(set) var target = SIMD2<Float>.zero
+    /// Whether the last update looked ahead. Fixed shots ignore the request.
+    private(set) var isLookingAhead = false
     private(set) var pose = CameraPose(position: .zero, yaw: 0, pitch: 0)
     var zoneID: Int? { roads.current?.id }
     var view: CameraZone.View? { roads.current?.view }
@@ -82,6 +84,7 @@ struct RoadCamera: Sendable {
         case .chase, .settle: watch = farView && lens.bottomOffset == 0
         case .fixed: watch = false
         }
+        isLookingAhead = watch
         let ideal = idealPosition(for: subject, zone: zone)
         if cut || watch {
             exclusion = 0

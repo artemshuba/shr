@@ -3,6 +3,7 @@ import PackageDescription
 
 let atomic: Target.Dependency = .product(name: "AtomicBase", package: "Atomic")
 let core: Target.Dependency = .product(name: "SHCore", package: "SHEngine")
+let input: Target.Dependency = .product(name: "SHInput", package: "SHEngine")
 let rendering: Target.Dependency = .product(name: "SHRendering", package: "SHEngine")
 
 let package = Package(
@@ -23,13 +24,14 @@ let package = Package(
         .target(name: "SH1Rendering", dependencies: [core, rendering, "SH1Assets", "SH1Game", atomic],
                 path: "Sources/SH1/SH1Rendering", resources: [.copy("Resources/CafeMaterials.png")]),
         .executableTarget(name: "SHR", dependencies: [
-            core, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic
+            core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic
         ]),
         .target(name: "SH1TestSupport", dependencies: ["SH1Assets"], path: "Tests/SH1TestSupport"),
         .testTarget(name: "SH1AssetsTests", dependencies: [core, "SH1Assets", "SH1TestSupport"]),
         .testTarget(name: "SH1GameTests", dependencies: [core, "SH1Game", "SH1Assets", "SH1TestSupport"]),
         .testTarget(name: "SH1RenderingTests", dependencies: [
             rendering, "SH1Rendering", "SH1Game", "SH1Assets", "SH1TestSupport"
-        ])
+        ]),
+        .testTarget(name: "SHRTests", dependencies: [core, "SHR", "SH1Game", "SH1TestSupport"])
     ]
 )

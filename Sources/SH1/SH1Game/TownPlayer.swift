@@ -3,7 +3,7 @@ import SH1Assets
 import simd
 import Foundation
 
-/// Unarmed digital controls for the THR sectors. Yaw zero faces
+/// Unarmed controls for the THR sectors. Yaw zero faces
 /// increasing PS1 Z, which is negative Z in the renderer.
 package struct TownPlayer: Sendable {
     package enum Action: String, Sendable {
@@ -28,6 +28,9 @@ package struct TownPlayer: Sendable {
         }
     }
 
+    /// Radians per second for ``steer(toward:seconds:)``.
+    private static let steeringRate: Float = 2 * .pi
+
     package private(set) var position: SIMD3<Float>
     package private(set) var yaw: Float = 0
     package private(set) var headYaw: Float = 0
@@ -42,6 +45,8 @@ package struct TownPlayer: Sendable {
     package var blend: Float { transition.weight }
     private var scripted: PoseSample?
     private var cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
+    /// Keys per second of the current stride when the stick sets it.
+    private var strideRate: Double?
     private var elapsed: Float = 0
     private var turnStart: Float = 0
     private var chordHeld = false
@@ -98,6 +103,7 @@ package struct TownPlayer: Sendable {
         gaitLink = (action == .walk && next == .run) || (action == .run && next == .walk)
         transition = PoseBlend(from: sample, weight: 0)
         elapsed = 0
+        strideRate = nil
         action = next
         cursor = PlaybackCursor(frame: next.animation.frames.lowerBound)
     }
@@ -108,7 +114,7 @@ package struct TownPlayer: Sendable {
         var result = old
         if action != old.action { result.change(action) }
         result.cursor.advance(
-            seconds: Double(t) * step, rate: action.animation.fps,
+            seconds: Double(t) * step, rate: strideRate ?? action.animation.fps,
             range: action.animation.frames)
         result.transition.advance(by: (blend - result.blend) * t)
         if let locomotion {
@@ -127,15 +133,15 @@ package struct TownPlayer: Sendable {
     }
 
     mutating func updateCombat(
-        _ time: CombatStep, controls: Set<Control>, running: Bool, stance: PlayerMotor.Stance,
-        health: Int, contacts: Int, actors: [ActorCylinder], collision: TownCollision
+        _ time: CombatStep, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool,
+        stance: PlayerMotor.Stance, health: Int, contacts: Int, actors: [ActorCylinder], collision: TownCollision
     ) {
         guard time.delta > 0 else { return }
         headYaw = 0
         var motion = motor ?? PlayerMotor()
         let start = GroanerMovement.units(yaw)
         motion.update(
-            time, controls: controls, running: running, stance: stance, position: position,
+            time, controls: controls, stick: stick, running: running, stance: stance, position: position,
             facing: start, grounded: grounded, health: health, contacts: contacts, collision: collision)
         action = motion.action
         // Keep yaw continuous for presentation across the 4095 -> 0 seam.
@@ -220,17 +226,33 @@ package struct TownPlayer: Sendable {
         yaw = Float(start + GroanerMovement.signed(heading - start)) * .pi / 2048
     }
 
+    /// Camera-relative movement turns Harry faster than the original steering does.
+    mutating func steer(toward heading: Float, seconds dt: Float) {
+        switch action {
+        case .idle, .walk, .run, .turnLeft, .turnRight: break
+        case .back, .stepLeft, .stepRight, .runLeft, .runRight, .aboutFace, .wallStop: return
+        }
+
+        let limit = Self.steeringRate * dt
+        let turn = (heading - yaw).wrapped.clamped(-limit...limit)
+        yaw += turn
+        // Turning away from a wall lets him walk again.
+        if abs(turn) > limit / 2 { blocked = false }
+    }
+
     mutating func aim(at direction: SIMD2<Float>, limit: Float = .pi / 120) {
         guard action != .aboutFace else { return }
         yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)
     }
 
-    mutating func update(_ dt: Float, controls: Set<Control>, running: Bool, collision: TownCollision) {
+    mutating func update(
+        _ dt: Float, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool, collision: TownCollision
+    ) {
         headYaw = 0
         // Finish settling on a curb even if input stops mid-step.
         defer { settle(dt, collision: collision) }
 
-        let input = Input(controls, running: running)
+        let input = Input(controls, stick: stick, running: running)
         if input.chord && !chordHeld && action != .aboutFace {
             blocked = false
             turnStart = yaw
@@ -247,7 +269,8 @@ package struct TownPlayer: Sendable {
         elapsed += dt
         transition.advance(by: dt * 10)
         let animation = action.animation
-        cursor.advance(seconds: Double(dt), rate: animation.fps, range: animation.frames)
+        strideRate = strideRate(stick)
+        cursor.advance(seconds: Double(dt), rate: strideRate ?? animation.fps, range: animation.frames)
         travelOffset = 0
         if action == .aboutFace {
             yaw = turnStart + .pi * min(1, elapsed * 3)
@@ -255,7 +278,7 @@ package struct TownPlayer: Sendable {
             return
         }
 
-        let gait = gait(input)
+        let gait = gait(input, stick: stick)
         travelOffset = gait.heading
         yaw += input.turn * gait.steering * (.pi / 8) * dt
         if gait.speed == 0 && action != .stepLeft && action != .stepRight {
@@ -288,12 +311,40 @@ package struct TownPlayer: Sendable {
         return .idle
     }
 
-    private func gait(_ input: Input) -> Gait {
-        let sideways = input.side * .pi / 2
+    /// Movement here stops with the input, so no tilt outlives the stick.
+    private func pace(_ stick: PlayerStick) -> StickPace {
+        var pace = StickPace(stick: stick)
+        pace.latch(forward: action != .back)
+        return pace
+    }
+
+    private func strideRate(_ stick: PlayerStick) -> Double? {
+        let motion: PlayerLocomotion.Motion
         switch action {
-        case .walk: return Gait(speed: 1.4, steering: 5)
-        case .run: return Gait(speed: 5, steering: 4)
-        case .back: return Gait(speed: 1.15, steering: -4, heading: .pi)
+        case .walk: motion = .walk
+        case .run: motion = .run
+        case .back: motion = .back
+        default: return nil
+        }
+
+        return pace(stick).keyRate(motion, key: cursor.frame).map { Double($0) / 4096 }
+    }
+
+    private func gait(_ input: Input, stick: PlayerStick) -> Gait {
+        let sideways = input.side * .pi / 2
+        let pace = pace(stick)
+        // Dividing Q12 by 4096 would turn the authored 1.4 into 1.3999.
+        func speed(_ digital: Float, _ limit: Int, of range: StickPace.Range) -> Float {
+            limit == range.fastest ? digital : GroanerMovement.metres(limit)
+        }
+
+        switch action {
+        case .walk: return Gait(speed: speed(1.4, pace.speed(in: .walk), of: .walk), steering: 5)
+        case .run:
+            let limit = pace.runSpeed(in: .streetRun, key: cursor.frame)
+            return Gait(speed: speed(5, limit, of: .streetRun), steering: 4)
+        case .back:
+            return Gait(speed: speed(1.15, pace.speed(in: .back), of: .back), steering: -4, heading: .pi)
         case .stepLeft, .stepRight:
             let phase = cursor.frame - action.animation.frames.lowerBound
             return Gait(speed: (5...16).contains(phase) ? 1.25 : 0, steering: 3, heading: sideways)
@@ -331,10 +382,10 @@ extension TownPlayer {
         let forward, side, turn: Float
         let chord, running: Bool
 
-        init(_ controls: Set<Control>, running: Bool) {
+        init(_ controls: Set<Control>, stick: PlayerStick, running: Bool) {
             forward = controls.axis(.forward, .backward)
             side = controls.axis(.stepRight, .stepLeft)
-            turn = controls.axis(.right, .left)
+            turn = controls.axis(.right, .left) * stick.strength.x
             chord = controls.contains(.stepLeft) && controls.contains(.stepRight)
             self.running = running
         }
@@ -359,6 +410,7 @@ extension TownPlayer {
     ) {
         motor = nil
         change(action)
+        strideRate = nil
         transition.advance(by: dt * 10)
         cursor.advance(seconds: Double(dt), rate: action.animation.fps, range: action.animation.frames)
         blocked = false

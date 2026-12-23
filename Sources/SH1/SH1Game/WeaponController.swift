@@ -101,8 +101,10 @@ struct WeaponController: Sendable {
 
     /// Player input 8686–8711 uses the incoming isAiming flag.
     /// Braced weapons still permit left/right turning.
-    mutating func locomotion(_ controls: Set<Control>) -> Set<Control> {
-        var input = tracking && aim.target != nil ? controls.subtracting([.left, .right]) : controls
+    ///
+    /// `steps` replaces the original directions around a target that Harry keeps facing.
+    mutating func locomotion(_ controls: Set<Control>, steps: Set<Control>? = nil) -> Set<Control> {
+        var input = steps ?? (tracking && aim.target != nil ? controls.subtracting([.left, .right]) : controls)
         if weapon == .drill && tracking && (!phase.isSwing || action.isEntering) {
             drillRow = controls.contains(.forward) ? .drillUp : controls.contains(.backward) ? .drillDown : .light
         }

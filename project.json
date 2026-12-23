@@ -4,7 +4,8 @@
     "deploymentTarget": { "macOS": "27.0" }
   },
   "packages": {
-    "SHR": { "path": "." }
+    "SHR": { "path": "." },
+    "SHEngine": { "path": "Packages/SHEngine" }
   },
   "settings": {
     "base": {
@@ -21,7 +22,10 @@
       "productName": "SHR",
       "platform": "macOS",
       "sources": ["Sources/SHR"],
-      "dependencies": [{ "package": "SHR", "product": "SH1" }],
+      "dependencies": [
+        { "package": "SHR", "product": "SH1" },
+        { "package": "SHEngine", "product": "SHInput" }
+      ],
       "settings": {
         "PRODUCT_NAME": "SHR",
         "PRODUCT_BUNDLE_IDENTIFIER": "local.atomic.shr",
@@ -33,7 +37,7 @@
     "SHRTests": {
       "type": "bundle.unit-test",
       "platform": "macOS",
-      "sources": [{ "path": "Tests", "excludes": ["SH1TestSupport"] }],
+      "sources": [{ "path": "Tests", "excludes": ["SH1TestSupport", "SHRTests"] }],
       "dependencies": [
         { "package": "SHR", "product": "SH1" },
         { "package": "SHR", "product": "SH1TestSupport" }
