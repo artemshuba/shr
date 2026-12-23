@@ -27,7 +27,7 @@ extension StalkerControl {
         case .chase: chase(view, from: p, probe: probe, random: &random, hidden: hidden, onScreen: onScreen, cry: cry)
         case .wander: wander(view, from: p, probe: probe, random: &random, hidden: hidden, cry: cry)
         case .swipe: swipe(view, from: p)
-        case .grab: break
+        case .grab, .down: break
         }
     }
 
@@ -37,7 +37,7 @@ extension StalkerControl {
 
     /// One pass towards what is left of the turn. A remainder within the
     /// threshold stays, the original never snaps to the exact heading.
-    private mutating func steer(rate: Int, threshold: Int, turn: Int) {
+    mutating func steer(rate: Int, threshold: Int, turn: Int) {
         if abs(turn) > threshold { yaw += turn > 0 ? rate : -rate }
     }
 
@@ -183,6 +183,8 @@ extension StalkerControl {
     private mutating func beginGrab(player: Int) {
         state = .grab
         attacking = true
+        grabbing = true
+        grab = StalkerGrab()
         let facing = abs(GroanerMovement.signed(player - yaw)) > 1024
         clock.link(facing ? .grabFront : .grabBehind)
         clock.origin = clock.playback.frame - 477

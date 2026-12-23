@@ -5,6 +5,8 @@ struct StalkerControl: Sendable {
     /// Native control IDs.
     enum State: Int, Sendable {
         case chase = 3, wander, swipe, grab
+        /// On the ground after it let go of Harry or fell.
+        case down = 9
     }
 
     /// Stalker_Init. How a map wants its Stalkers to behave.
@@ -34,7 +36,8 @@ struct StalkerControl: Sendable {
     /// Where it last saw or heard Harry, or its first spot.
     var target: SIMD2<Int>
     /// Wandering: how long it has had Harry in sight. Chasing: the age of
-    /// the current way around a wall, zero without one.
+    /// the current way around a wall, zero without one. Holding: time towards
+    /// the next drain.
     var wait = 0
     /// Time since it last saw or heard Harry.
     var unseen = 0
@@ -58,6 +61,20 @@ struct StalkerControl: Sendable {
     var falling = false
     /// CharaGroupFlag_1 from this Stalker. Others stay out of its attack.
     var attacking = false
+    /// CharaGroupFlag_0 from this Stalker, from the start of a grab until it
+    /// lets go. Nobody else may grab Harry.
+    var grabbing = false
+    /// Flag_5. It has Harry by the legs.
+    var caught = false
+    var grab = StalkerGrab()
+    /// offset_EC and offset_EE, a Q12 step on top of the speed. Used up by travel.
+    var pull = SIMD2<Int>.zero
+
+    /// sharedFunc_800D3308 drops all damage while a grab plays, but not
+    /// during its link or the hold.
+    var invulnerable: Bool {
+        clock.playback.active && (clock.playback.motion == .grabFront || clock.playback.motion == .grabBehind)
+    }
 
     init(at point: SIMD2<Int> = .zero, yaw: Int, spawn: Spawn, assets: StalkerAssets) {
         self.yaw = yaw
@@ -76,7 +93,8 @@ struct StalkerControl: Sendable {
         yaw = GroanerMovement.signed(yaw)
         let offset = EnemyStride.offset(speed: snapping ? speed * 2 : speed, delta: delta, along: yaw)
         snapping = false
-        return [offset.x, (delta * fallSpeed) >> 12, offset.y]
+        defer { pull = .zero }
+        return [offset.x + pull.x, (delta * fallSpeed) >> 12, offset.y + pull.y]
     }
 
     mutating func integrate(at p: SIMD3<Int>, move: CombatMove) -> SIMD3<Int> {
