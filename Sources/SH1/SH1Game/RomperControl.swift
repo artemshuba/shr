@@ -15,9 +15,21 @@ struct RomperControl: Sendable {
     var previousYaw = 0
     var twist = 0
     var locked = false
+    var cooldown = false
+    var shouted = false
+    var abovePlayer = false
+    var drainReady = false
+    var holdTime = 0
+    var brake = 0
+    var heading: Int
+    var target = SIMD2<Int>.zero
+    var extra = SIMD2<Int>.zero
+    var timer = 0
+    var pinTarget: SIMD2<Int>?
 
     init(yaw: Int, assets: RomperAssets) {
         self.yaw = yaw
+        heading = yaw
         clock = RomperPlayback(.walk, tracks: assets.tracks)
         runRate = assets.runRate
     }

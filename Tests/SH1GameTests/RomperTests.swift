@@ -138,3 +138,123 @@ func combatRomperClock() throws {
         }
     }
 }
+
+@Test func combatRomperContacts() throws {
+    // EUR 54 is a grab with zero initial damage. Exhaustive positive Z
+    // sweeps with the native default box, side offset, height limits
+    // and CharaCollisionState_Ignore. Hash includes each point.
+    let street = try combatStreet()
+    let expected: [UInt32] = [0x7e3d8cd6,0x584b8fba,0xb9d894ef,0xb10b8df2,0,0]
+    #expect(RomperGrab.attack.rawValue == 54 && RomperGrab.attack.damage == 0)
+    for k in 0..<6 {
+        let y = [-3276,-3276,0,-6800,-8191,-8192][k]
+        var check: UInt32 = 0
+        for z in 0..<8192 {
+            let actor = CombatSpace.world([k == 1 ? 900 : 0,0,z])
+            let target: BodyVolume? = k == 5 ? nil : .harry(actor)
+            var sweep = MeleeSweep()
+            let grab = RomperGrab(key: 5,yaw: 0,audible: true)
+            let hit = grab.contact(&sweep,from: [0,y,0],eye: [0,1,0],player: target,collision: street)
+            let p = CombatSpace.native(hit ?? .zero)
+            for x in [hit == nil ? 0 : 1,p.x,p.y,p.z] {
+                check = check &* 31 &+ UInt32(truncatingIfNeeded: x)
+            }
+        }
+        #expect(check == expected[k], "Grab contact row \(k)")
+    }
+}
+
+// EUR controls 5, 10 and 11. Inject the attack result and a flat floor.
+// The final case constrains Harry's X displacement to 100 Q12 units.
+// Compare movement, status, both destinations, drain, blood and group
+// flags through nine seconds, including the 9 -> 21 -> 12 recovery.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatRomperJump() throws {
+    let assets = try RomperAssets(romperDisc())
+    let expected: [UInt32] = [
+        0x00919126,0x26e486a0,0x6c847827,0xc90b55d6,0x78a7d18e,
+        0xb84e14ef,0xb84e14ef,0x78a7d18e,0x475e8b55,0xc9d2e8fa,
+        0x7064a149,0x3d1ae529,0xb96a1a57,0xe166e9e7,0x6a2397f2,
+        0xc2555f44,0xc2555f44,0x6a2397f2,0xc59c9176,0xd739aba6
+    ]
+    for hz in [25,120] {
+        for i in 0..<10 {
+            let yaw = [0,192,-305,412,0,0,0,0,0,133][i]
+            var a = RomperControl(yaw: yaw,assets: assets)
+            a.clock = RomperPlayback(.run,tracks: assets.tracks,key: 119)
+            a.clock.link(.leap)
+            a.speed = 11000
+            a.control = 5
+            a.locked = true
+            let x = [0,800,-1000,2500,0,0,0,0,0,-2533][i]
+            let target = RomperTarget(point: [x,0,i == 8 ? 5100 : 10500],
+                                      yaw: [0,1302,2094,-1954,-1024,-1023,-3072,-3071,2048,-1800][i],
+                                      heading: i == 2 ? 712 : -265,speed: i == 2 ? 4300 : (i == 3 ? 8100 : 0),
+                                      floor: i == 3 ? -740 : 0)
+            var p = SIMD3<Int>.zero
+            var random = CombatRandom()
+            var check: UInt32 = 0
+            for tick in 0..<(hz*9) {
+                let dt = ((tick+1)*4096)/hz - tick*4096/hz
+                var id = 0, sound = 0
+                var drain: RomperDrain?
+                switch a.control {
+                case 5:
+                    if let grab = a.leap(from: p,to: target,delta: dt) {
+                        id = RomperGrab.attack.rawValue
+                        sound = grab.audible ? 1403 : 0
+                        if i != 0 && (i != 8 || grab.key == 6) {
+                            a.catchPlayer(from: p,player: target) { q in
+                                i == 9 ? [x + max(-100,min(q.x-x,100)),q.y] : q
+                            }
+                        }
+                    }
+                case 10:
+                    let holding = tick <= hz * (i == 8 ? 1 : 3)
+                    drain = a.pin(at: p,holding: holding,delta: dt,random: &random)
+                case 11: a.release(random: &random)
+                default: break
+                }
+                let offset = a.travel(delta: dt,gravity: (dt*40141) >> 12)
+                let move = CombatMove(offset: offset,height: 0,material: 1)
+                p = a.integrate(at: p,move: move,playerHeight: 0,delta: dt)
+                a.animate(delta: dt,assets: assets)
+                let state = a.clock.motion.rawValue*2 + (a.clock.active ? 1 : 0)
+                let spot = a.pinTarget ?? .zero
+                let blood = drain?.point ?? .zero
+                let data = [a.control,state,a.clock.time,a.speed,a.fallSpeed,a.yaw,p.x,p.y,p.z,
+                            a.heading,a.target.x,a.target.y,a.holdTime,a.brake,spot.x,spot.y,
+                            drain?.damage ?? 0,blood.x,blood.y,blood.z,id,sound,
+                            a.shouted ? 1 : 0,a.abovePlayer ? 1 : 0,a.drainReady ? 1 : 0,
+                            a.locked ? 1 : 0,a.locked ? 3 : 0,Int(random.seed)]
+                for v in data { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
+            }
+            #expect(check == expected[(hz == 25 ? 0 : 10) + i])
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatRomperLock() throws {
+    // EUR Romper_Control_3 uses distance to the remembered target, but
+    // relative height and angle to the current player for the jump.
+    let assets = try RomperAssets(romperDisc())
+    func start(_ range: Int = 8192, yaw: Int = 0, height: Int = 0,
+               available: Bool = true, falling: Bool = false, cooldown: Bool = false) -> Bool {
+        var a = RomperControl(yaw: yaw,assets: assets)
+        a.control = 3
+        a.cooldown = cooldown
+        a.fallSpeed = falling ? 1 : 0
+        a.tryLeap(player: [0,height,8192],distance: range,available: available)
+        if a.locked {
+            #expect(a.control == 5 && a.clock.motion == .leap && !a.clock.active && a.cooldown)
+        }
+        return a.locked
+    }
+    #expect(start(1229) && start(13106))
+    #expect(!start(1228) && !start(13107))
+    #expect(start(yaw: -340,height: -4095) && start(yaw: 340,height: 4914))
+    #expect(!start(yaw: -341) && !start(yaw: 341))
+    #expect(!start(height: -4096) && !start(height: 4915))
+    #expect(!start(available: false) && !start(falling: true) && !start(cooldown: true))
+}
