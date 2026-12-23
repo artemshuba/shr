@@ -87,6 +87,10 @@ struct GasSlash: Sendable {
     private(set) var checked = 0
     private(set) var finished = false
     private(set) var flags = 0
+    /// Slots that already bled since the last PAL poll. Every contact of an
+    /// update bleeds, and a higher rate makes more updates for the same damage.
+    /// Blood waits for the next poll, which keeps near the original's amount.
+    var bled = 0
 
     mutating func advance(
         _ attack: MeleeSweep.Attack, powered: Bool, time: Int, player: SIMD3<Float>,
