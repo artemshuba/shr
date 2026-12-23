@@ -289,8 +289,17 @@ struct CombatAngles {
 /// Combat_AttackUpdate for blunt strikes and bites. Each sample visits all NPC slots before deciding
 /// whether to stop the sweep. Starting a new clip resets its history.
 struct MeleeSweep: Sendable {
-    enum Attack: Sendable {
-        case light, heavy, chained, kick, stomp, bite
+    // g_Items_WeaponAttackInfos indices, including 10 * input for the pipe.
+    enum Attack: Int, Sendable {
+        case light = 1, heavy = 11, chained = 21, kick = 8, stomp = 9, bite = 43
+
+        var bloodSize: Int {
+            switch self {
+            case .light, .chained, .stomp: 3
+            case .heavy: 4
+            case .kick, .bite: 2
+            }
+        }
 
         // weapon_data.c. The last offset
         // is tested once, even if the pose stays on that key.
@@ -579,7 +588,7 @@ extension CombatRandom {
         // field_104 in [0.5, 2] seconds scales the table's 68 by 1.75...0.25.
         let elapsed = min(8192, max(2048, ticks * 4096 / 120))
         let factor = 7168 + (((elapsed - 2048) * 4096 / 6144 * -6144) >> 12)
-        var radius = min(170, (factor * 68) >> 12)
+        var radius = min(170, (factor * GunAttack.handgun.inaccuracy) >> 12)
         if dark && radius < 170 { radius = (radius + 170) / 2 }
         guard let distance else { return radius }
         if fallen {
@@ -595,17 +604,21 @@ extension CombatRandom {
                        trace: CombatTrace, dark: Bool = false, fallen: Bool = false,
                        onImpact: (Int, SIMD3<Float>, inout CombatRandom) -> Void = { _,_,_ in })
         -> [(index: Int, point: SIMD3<Float>, damage: Int)] {
-        let shotgun = weapon == .shotgun
-        let spread = Self.handgunRadius(ticks: ticks, distance: distance, dark: dark, fallen: fallen)
-        let error = shotgun ? 170 : (spread * randomQ12(.spread)) >> 12
-        let ring = shotgun ? 341 : 4096
+        guard let gun = weapon.gun else { return [] }
+        let error: Int
+        if gun.pellets == 1 {
+            let spread = Self.handgunRadius(ticks: ticks, distance: distance, dark: dark, fallen: fallen)
+            error = (spread * randomQ12(.spread)) >> 12
+        } else {
+            error = gun.inaccuracy
+        }
         var hits = [(Int, SIMD3<Float>, Int)]()
-        for pellet in 0..<(shotgun ? 12 : 1) {
+        for pellet in 0..<gun.pellets {
             let radius = (error * randomQ12(.radius)) >> 12
-            let angle = pellet * 5 * ring + ((ring * (randomQ12(.angle) - 2048)) >> 12)
-            let delta = ray.direction(radius: radius, ring: angle) * 12
+            let angle = pellet * gun.step * gun.ring + ((gun.ring * (randomQ12(.angle) - 2048)) >> 12)
+            let delta = ray.direction(radius: radius, ring: angle) * Float(gun.range)
             if let hit = trace.first(from: ray.origin, along: delta) {
-                hits.append((hit.index, hit.point, damageQ12(shotgun ? 50 : 100)))
+                hits.append((hit.index, hit.point, damageQ12(gun.damage)))
                 // Combat_HitApply spawns particles before the next pellet draws its radius.
                 onImpact(hit.index, hit.point, &self)
             }

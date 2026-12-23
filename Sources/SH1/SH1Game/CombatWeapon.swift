@@ -1,13 +1,28 @@
 import SH1Assets
 
+/// Active gun rows of the EUR weapon table. Angles use one turn = 4096.
+/// ring and step are decoded once from the spread byte and D_800AFD1C.
+struct GunAttack: Sendable {
+    let row, capacity, damage, bloodSize: Int
+    let range: Int
+    let pellets, inaccuracy, ring, step: Int
+
+    static let handgun = GunAttack(row: 32, capacity: 15, damage: 100, bloodSize: 3,
+                                   range: 12, pellets: 1, inaccuracy: 68, ring: 4096, step: 16)
+    static let shotgun = GunAttack(row: 34, capacity: 6, damage: 50, bloodSize: 2,
+                                   range: 12, pellets: 12, inaccuracy: 170, ring: 341, step: 5)
+}
+
 extension Weapon {
-    var capacity: Int {
+    var gun: GunAttack? {
         switch self {
-        case .handgun: 15
-        case .shotgun: 6
-        case .pipe: 0
+        case .handgun: .handgun
+        case .shotgun: .shotgun
+        case .pipe: nil
         }
     }
+
+    var capacity: Int { gun?.capacity ?? 0 }
 }
 
 /// The equipped weapon and its ammunition are separate inventory entries.

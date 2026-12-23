@@ -514,7 +514,7 @@ package struct CombatScene: Sendable {
         guard !gunFired else { return }
         if phase == .firing {
             gunFired = true
-            guard ammunition.fire(weapon) else {
+            guard let gun = weapon.gun, ammunition.fire(weapon) else {
                 // Player_CombatAnimUpdate jumps to the final key minus
                 // three before the animation advances on this same poll.
                 play(.empty(weapon), at: listenerPlayer, volume: 128)
@@ -528,11 +528,10 @@ package struct CombatScene: Sendable {
             effects.shoot(at: grip.tip, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
                           shotgun: weapon == .shotgun, random: &random)
             let distance = target.map { simd_distance(player.position,dogs[$0].position) }
-            let size = weapon == .shotgun ? 2 : 3
             let hits = random.fire(weapon: weapon, ray: ray, ticks: Int(aimTicks), distance: distance, trace: trace,
                                    dark: aimRules.dark, fallen: target.map { trace.flagged.contains($0) } ?? false) {
                 index, point, stream in
-                effects.hit(at: point, size: size, owner: index, anchor: trace.bodies[index]?.center ?? point,
+                effects.hit(at: point, size: gun.bloodSize, owner: index, anchor: trace.bodies[index]?.center ?? point,
                             camera: listener, surface: collision.bloodSurface, random: &stream)
             }
             // Combat_HitApply accumulates every pellet before the enemy
@@ -556,7 +555,7 @@ package struct CombatScene: Sendable {
                 let multiplier = dogs[i].hasDetectedPlayer ? 1 : 4
                 dogs[i].hit(damageQ12: random.damageQ12(strike.damage) * multiplier,
                             heading: player.yaw, impulse: hit.impulse)
-                effects.hit(at: contact.point, size: strike == .heavy ? 4 : 3, owner: i,
+                effects.hit(at: contact.point, size: strike.bloodSize, owner: i,
                             anchor: body.center, camera: listener, surface: collision.bloodSurface, random: &random)
             }
             hitTicks = 22
@@ -603,17 +602,16 @@ package struct CombatScene: Sendable {
                     let body = rig.body(dogs[i])
                     let delta = SIMD2(body.center.x, body.center.z) - player.groundPosition
                     player.aim(at: delta, limit: 8.5 * .pi / 180 * 25 * step.seconds)
-                    let stomp = clip.keys.lowerBound == 485
-                    let window = stomp ? 8...13 : 13...20
+                    let strike: MeleeSweep.Attack = clip.keys.lowerBound == 485 ? .stomp : .kick
                     let pose = clip.pose(actionTicks)
-                    if window.contains(pose.frame - clip.keys.lowerBound), dogs[i].prone {
+                    if strike.window.contains(pose.frame - clip.keys.lowerBound), dogs[i].prone {
                         let line = rig.foot(player, pose)
                         let trace = CombatTrace(bodies: [body], collision: collision)
-                        guard let hit = melee.finish(stomp ? .stomp : .kick, offset: pose.frame - clip.keys.lowerBound,
+                        guard let hit = melee.finish(strike, offset: pose.frame - clip.keys.lowerBound,
                                                      player: player.position, line: line, trace: trace),
                               let point = hit.contacts.first?.point else { return }
                         dogs[i].hit(damageQ12: random.damageQ12(1000), heading: player.yaw, impulse: hit.impulse)
-                        effects.hit(at: point, size: stomp ? 3 : 2, owner: i, anchor: body.center, camera: listener, surface: collision.bloodSurface, random: &random)
+                        effects.hit(at: point, size: strike.bloodSize, owner: i, anchor: body.center, camera: listener, surface: collision.bloodSurface, random: &random)
                         play(.cue(.finish), at: point, volume: 192)
                         hitTicks = 22
                     }
@@ -727,8 +725,8 @@ package struct CombatScene: Sendable {
                                        collision: collision, random: &random, actors: obstacles, noise: Int(noise),
                                        targeted: target == i, cylinder: cylinder, playerCylinder: .harry(player.position))
             if let bite {
-                injury.contact(random.damageQ12(10), from: i)
-                effects.hit(at: bite, size: 2, owner: -1, anchor: player.position + [0,1.1,0], camera: listener, surface: collision.bloodSurface, random: &random)
+                injury.contact(random.damageQ12(MeleeSweep.Attack.bite.damage), from: i)
+                effects.hit(at: bite, size: MeleeSweep.Attack.bite.bloodSize, owner: -1, anchor: player.position + [0,1.1,0], camera: listener, surface: collision.bloodSurface, random: &random)
             }
             let point = dogs[i].position
             dogs[i].audio(delta: delta, random: &random) { cue, volume, pitch in

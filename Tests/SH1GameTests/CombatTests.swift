@@ -4423,3 +4423,58 @@ private func checkStreetCamera(_ initial: World, map: MapScene) throws {
     let at30 = try replay(30)
     #expect(at30 == at60 && at60 == at120)
 }
+
+// EUR ae9ba34, weapon_data.c, WEAPON_ATTACK, combat.c:20-26, 447-457.
+// Each entry is 0x18 bytes in the matched 70-row array at 0x800ad0c4.
+// The gun slots use 0x00 and 0x5c for the spread byte. Zero upper
+// nibble means a step of 16. Kick/stomp here precede the finisher bonus.
+@Test func combatActiveWeaponRows() throws {
+    let melee: [(MeleeSweep.Attack, Int, Int, Int, Int, Int, Int, Int, SIMD3<Int>)] = [
+        (.light,    1, 70, 3,  7, 4, -409, 4096, [1638,2048,1228]),
+        (.kick,     8,100, 2, 13, 7,    0, 2048, [819,1228,1638]),
+        (.stomp,    9,100, 3,  8, 5,    0,  409, [819,1228,1638]),
+        (.heavy,   11, 90, 4, 12, 6, -409, 4096, [1638,819,1228]),
+        (.chained, 21, 50, 3,  5, 3, -409, 4096, [1638,2048,1228]),
+        (.bite,    43, 10, 2,  8, 2,  409, 1638, [1228,1228,0])
+    ]
+    for (attack, row, damage, blood, start, count, lo, hi, box) in melee {
+        #expect(attack.rawValue == row && attack.damage == damage && attack.bloodSize == blood)
+        #expect(attack.window == start...(start + count))
+        #expect(attack.limits.min == lo && lo + attack.limits.length == hi)
+        #expect(attack.limits.size == box)
+    }
+    #expect(Weapon.pipe.gun == nil && Weapon.pipe.capacity == 0)
+    for (weapon, row, capacity, damage, blood, pellets, error, ring, step) in [
+        (Weapon.handgun, 32, 15, 100, 3, 1, 68, 4096, 16),
+        (Weapon.shotgun, 34,  6,  50, 2,12,170,  341,  5)
+    ] {
+        let gun = try #require(weapon.gun)
+        #expect(gun.row == row && gun.capacity == capacity && gun.range == 12)
+        #expect(gun.damage == damage && gun.bloodSize == blood)
+        #expect(gun.pellets == pellets && gun.inaccuracy == error)
+        #expect(gun.ring == ring && gun.step == step)
+    }
+}
+
+// Direct calls on the player's disc. Addresses come from EUR sym.bodyprog.txt
+// and object offsets, independently checked in Tools/SH1Analysis/combat_pal.py.
+// The last call belongs to the Groaner jump handler in combatGroanerDispatch.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatPALBindings() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let start = try disc.file("VIN/MAP0_S00.BIN")
+    let street = try disc.file("VIN/MAP2_S00.BIN")
+    try start.check(0, 0xd824)
+    try street.check(0, 0x1b660)
+    func jal(_ address: Int) -> Int { 0x0c000000 | ((address >> 2) & 0x03ffffff) }
+    for pc in [0xc3e8, 0xd820] { #expect(start.u32(pc) == jal(0x80089cc8)) } // AttackPerform
+    #expect(street.u32(0x6914) == jal(0x8006d5f0)) // GeomAndCharaTraceGet
+    for pc in [0x13410, 0x137f4] { #expect(street.u32(pc) == jal(0x8006d724)) } // Alt
+    for pc in [0x19110, 0x19274] { #expect(street.u32(pc) == jal(0x80089fc4)) } // AttackUpdate
+    #expect(street.u32(0x1b608) == 0x24040001) // requested
+    #expect(street.u32(0x1b614) == 0x24050000 | MeleeSweep.Attack.bite.rawValue)
+    #expect(street.u32(0x1b628) == 0x2442f334) // Y - 3276
+    #expect(street.u32(0x1b654) == 0x24020400) // pitch 1024
+    #expect(street.u32(0x1b65c) == jal(0x80089cc8))
+}
