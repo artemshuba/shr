@@ -236,8 +236,8 @@ func combatCreeperFeet() throws {
             pose: assets.hero.skeleton(
                 sample: key, from: nil, blend: 1, stabilizeIdle: false,
                 mapBank: try disc.file("ANIM/HB_M5S00.ANM")))
-        #expect(assets.deathPose(key, feet: true) == expected)
-        #expect(assets.deathPose(key) != expected)
+        #expect(assets.deathPositions(key, feet: true) == expected)
+        #expect(assets.deathPositions(key) != expected)
         let check = bank[bytes].reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
         #expect(check == (start == 801 ? 0x47b32bdf : 0x889b93ed))
         for hz in [25, 120] {

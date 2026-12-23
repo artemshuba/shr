@@ -155,15 +155,40 @@ package struct Armament: Sendable {
         upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
         mapBank: Data? = nil
     ) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
+        guard
+            let pose = skeleton(
+                hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper,
+                weight: weight, pitch: pitch, yaw: yaw, mapBank: mapBank)
+        else { return ([], []) }
+        return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
+    }
+
+    /// Harry's pose with the weapon, which hangs on the same joints. `nil` for another rig.
+    package func pose(
+        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
+        mapBank: Data? = nil
+    ) -> CharacterPose? {
+        skeleton(
+            hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper, weight: weight,
+            pitch: pitch, yaw: yaw, mapBank: mapBank
+        ).map {
+            CharacterPose($0, variants: hero.visibleHands(weapon: weapon, running: running))
+        }
+    }
+
+    private func skeleton(
+        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?
+    ) -> [Transform]? {
         guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == HeroAnimation.firstWeaponKey else {
-            return ([], [])
+            return nil
         }
         let crossesBanks = max(locomotion.frame, locomotion.next) >= HeroAnimation.firstWeaponKey && mapBank == nil
         let layer = layer(upper ?? (crossesBanks ? locomotion : nil), weight: weight, pitch: pitch, yaw: yaw)
-        let pose = hero.skeleton(
+        return hero.skeleton(
             sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil,
             upper: layer, mapBank: mapBank)
-        return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
     }
 }
 
@@ -226,14 +251,22 @@ package final class CombatAssets: Sendable {
             exhaust: right.world(weapon == .chainsaw ? [2, 20, 57] : [2, 24, 67]))
     }
 
-    package func deathPose(
+    package func deathPositions(
         _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
         feet: Bool = false
     ) -> [SIMD3<Float>] {
-        hero.vertices(
-            pose: hero.skeleton(
-                sample: sample, from: from, blend: blend, stabilizeIdle: false,
-                mapBank: damageBank(feet: feet)))
+        hero.vertices(pose: deathSkeleton(sample, from: from, blend: blend, feet: feet))
+    }
+
+    package func deathPose(
+        _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
+        feet: Bool = false
+    ) -> CharacterPose {
+        CharacterPose(deathSkeleton(sample, from: from, blend: blend, feet: feet), variants: hero.visibleHands())
+    }
+
+    private func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, feet: Bool) -> [Transform] {
+        hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: damageBank(feet: feet))
     }
 
     package init(_ library: Library) throws {

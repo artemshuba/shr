@@ -83,12 +83,48 @@ public struct CharacterModel: Sendable {
             ? HeroStance(motion: motion, points: corners) : nil
     }
 
-    func combatPositions(_ bones: [CombatBone]) -> [SIMD3<Float>] {
-        points.map { bones[$0.joint].world(SIMD3<Int>($0.local)) }
+    /// The mesh for the renderer: the body, then each interchangeable hand on its own.
+    package var skin: CharacterSkin {
+        func corners(_ indices: some Sequence<Int>) -> [CharacterSkin.Corner] {
+            indices.map { .init(joint: points[$0].joint, point: points[$0].local, uv: uvs[$0]) }
+        }
+        let body = points.indices.filter { index in !hands.values.contains { $0.contains(index) } }
+        let variants = hands.sorted { $0.key < $1.key }.map { id, range in
+            CharacterSkin.Part(variant: id, corners: corners(range))
+        }
+        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: corners(body))] + variants)
     }
 
-    package func groanerPositions(sample: PoseSample, flex: Float) -> [SIMD3<Float>] {
-        vertices(pose: motion.pose(sample, groanerFlex: flex))
+    package func groanerPose(sample: PoseSample, flex: Float) -> CharacterPose {
+        CharacterPose(motion.pose(sample, groanerFlex: flex))
+    }
+
+    /// The pose ``positions(sample:from:blend:stabilizeIdle:opening:headYaw:)`` measures.
+    package func pose(
+        sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
+        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0
+    ) -> CharacterPose {
+        CharacterPose(
+            skeleton(
+                sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
+                opening: opening, headYaw: headYaw), variants: visibleHands())
+    }
+
+    /// The two hands shown with `weapon`. Player_AnimUpdate Switch0/Switch1, WorldGfx_CharaMeshSwap.
+    func visibleHands(weapon: Weapon? = nil, running: Bool = false) -> Set<Int> {
+        let left = running ? 18 : 17
+        let right =
+            switch weapon {
+            case nil: 19
+            case .pipe, .knife, .axe, .hammer, .katana, .chainsaw, .drill: 20
+            case .handgun, .shotgun, .blaster: 21
+            case .rifle: 22
+            }
+        return [left, right]
+    }
+
+    func combatPositions(_ bones: [CombatBone]) -> [SIMD3<Float>] {
+        points.map { bones[$0.joint].world(SIMD3<Int>($0.local)) }
     }
 
     public func positions(frame: Int) -> [SIMD3<Float>] {
@@ -123,16 +159,8 @@ public struct CharacterModel: Sendable {
     func vertices(pose: [Transform], weapon: Weapon? = nil, running: Bool = false) -> [SIMD3<Float>] {
         var result = points.map { pose[$0.joint].point($0.local) * SIMD3<Float>(1, -1, -1) }
         // Keep UVs and vertex count fixed while swapping ILM submeshes.
-        // Player_AnimUpdate Switch0/Switch1, WorldGfx_CharaMeshSwap.
-        let left = running ? 18 : 17
-        let right =
-            switch weapon {
-            case nil: 19
-            case .pipe, .knife, .axe, .hammer, .katana, .chainsaw, .drill: 20
-            case .handgun, .shotgun, .blaster: 21
-            case .rifle: 22
-            }
-        for (id, range) in hands where id != left && id != right {
+        let visible = visibleHands(weapon: weapon, running: running)
+        for (id, range) in hands where !visible.contains(id) {
             for i in range { result[i] = .zero }
         }
         return result

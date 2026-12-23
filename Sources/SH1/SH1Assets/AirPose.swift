@@ -56,6 +56,9 @@ package struct AirPose: Sendable {
         bones[point.joint].point(point.offset) &<< 4
     }
 
+    /// The same joints for the renderer, in world space.
+    package var characterPose: CharacterPose { CharacterPose(bones) }
+
     package func positions(model: CharacterModel) -> [SIMD3<Float>] {
         model.combatPositions(bones)
     }

@@ -2,8 +2,8 @@
 
 A local Swift 6.4 package for macOS 27. It exposes two libraries that games can consume separately.
 
-- **SHCore** provides the simulation clock, animation playback and blending, timeline, camera poses, control axes and static collision queries. It has no target dependencies.
-- **SHRendering** uses SHCore and AtomicBase for scene updates, camera presentation, character meshes and layered fog.
+- **SHCore** provides the simulation clock, animation playback and blending, timeline, camera poses, control axes, static collision queries and the character skin format. It has no target dependencies.
+- **SHRendering** uses SHCore, AtomicBase and AtomicAnimation for scene updates, camera presentation, GPU-skinned characters and layered fog.
 
 The manifest resolves Atomic from `../../../Atomic/main` relative to this directory. The package needs no game data. Each game owns its file formats, scripts, camera rules and visual presets. Window management and physical input belong to the host app.
 

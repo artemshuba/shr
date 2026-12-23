@@ -13,8 +13,8 @@ func combatBanks() throws {
     let hero = assets.hero
     #expect(assets.cues.count == CombatCue.allCases.count)
     #expect(assets.cues.values.allSatisfy { !$0.samples.isEmpty })
-    #expect(assets.deathPose(PoseSample(frame: 678)) != assets.deathPose(PoseSample(frame: 713)))
-    let reactions = [718, 737, 758, 777].map { assets.deathPose(PoseSample(frame: $0)) }
+    #expect(assets.deathPositions(PoseSample(frame: 678)) != assets.deathPositions(PoseSample(frame: 713)))
+    let reactions = [718, 737, 758, 777].map { assets.deathPositions(PoseSample(frame: $0)) }
     #expect(Set(reactions).count == 4)
     // A real right-foot sweep must reach a prone body. Use the same
     // standing ground offset and axis convention as the game.

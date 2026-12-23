@@ -60,17 +60,15 @@ package final class Stage {
     }
 
     private func installActor(_ model: CharacterModel, mesh character: CharacterMesh) {
-        character.install(uvs: model.uvs)
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
         let original = TextureMaterial(
             diffuse: .generated(image), lightingEnabled: false,
             opacityThreshold: 0.4, cullMode: .none)
-        if opening != nil {
-            character.material = OpeningFog.material(original, image: image, enabled: fogMode != .off)
-        } else {
-            character.material = original
-        }
+        let material: any Material =
+            opening == nil
+            ? original : OpeningFog.material(original, image: image, enabled: fogMode != .off)
+        character.install(model.skin, material: material)
     }
 
     /// Replace the location as one scene subtree. Drop previous material and
@@ -236,13 +234,12 @@ package final class Stage {
     }
 
     private func updateActor(
-        _ actor: CharacterMesh, model: CharacterModel, positions: [SIMD3<Float>],
-        at position: SIMD3<Float>, yaw: Float, height: Float
+        _ actor: CharacterMesh, model: CharacterModel, pose: CharacterPose?,
+        at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0
     ) {
         if !actor.isVisible { installActor(model, mesh: actor) }
-        actor.update(
-            positions: positions, center: position - renderOrigin, yaw: yaw,
-            unitsPerMeter: 256, originHeight: height)
+        if let pose { actor.pose(pose.joints, variants: pose.variants) }
+        actor.place(at: position + [0, height, 0] - renderOrigin, yaw: yaw)
     }
 
     private func updateEnemies(_ combat: CombatScene?) {
@@ -266,24 +263,17 @@ package final class Stage {
                 mesh.clear()
                 enemyModels[index] = model.name
             }
-            if !mesh.isVisible { installActor(model, mesh: mesh) }
             switch actor {
             case .groaner(let dog):
                 updateActor(
-                    mesh, model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
+                    mesh, model: model, pose: model.groanerPose(sample: dog.sample, flex: dog.flex),
                     at: dog.position, yaw: dog.yaw, height: dogHeight)
             case .air(let bird):
-                mesh.update(
-                    positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
-                    unitsPerMeter: 1, originHeight: 0)
+                updateActor(mesh, model: model, pose: bird.pose.characterPose)
             case .creeper(let actor):
-                mesh.update(
-                    positions: actor.pose.positions(model: model), center: -renderOrigin, yaw: 0,
-                    unitsPerMeter: 1, originHeight: 0)
+                updateActor(mesh, model: model, pose: actor.pose.characterPose)
             case .scratcher(let scratcher):
-                mesh.update(
-                    positions: scratcher.pose.positions(model: model), center: -renderOrigin, yaw: 0,
-                    unitsPerMeter: 1, originHeight: 0)
+                updateActor(mesh, model: model, pose: scratcher.pose.characterPose)
             }
         }
     }
@@ -300,11 +290,11 @@ package final class Stage {
         }
         if let player, mapNode != nil {
             let hero = combatAssets?.hero ?? hero
-            let positions: [SIMD3<Float>]
+            let pose: CharacterPose?
             if let combat, let weapon, let arm = combatAssets?[weapon] {
                 let running = player.action == .run || player.action == .runLeft || player.action == .runRight
                 let action = combat.fullBody
-                let pose = arm.vertices(
+                pose = arm.pose(
                     hero: hero, locomotion: action ?? player.sample,
                     from: action == nil ? player.previous : combat.actionFrom,
                     blend: action == nil ? player.blend : combat.actionBlend,
@@ -313,30 +303,28 @@ package final class Stage {
                     pitch: combat.pitch, yaw: combat.twist,
                     running: running && combat.overlay == nil && action == nil,
                     mapBank: combat.reacting ? combatAssets?.damageBank(feet: combat.footBank) : nil)
-                positions = pose.hero
                 updateActor(
-                    item, model: arm.model, positions: pose.item, at: player.position,
+                    item, model: arm.model, pose: pose, at: player.position,
                     yaw: player.yaw, height: HeroStance.originHeight)
             } else if let combat, let fall = combat.fall, let combatAssets {
-                positions = combatAssets.deathPose(
+                pose = combatAssets.deathPose(
                     fall, from: combat.actionFrom, blend: combat.actionBlend,
                     feet: combat.footBank)
             } else {
-                positions = hero.positions(
+                pose = hero.pose(
                     sample: player.sample, from: player.previous, blend: player.blend,
                     stabilizeIdle: true, opening: opening, headYaw: player.headYaw)
             }
             updateActor(
-                harry, model: hero, positions: positions, at: player.position,
+                harry, model: hero, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)
         } else if harry.isVisible {
             harry.clear()
         }
         if let cheryl, let model = cherylModel, mapNode != nil {
-            let positions = model.positions(
-                sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
+            let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
-                cherylActor, model: model, positions: positions,
+                cherylActor, model: model, pose: pose,
                 at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
         } else if cherylActor.isVisible {
             cherylActor.clear()
