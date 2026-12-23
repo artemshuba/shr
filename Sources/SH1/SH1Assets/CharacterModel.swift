@@ -113,7 +113,7 @@ public struct CharacterModel: Sendable {
         let left = running ? 18 : 17
         let right = switch weapon {
         case nil: 19
-        case .pipe, .knife, .axe, .hammer, .katana: 20
+        case .pipe, .knife, .axe, .hammer, .katana, .chainsaw, .drill: 20
         case .handgun, .shotgun, .blaster: 21
         case .rifle: 22
         }

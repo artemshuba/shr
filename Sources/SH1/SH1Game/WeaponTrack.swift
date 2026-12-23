@@ -6,7 +6,7 @@ import SH1Assets
 struct WeaponTrack: Sendable {
     enum Row: Sendable {
         case ready, locked, change, shot, freeShot, reload, recover, lower
-        case light, follow, heavy
+        case light, follow, heavy, warm, running, drillUp, drillDown
     }
     let row: Row
     let weapon: Weapon
@@ -22,6 +22,24 @@ struct WeaponTrack: Sendable {
     }
 
     private var clip: (active: Int, start: Int, end: Int, rate: Int) {
+        // The drill selects an animation by direction. All three use
+        // attack 2. Unlike the chainsaw it has no hold or combo selector.
+        if weapon == .drill {
+            return switch row {
+            case .ready: (57,568,583,18)
+            case .light: (59,584,597,24)
+            case .drillUp: (61,598,611,20)
+            case .drillDown: (63,612,625,22)
+            case .lower: (65,636,626,-25)
+            case .warm: (67,626,636,23)
+            case .running: (69,637,640,24)
+            default: preconditionFailure("Invalid rock drill row")
+            }
+        }
+        if weapon == .chainsaw {
+            if row == .warm { return (67,638,649,24) }
+            if row == .running { return (69,650,655,20) }
+        }
         if let melee = weapon.melee {
             let (status, motion): (Int, MeleeWeapon.Clip) = switch row {
             case .ready: (57, melee.ready)
@@ -65,17 +83,18 @@ struct WeaponTrack: Sendable {
         case .reload: (63,605,handgun ? 658 : 641,handgun ? 30 : 17)
         case .recover: (69,592,580,handgun ? -35 : -40)
         case .lower: (67,579,570,handgun ? -35 : -40)
-        case .light, .follow, .heavy: preconditionFailure("Melee row requested for a firearm")
+        case .light, .follow, .heavy, .warm, .running, .drillUp, .drillDown: preconditionFailure("Melee row requested for a firearm")
         }
     }
 
     var start: Int { clip.start }
     var end: Int { clip.end }
     var status: Int { clip.active - (linking ? 1 : 0) }
-    var finished: Bool { !linking && key == end }
+    var finished: Bool { !linking && row != .running && key == end }
     var sample: PoseSample {
         if linking { return PoseSample(frame: key, next: start, fraction: Float(alpha) / 4096) }
-        return PoseSample(frame: key, next: min(max(start,end), key+1), fraction: Float(time & 4095) / 4096)
+        let next = row == .running && key == end ? start : min(max(start,end), key+1)
+        return PoseSample(frame: key, next: next, fraction: Float(time & 4095) / 4096)
     }
 
     mutating func seek(_ frame: Int) {
@@ -93,7 +112,12 @@ struct WeaponTrack: Sendable {
             if alpha >= 4096 { seek(start) }
         } else {
             time += clip.rate * delta
-            time = max(min(start,end) * 4096, min(max(start,end) * 4096, time))
+            if row == .running {
+                let loop = (end - start + 1) * 4096
+                time = start * 4096 + (time - start * 4096) % loop
+            } else {
+                time = max(min(start,end) * 4096, min(max(start,end) * 4096, time))
+            }
             key = time >> 12
         }
     }

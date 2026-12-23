@@ -11,6 +11,9 @@ package struct CombatSound: Sendable, Equatable {
 
         var id: Int {
             switch self {
+            case .attack(.chainsaw): 1301
+            case .attack(.drill): 1303
+            case .impact(.chainsaw), .impact(.drill): 1300
             case .attack(let w): w.fuelTones.map { 1293 + $0.swing } ?? w.gun?.shotSound ?? 0
             case .reload(let w): (w.gun?.shotSound ?? 0) + 1
             case .empty(let w): (w.gun?.shotSound ?? 0) + 2
@@ -23,7 +26,7 @@ package struct CombatSound: Sendable, Equatable {
         // EUR g_Vab_InfoTable.volumeMin for the selected banks.
         var trim: Int {
             switch id {
-            case 1296, 1313: -50
+            case 1296, 1300, 1313: -50
             case 1299, 1312, 1318, 1320: -40
             case 1319, 1332: -60
             case 1330: -80

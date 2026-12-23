@@ -29,6 +29,8 @@ extension MeleeSweep {
                                 range: -409...4096, size: [1638,819,1228])
         static let chained = Self(21, 5...8, damage: 50, blood: 3, shock: 4096,
                                   range: -409...4096, size: [1638,2048,1228])
+        static let drill = Self(2, 4...10, damage: 200, blood: 1, shock: 4096,
+                                range: 2457...4096, size: [2048,2048,1228])
         static let kick = Self(8, 13...20, damage: 100, blood: 2, shock: 1024,
                                range: 0...2048, size: [819,1228,1638])
         static let stomp = Self(9, 8...13, damage: 100, blood: 3, shock: 0,
@@ -65,6 +67,16 @@ struct MeleeWeapon: Sendable {
     let ready, lower: Clip
     let chain: Range<Int>
     let light, heavy, follow: Swing
+
+    // Rows 50...63 and Player_CombatAnimUpdate 2766–2769.
+    static let chainsaw = Self(
+        ready: Clip(568...583, 15), lower: Clip(638...649, -35), chain: 624..<630,
+        light: Swing(619...637, 14, .init(5, 6...11, damage: 250, blood: 2, shock: 1024,
+                                         range: 409...4096, size: [2048,2048,1638])),
+        heavy: Swing(584...602, 16, .init(15, 6...15, damage: 250, blood: 2, shock: 1024,
+                                         range: 409...4096, size: [2048,2048,1638])),
+        follow: Swing(603...618, 14, .init(25, 4...9, damage: 250, blood: 2, shock: 1024,
+                                          range: 409...4096, size: [2048,2048,1638])))
 
     static let pipe = Self(
         ready: Clip(568...579, 45), lower: Clip(568...579, -40), chain: 642..<648,
@@ -111,12 +123,13 @@ struct MeleeWeapon: Sendable {
 extension Weapon {
     var melee: MeleeWeapon? {
         switch self {
+        case .chainsaw: .chainsaw
         case .pipe: .pipe
         case .knife: .knife
         case .hammer: .hammer
         case .axe: .axe
         case .katana: .katana
-        case .handgun, .rifle, .shotgun, .blaster: nil
+        case .handgun, .rifle, .shotgun, .blaster, .drill: nil
         }
     }
 }

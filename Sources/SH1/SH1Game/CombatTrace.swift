@@ -366,11 +366,25 @@ struct MeleeSweep: Sendable {
             finished = true
             guard previous != nil || offset == attack.window.upperBound else { return nil }
         }
+        let hit = sweep(attack, eye: eye, current: current, trace: trace, shock: attack.shock, stopOnHit: true).first
+        if hit != nil { finished = true }
+        return hit
+    }
+
+    mutating func slash(_ attack: Attack, shock: Int, player: SIMD3<Float>, hand: SIMD3<Float>,
+                        tip: SIMD3<Float>, trace: CombatTrace) -> [Impact] {
+        sweep(attack, eye: player + [0,6553.0/4096,0], current: Pose(hand: hand, tip: tip),
+              trace: trace, shock: shock, stopOnHit: false)
+    }
+
+    private mutating func sweep(_ attack: Attack, eye: SIMD3<Float>, current: Pose, trace: CombatTrace,
+                                shock: Int, stopOnHit: Bool) -> [Impact] {
         let old = previous ?? current
         previous = current
         // Geometry and slot order are constant across all four tests.
         let candidates = Self.visibleTargets(from: eye, trace: trace)
-        guard !candidates.isEmpty else { return nil }
+        guard !candidates.isEmpty else { return [] }
+        var hits = [Impact]()
         for step in 1...4 {
             // C division truncates toward zero even for negative coordinates.
             let origin = ((current.origin &* step) &+ (old.origin &* (4-step))) / 4
@@ -378,7 +392,6 @@ struct MeleeSweep: Sendable {
             let line = HitLine(origin: origin, angles: CombatAngles(direction), attack: attack)
             let contacts = line.contacts(candidates)
             if !contacts.isEmpty {
-                finished = true
                 // Combat_HitApply reads the prior origin with an unwritten
                 // prevTip. The contact calculation only changes a local copy.
                 var push: Point
@@ -389,11 +402,12 @@ struct MeleeSweep: Sendable {
                 }
                 let length = CombatRoot.q12(Self.square(push.x) + Self.square(push.y) + Self.square(push.z))
                 if length >= 64 { push = (push &* (4096 * 4096 / length)) &>> 12 }
-                push = (push &* attack.shock) &>> 12
-                return Impact(sample: step, contacts: contacts, impulse: Self.world(push))
+                push = (push &* shock) &>> 12
+                hits.append(Impact(sample: step, contacts: contacts, impulse: Self.world(push)))
+                if stopOnHit { break }
             }
         }
-        return nil
+        return hits
     }
 
     private static func q(_ n: Float) -> Int { Int((n * 4096).rounded()) }

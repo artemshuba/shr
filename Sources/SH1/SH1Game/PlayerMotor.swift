@@ -124,7 +124,7 @@ struct PlayerMotor: Sendable {
         skipFirstContact = false
         input.read(controls, running: running, linking: legs.changingGait)
         let obstacle = wall.probe(at: position, heading: heading, speed: speed, in: collision)
-        if stance.phase.isSwing && state != .idle {
+        if stance.phase.isSwing && stance.weapon != .chainsaw && state != .idle {
             state = .idle
             starting = false
             stopping = false
@@ -183,9 +183,9 @@ struct PlayerMotor: Sendable {
                 let rotation = turnRate * input.turn * dt
                 let scaled = switch stance.weapon {
                 case .knife: (rotation * 0x465) >> 9
-                case .katana, .axe: (rotation * 0x15F9) >> 11
+                case .katana, .axe, .chainsaw: (rotation * 0x15F9) >> 11
                 case .pipe, .hammer: (rotation * 0xD2F) >> 10
-                case .handgun, .shotgun, .rifle, .blaster: -(rotation * 0x87F0) >> 14
+                case .handgun, .shotgun, .rifle, .blaster, .drill: -(rotation * 0x87F0) >> 14
                 }
                 speed = Int(Int16(truncatingIfNeeded: scaled)) * 136 / dt
             }
@@ -355,7 +355,11 @@ struct PlayerMotor: Sendable {
     private mutating func idle(_ stance: Stance, health: Int) -> Bool {
         if let row = stance.lowerRow {
             legs.equip(row, weapon: stance.weapon, restart: stance.restart, copy: stance.follow)
-            guard !legs.linking, stance.upperLinked, !stance.phase.isSwing else { return false }
+            guard !legs.linking, stance.upperLinked else { return false }
+            if stance.phase.isSwing {
+                // A chainsaw can keep cutting while Harry walks.
+                return stance.weapon == .chainsaw && (legs.status >= 58 || legs.weaponTrack?.finished == true)
+            }
             return legs.status >= 58 || legs.weaponTrack?.finished == true
         }
         if legs.weaponTrack != nil || starting || legs.resetIdle || (!stance.armed && legs.motion == .idle && legs.exhaustion.tired(health: health)) {

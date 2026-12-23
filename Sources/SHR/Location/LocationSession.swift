@@ -27,6 +27,7 @@ final class LocationSession {
     @ObservationIgnored var running = false
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
+    @ObservationIgnored private var motorAudio: MotorAudio?
     @ObservationIgnored private var spatialAudio: [AVAudioPlayer] = []
     private(set) var keys = Set<Control>()
     var enhanced: Bool {
@@ -156,6 +157,7 @@ final class LocationSession {
             ambience?.currentTime = 0
         }
         voice?.stop()
+        stopMotor()
         spatialAudio.removeAll()
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
@@ -171,6 +173,7 @@ final class LocationSession {
         guard enabled != controlling else { return }
         stopMoving()
         voice?.stop()
+        stopMotor()
         spatialAudio.removeAll()
         world.controlHarry(enabled)
         if world.spottedCheryl { discardMovie() }
@@ -215,6 +218,19 @@ final class LocationSession {
         world.combatKey(key, down: down)
     }
 
+    func stopMotor() {
+        motorAudio?.stop()
+        motorAudio = nil
+    }
+
+    private func updateMotor(_ combat: CombatScene, assets: CombatAssets) {
+        let active = combat.gasVoices
+        if let motorAudio, motorAudio.weapon != combat.weapon || active.isEmpty { stopMotor() }
+        guard !active.isEmpty else { return }
+        if motorAudio == nil { motorAudio = MotorAudio(combat.weapon, assets: assets) }
+        motorAudio?.apply(active)
+    }
+
     func stopMoving() {
         keys.removeAll()
         running = false
@@ -235,6 +251,7 @@ final class LocationSession {
         let wasPlaying = world.openingAmbience
         world.advance(seconds: seconds, controls: keys, running: running)
         if let combat = world.combat, let assets = world.combatAssets {
+            updateMotor(combat, assets: assets)
             spatialAudio.removeAll { !$0.isPlaying }
             for event in combat.sounds {
                 let wave: Data? = switch event.sample {
@@ -316,5 +333,82 @@ final class LocationSession {
                        space: CGColorSpaceCreateDeviceRGB(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+}
+
+/// A gas tool owns a small, fixed graph while its motor is live.
+/// Keep the play heads through contact fades. Only the drill run
+/// tone changes speed, together with pitch, when power runs out.
+@MainActor private final class MotorAudio {
+    let weapon: Weapon
+    private let engine = AVAudioEngine()
+    private var voices: [GasVoice.Channel: Loop] = [:]
+
+    private struct Loop {
+        let player: AVAudioPlayerNode
+        let speed: AVAudioUnitVarispeed?
+        let buffer: AVAudioPCMBuffer
+
+        init?(_ channel: GasVoice.Channel, tone: MapSound, engine: AVAudioEngine) throws {
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(tone.sampleRate), channels: 1),
+                  let data = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(tone.samples.count)),
+                  let dst = data.floatChannelData?[0] else { return nil }
+            data.frameLength = data.frameCapacity
+            for i in tone.samples.indices { dst[i] = Float(tone.samples[i]) / 32768 }
+            buffer = data
+            player = AVAudioPlayerNode()
+            engine.attach(player)
+            if channel == .drill {
+                let unit = AVAudioUnitVarispeed()
+                speed = unit
+                engine.attach(unit)
+                try engine.connectNode(player, to: unit, format: format)
+                try engine.connectNode(unit, to: engine.mainMixerNode, format: format)
+            } else {
+                speed = nil
+                try engine.connectNode(player, to: engine.mainMixerNode, format: format)
+            }
+        }
+
+        func update(_ voice: GasVoice?) {
+            guard let voice else {
+                if player.isPlaying { player.stop() }
+                return
+            }
+            let mix = voice.mix
+            let peak = max(mix.left, mix.right)
+            player.volume = Float(peak) / 127
+            player.pan = peak > 0 ? Float(mix.right - mix.left) / Float(peak) : 0
+            speed?.rate = voice.rate(sampleRate: Int(buffer.format.sampleRate))
+            guard !player.isPlaying else { return }
+            player.scheduleBuffer(buffer, at: nil, options: .loops)
+            do { try player.playAudio() }
+            catch { player.stop() }
+        }
+    }
+
+    init(_ weapon: Weapon, assets: CombatAssets) {
+        self.weapon = weapon
+        let channels: [GasVoice.Channel] = weapon == .drill ? [.pull, .drill, .contact] : [.saw, .contact]
+        for channel in channels {
+            if let tone = channel.tone(in: assets[weapon]) {
+                voices[channel] = try? Loop(channel, tone: tone, engine: engine)
+            }
+        }
+    }
+
+    func apply(_ active: [GasVoice]) {
+        if !engine.isRunning {
+            do { try engine.start() }
+            catch { return }
+        }
+        for (key, loop) in voices {
+            loop.update(active.first { $0.channel == key })
+        }
+    }
+
+    func stop() {
+        for loop in voices.values { loop.player.stop() }
+        engine.stop()
     }
 }

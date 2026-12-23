@@ -10,7 +10,7 @@ package enum CombatKey: Sendable {
 package struct CombatStatus: Equatable, Sendable {
     package let rules: CombatRules
     package let weapon: Weapon
-    package let rounds, reserve: Int?
+    package let rounds, reserve, powerSeconds: Int?
     package let unlimited: Bool
     package let hp, enemies: Int
     package let reloading, hit, hurt: Bool
@@ -22,6 +22,30 @@ package struct CombatScene: Sendable {
         case lowered, raising, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
 
         var isSwing: Bool { self == .swing || self == .heavy || self == .followThrough }
+    }
+
+    private(set) var gas = GasWeapon()
+    private var slash = GasSlash()
+    private var drillRow = WeaponTrack.Row.light
+    private var warmRaise = false
+
+    // The animation row and attack number change on separate updates.
+    // The drill always uses attack 2, including both angled thrusts.
+    var gasAttack: MeleeSweep.Attack? {
+        switch weapon {
+        case .drill: return .drill
+        case .chainsaw:
+            let saw = MeleeWeapon.chainsaw
+            if phase == .heavy && track?.row == .heavy { return saw.heavy.attack }
+            if phase == .followThrough && track?.row == .follow { return saw.follow.attack }
+            return saw.light.attack
+        default: return nil
+        }
+    }
+
+    private var swingRow: WeaponTrack.Row {
+        if weapon == .drill { return drillRow }
+        return phase == .heavy ? .heavy : phase == .followThrough ? .follow : .light
     }
 
     private var strike: MeleeSweep.Attack? {
@@ -125,9 +149,14 @@ package struct CombatScene: Sendable {
         return subject
     }
 
+    package var gasVoices: [GasVoice] {
+        gas.voices(weapon, player: listenerPlayer, camera: listener)
+    }
+
     package var status: CombatStatus {
         CombatStatus(rules: rules, weapon: weapon, rounds: weapon.hasMagazine ? rounds : nil,
                      reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
+                     powerSeconds: weapon.isGasPowered ? (gas.remaining + 4095) >> 12 : nil,
                      unlimited: ammunition.unlimited, hp: hp,
                      enemies: dogs.filter { $0.hp > 0 }.count,
                      reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
@@ -161,6 +190,8 @@ package struct CombatScene: Sendable {
 
     private mutating func enter(_ next: Phase) {
         phase = next
+        if next == .lowering || next == .lowered { slash = GasSlash() }
+        if next == .raising { warmRaise = weapon.isGasPowered && gas.powered }
         switching = nil
         raising = nil
         // The empty trigger requests a reload only. A shot after the
@@ -181,7 +212,7 @@ package struct CombatScene: Sendable {
         let row: WeaponTrack.Row?
         switch phase {
         case .lowered: row = nil
-        case .raising: row = locked ? .locked : weapon.freeRaise
+        case .raising: row = warmRaise ? .warm : locked ? .locked : weapon.freeRaise
         case .aiming:
             if !weapon.isMelee && !locked && (track?.row == .freeShot || (weapon == .rifle && track?.row == .shot)) {
                 row = .recover
@@ -193,7 +224,15 @@ package struct CombatScene: Sendable {
             row = directShot ? .shot : .freeShot
         case .switching: row = switching?.stage == .attack ? .shot : prior?.row ?? .ready
         case .reload: row = .reload
-        case .swing: row = .light
+        case .swing:
+            // Player_LowerBodyUpdate 6438–6460. The tap bit normally
+            // lasts into the next poll. When it drops, the saw legs
+            // wait for the torso to enter status 63.
+            if weapon == .chainsaw && entered && !trigger.shooting {
+                row = prior?.row ?? .ready
+            } else {
+                row = swingRow
+            }
         case .followThrough: row = track?.row == .follow && track?.linking == false ? .follow : .light
         case .heavy: row = .heavy
         }
@@ -238,12 +277,18 @@ package struct CombatScene: Sendable {
         switch phase {
         case .lowered: track = nil
         case .raising:
-            let row: WeaponTrack.Row = target == nil ? weapon.freeRaise : .locked
+            let row: WeaponTrack.Row = warmRaise ? .warm : target == nil ? weapon.freeRaise : .locked
+            if weapon.isGasPowered && !warmRaise, let track, track.status == 57,
+               track.key >= (weapon == .chainsaw ? 573 : 577), !gas.powered {
+                gas.start(weapon)
+                noise = 64
+            }
             guard track?.row == row && track?.finished == true,
                   target == nil || raising?.aligned == true else {
                 playRow(row, delta: step.delta)
                 return
             }
+            if weapon.isGasPowered && !warmRaise { gas.finishStart() }
             enter(.aiming)
         case .switching: return
         case .priming:
@@ -262,26 +307,30 @@ package struct CombatScene: Sendable {
             else { track?.advance(step.delta) }
             return
         case .swing, .followThrough, .heavy:
-            let row: WeaponTrack.Row = phase == .heavy ? .heavy : phase == .swing ? .light : .follow
+            let row = swingRow
+            if weapon.isGasPowered && gas.powered { noise = 64 }
             if !start, let track, track.row == row, !track.linking {
                 let key = track.key
-                guard let melee = weapon.melee else { return }
-                if phase == .swing && trigger.pulse != nil && melee.chain.contains(key) { chain = true }
-                if phase == .swing && chain && key >= melee.chain.upperBound {
+                let window = weapon.melee?.chain ?? 0..<0
+                if phase == .swing && trigger.pulse != nil && window.contains(key) { chain = true }
+                if phase == .swing && chain && key >= window.upperBound {
                     enter(.followThrough)
                     playRow(.follow, delta: step.delta)
                     entered = false
                     return
                 }
                 if track.finished {
-                    let ready = melee.ready.keys.upperBound
+                    let ready = weapon.melee?.ready.keys.upperBound ?? 583
                     self.track = WeaponTrack(.ready, weapon: weapon, key: ready)
                     self.track?.seek(ready)
                     enter(.aiming)
                     return
                 }
                 let offset = key - track.start
-                if let strike, strike.window.contains(offset) {
+                if !gas.powered, let attack = gasAttack, attack.window.contains(offset) {
+                    strikeOffset = offset
+                }
+                if !weapon.isGasPowered, let strike, strike.window.contains(offset) {
                     strikeOffset = offset
                     if !swingSoundPlayed {
                         noise = 64
@@ -293,6 +342,17 @@ package struct CombatScene: Sendable {
             playRow(row, delta: step.delta, restart: start)
             return
         case .aiming:
+            if weapon.isGasPowered {
+                target = nil
+                if gas.powered {
+                    playRow(.running, delta: step.delta)
+                } else {
+                    // With no power the old controller resets to the
+                    // beginning of the cold row until the tool is lowered.
+                    track = WeaponTrack(.ready, weapon: weapon, key: 568)
+                    track?.seek(568)
+                }
+            }
             if target == nil && !weapon.isMelee && !(aimedAttack && trigger.requested) &&
                (track?.row == .freeShot || track?.row == .recover || (track?.row == .change && weapon != .rifle) ||
                 track?.row == .locked || track?.row == .shot) {
@@ -328,6 +388,7 @@ package struct CombatScene: Sendable {
         if let selection {
             self.selection = nil
             if weapon != selection {
+                gas = GasWeapon()
                 weapon = selection
                 player.releaseWeapon()
                 base = player.motor?.torso.sample ?? player.sample
@@ -360,11 +421,12 @@ package struct CombatScene: Sendable {
                 ammunition.refill(weapon)
                 enter(.raising)
             }
-        } else if wantsAttack && track?.finished == true {
+        } else if wantsAttack && (track?.finished == true ||
+                                  (weapon.isGasPowered && track?.linking == false)) {
             if weapon.isMelee {
                 guard let choice = trigger.choice else { return }
                 trigger.consume()
-                enter(choice == .hold ? .heavy : .swing)
+                enter(choice == .hold && weapon != .drill ? .heavy : .swing)
             } else if rounds == 0 && ammunition.canReload(weapon) {
                 enter(.reload)
             } else {
@@ -577,6 +639,10 @@ package struct CombatScene: Sendable {
             effects.beam = BlasterBeam(muzzle: grip.tip, player: player.position, yaw: beamYaw,
                                        pitch: targetPitch, color: rules.blasterColor, trace: trace)
         }
+        if let attack = gasAttack {
+            cut(attack, grip: grip, player: player, trace: trace)
+            return
+        }
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !gunFired else { return }
         if phase == .firing {
@@ -626,6 +692,45 @@ package struct CombatScene: Sendable {
                   let hit = melee.advance(strike, offset: strikeOffset,
                                               player: player.position, hand: grip.hand, tip: grip.tip, trace: trace) {
             apply(hit, strike: strike, trace: trace, heading: player.yaw)
+        }
+    }
+
+    private mutating func cut(_ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer,
+                              trace: CombatTrace) {
+        guard let track, !track.linking, phase != .raising,
+              gas.powered || strikeOffset != nil else {
+            slash = GasSlash()
+            return
+        }
+        let prior = slash.flags
+        guard let result = slash.advance(attack, powered: gas.cutting, time: track.time - track.start * 4096,
+                                         player: player.position, hand: grip.hand, tip: grip.tip, trace: trace),
+              !result.hits.isEmpty else { return }
+        // Dispatch in substep then NPC slot order. Effect allocation
+        // consumes random draws between hits. Each NPC reads the sum once.
+        var mask = prior
+        var damage = Array(repeating: 0, count: dogs.count)
+        var push = Array(repeating: SIMD3<Float>.zero, count: dogs.count)
+        for hit in result.hits {
+            for contact in hit.contacts {
+                let i = contact.index
+                guard let body = trace.bodies[i] else { continue }
+                if gas.cutting { gas.touch() }
+                else if mask & (1 << i) == 0 { play(.cue(.finish), at: contact.point, volume: 192) }
+                mask |= 1 << i
+                let amount = result.roll(aware: dogs[i].hasDetectedPlayer, random: &random)
+                damage[i] += amount
+                push[i] += hit.impulse
+                if amount != 0 || result.shock != 0 {
+                    effects.hit(at: contact.point, size: attack.bloodSize, owner: i,
+                                anchor: body.center, camera: listener, surface: trace.collision.bloodSurface,
+                                random: &random)
+                }
+            }
+        }
+        for i in dogs.indices where damage[i] != 0 || push[i] != .zero {
+            dogs[i].hit(damageQ12: damage[i], heading: player.yaw, impulse: push[i])
+            hitTicks = 22
         }
     }
 
@@ -717,7 +822,11 @@ package struct CombatScene: Sendable {
         var input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
         // Player input 8686–8711 uses the incoming isAiming flag.
         // Braced weapons still permit left/right turning.
-        if (weapon == .rifle || weapon == .hammer || weapon == .katana) && (aiming || phase == .reload) {
+        if weapon == .drill && aiming && (!phase.isSwing || entered) {
+            drillRow = controls.contains(.forward) ? .drillUp : controls.contains(.backward) ? .drillDown : .light
+        }
+        if (weapon == .rifle || weapon == .hammer || weapon == .katana || weapon == .drill) &&
+            (aiming || phase == .reload) {
             input.subtract([.forward, .backward, .stepLeft, .stepRight])
         }
         let material = player.floorMaterial
@@ -760,6 +869,7 @@ package struct CombatScene: Sendable {
                        camera: CameraPose? = nil) {
         guard step.delta > 0 else { return }
         effects.beam = nil
+        if let attack = gasAttack { gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
         listener = camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0)
         listenerPlayer = player.position
         presentationTime += step.frames
@@ -775,6 +885,8 @@ package struct CombatScene: Sendable {
             let heading = Int((dogs[slot].yaw * 2048 / .pi).rounded()) - Int((player.yaw * 2048 / .pi).rounded())
             let first = injury.receive(heading: heading, changingGait: player.changingGait)
             if first || injury.dead {
+                if injury.dead { gas = GasWeapon() }
+                else { gas.interrupt() }
                 actionFrom = from
                 actionUpper = torsoPose
                 resetAction()

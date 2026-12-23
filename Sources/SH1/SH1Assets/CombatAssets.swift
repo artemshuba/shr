@@ -43,7 +43,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
 }
 
 package enum Weapon: Int, CaseIterable, Sendable {
-    case handgun, shotgun, pipe, rifle, knife, hammer, axe, katana, blaster
+    case handgun, shotgun, pipe, rifle, knife, hammer, axe, katana, blaster, chainsaw, drill
 
     // g_Player_EquippedWeaponInfos, Combat_HitSfxPlay and the FUEL
     // program in the PAL g_Vab_InfoTable. Notes start at 48.
@@ -53,11 +53,12 @@ package enum Weapon: Int, CaseIterable, Sendable {
         case .pipe, .hammer: (1, 3)
         case .axe: (2, 3)
         case .katana: (5, 4)
-        case .handgun, .shotgun, .rifle, .blaster: nil
+        case .handgun, .shotgun, .rifle, .blaster, .chainsaw, .drill: nil
         }
     }
 
-    package var isMelee: Bool { fuelTones != nil }
+    package var isGasPowered: Bool { self == .chainsaw || self == .drill }
+    package var isMelee: Bool { isGasPowered || fuelTones != nil }
     package var hasMagazine: Bool { !isMelee && self != .blaster }
 }
 
@@ -71,9 +72,11 @@ struct WeaponLayer {
 package struct Armament: Sendable {
     package let model: CharacterModel
     let bank: Data
-    package let attack: Data
+    package let attackTone: MapSound
     package let reload, empty: Data?
-    package let impact: Data?
+    package let impactTone, starter: MapSound?
+    package var attack: Data { attackTone.wave }
+    package var impact: Data? { impactTone?.wave }
     let weapon: Weapon
 
     private func layer(_ upper: PoseSample?, weight: Float, pitch: Float, yaw: Float) -> WeaponLayer? {
@@ -97,6 +100,8 @@ package struct Armament: Sendable {
         case .hammer: [8, -125, 188]
         case .axe: [0, -140, 77]
         case .katana: [8, -188, 17]
+        case .chainsaw: [7, -67, 247]
+        case .drill: [0, -45, 180]
         }
     }
 
@@ -225,10 +230,12 @@ package final class CombatAssets: Sendable {
             case .hammer: (name, suffix, sound, last) = ("HAMMER", "2", "FUEL", 659)
             case .axe: (name, suffix, sound, last) = ("AXE", "1", "FUEL", 635)
             case .katana: (name, suffix, sound, last) = ("KATANA", "9", "FUEL", 625)
+            case .chainsaw: (name, suffix, sound, last) = ("CSAW", "6", "SAW", 655)
+            case .drill: (name, suffix, sound, last) = ("DRILL", "8", "DRILL", 640)
             case .blaster: (name, suffix, sound, last) = ("HPRGUN", "53", "HYPER", 579)
             }
             let texture = switch weapon {
-            case .pipe, .katana, .blaster: "ITEM/\(name).TIM"
+            case .pipe, .katana, .blaster, .chainsaw, .drill: "ITEM/\(name).TIM"
             default: "CHARA/HERO.TIM"
             }
             let path = "ANIM/HB_WEP\(suffix).ANM"
@@ -238,13 +245,22 @@ package final class CombatAssets: Sendable {
                                           texture: library.file(texture), motion: base,
                                           texturePath: texture, motionPath: path, attachment: 10)
             let vab = try library.file("SND/\(sound).VAB")
-            let attackTone = weapon.fuelTones?.swing ?? 0
-            let impactTone = weapon.fuelTones?.impact ?? 3
+            // g_Vab_InfoTable 20...23. Both gasoline banks use
+            // tone 0 for contact. The drill has a separate startup voice.
+            let attackTone = switch weapon {
+            case .drill: 2
+            case .chainsaw: 1
+            default: weapon.fuelTones?.swing ?? 0
+            }
+            let impactTone = weapon.isGasPowered ? 0 : (weapon.fuelTones?.impact ?? 3)
             return try Armament(model: item, bank: keys,
-                                attack: MapSound(bank: vab, toneIndex: attackTone, note: 48 + attackTone).wave,
+                                attackTone: MapSound(bank: vab, toneIndex: attackTone, note: 48 + attackTone,
+                                                     loopOnly: weapon == .drill),
                                 reload: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
                                 empty: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
-                                impact: weapon == .blaster ? nil : MapSound(bank: vab, toneIndex: impactTone, note: 48 + impactTone).wave,
+                                impactTone: weapon == .blaster ? nil : MapSound(bank: vab, toneIndex: impactTone,
+                                                                               note: 48 + impactTone),
+                                starter: weapon == .drill ? MapSound(bank: vab, toneIndex: 1, note: 49) : nil,
                                 weapon: weapon)
         }
     }

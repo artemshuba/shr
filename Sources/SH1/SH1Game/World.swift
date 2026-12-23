@@ -97,18 +97,33 @@ package struct World: Sendable {
         return (actor, mouse.apply(to: view, player: actor, collision: collision, fraction: t))
     }
 
+    // Keep the entire encounter out of story worlds and off small
+    // worker stacks. A single-element buffer gives snapshots native
+    // copy-on-write semantics, including nested scene mutations.
+    private struct Encounter: Sendable {
+        private var storage: ContiguousArray<CombatScene>
+
+        init(_ value: CombatScene) { storage = [value] }
+
+        var scene: CombatScene {
+            _read { yield storage[0] }
+            _modify { yield &storage[0] }
+        }
+    }
+
+    private var encounter: Encounter?
     package let combatAssets: CombatAssets?
-    package private(set) var combat: CombatScene?
+    package var combat: CombatScene? { encounter?.scene }
 
     package mutating func combatKey(_ key: CombatKey, down: Bool) {
-        if controlling { combat?.key(key, down: down) }
+        if controlling { encounter?.scene.key(key, down: down) }
     }
 
     package mutating func setUnlimitedAmmunition(_ enabled: Bool) {
-        combat?.ammunition.unlimited = enabled
+        encounter?.scene.ammunition.unlimited = enabled
     }
 
-    package mutating func stopCombatInput() { combat?.stop() }
+    package mutating func stopCombatInput() { encounter?.scene.stop() }
 
     package init(map: MapScene, combatAssets: CombatAssets? = nil) {
         self.combatAssets = combatAssets
@@ -130,17 +145,19 @@ package struct World: Sendable {
         confirmPrompt = false
         alleySoundPan = nil
         pursuit = CherylPursuit()
-        let unlimited = combat?.ammunition.unlimited ?? true
-        let settings = rules ?? combat?.rules ?? CombatRules()
-        combat = combatAssets.map { CombatScene(collision: collision, rig: CombatRig($0), rules: settings) }
-        combat?.ammunition.unlimited = unlimited
-        openingAmbience = combat != nil
+        let unlimited = encounter?.scene.ammunition.unlimited ?? true
+        let settings = rules ?? encounter?.scene.rules ?? CombatRules()
+        encounter = combatAssets.map {
+            Encounter(CombatScene(collision: collision, rig: CombatRig($0), rules: settings))
+        }
+        encounter?.scene.ammunition.unlimited = unlimited
+        openingAmbience = encounter != nil
         voiceCue = nil
         lastRunKey = nil
         cheryl = nil
         revealing = false
-        black = map.opening == nil || combat != nil ? 0 : 4095
-        events = EventDispatcher(combat == nil ? map.opening?.events ?? [] : [])
+        black = map.opening == nil || encounter != nil ? 0 : 4095
+        events = EventDispatcher(encounter == nil ? map.opening?.events ?? [] : [])
         script = nil
         confirmPrompt = false
         harryFootstepPan = nil
@@ -284,7 +301,7 @@ package struct World: Sendable {
         roadCamera = RoadCamera(zones: map.cameraZones)
         previousStep = nil
         mouse = CameraLook()
-        let subject = combat?.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
+        let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         roadCamera.update(subject, seconds: 0, lens: lens)
         camera = eventCamera ?? roadCamera.pose
     }
@@ -312,12 +329,12 @@ package struct World: Sendable {
     // NPCs. Both the view and this tick's spatial cues use that snapshot.
     private mutating func advanceCombat(raw: Int, dt: Float, controls: Set<Control>, running: Bool) {
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
-        guard let subject = combat?.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
+        guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
         let cut = roadCamera.update(subject, seconds: dt, farView: controls.contains(.farView), lens: lens)
         previousStep = (player, cut ? roadCamera.pose : oldView)
         let ear = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
-        combat?.tick(combatClock.next(raw: raw), player: &player, controls: controls, running: running,
+        encounter?.scene.tick(combatClock.next(raw: raw), player: &player, controls: controls, running: running,
                      collision: collision, camera: ear)
         mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
     }
@@ -327,7 +344,7 @@ package struct World: Sendable {
         footstepPan = nil
         voiceCue = nil
         alleySoundPan = nil
-        combat?.clearSounds()
+        encounter?.scene.clearSounds()
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
         let dt = Float(clock.step)
@@ -338,7 +355,7 @@ package struct World: Sendable {
                 defer {
                     if revealing && black > 0 { black = max(0, black - 3 * raw) }
                 }
-                if combat != nil {
+                if encounter != nil {
                     advanceCombat(raw: raw, dt: dt, controls: controls, running: running)
                     continue
                 }

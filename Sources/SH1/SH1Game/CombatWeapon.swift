@@ -29,7 +29,7 @@ extension Weapon {
         case .shotgun: .shotgun
         case .rifle: .rifle
         case .blaster: .blaster
-        case .pipe, .knife, .axe, .hammer, .katana: nil
+        case .pipe, .knife, .axe, .hammer, .katana, .chainsaw, .drill: nil
         }
     }
 
@@ -117,6 +117,7 @@ struct CombatTrigger: Sendable {
     private var consumedTap = false
     private(set) var pulse: AttackHistory.Choice?
     var requested: Bool { queued || down }
+    var shooting: Bool { history.shooting != 0 }
     var choice: AttackHistory.Choice? { buffered ?? pulse }
 
     mutating func set(_ pressed: Bool, queue: Bool) {

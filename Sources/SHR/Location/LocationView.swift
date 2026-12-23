@@ -58,7 +58,7 @@ struct LocationView: View {
                 runtime.requestRender()
             }
             .onChange(of: navigating, initial: true) { monitorMovement(navigating) }
-            .onDisappear { monitorMovement(false) }
+            .onDisappear { monitorMovement(false); session.stopMotor() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 session.stopMoving()
             }
@@ -107,7 +107,7 @@ struct LocationView: View {
         var combat: [Int: CombatKey] = [
             kVK_ANSI_Z: .aim, kVK_Space: .attack, kVK_ANSI_R: .reload
         ]
-        for (code, weapon) in combatWeapons { combat[code] = .select(weapon) }
+        for (code, _, weapon) in combatWeapons { combat[code] = .select(weapon) }
         movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak session, weak host] event in
             guard let session else { return event }
             if event.type == .flagsChanged {
@@ -152,26 +152,36 @@ struct LocationView: View {
     }
 }
 
-private let combatWeapons: [(Int, Weapon)] = [
-    (kVK_ANSI_1, .handgun), (kVK_ANSI_2, .shotgun), (kVK_ANSI_3, .pipe), (kVK_ANSI_4, .rifle),
-    (kVK_ANSI_5, .knife), (kVK_ANSI_6, .hammer), (kVK_ANSI_7, .axe), (kVK_ANSI_8, .katana),
-    (kVK_ANSI_9, .blaster)
+private let combatWeapons: [(code: Int, key: String, weapon: Weapon)] = [
+    (kVK_ANSI_1, "1", .handgun), (kVK_ANSI_2, "2", .shotgun), (kVK_ANSI_3, "3", .pipe),
+    (kVK_ANSI_4, "4", .rifle), (kVK_ANSI_5, "5", .knife), (kVK_ANSI_6, "6", .hammer),
+    (kVK_ANSI_7, "7", .axe), (kVK_ANSI_8, "8", .katana), (kVK_ANSI_9, "9", .blaster),
+    (kVK_ANSI_0, "0", .chainsaw), (kVK_ANSI_Minus, "-", .drill)
 ]
 
 private struct CombatHUD: View {
-    private static let shortcuts = combatWeapons.enumerated().map { index, entry in
-        "\(index + 1)  \(String(describing: entry.1).capitalized)"
-    }.joined(separator: "    ")
+    private static func name(_ weapon: Weapon) -> String {
+        switch weapon {
+        case .blaster: "Hyper Blaster"
+        case .drill: "Rock drill"
+        default: String(describing: weapon).capitalized
+        }
+    }
+
+    private static let shortcuts = combatWeapons.map { "\($0.key)  \(name($0.weapon))" }
 
     let status: CombatStatus
 
     private var controls: String {
+        if status.weapon == .drill { return "Z  Start / ready    W / S  Up / down    Space  Thrust    ⌘R  Restart" }
+        if status.weapon == .chainsaw { return "Z  Start / ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart" }
         if status.weapon.isMelee { return "Z  Ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart" }
         if status.weapon == .blaster { return "Z  Aim    Space  Attack    ⌘R  Restart" }
         return "Z  Aim    Space  Attack    R  Reload    ⌘R  Restart"
     }
 
     private var ammunition: String {
+        if let seconds = status.powerSeconds { return seconds > 0 ? " · \(seconds)s" : " · Off" }
         if status.weapon == .blaster {
             return " · " + String(describing: status.rules.blasterColor).capitalized
         }
@@ -183,7 +193,7 @@ private struct CombatHUD: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 16) {
                 Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
-                Text("\(String(describing: status.weapon).capitalized)\(ammunition)")
+                Text("\(Self.name(status.weapon))\(ammunition)")
                 Text("Groaners \(status.enemies)")
                 if status.hit { Text("Hit").foregroundStyle(.yellow) }
                 if status.reloading { Text("Reloading…") }
@@ -192,8 +202,14 @@ private struct CombatHUD: View {
             if status.hp == 0 || status.enemies == 0 {
                 Text(status.hp == 0 ? "You died   ·   ⌘R  Restart" : "Area clear   ·   ⌘R  Restart")
             } else {
-                Text(Self.shortcuts)
-                    .font(.caption).foregroundStyle(.white.opacity(0.82))
+                ViewThatFits(in: .horizontal) {
+                    Text(Self.shortcuts.joined(separator: "    ")).fixedSize()
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Self.shortcuts.prefix(6).joined(separator: "    "))
+                        Text(Self.shortcuts.dropFirst(6).joined(separator: "    "))
+                    }
+                }
+                .font(.caption).foregroundStyle(.white.opacity(0.82))
                 Text(controls)
                     .font(.caption).foregroundStyle(.white.opacity(0.82))
             }

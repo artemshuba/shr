@@ -12,7 +12,7 @@ package struct MapSound: Sendable {
         try self.init(bank: bank, toneIndex: cue.rawValue, note: 0, cue: cue)
     }
 
-    init(bank: Data, program: Int = 0, toneIndex: Int, note: Int, cue: Cue? = nil) throws {
+    init(bank: Data, program: Int = 0, toneIndex: Int, note: Int, cue: Cue? = nil, loopOnly: Bool = false) throws {
         try bank.check(0, 0x820)
         let programs = bank.u16(18)
         guard (0..<programs).contains(program), (0..<16).contains(toneIndex) else {
@@ -75,10 +75,10 @@ package struct MapSound: Sendable {
                 break
             }
         }
-        if cue == .ambience {
+        if cue == .ambience || loopOnly {
             // Decode the prefix for the ADPCM predictors. AVAudioPlayer loops
             // the entire clip, so give it just the marked repeating region.
-            guard repeats, let loopStart else { throw FormatError("Missing MAP000 ambient loop.") }
+            guard repeats, let loopStart else { throw FormatError("Missing SPU loop markers.") }
             pcm.removeFirst(loopStart)
         }
         samples = pcm
