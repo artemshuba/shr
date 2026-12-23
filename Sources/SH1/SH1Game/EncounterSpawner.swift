@@ -40,10 +40,18 @@ struct EncounterSpawner {
                 Romper(at: point, yaw: yaw, difficulty: rules.difficulty, assets: assets.romper, random: &stream)
             }
         case .stalkers:
-            // MAP7_S02 spawns all of its fighting Stalkers with step 3.
-            pair(before: player, random: &random) { point, yaw, _ in
-                Stalker(at: point, yaw: yaw, spawn: .hunting, difficulty: rules.difficulty, assets: assets.stalker)
-            }
+            stalkers(assets.stalker, before: player, random: &random)
+        case .mumblers:
+            stalkers(assets.mumbler, before: player, random: &random)
+        }
+    }
+
+    /// MAP7_S02 spawns all of its fighting Stalkers with step 3, and the school most of its Mumblers.
+    private func stalkers(
+        _ kind: StalkerAssets, before player: TownPlayer, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        pair(before: player, random: &random) { point, yaw, _ in
+            Stalker(at: point, yaw: yaw, spawn: .hunting, difficulty: rules.difficulty, assets: kind)
         }
     }
 

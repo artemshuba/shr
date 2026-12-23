@@ -1,8 +1,9 @@
 import SHCore
 import SH1Assets
 
-/// MAP7_S02 CLD2 in the order of Stalker_Update: damage, control, movement,
-/// playback with its swipe, the hull that the next update reads, and the voice.
+/// A Stalker, or a Mumbler if its assets come from one of their maps. The order
+/// is that of Stalker_Update: damage, control, movement, playback with its
+/// swipe, the hull that the next update reads, and the voice.
 struct Stalker: Sendable {
     typealias Vector = SIMD3<Int>
 
@@ -25,6 +26,9 @@ struct Stalker: Sendable {
     /// puts both ends along Z at -1 m, so it is flat. Q12.
     private static let screenBox = (low: Vector(-4096, -7372, -4096), high: Vector(4096, 0, -4096))
 
+    /// 03HEAD
+    private static let head = 3
+
     let assets: StalkerAssets
     let difficulty: CombatDifficulty
     var state: StalkerControl
@@ -36,7 +40,7 @@ struct Stalker: Sendable {
     /// Height of the point that both attacks start from. Q12, native Y.
     private(set) var reach = 0
     private var swipe = StalkerSwipe()
-    private var voice = StalkerVoice()
+    private var voice: StalkerVoice
     private var shape: EnemyShape
     /// The yaw that the offsets of `shape` were turned by.
     private var shapeYaw: Int
@@ -59,19 +63,26 @@ struct Stalker: Sendable {
         shape = StalkerHull.first(assets)
         shapeYaw = yaw
         positionQ12 = p
-        health = StalkerHealth(difficulty)
+        health = StalkerHealth(difficulty, map: assets.map)
+        voice = StalkerVoice(assets.map.species)
         pose = Self.pose(state, at: p, assets: assets)
     }
 
-    private static func pose(_ state: StalkerControl, at p: Vector, assets: StalkerAssets) -> EnemyPose {
-        EnemyPose(model: assets.model, sample: state.clock.playback.sample, position: p, yaw: state.yaw)
+    /// The strike reads the right arm, so a turn of the head does not reach it.
+    static func pose(_ state: StalkerControl, at p: Vector, assets: StalkerAssets) -> EnemyPose {
+        EnemyPose(
+            model: assets.model, sample: state.clock.playback.sample, position: p, yaw: state.yaw,
+            turn: .init(joint: head, yaw: state.twist, axes: .joint))
     }
 
     mutating func hit(_ amount: Int, push: Vector) {
         health.hit(amount, push: push)
     }
 
-    mutating func advance(_ view: StalkerView, in scene: Surroundings, random: inout CombatRandom) -> Result {
+    mutating func advance(
+        _ view: StalkerView, in scene: Surroundings, random: inout CombatRandom,
+        spill: BloodLayout.Emit = BloodLayout.ignore
+    ) -> Result {
         guard !health.gone else { return Result() }
 
         var result = Result()
@@ -80,10 +91,11 @@ struct Stalker: Sendable {
             voice.request(.hurt, random: &random)
         }
         if state.aware { detected = true }
-        result.grip = control(view, in: scene, random: &random)
+        result.grip = control(view, in: scene, random: &random, spill: spill)
         move(step, in: scene)
 
         state.clock.advance(delta: step.delta, speed: state.speed, assets: assets)
+        state.watch(view, from: positionQ12)
         pose = Self.pose(state, at: positionQ12, assets: assets)
         result.strike = swipe.advance(
             state.clock, pose: pose, position: positionQ12, reach: reach, eye: eye,
@@ -102,7 +114,7 @@ struct Stalker: Sendable {
 
     // Stalker_ControlUpdate
     private mutating func control(
-        _ view: StalkerView, in scene: Surroundings, random: inout CombatRandom
+        _ view: StalkerView, in scene: Surroundings, random: inout CombatRandom, spill: BloodLayout.Emit
     ) -> StalkerControl.Grip? {
         let step = view.step, p = positionQ12
         let trace = PursuitTrace(
@@ -130,7 +142,10 @@ struct Stalker: Sendable {
         case .stagger: state.recover(step, random: &random)
         case .rise: state.rise(view, from: p, assets: assets, random: &random, hidden: hidden)
         case .down: health.lie(&state, step: step, assets: assets, difficulty: difficulty, random: &random)
-        case .dead: health.retire(&state, targeted: scene.targeted, delta: step.delta)
+        case .dead:
+            if let pool = health.retire(&state, targeted: scene.targeted, delta: step.delta) {
+                spill(pool, p, state.yaw, &random)
+            }
         }
         return nil
     }

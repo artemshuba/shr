@@ -14,7 +14,7 @@ import Testing
 /// absent. Rounded sine and arctangent, floored square root. At 120 Hz the
 /// samples of Harry's path, the fixed-chance rolls and the choice of an
 /// attack run on the PAL poll only. At 25 Hz that edit changes nothing.
-private struct PursuitReplay {
+struct StalkerPursuitReplay {
     var light = StalkerView.Light.day
     var spawn = StalkerControl.Spawn.hunting
     var yaw: Int
@@ -168,8 +168,8 @@ func combatStalkerPursuit() throws {
     ]
     for hz in [25, 120] {
         let checks = try #require(expected[hz])
-        #expect(checks.count == PursuitReplay.cases.count)
-        for (i, q) in PursuitReplay.cases.enumerated() {
+        #expect(checks.count == StalkerPursuitReplay.cases.count)
+        for (i, q) in StalkerPursuitReplay.cases.enumerated() {
             #expect(q.run(i, hz: hz, assets: assets) == checks[i], "Pursuit \(i) at \(hz) Hz")
         }
     }

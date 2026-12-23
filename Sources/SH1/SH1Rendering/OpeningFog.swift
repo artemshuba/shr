@@ -8,6 +8,9 @@ enum OpeningFog {
     static let color = SIMD3<Float>(108, 100, 116)
     // Mean of the 4x4 PS1 dither pattern after truncation to RGB555.
     static let background = (color - 4) / 248
+    // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
+    // then the light-mode-none path applies the 1.1 world intensity.
+    static let tint = SIMD3<Float>(133, 140, 151) / 128
     static let ramp: [UInt8] = {
         // WorldEnvRender_FogDistanceSet. Both knots in the first interval
         // are zero, so its special half-step interpolation also yields zero.
@@ -52,10 +55,7 @@ enum OpeningFog {
     static func material(
         _ original: TextureMaterial, image: TextureAsset, enabled: Bool, actor: Bool = false
     ) -> ShaderMaterial {
-        // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
-        // then the light-mode-none path applies the 1.1 world intensity.
-        let tint = SIMD3<Float>(133, 140, 151) / 128
-        return ShaderMaterial(
+        ShaderMaterial(
             shaderID: id,
             parameters: ShaderMaterialParameters(
                 [SIMD4(color, enabled ? 1 : 0), SIMD4(tint, original.opacityThreshold)]

@@ -59,7 +59,7 @@ extension StalkerControl {
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
         hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
-        let senses = StalkerSenses(view.light)
+        let senses = StalkerSenses(view.light, short: shortSighted)
         let goal = view.spot &+ view.lead
         let bearing = EnemyBearing([goal.x - p.x, 0, goal.y - p.z], yaw: yaw)
 
@@ -225,7 +225,7 @@ extension StalkerControl {
         hidden: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let delta = view.step.delta, poll = view.step.control > 0
-        let senses = StalkerSenses(view.light)
+        let senses = StalkerSenses(view.light, short: shortSighted)
         let distance = EnemyBearing(view.point &- p, yaw: yaw).distance
         let notices =
             sees(view, from: p, sight: senses.wandering, hidden: hidden)

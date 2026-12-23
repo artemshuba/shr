@@ -401,6 +401,16 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.rompers])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatStalkerFrame() async throws {
+        try await checkEnemyFrames([.stalkers])
+    }
+
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatMumblerFrame() async throws {
+        try await checkEnemyFrames([.mumblers])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -408,6 +418,8 @@ func openingSubtitleBitmaps() throws {
             switch preset {
             case .creepers: try await fixture.checkCreepers()
             case .rompers: try await fixture.checkRompers()
+            case .stalkers: try await fixture.checkStalkers()
+            case .mumblers: try await fixture.checkMumblers()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -523,6 +535,102 @@ func openingSubtitleBitmaps() throws {
             }
         }
 
+        /// A pair that only darkens the street in every lighting mode, a corpse that fades and an opaque model
+        /// in the same slot.
+        func checkStalkers() async throws {
+            for i in [1, 0] {
+                slot = 3 + i
+                try frameStalker(i)
+                #expect(stage.visibleEnemies == 2)
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+                for mode in [LightingMode.dynamic, .enhanced, .original] {
+                    try stage.setLighting(mode)
+                    #expect(try await shade() > 1000, "\(mode)")
+                }
+            }
+
+            try await checkFading()
+
+            slot = 3
+            reset(.ground)
+            pose.position = try bird().position + [3, 0.5, 0]
+            pose.yaw = -.pi / 2
+            pose.pitch = 0
+            render()
+            #expect(try await silhouette().count > 200)
+        }
+
+        /// The Stalkers' slots with an opaque model. It hides what is behind it, so
+        /// some of its pixels are brighter than the street. The next preset turns
+        /// the same slots translucent.
+        func checkMumblers() async throws {
+            for i in [1, 0] {
+                slot = 3 + i
+                try frameStalker(i, of: resources.mumbler.model)
+                #expect(stage.visibleEnemies == 2)
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+                #expect(try await brightens())
+            }
+
+            reset(.stalkers)
+            try frameStalker(0)
+            #expect(try await shade() > 1000)
+        }
+
+        private func brightens() async throws -> Bool {
+            let without = try await image(false), with = try await image(true)
+            let dither = 1
+            return without.indices.contains { $0 % 4 != 3 && Int(with[$0]) - Int(without[$0]) > dither }
+        }
+
+        /// Shoots until one of them is gone and compares its body along the way.
+        private func checkFading() async throws {
+            rules.difficulty = .easy
+            reset(.stalkers)
+            world.combatKey(.select(.shotgun), down: true)
+            world.combatKey(.aim, down: true)
+
+            let marks: [Float] = [0.01, 0.35, 0.7]
+            var shades = [Int](), corpse: Int?, ticks = 0
+            while shades.count < marks.count && ticks < 120 * 24 {
+                world.combatKey(.attack, down: ticks > 48 && (ticks / 24).isMultiple(of: 2))
+                world.advance(seconds: 1.0 / 120, controls: [], running: false)
+                ticks += 1
+                let figures = world.combat?.figures ?? []
+                corpse = corpse ?? figures.firstIndex { ($0?.fade ?? 0) > 0 }
+                guard let corpse, let figure = figures[corpse], figure.fade > marks[shades.count] else { continue }
+
+                slot = 3 + corpse
+                try frameStalker(corpse)
+                shades.append(try await shade())
+            }
+            try #require(shades.count == marks.count)
+            #expect(shades[0] > 1000 && shades[1] < shades[0] && shades[2] < shades[1] / 2, "\(shades)")
+        }
+
+        /// How much the actor in the current slot darkens the picture. It must not brighten a single pixel.
+        private func shade() async throws -> Int {
+            let without = try await image(false), with = try await image(true)
+            let dither = 1
+            var sum = 0
+            for i in without.indices where i % 4 != 3 {
+                let change = Int(without[i]) - Int(with[i])
+                if change < -dither {
+                    Issue.record("Brighter by \(-change) at \(i / 4)")
+                    break
+                }
+                sum += change
+            }
+            return sum
+        }
+
+        private func frameStalker(_ i: Int, of model: CharacterModel? = nil) throws {
+            guard let actor = world.combat?.enemies[i] as? Stalker else { throw EnemyFrameError.noActor }
+            look(at: actor.pose, of: model ?? resources.stalker.model)
+        }
+
         /// A pair that runs up to Harry, one JACK on top of him and a different
         /// model in the same slot.
         func checkRompers() async throws {
@@ -601,7 +709,13 @@ func openingSubtitleBitmaps() throws {
         /// Points the camera at a JACK from 1.7 m and returns his centre.
         private func frame(_ i: Int) throws -> SIMD3<Float> {
             guard let actor = jack(i) else { throw EnemyFrameError.noActor }
-            let vertices = actor.pose.positions(model: resources.romper.model)
+            return look(at: actor.pose, of: resources.romper.model)
+        }
+
+        /// Points the camera at a pose from 1.7 m and returns its centre.
+        @discardableResult
+        private func look(at body: EnemyPose, of model: CharacterModel) -> SIMD3<Float> {
+            let vertices = body.positions(model: model)
             let center = vertices.reduce(SIMD3<Float>.zero, +) / Float(vertices.count)
             pose.position = center + [0, 0.3, -1.7]
             pose.yaw = .pi

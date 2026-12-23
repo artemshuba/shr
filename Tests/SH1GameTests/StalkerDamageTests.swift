@@ -10,7 +10,7 @@ import Testing
 /// EUR stalker.c with sharedFunc_800D3308 and controls 7 to 10,
 /// chara/combat.c 104–940 and 1172–1945, chara/anim.c, collision/los.c,
 /// view/vw_calc.c and Savegame_EnemyStateUpdate at ae9ba34, compiled for the
-/// host as MAP7_S02 with the PAL CLD2.ANM, its animation rows and the weapon
+/// host as MAP7_S02 (see MumblerTests for the others) with the PAL CLD2.ANM, its animation rows and the weapon
 /// table. The first Stalker_Update has no time and only initializes, then the
 /// pose is set. Damage is added before the update. Harry stands still and has
 /// no health to lose. Stubs: flat ground without walls, sound and blood, so
@@ -176,6 +176,12 @@ struct HitReplay {
     var frees = Int.max
     /// Length of the run in tenths of a second.
     var tenths = 80
+    /// Harry's Q12 speed along native X and Z.
+    var walk = SIMD2<Int>.zero
+    /// Enemies may not start an attack.
+    var protected = false
+    /// Harry is silent from then on.
+    var hush = Int.max
     var blows: [Blow]
 
     /// Every pose takes four sizes of hits from two sides, the difficulties in
@@ -215,7 +221,7 @@ struct HitReplay {
     /// `voiced` adds the cries, their random draws and the voice's state.
     func run(
         seed: Int, hz: Int, voiced: Bool = false, assets: StalkerAssets, collision: TownCollision,
-        tally: inout HitTally
+        tally: inout HitTally, observe: (HitActor) -> Void = { _ in }
     ) {
         var actor = HitActor(self, seed: seed, voiced: voiced, assets: assets, collision: collision)
         var phase = 0, next = 0
@@ -236,6 +242,7 @@ struct HitReplay {
 
             let row = actor.advance(at: now, step: CombatStep(delta: dt, control: poll ? 164 : 0))
             tally.add(row, state: actor.stalker.state)
+            observe(actor)
             if actor.health.gone {
                 tally.removed += 1
                 break
@@ -259,18 +266,19 @@ struct HitTally {
 
 /// The parts of a Stalker in the order of Stalker_Update, until a live actor
 /// joins them.
-private struct HitActor {
+struct HitActor {
     let replay: HitReplay
     let assets: StalkerAssets
     let collision: TownCollision
     var stalker: StalkerControl
     var health: StalkerHealth
-    private var random: CombatRandom
+    private(set) var random: CombatRandom
     private var swipe = StalkerSwipe()
     private var foresight = StalkerForesight()
-    private var p: SIMD3<Int>
+    private(set) var p: SIMD3<Int>
     private var reach = 0, top: Float = 0
     private var caught: Int?
+    private var harry = SIMD3<Int>.zero
     /// Nil leaves the cries out with their draws, like the first reference.
     private var voice: StalkerVoice?
 
@@ -278,9 +286,9 @@ private struct HitActor {
         self.replay = replay
         self.assets = assets
         self.collision = collision
-        voice = voiced ? StalkerVoice() : nil
+        voice = voiced ? StalkerVoice(assets.map.species) : nil
         random = CombatRandom(seed: UInt32(seed))
-        health = StalkerHealth(replay.difficulty)
+        health = StalkerHealth(replay.difficulty, map: assets.map)
         p = [0, replay.height, 0]
 
         stalker = StalkerControl(yaw: replay.yaw, spawn: replay.spawn, assets: assets)
@@ -303,11 +311,12 @@ private struct HitActor {
     }
 
     mutating func advance(at now: Int, step: CombatStep) -> [Int] {
-        let harry = replay.player
+        harry = replay.player &+ [(replay.walk.x * now) >> 12, 0, (replay.walk.y * now) >> 12]
         foresight.follow([harry.x, harry.z], step: step)
         let view = StalkerView(
-            point: harry, yaw: replay.facing, lead: foresight.lead, noise: replay.noise, light: replay.light,
-            alive: true, protected: false, held: false, struck: caught.map { now - $0 < replay.frees } ?? false,
+            point: harry, yaw: replay.facing, lead: foresight.lead, noise: now < replay.hush ? replay.noise : 0,
+            light: replay.light, alive: true, protected: replay.protected, held: false,
+            struck: caught.map { now - $0 < replay.frees } ?? false,
             step: step)
 
         var cries = health.receive(&stalker, at: p, player: harry, delta: step.delta) ? 1 : 0
@@ -315,6 +324,7 @@ private struct HitActor {
         let free = !stalker.caught
         let grip = control(view, targeted: now < replay.aimed, cries: &cries)
         if free && stalker.caught { voice?.request(.grab, random: &random) }
+        let pool = cries >> 4
         var drained = 0
         switch grip {
         case .caught:
@@ -328,6 +338,7 @@ private struct HitActor {
         p = stalker.integrate(at: p, move: CombatMove(offset: offset, height: 0, material: 1))
         stalker.clock.advance(delta: step.delta, speed: stalker.speed, assets: assets)
 
+        stalker.watch(view, from: p)
         let strike = slash()
         let points = strike?.points.count ?? 0
         for _ in 0..<points { drained += strike?.damage(random: &random) ?? 0 }
@@ -337,7 +348,7 @@ private struct HitActor {
         guard voice != nil else { return row(cries: cries) + harm + [Int(random.seed)] }
 
         let sounds = speak(step)
-        return sounds + row(cries: 0) + harm + [Int(random.seed)] + voiceRow
+        return sounds + row(cries: pool) + harm + [Int(random.seed)] + voiceRow
     }
 
     private var voiceRow: [Int] {
@@ -352,7 +363,7 @@ private struct HitActor {
             delta: step.delta, unaware: !stalker.aware && stalker.state != .down, random: &random
         ) { sample, volume, _ in
             if case .stop(let cue) = sample {
-                sounds.append(-cue.rawValue)
+                sounds.append(-cue.id)
             } else {
                 sounds += [sample.id, volume, p.x, p.y, p.z]
             }
@@ -367,7 +378,10 @@ private struct HitActor {
         case .down:
             health.lie(
                 &stalker, step: view.step, assets: assets, difficulty: replay.difficulty, random: &random)
-        case .dead: health.retire(&stalker, targeted: targeted, delta: view.step.delta)
+        case .dead:
+            if let pool = health.retire(&stalker, targeted: targeted, delta: view.step.delta) {
+                cries |= pool.rawValue << 4
+            }
         case .grab:
             return stalker.hold(
                 view, from: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],
@@ -392,11 +406,10 @@ private struct HitActor {
             return nil
         }
 
-        let pose = EnemyPose(
-            model: assets.model, sample: stalker.clock.playback.sample, position: p, yaw: stalker.yaw)
+        let pose = Stalker.pose(stalker, at: p, assets: assets)
         return swipe.advance(
             stalker.clock, pose: pose, position: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],
-            player: .harry(CombatSpace.world(replay.player)), collision: collision, poll: true, assets: assets)
+            player: .harry(CombatSpace.world(harry)), collision: collision, poll: true, assets: assets)
     }
 
     private mutating func fit() {

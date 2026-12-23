@@ -3,7 +3,7 @@ import SH1Assets
 /// A Stalker's health, what a hit does to it, and its time on the ground.
 /// Lying down does not kill it. Above a limit it gets up again.
 struct StalkerHealth: Sendable {
-    /// Q12 HP, set by Stalker_Update on every map.
+    /// Q12 HP, set by Stalker_Update.
     private struct Limits {
         let full: Int
         /// At or below this a hit knocks it over, and it cannot get up.
@@ -13,14 +13,15 @@ struct StalkerHealth: Sendable {
         /// Damage within a short time that makes it react.
         let stagger: Int
 
-        init(_ difficulty: CombatDifficulty) {
+        init(_ difficulty: CombatDifficulty, toughened: Bool) {
             let points: (full: Int, weak: Int, recovery: Int, stagger: Int) =
                 switch difficulty {
                 case .easy: (350, 100, 0, 35)
                 case .normal: (350, 100, 3, 50)
                 case .hard: (600, 180, 6, 100)
                 }
-            full = points.full * 4096
+            // Stalker_Init in MAP6_S03. `weak` and `stagger` stay as they are.
+            full = points.full * (toughened && difficulty != .easy ? 6144 : 4096)
             weak = points.weak * 4096
             recovery = points.recovery * 4096
             stagger = points.stagger * 4096
@@ -49,12 +50,16 @@ struct StalkerHealth: Sendable {
     /// Flag_9. The body lies still.
     private var settled = false
     private let limits: Limits
+    private let keepsBody: Bool
 
-    /// The map no longer holds the body.
+    /// How much of the body is gone, from 0 to 1. WorldGfx_CharaDraw takes it off the tint.
+    var fade: Float { min(Float(rest) / Float(Self.remains), 1) }
+    /// The map no longer holds the body. Mumblers stay.
     var gone: Bool { rest > Self.remains }
 
-    init(_ difficulty: CombatDifficulty) {
-        limits = Limits(difficulty)
+    init(_ difficulty: CombatDifficulty, map: StalkerMap) {
+        limits = Limits(difficulty, toughened: map.toughened)
+        keepsBody = map.keepsBody
         amount = limits.full
         cap = limits.full
     }
@@ -116,14 +121,20 @@ struct StalkerHealth: Sendable {
     }
 
     /// Stalker_Control_10. The body leaves collision once Harry aims elsewhere.
-    mutating func retire(_ stalker: inout StalkerControl, targeted: Bool, delta: Int) {
+    /// Returns the pool of a body that has just settled and starts to bleed.
+    mutating func retire(_ stalker: inout StalkerControl, targeted: Bool, delta: Int) -> BloodLayout? {
         stalker.coast(delta: delta)
         if amount == 0 {
             stalker.helpless = false
             if !targeted { amount = -1 }
         }
 
-        if stalker.speed == 0 && !stalker.falling && stalker.isStill { settled = true }
-        if settled { rest += delta >> 2 }
+        var pool: BloodLayout?
+        if !settled && stalker.speed == 0 && !stalker.falling, let pose = stalker.finalPose {
+            settled = true
+            pool = keepsBody ? pose.pool : nil
+        }
+        if settled && !keepsBody { rest += delta >> 2 }
+        return pool
     }
 }

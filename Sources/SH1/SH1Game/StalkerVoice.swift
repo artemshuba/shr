@@ -32,6 +32,8 @@ struct StalkerVoice: Sendable {
     private static let skip = 4096
     private static let volume = 128
 
+    let species: StalkerMap.Species
+
     /// sfxId_102, the cry asked for last. It stays after the cry is over.
     private(set) var cry: Cry?
     /// field_10A. Zero once the voice is free.
@@ -40,6 +42,10 @@ struct StalkerVoice: Sendable {
     private(set) var time = 0
     /// The cry that the last request replaced.
     private var replaced: Cry?
+
+    init(_ species: StalkerMap.Species) {
+        self.species = species
+    }
 
     /// The original also stops a sound on the very first request, although there
     /// is no cry before it. It then reads outside its sound table.
@@ -57,7 +63,7 @@ struct StalkerVoice: Sendable {
     /// the ground. The original then makes a draw that nothing uses.
     mutating func update(delta: Int, unaware: Bool, random: inout CombatRandom, emit: Emit) {
         if let replaced {
-            emit(.stop(replaced.cue), 0, nil)
+            emit(.stop(replaced.cue(of: species)), 0, nil)
             self.replaced = nil
         }
         guard priority > 0, let cry else {
@@ -77,10 +83,10 @@ struct StalkerVoice: Sendable {
             guard time > timing.start else { return }
 
             // One Stalker in eight stays silent.
-            if random.rand16(.voice) & 7 != 0 { emit(.cue(cry.cue), Self.volume, nil) }
+            if random.rand16(.voice) & 7 != 0 { emit(.cue(cry.cue(of: species)), Self.volume, nil) }
             priority = 0
         } else if time > timing.start && time < timing.start + Self.skip {
-            emit(.cue(cry.cue), Self.volume, nil)
+            emit(.cue(cry.cue(of: species)), Self.volume, nil)
             time += Self.skip
         } else if time > timing.end {
             priority = 0
@@ -89,12 +95,16 @@ struct StalkerVoice: Sendable {
 }
 
 extension StalkerControl.Cry {
-    var cue: CombatCue {
-        switch self {
-        case .notice: .stalkerNotice
-        case .attack: .stalkerAttack
-        case .hurt: .stalkerHurt
-        case .grab: .stalkerGrab
+    func cue(of species: StalkerMap.Species) -> CombatCue {
+        switch (self, species) {
+        case (.notice, .stalker): .stalkerNotice
+        case (.attack, .stalker): .stalkerAttack
+        case (.hurt, .stalker): .stalkerHurt
+        case (.grab, .stalker): .stalkerGrab
+        case (.notice, .mumbler): .mumblerNotice
+        case (.attack, .mumbler): .mumblerAttack
+        case (.hurt, .mumbler): .mumblerHurt
+        case (.grab, .mumbler): .mumblerGrab
         }
     }
 }

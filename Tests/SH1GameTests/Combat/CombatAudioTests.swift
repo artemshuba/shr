@@ -195,6 +195,9 @@ func combatPCM() throws {
         // PAL SND/MAP702.VAB sector 28385, program 3, which MAP7_S02 loads.
         (.stalkerNotice, 7588, 58118, 4231), (.stalkerAttack, 7448, -65388, 9378), (.stalkerHurt, 6524, -40623, 11230),
         (.stalkerGrab, 7504, -220148, 9518),
+        // PAL SND/MAP100.VAB sector 26179, program 3. MAP101…103, 603 and 604 hold the same samples.
+        (.mumblerNotice, 16604, 1302135, 8979), (.mumblerAttack, 6496, 508462, 13340),
+        (.mumblerHurt, 6076, 144424, 11897), (.mumblerGrab, 17500, -687613, 10680),
     ]
     for (cue, count, sum, rate) in cues {
         let sample = try #require(assets.cues[cue])

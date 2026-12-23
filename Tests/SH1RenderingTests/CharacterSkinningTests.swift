@@ -54,7 +54,9 @@ import Testing
         #expect(
             try SkinnedRig(bird).distance(pose.characterPose, to: pose.positions(model: bird)) < rounding, "\(frame)")
     }
-    for model in [assets.scratcher.model, assets.creeper.model, assets.romper.model] {
+    for model in [
+        assets.scratcher.model, assets.creeper.model, assets.romper.model, assets.stalker.model, assets.mumbler.model,
+    ] {
         let rig = SkinnedRig(model)
         for frame in stride(from: 0, to: model.frameCount - 1, by: 11) {
             let pose = EnemyPose(

@@ -6,6 +6,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
 
     case groanerFront = 5, groanerRight, groanerLeft, scratcher, air, creeperFront, creeperBack
     case romper = 13
+    case mumblerBack = 1, mumblerFront = 2, mumblerThrown = 12
 
     var source: BloodSource {
         switch self {
@@ -14,6 +15,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .air: .air
         case .creeperFront, .creeperBack: .creeper
         case .romper: .romper
+        case .mumblerBack, .mumblerFront, .mumblerThrown: .mumbler
         }
     }
 
@@ -24,6 +26,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .air: 80
         case .creeperFront, .creeperBack: 60
         case .romper: 94
+        case .mumblerBack, .mumblerFront, .mumblerThrown: 72
         }
     }
 
@@ -39,6 +42,9 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .creeperFront: [(1440, -368, 352, -224)]
         case .creeperBack: [(1568, -896, 320, -208)]
         case .romper: [(1408, 384, 544, -528), (1408, -640, 544, -480)]
+        case .mumblerBack: [(864, 192, 992, -624), (992, -992, 800, -432), (2496, -1712, 256, -32)]
+        case .mumblerFront: [(352, 1504, 448, -464), (864, 240, 704, -592), (864, -656, 704, -448)]
+        case .mumblerThrown: [(1568, 288, 576, -400), (2592, 144, 224, -144), (320, 2336, 224, -144)]
         }
     }
 }

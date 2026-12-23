@@ -5,12 +5,28 @@ import SHCore
 package struct EnemyPose: Sendable {
     /// A turn that the enemy's code adds to one joint after the animation.
     package struct Turn: Sendable {
+        package enum Axes: Sendable {
+            /// The turn comes after the joint's animation. MulMatrix2
+            case parent
+            /// The turn comes before it. MulMatrix
+            case joint
+        }
+
         let joint: Int
         let yaw: Int
+        let axes: Axes
 
-        package init(joint: Int, yaw: Int) {
+        package init(joint: Int, yaw: Int, axes: Axes = .parent) {
             self.joint = joint
             self.yaw = yaw
+            self.axes = axes
+        }
+
+        func apply(to bone: CombatBone) -> CombatBone {
+            switch axes {
+            case .parent: bone.turned(yaw: yaw)
+            case .joint: bone.spun(yaw: yaw)
+            }
         }
     }
 
@@ -27,7 +43,7 @@ package struct EnemyPose: Sendable {
         for index in rig.order where index > 0 {
             let parent = pose[rig.joints[index].parent]
             var local = rig.combatLocal(index, sample, bank: rig.data)
-            if let turn, turn.joint == index { local = local.turned(yaw: turn.yaw) }
+            if let turn, turn.joint == index { local = turn.apply(to: local) }
             pose[index] = parent.appending(local)
         }
         bones = pose

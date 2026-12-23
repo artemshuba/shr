@@ -47,6 +47,11 @@ package struct CombatBone: Sendable {
         return result
     }
 
+    /// MulMatrix with a turn in the joint's own space.
+    func spun(yaw: Int) -> Self {
+        appending(Self.rotation(pitch: 0, yaw: yaw))
+    }
+
     private func product(_ a: Vector, _ b: Vector) -> Int {
         (a.x * b.x + a.y * b.y + a.z * b.z) >> 12
     }
