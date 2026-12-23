@@ -21,7 +21,7 @@ package final class Stage {
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
     private var enemyModels: [Int: String] = [:]
-    var visibleEnemies: Int { enemies.filter(\.isVisible).count }
+    var visibleEnemies: Int { enemies.count(where: \.isInstalled) }
     private(set) var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
@@ -68,10 +68,8 @@ package final class Stage {
     private var fogMode = FogMode.original
     private var lightingMode = LightingMode.original
     private var shadowStyle = ShadowStyle.soft
-    private var overcastSky = false
-    /// Set while the overcast sky is drawn.
-    private var air: StreetAir?
-    private var hasAirShader = false
+    /// The sky of a mod, while it is drawn.
+    private var sky: StreetSky?
     private var mapBackground: SceneBackground?
     private var lights: StreetLights?
     private var hasLitStreet = false
@@ -79,15 +77,13 @@ package final class Stage {
     package var supportsSurfaceImpacts: Bool { supportsDynamicLighting }
     var bulletMarks: Int { impacts?.marks.count ?? 0 }
     private var impacts: SurfaceImpacts?
-    /// An enhancement for the opening street.
-    package var supportsLitter: Bool { opening != nil && runtime.renderer is MetalRenderer }
-    /// Kept while the option is off, since the placement takes a moment.
-    private var litter: StreetLitter?
-    private var showsLitter = false
-    private var streetFoliage: MapScene.Foliage?
-    private var streetPapers: [PaperPicture] = []
     private var hasImpactShader = false
-    private var streetBatches: [MapScene.Batch] = []
+    /// The mods that the current location can use, by title.
+    package var modTitles: [String] { opening != nil && runtime.renderer is MetalRenderer ? mods.titles : [] }
+    package func modNeedsEnhancedLighting(_ title: String) -> Bool { mods.needsEnhancedLighting(title) }
+    private var mods: StreetMods
+    /// The map of the opening street.
+    private var street: MapScene?
     private var snow: Snowfall?
     private var opening: OpeningTrack?
     private var mapNode: Node?
@@ -95,7 +91,8 @@ package final class Stage {
     // Losing low bits here can bury even a biased decal in the wall or floor.
     private var renderOrigin = SIMD3<Float>.zero
 
-    package init(tick: @escaping @MainActor (Double) -> Void) throws {
+    package init(mods: [any StreetMod] = [], tick: @escaping @MainActor (Double) -> Void) throws {
+        self.mods = try StreetMods(mods)
         output = try RenderStage(tick: tick)
         harry = CharacterMesh(parent: output.scene.root)
         item = CharacterMesh(parent: output.scene.root)
@@ -103,7 +100,7 @@ package final class Stage {
         // Original SH1 uses authored lighting without character shadows.
         scene.renderSettings.shadow.isEnabled = false
         if let metal = runtime.renderer as? MetalRenderer {
-            try OpeningFog.register(on: metal)
+            try OpeningFog.register(on: metal, layer: self.mods.layer)
         }
     }
 
@@ -140,13 +137,9 @@ package final class Stage {
         clearOutdoorFog()
         clearLighting()
         shadowStyle = .soft
-        overcastSky = false
         clearSurfaceImpacts()
-        litter = nil
-        showsLitter = false
-        streetBatches = map.opening != nil ? map.batches : []
-        streetFoliage = map.opening != nil ? map.foliage : nil
-        streetPapers = map.papers
+        mods.clear()
+        street = map.opening != nil ? map : nil
         variants.removeAll()
         surfaces.removeAll()
         mapNode?.removeFromParent()
@@ -342,10 +335,10 @@ package final class Stage {
             let enabled = mode != .off
             if opening != nil {
                 scene.renderSettings.fog.isEnabled = lightingMode == .enhanced && enabled
-                air?.isVisible = enabled
+                sky?.setFog(enabled)
                 for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
                 impacts?.setFog(enabled)
-                litter?.setFog(enabled)
+                mods.setFog(enabled)
                 for mesh in [harry, cherylActor, item] + enemies {
                     (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
                 }
@@ -362,18 +355,17 @@ package final class Stage {
     private func clearLighting() {
         lights?.remove()
         lights = nil
-        clearAtmosphere()
+        clearSky()
         lightingMode = .original
         scene.environment.ambientLight = .rendererDefault
         scene.renderSettings.shadow.isEnabled = false
     }
 
-    private func clearAtmosphere() {
-        guard let air else { return }
+    private func clearSky() {
+        guard let sky, let metal = runtime.renderer as? MetalRenderer else { return }
 
-        air.remove()
-        self.air = nil
-        (runtime.renderer as? MetalRenderer)?.setEnvironmentTexture(nil, sourceURL: nil)
+        sky.hide(from: metal)
+        self.sky = nil
         if let mapBackground { scene.environment.background = mapBackground }
     }
 
@@ -400,7 +392,7 @@ package final class Stage {
         try lightScene()
         let enhanced = mode == .enhanced
         for draw in openingMaterials { light(draw) }
-        for material in [impacts?.marks.material, litter?.material].compactMap({ $0 }) { light(material) }
+        for material in [impacts?.marks.material].compactMap({ $0 }) + mods.materials { light(material) }
         for mesh in [harry, cherylActor, item] + enemies {
             guard let shader = mesh.material as? ShaderMaterial, let original = shader.nonRasterFallback else {
                 continue
@@ -414,7 +406,7 @@ package final class Stage {
     private func registerLitStreet(on metal: MetalRenderer) throws {
         guard !hasLitStreet else { return }
 
-        try LitStreet.register(on: metal)
+        try LitStreet.register(on: metal, layer: mods.layer)
         hasLitStreet = true
     }
 
@@ -438,38 +430,14 @@ package final class Stage {
         if enhanced {
             scene.environment.ambientLight = .color(Vector3(0.70, 0.71, 0.88))
         }
-        if enhanced, overcastSky, let metal = runtime.renderer as? MetalRenderer {
-            try StreetAtmosphere.apply(to: scene, renderer: metal, fog: fogMode != .off)
-            let air = StreetAir(camera: camera)
-            air.isVisible = fogMode != .off
-            self.air = air
+        if enhanced, let sky = mods.sky, let metal = runtime.renderer as? MetalRenderer {
+            try sky.show(in: scene, camera: camera, renderer: metal, fog: fogMode != .off)
+            self.sky = sky
         }
 
-        let sun = air != nil ? StreetAtmosphere.sunLight : enhanced ? StreetLights.enhancedSun : 1
+        let sun = sky?.sunLight ?? (enhanced ? StreetLights.enhancedSun : 1)
         lights = StreetLights(parent: scene.root, sun: sun)
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
-    }
-
-    private func registerAirShader() throws {
-        guard !hasAirShader, let metal = runtime.renderer as? MetalRenderer else { return }
-
-        try StreetAir.register(on: metal)
-        hasAirShader = true
-    }
-
-    /// Gives ``LightingMode/enhanced`` a sky that brightens above the fog, now or once that mode is chosen.
-    /// ``install(_:materialDirectory:)`` turns this off again.
-    package func setOvercastSky(_ enabled: Bool) throws {
-        guard enabled != overcastSky else { return }
-        if enabled { try registerAirShader() }
-
-        overcastSky = enabled
-        guard lightingMode == .enhanced else { return }
-
-        lights?.remove()
-        clearAtmosphere()
-        try lightScene()
-        runtime.requestRender()
     }
 
     package func setSurfaceMode(_ mode: LayeredMaterial.Mode, for name: String) {
@@ -493,7 +461,7 @@ package final class Stage {
     package func setSurfaceImpacts(_ enabled: Bool, combat: CombatScene?) throws {
         guard enabled != (impacts != nil) else { return }
         if enabled {
-            guard supportsSurfaceImpacts, let mapNode, let metal = runtime.renderer as? MetalRenderer else {
+            guard supportsSurfaceImpacts, let street, let mapNode, let metal = runtime.renderer as? MetalRenderer else {
                 throw SurfaceImpacts.ImpactError.unavailable
             }
             if !hasImpactShader {
@@ -501,7 +469,7 @@ package final class Stage {
                 hasImpactShader = true
             }
             let impacts = SurfaceImpacts(
-                parent: mapNode, batches: streetBatches, fog: fogMode != .off, after: combat?.strayShots)
+                parent: mapNode, batches: street.batches, fog: fogMode != .off, after: combat?.strayShots)
             light(impacts.marks.material)
             self.impacts = impacts
         } else {
@@ -515,25 +483,31 @@ package final class Stage {
         impacts = nil
     }
 
-    /// Strews leaves and paper over the street. ``install(_:materialDirectory:)`` turns this off again.
-    package func setLitter(_ enabled: Bool) throws {
-        guard enabled != showsLitter else { return }
+    /// Turns a mod on or off. ``install(_:materialDirectory:)`` turns all of them off again.
+    /// - Parameter title: One of ``modTitles``.
+    package func setMod(_ title: String, enabled: Bool) throws {
+        guard enabled != mods.isShown(title) else { return }
+        let addition: StreetAddition?
         if enabled {
-            guard supportsLitter, let mapNode else { throw StreetLitter.LitterError.unavailable }
+            guard modTitles.contains(title), let street, let mapNode, let metal = runtime.renderer as? MetalRenderer
+            else { throw StreetMods.ModError.unavailable }
 
-            let litter =
-                litter
-                ?? StreetLitter(
-                    batches: streetBatches, foliage: streetFoliage, papers: streetPapers, origin: renderOrigin,
-                    fog: fogMode != .off)
-            light(litter.material)
-            litter.show(in: mapNode)
-            self.litter = litter
+            let scene = StreetScene(map: street, origin: renderOrigin, renderer: metal)
+            let shown = try mods.show(title, in: scene, under: mapNode)
+            shown.setFog(fogMode != .off)
+            for material in shown.materials { light(material) }
+            addition = shown
         } else {
-            litter?.hide()
+            addition = mods.hide(title)
         }
-        for draw in openingMaterials { litter?.setSilt(enabled, on: draw.shader) }
-        showsLitter = enabled
+        if let layer = addition?.layer {
+            for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
+        }
+        if addition?.sky != nil, lightingMode == .enhanced {
+            lights?.remove()
+            clearSky()
+            try lightScene()
+        }
         runtime.requestRender()
     }
 
@@ -543,18 +517,15 @@ package final class Stage {
         guard preset == .enhanced else { return settings }
 
         if supportsLayeredFog { settings.fog = .layered }
-        if supportsEnhancedLighting {
-            settings.lighting = .enhanced
-            settings.overcastSky = true
-        }
+        if supportsEnhancedLighting { settings.lighting = .enhanced }
         for name in surfaceNames { settings[surface: name] = hasWear(name) ? .layered : .upscaled }
         settings.surfaceImpacts = supportsSurfaceImpacts
-        settings.litter = supportsLitter
+        for title in modTitles { settings[mod: title] = true }
         settings.enhancedTextures = hasEnhancedTextures
         return settings
     }
 
-    /// Marks and litter take the street's lighting.
+    /// Marks and mods take the street's lighting.
     private func light(_ material: ShaderMaterial) {
         material.shaderID = streetShader
         material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map(Self.litTexture) : nil
@@ -571,22 +542,25 @@ package final class Stage {
         _ actor: CharacterMesh, model: CharacterModel, pose: CharacterPose?,
         at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0
     ) {
-        if !actor.isVisible { installActor(model, mesh: actor) }
+        if !actor.isInstalled { installActor(model, mesh: actor) }
         if let pose { actor.pose(pose.joints, variants: pose.variants) }
         actor.place(at: position + [0, height, 0] - renderOrigin, yaw: yaw)
     }
 
     private func updateEnemies(_ combat: CombatScene?) {
         let figures = combat?.figures ?? []
-        for i in enemies.indices where i >= figures.count && enemies[i].isVisible {
-            enemies[i].clear()
-            enemyModels[i] = nil
+        // A slot without a figure has nothing to show, such as a Stalker whose body is gone.
+        for slot in enemies.indices where enemies[slot].isInstalled {
+            guard slot >= figures.count || figures[slot] == nil else { continue }
+
+            enemies[slot].clear()
+            enemyModels[slot] = nil
         }
 
         for (slot, figure) in figures.enumerated() {
             guard let figure else { continue }
 
-            if enemies.count == slot { enemies.append(CharacterMesh(parent: scene.root)) }
+            while enemies.count <= slot { enemies.append(CharacterMesh(parent: scene.root)) }
             let mesh = enemies[slot]
             if enemyModels[slot] != figure.model.name {
                 mesh.clear()
@@ -639,7 +613,7 @@ package final class Stage {
             updateActor(
                 harry, model: hero, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)
-        } else if harry.isVisible {
+        } else if harry.isInstalled {
             harry.clear()
         }
         if let cheryl, let model = cherylModel, mapNode != nil {
@@ -647,32 +621,23 @@ package final class Stage {
             updateActor(
                 cherylActor, model: model, pose: pose,
                 at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
-        } else if cherylActor.isVisible {
+        } else if cherylActor.isInstalled {
             cherylActor.clear()
         }
-        let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
+        let view = CameraView(pose, origin: renderOrigin)
         lights?.update(combat?.effects.flash, origin: renderOrigin)
         if let combat {
-            combatParticles?.update(
-                combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
-            impacts?.update(
-                combat.strayShots,
-                view: ImpactBurst.View(
-                    eye: p, right: SIMD3(cos(yaw), 0, sin(yaw)),
-                    up: SIMD3(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))),
-                origin: renderOrigin)
+            combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
+            impacts?.update(combat.strayShots, view: view, origin: renderOrigin)
         }
         beamMesh?.update(
-            combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,
-            origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
-        snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
-        if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
-            lastAngles = SIMD2(yaw, pitch)
-            let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-            let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
+            combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
+        snow?.update(view: view, fov: fov, time: Float(sceneTime))
+        if let (layer, part) = foliage, lastAngles != SIMD2(pose.yaw, pose.pitch) {
+            lastAngles = SIMD2(pose.yaw, pose.pitch)
             part.mesh.mutateVertices { vertices in
                 for (i, sprite) in layer.sprites.enumerated() {
-                    let x = right * sprite.halfWidth, y = up * sprite.halfHeight
+                    let x = view.right * sprite.halfWidth, y = view.up * sprite.halfHeight
                     for (k, offset) in [y, x, -x, -x, x, -y].enumerated() {
                         let v = sprite.center - renderOrigin + offset
                         vertices[i * 6 + k].position = Vector3(v.x, v.y, v.z)

@@ -1,5 +1,6 @@
 import AtomicBase
 import SH1Assets
+import SH1Rendering
 import simd
 
 /// Where rain has washed silt against the curbs. ``StreetLitter`` shows it.
@@ -82,14 +83,14 @@ struct StreetGutters {
         return TextureAsset(width: columns, height: rows, bytes: bytes)
     }
 
-    /// The vectors that `StreetSilt.metal` reads. The first one is zero where silt is off.
+    /// The map and the vectors that `StreetSilt.metal` reads.
     /// - Parameter origin: The origin of the rendered coordinates.
-    func parameters(origin: SIMD3<Float>) -> [SIMD4<Float>] {
+    @MainActor func layer(origin: SIMD3<Float>) -> SurfaceLayer.Content {
         let start = corner - [origin.x, origin.z], size = SIMD2(Float(columns), Float(rows)) * Self.cell
-        return [
-            [start.x, start.y, 1 / size.x, 1 / size.y],
-            [Self.reach, Self.level.lowerBound - origin.y, Self.level.upperBound - Self.level.lowerBound, 0],
-        ]
+        return SurfaceLayer.Content(
+            map: .generated(image(), colorEncoding: .linear),
+            first: [start.x, start.y, 1 / size.x, 1 / size.y],
+            second: [Self.reach, Self.level.lowerBound - origin.y, Self.level.upperBound - Self.level.lowerBound, 0])
     }
 
     private static func feet(_ batches: [MapScene.Batch]) -> [Foot] {

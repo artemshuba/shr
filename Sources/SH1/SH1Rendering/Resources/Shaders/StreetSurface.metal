@@ -15,10 +15,15 @@ inline float3 street_detail(float3 base, ShaderMaterialVertex in, float3 eye,
     return layered_color(base, weight, in.worldPos, eye, params, detail, wear);
 }
 
+// SurfaceLayer defines STREET_LAYER while a mod draws over the street.
 inline float3 street_color(float3 base, ShaderMaterialVertex in, float3 eye,
                            constant ShaderMaterialParameters& params, texture2d<float> atlas,
-                           texture2d<float> detail, texture2d<float> wear, texture2d<float> gutters) {
-    return street_silt(street_detail(base, in, eye, params, atlas, detail, wear), in, params, detail, gutters);
+                           texture2d<float> detail, texture2d<float> wear, texture2d<float> layer) {
+    float3 color = street_detail(base, in, eye, params, atlas, detail, wear);
+#ifdef STREET_LAYER
+    color = STREET_LAYER(color, in, params, detail, layer);
+#endif
+    return color;
 }
 
 inline float opening_fog(float3 position, constant ShaderMaterialFrame& frame,

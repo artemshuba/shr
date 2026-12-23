@@ -12,7 +12,8 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 | SH1 / SH1Assets | Read PAL sectors and decode models, animation banks, textures, maps, camera zones and obstacles |
 | SH1 / SH1Game | Harry, scene events, MAP0 camera rules and selection of walkable surfaces |
 | SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow, [street material assignments](STREET_MATERIALS.md) and optional café details |
-| SH1TestSupport | The disc gate that the test targets share |
+| Mods | Optional additions that the base game does not know about, and the list of enabled ones |
+| SH1TestSupport | The disc and GPU gates that the test targets share |
 | SHR | macOS window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
 
 The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
@@ -22,6 +23,22 @@ Each location loads a new World off the main thread. Session owns a single stage
 ## Opening renderer
 
 [Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
+
+## Mods
+
+A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the list to Stage. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
+
+A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the opening street. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
+
+- **Objects.** `addition(to:)` receives the map, its disc and the render origin as a [StreetScene](../Sources/SH1/SH1Rendering/StreetScene.swift) and returns a node. Materials from `StreetScene.material(_:image:)` follow the lighting and fog of the street.
+- **A layer over the surfaces.** `surfaceLayer()` returns a Metal function that changes the color of the road, curbs and walls inside their own shader. [SurfaceLayer](../Sources/SH1/SH1Rendering/SurfaceLayer.swift) describes the function, its texture and its two vectors. An Atomic shader material has four texture slots and a detailed surface uses three, so only one enabled mod can have a layer. A second one is refused at the start. Surfaces with a standard Atomic material, such as Physical asphalt, show no layer.
+- **A sky.** A [StreetSky](../Sources/SH1/SH1Rendering/StreetSky.swift) replaces the ambient light, background, fog and sun strength of Enhanced lighting, and can put a node in front of the camera. The other lighting modes ignore it. With several, the mod listed first wins. A mod that does nothing outside Enhanced sets `needsEnhancedLighting`, and the menu disables its option there.
+- **Shaders.** `registerShaders(on:)` registers the shaders of the mod's own materials, once.
+- **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
+
+Stage builds an addition when its option is first turned on and drops it with the location.
+
+To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 
 ## Input
 

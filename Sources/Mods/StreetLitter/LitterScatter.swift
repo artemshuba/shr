@@ -1,5 +1,6 @@
 import Foundation
 import SH1Assets
+import SH1Rendering
 import simd
 
 /// Decides where leaves and paper have gathered. Leaves fall below the trees, and the wind carries them on until a curb
@@ -58,9 +59,9 @@ struct LitterScatter {
     private let trees: [SIMD2<Float>]
     private var random = Random()
 
-    init(_ batches: [MapScene.Batch], foliage: MapScene.Foliage?) {
+    init(_ batches: [MapScene.Batch], foliage: MapScene.Foliage?, gutters: StreetGutters) {
         trees = Self.trunks(foliage)
-        let ground = StreetGround(batches), gutters = StreetGutters(batches)
+        let ground = StreetGround(batches)
         for row in 0..<ground.rows {
             for column in 0..<ground.columns { fill(column, row, of: ground, gutters: gutters) }
         }

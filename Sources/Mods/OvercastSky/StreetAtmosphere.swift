@@ -1,14 +1,17 @@
 import AtomicBase
 import Metal
+import SH1Rendering
 import simd
 
-/// An overcast sky and its fog for ``LightingMode/enhanced``. This is an enhancement, not original behavior.
+/// The colors of the overcast sky and its fog.
 ///
 /// The fog color of the original stays near the ground. The sky brightens above it, and the same sky lights the
 /// street and reflects in it.
 enum StreetAtmosphere {
-    /// Weaker than ``StreetLights/enhancedSun``, because the sky gives most of the light.
-    static let sunLight: Float = 1.5
+    enum SkyError: Error { case noTexture }
+
+    /// Weaker than the 1.65 of the plain Enhanced look, because the sky gives most of the light.
+    private static let sunLight: Float = 1.5
 
     /// Scales the fog color near the ground, in linear light.
     private static let hazeLight: Float = 1.12
@@ -42,7 +45,7 @@ enum StreetAtmosphere {
 
     /// The fog color of the original, in linear light.
     private static let haze: SIMD3<Float> = {
-        let rgb = OpeningFog.background
+        let rgb = StreetScene.fogColor
         func linear(_ value: Float) -> Float { pow((value + 0.055) / 1.055, 2.4) }
         return SIMD3(linear(rgb.x), linear(rgb.y), linear(rgb.z)) * hazeLight
     }()
@@ -52,19 +55,16 @@ enum StreetAtmosphere {
         return simd_mix(haze, daylight * luminance, SIMD3(repeating: zenithNeutrality)) * zenithLight
     }()
 
-    private static let sunSide = simd_normalize(SIMD2(LitStreet.towardSky.x, LitStreet.towardSky.z))
+    private static let sunSide = simd_normalize(SIMD2(StreetScene.towardSun.x, StreetScene.towardSun.z))
 
-    /// Replaces the ambient light, background and fog of the plain Enhanced look.
-    @MainActor static func apply(to scene: Scene, renderer: MetalRenderer, fog enabled: Bool) throws {
-        try renderer.setEnvironmentCubemap(skyTexture(device: renderer.device), sourceURL: nil)
-        renderer.environmentIntensity = 1
-        scene.environment.ambientLight = .none
-
+    @MainActor static func sky(device: MTLDevice) throws -> StreetSky {
         // ``StreetAir`` draws the sky. A still without it keeps the flat fog all around.
         let color = Vector3(haze.x, haze.y, haze.z)
-        scene.environment.background = .color(color, colorEncoding: .linear)
-        scene.renderSettings.fog = RendererFogSettings(
-            isEnabled: enabled, color: color, density: fogDensity, startDistance: fogStart, maxOpacity: 1)
+        let fog = RendererFogSettings(
+            isEnabled: true, color: color, density: fogDensity, startDistance: fogStart, maxOpacity: 1)
+        return StreetSky(
+            light: try skyTexture(device: device), background: color, fog: fog, sunLight: sunLight,
+            screen: StreetAir.node())
     }
 
     /// The linear light that comes from `direction`, which is a unit vector.
@@ -82,7 +82,7 @@ enum StreetAtmosphere {
             pixelFormat: .rgba32Float, size: cubeSize, mipmapped: false)
         descriptor.usage = .shaderRead
         guard let texture = device.makeTexture(descriptor: descriptor) else {
-            throw LitStreet.LightingError.unavailable
+            throw SkyError.noTexture
         }
 
         let bytesPerRow = cubeSize * MemoryLayout<SIMD4<Float>>.stride

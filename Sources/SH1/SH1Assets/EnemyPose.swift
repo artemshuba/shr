@@ -53,10 +53,6 @@ package struct EnemyPose: Sendable {
     /// The same joints for the renderer, in world space.
     package var characterPose: CharacterPose { CharacterPose(bones) }
 
-    package func positions(model: CharacterModel) -> [SIMD3<Float>] {
-        model.combatPositions(bones)
-    }
-
     package func joint(_ index: Int) -> SIMD3<Int> { bones[index].offset &<< 4 }
 
     /// A Q8 point that moves with a joint, in Q12.

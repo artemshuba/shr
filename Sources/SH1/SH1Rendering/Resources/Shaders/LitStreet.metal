@@ -12,7 +12,7 @@ fragment float4 lit_street_surface(ShaderMaterialVertex in [[stage_in]],
                                    texture2d<float> atlas [[texture(18)]],
                                    texture2d<float> detail [[texture(19)]],
                                    texture2d<float> wear [[texture(20)]],
-                                   texture2d<float> gutters [[texture(21)]]
+                                   texture2d<float> layer [[texture(21)]]
                                    ATOMIC_SURFACE_LIGHTING_BINDINGS) {
     float4 texel = atlas.sample(textureSampler, in.uv);
     if (texel.a < params.vector1.w) discard_fragment();
@@ -20,7 +20,7 @@ fragment float4 lit_street_surface(ShaderMaterialVertex in [[stage_in]],
     // The leading fields of both views of buffer 1 are the same.
     constant ShaderMaterialFrame& view = reinterpret_cast<constant ShaderMaterialFrame&>(frame);
     texel.rgb = street_color(texel.rgb, in, frame.cameraPositionAndTime.xyz, params,
-                              atlas, detail, wear, gutters);
+                              atlas, detail, wear, layer);
     float3 normal = lit_normal(in, frame.cameraPositionAndTime.xyz);
     float3 sky = params.vector2.xyz;
     float facing = dot(normal, sky);

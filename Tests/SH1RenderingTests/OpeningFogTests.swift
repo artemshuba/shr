@@ -1,6 +1,7 @@
 import Foundation
 import SH1Assets
 import SH1TestSupport
+import SHCore
 import Testing
 @testable import SH1Game
 @testable import SH1Rendering
@@ -269,8 +270,8 @@ func openingSubtitleBitmaps() throws {
             pose.pitch = 0
             for distance: Float in [0.01, 0.5, 1.25, 4.125, 7.875, 8.0] {
                 let vertices = BeamMesh.vertices(
-                    beam, eye: side * distance, origin: a, yaw: pose.yaw,
-                    pitch: 0, fov: world.defaultFOV)
+                    beam, view: CameraView(CameraPose(position: side * distance, yaw: pose.yaw, pitch: 0)),
+                    origin: a, fov: world.defaultFOV)
                 if distance < 1 / 32 || distance >= 255 / 32 {
                     #expect(vertices.isEmpty)
                     continue
@@ -334,8 +335,8 @@ func openingSubtitleBitmaps() throws {
             let a = line.right, b = line.left
             for bucket in [0, 24, 32, 63, 64, 127, 158, 159] {
                 let vertices = BeamMesh.vertices(
-                    line, eye: [0, 0, Float(bucket) / 32], origin: a, yaw: 0,
-                    pitch: 0, fov: world.defaultFOV)
+                    line, view: CameraView(CameraPose(position: [0, 0, Float(bucket) / 32], yaw: 0, pitch: 0)),
+                    origin: a, fov: world.defaultFOV)
                 if bucket == 0 || bucket == 159 {
                     #expect(vertices.isEmpty)
                     continue
@@ -676,6 +677,27 @@ func openingSubtitleBitmaps() throws {
             }
             try #require(shades.count == marks.count)
             #expect(shades[0] > 1000 && shades[1] < shades[0] && shades[2] < shades[1] / 2, "\(shades)")
+            try checkDeparture()
+        }
+
+        /// A body that is gone leaves the stage too, and its slot does not get in the way of a new stage.
+        private func checkDeparture() throws {
+            var ticks = 0
+            while world.combat?.figures.contains(where: { $0 == nil }) == false && ticks < 120 * 6 {
+                world.advance(seconds: 1.0 / 120, controls: [], running: false)
+                ticks += 1
+            }
+            let left = try #require(world.combat).figures.count { $0 != nil }
+            try #require(left < 2)
+            render()
+            #expect(stage.visibleEnemies == left)
+
+            let fresh = try Stage { _ in }
+            fresh.install(world)
+            fresh.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+            #expect(fresh.visibleEnemies == left)
         }
 
         /// How much the actor in the current slot darkens the picture. It must not brighten a single pixel.

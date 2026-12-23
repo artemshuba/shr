@@ -272,40 +272,6 @@ func roadTintDropsTheDither() throws {
     #expect(!stage.output.scene.renderSettings.fog.isEnabled)
 }
 
-/// The overcast sky is a live-frame effect of Enhanced and leaves no trace once it is off.
-@Test(.needsDisc, .needsMetal)
-@MainActor func overcastSkyBrightensAboveTheFog() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let map = try disc.map(.opening, loadStory: false)
-    let stage = try Stage { _ in }
-    let street = LitScene(stage: stage, world: World(map: map, combatAssets: resources), hero: resources.hero)
-
-    // Enhanced alone has the same fog everywhere. The sky rises above it, brighter toward the top.
-    let original = try await street.livePicture(.original)
-    let flat = try await street.livePicture(.enhanced)
-    try stage.setOvercastSky(true)
-    let overcast = try await street.livePicture(.enhanced)
-    #expect(overcast.top > flat.top + 60)
-
-    // The fog switch hides the sky and brings it back.
-    try stage.setFog(.off)
-    #expect(try await street.livePicture(.enhanced).top < overcast.top - 60)
-    try stage.setFog(.original)
-    #expect(try await street.livePicture(.enhanced).pixels == overcast.pixels)
-
-    // The other modes ignore it, and Enhanced returns to its flat fog.
-    #expect(try await street.livePicture(.original).pixels == original.pixels)
-    #expect(try await street.livePicture(.enhanced).pixels == overcast.pixels)
-    try stage.setOvercastSky(false)
-    #expect(try await street.livePicture(.enhanced).pixels == flat.pixels)
-
-    // A new location starts over.
-    try stage.setOvercastSky(true)
-    stage.install(World(map: map))
-    #expect(try await street.livePicture(.enhanced).top < overcast.top - 60)
-}
-
 private struct Picture {
     static let width = 560, height = 315
     static let size = CGSize(width: width, height: height)
@@ -321,13 +287,6 @@ private struct Picture {
             for x in Self.roadColumns { sum += brightness(y * Self.width + x) }
         }
         return Double(sum) / Double(3 * Self.roadRows.count * Self.roadColumns.count)
-    }
-
-    /// The mean 8-bit value of the topmost rows, where the fog hides the town.
-    var top: Double {
-        let rows = 8
-        let sum = (0..<rows * Self.width).reduce(0) { $0 + brightness($1) }
-        return Double(sum) / Double(3 * rows * Self.width)
     }
 
     func darkerPixels(than other: Picture) -> Int {
@@ -393,17 +352,6 @@ private struct Picture {
     func picture(_ mode: LightingMode) async throws -> Picture {
         try draw(mode)
         let image = try #require(await stage.output.renderImage(size: Picture.size, shaderTime: 0))
-        return Picture(pixels: image.rgba8Pixels)
-    }
-
-    /// A frame as the window shows it. Unlike a still, it has a scene depth to read.
-    func livePicture(_ mode: LightingMode) async throws -> Picture {
-        try draw(mode)
-        let renderer = try #require(stage.output.runtime.renderer as? MetalRenderer)
-        renderer.applySceneRenderSettings(stage.output.scene.renderSettings)
-        let image = try #require(
-            await renderer.renderAccumulatedImage(
-                scene: stage.output.scene, camera: stage.output.camera, size: Picture.size, frames: 1))
         return Picture(pixels: image.rgba8Pixels)
     }
 

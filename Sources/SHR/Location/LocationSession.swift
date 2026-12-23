@@ -109,10 +109,6 @@ final class LocationSession {
             stage.setShadows(settings.shadows)
             graphics.shadows = settings.shadows
         }
-        if settings.overcastSky != graphics.overcastSky {
-            try stage.setOvercastSky(settings.overcastSky)
-            graphics.overcastSky = settings.overcastSky
-        }
         for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
             stage.setSurfaceMode(settings[surface: name], for: name)
             graphics[surface: name] = settings[surface: name]
@@ -121,9 +117,9 @@ final class LocationSession {
             try stage.setSurfaceImpacts(settings.surfaceImpacts, combat: world.combat)
             graphics.surfaceImpacts = settings.surfaceImpacts
         }
-        if settings.litter != graphics.litter {
-            try stage.setLitter(settings.litter)
-            graphics.litter = settings.litter
+        for title in stage.modTitles where settings[mod: title] != graphics[mod: title] {
+            try stage.setMod(title, enabled: settings[mod: title])
+            graphics[mod: title] = settings[mod: title]
         }
         if settings.enhancedTextures != graphics.enhancedTextures {
             stage.setEnhancedTextures(settings.enhancedTextures)

@@ -1,4 +1,5 @@
 import AppKit
+import Mods
 import SH1Assets
 import Observation
 import SH1Game
@@ -155,7 +156,9 @@ final class Session {
                     let disc = try Library(url: url)
                     return (disc, try disc.model("HERO"), try Self.load(disc, initial, combat: combat))
                 }.value
-                let stage = try self.stage ?? Stage { [weak owner = self] seconds in owner?.tick(seconds: seconds) }
+                let stage =
+                    try self.stage
+                    ?? Stage(mods: EnabledMods.street) { [weak owner = self] seconds in owner?.tick(seconds: seconds) }
                 self.stage = stage
                 library = disc
                 self.hero = hero

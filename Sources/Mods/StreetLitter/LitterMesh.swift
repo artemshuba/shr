@@ -1,74 +1,26 @@
 import AtomicBase
-import SH1Assets
+import SH1Rendering
 import simd
 
-/// Leaves, paper and gutter dirt on the opening street. This is an enhancement. The original street is bare.
-@MainActor
-final class StreetLitter {
-    enum LitterError: Error { case unavailable }
-
+/// The shapes of the pieces that ``LitterScatter`` has placed.
+enum LitterMesh {
     /// Metres above the ground, over the blood.
     private static let leafLift: Float = 0.008
-    /// The base color of a surface, its detail and its wear.
-    private static let layerCount = 3
     /// The squares along each side of a crumpled page.
     private static let pageCells = 5
     /// The size of a wrinkle in metres.
     private static let wrinkleSize: Float = 0.07
 
-    /// Takes the lighting and fog of the street.
-    let material: ShaderMaterial
-    private let root = Node(name: "Street litter")
-    private let gutters: TextureReference
-    private let gutterParameters: [SIMD4<Float>]
-
-    init(
-        batches: [MapScene.Batch], foliage: MapScene.Foliage?, papers: [PaperPicture], origin: SIMD3<Float>, fog: Bool
-    ) {
-        let art = LitterArt(papers: papers)
-        let original = TextureMaterial(
-            diffuse: .generated(art.image), lightingEnabled: false, opacityThreshold: 0.4, cullMode: .none)
-        material = OpeningFog.material(original, image: art.image, enabled: fog)
-
-        let gutters = StreetGutters(batches)
-        self.gutters = .generated(gutters.image(), colorEncoding: .linear)
-        gutterParameters = gutters.parameters(origin: origin)
-
-        let scatter = LitterScatter(batches, foliage: foliage)
-        var vertices = [Vertex]()
-        for piece in scatter.pieces {
+    /// - Parameter origin: The origin of the rendered coordinates.
+    static func vertices(_ pieces: [LitterScatter.Piece], art: LitterArt, origin: SIMD3<Float>) -> [Vertex] {
+        pieces.flatMap { piece in
             switch piece.kind {
-            case .leaf(let leaf):
-                vertices += Self.leaf(piece, area: art.area(leaf, tint: piece.variant), origin: origin)
-            case .note:
-                vertices += Self.page(piece, pictures: art.notes, origin: origin)
-            case .newspaper:
-                vertices += Self.page(piece, pictures: art.newspapers, origin: origin)
+            case .leaf(let leaf): Self.leaf(piece, area: art.area(leaf, tint: piece.variant), origin: origin)
+            case .note: page(piece, pictures: art.notes, origin: origin)
+            case .newspaper: page(piece, pictures: art.newspapers, origin: origin)
             }
         }
-        let part = MeshComponent(mesh: Mesh(vertices: vertices))
-        part.material = material
-        part.depthBias = .decal
-        part.castsShadows = false
-        root.addComponent(part)
     }
-
-    func setFog(_ enabled: Bool) { material.parameters.vector0.w = enabled ? 1 : 0 }
-
-    /// Shows or hides the silt on a surface of the street.
-    func setSilt(_ enabled: Bool, on surface: ShaderMaterial) {
-        surface.parameters.vector12 = enabled ? gutterParameters[0] : .zero
-        surface.parameters.vector13 = enabled ? gutterParameters[1] : .zero
-        guard enabled, let atlas = surface.textures.first else { return }
-
-        // The map comes after the two layers of a detailed surface.
-        let layers = Array(surface.textures.prefix(Self.layerCount))
-        surface.textures = layers + Array(repeating: atlas, count: Self.layerCount - layers.count) + [gutters]
-    }
-
-    func show(in parent: Node) { parent.addChild(root) }
-
-    func hide() { root.removeFromParent() }
 
     /// Two halves that rise from a fold in the middle. A flat square would shrink to a line in the low view of the
     /// game camera.

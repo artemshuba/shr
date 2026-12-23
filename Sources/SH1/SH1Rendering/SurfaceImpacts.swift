@@ -1,6 +1,7 @@
 import AtomicBase
 import SH1Assets
 import SH1Game
+import SHCore
 import simd
 
 /// The street's answer to bullets that miss: dust and chips from stone, sparks from metal, splinters from wood, and a
@@ -41,7 +42,7 @@ final class SurfaceImpacts {
 
     func remove() { root.removeFromParent() }
 
-    func update(_ shots: StrayShots, view: ImpactBurst.View, origin: SIMD3<Float>) {
+    func update(_ shots: StrayShots, view: CameraView, origin: SIMD3<Float>) {
         if shots.clock < clock {
             // A new encounter starts on a clean street.
             bursts.removeAll()

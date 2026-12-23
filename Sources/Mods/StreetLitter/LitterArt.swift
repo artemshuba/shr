@@ -1,5 +1,5 @@
 import AtomicBase
-import SH1Assets
+import SH1Rendering
 import simd
 
 /// The atlas of the litter: leaves drawn for the port, and paper from the disc.

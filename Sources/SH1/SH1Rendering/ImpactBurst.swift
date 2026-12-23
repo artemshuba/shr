@@ -2,16 +2,12 @@ import AtomicBase
 import Foundation
 import SH1Assets
 import SH1Game
+import SHCore
 import simd
 
 /// The dust, chips and sparks of one bullet. Every particle is a function of the age alone, so the picture does not
 /// depend on the frame rate and stands still while the game is paused.
 struct ImpactBurst {
-    /// Faces the camera.
-    struct View {
-        let eye, right, up: SIMD3<Float>
-    }
-
     private struct Style {
         var dust, chips, sparks: Int
         /// Of dust and chips.
@@ -69,7 +65,7 @@ struct ImpactBurst {
     }
 
     /// Adds the particles alive at `clock`, in the coordinates of a scene around `origin`.
-    func append(to vertices: inout [Vertex], clock: Double, view: View, origin: SIMD3<Float>) {
+    func append(to vertices: inout [Vertex], clock: Double, view: CameraView, origin: SIMD3<Float>) {
         let age = Float(clock - time), start = point - origin
         for particle in dust where age < particle.life {
             // Air soon stops the dust, then it hangs and thins out.

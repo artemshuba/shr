@@ -1,7 +1,4 @@
 import AtomicBase
-import Metal
-import SHRendering
-import simd
 
 /// One transparent layer over the street that gives the fog the color of the sky behind it.
 ///
@@ -9,29 +6,23 @@ import simd
 /// hide. This layer reads the scene depth and turns the fogged share of each pixel into the sky in that direction.
 /// Only live frames have that depth. A still keeps the flat fog.
 @MainActor
-final class StreetAir {
+enum StreetAir {
     private static let id = "shr.map0_s00.air"
     /// In metres ahead of the camera. Everything else transparent is nearer, so it draws over this layer.
     private static let distance: Float = 60
 
-    var isVisible: Bool {
-        get { node.isVisible }
-        set { node.isVisible = newValue }
-    }
-
-    private let node = Node(name: "Street air")
-
     static func register(on renderer: MetalRenderer) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
         let library = try renderer.device.makeLibrary(
-            source: OpeningFog.source(header: header, fragment: "StreetAir"), options: nil)
+            source: header + "\n" + ModShader.source("StreetAir"), options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(
                 shaderID: id, fragmentFunctionName: "street_air", vertexFunctionName: "street_air_screen",
                 library: library))
     }
 
-    init(camera: Node) {
+    /// The layer, to be attached to the camera.
+    static func node() -> Node {
         let corners: [Vector2] = [
             Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1),
         ]
@@ -44,9 +35,8 @@ final class StreetAir {
             shaderID: Self.id, parameters: ShaderMaterialParameters(StreetAtmosphere.airParameters),
             fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
         part.castsShadows = false
+        let node = Node(name: "Street air")
         node.addComponent(part)
-        camera.addChild(node)
+        return node
     }
-
-    func remove() { node.removeFromParent() }
 }

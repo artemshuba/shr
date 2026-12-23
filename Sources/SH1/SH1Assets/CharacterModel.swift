@@ -159,10 +159,6 @@ public struct CharacterModel: Sendable {
         return [left, right]
     }
 
-    func combatPositions(_ bones: [CombatBone]) -> [SIMD3<Float>] {
-        points.map { bones[$0.joint].world(SIMD3<Int>($0.local)) }
-    }
-
     public func positions(frame: Int) -> [SIMD3<Float>] {
         positions(sample: PoseSample(frame: frame))
     }

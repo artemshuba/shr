@@ -1,5 +1,6 @@
 import AtomicBase
 import Foundation
+import SHCore
 import simd
 
 /// Camera-facing flakes in a repeating world-space volume. One additive
@@ -50,10 +51,8 @@ final class Snowfall {
         parent.addChild(node)
     }
 
-    func update(eye: SIMD3<Float>, yaw: Float, pitch: Float, fov: Float, time: Float) {
-        let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-        let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
-        let forward = simd_cross(up, right)
+    func update(view: CameraView, fov: Float, time: Float) {
+        let eye = view.eye, right = view.right, up = view.up, forward = view.forward
         let halfPixel = tan(fov * .pi / 360) / 255
         let extent = SIMD3<Float>(20, 8, 20)
         let center = SIMD3(eye.x, max(4, eye.y), eye.z)

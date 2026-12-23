@@ -25,9 +25,9 @@ enum OpeningFog {
     }()
 
     static let id = "shr.map0_s00"
-    @MainActor static func register(on renderer: MetalRenderer) throws {
+    @MainActor static func register(on renderer: MetalRenderer, layer: SurfaceLayer? = nil) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
-        let source = try source(header: header, fragment: "OpeningFog")
+        let source = try source(header: header, fragment: "OpeningFog", layer: layer)
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(
@@ -36,7 +36,7 @@ enum OpeningFog {
 
     /// Atomic supplies the ABI at runtime. Both lighting paths use the same material
     /// code and PAL ramp, compiled only when the corresponding shader is registered.
-    static func source(header: String, fragment: String) throws -> String {
+    static func source(header: String, fragment: String, layer: SurfaceLayer? = nil) throws -> String {
         func shader(_ name: String) throws -> String {
             guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
             else { throw CocoaError(.fileNoSuchFile) }
@@ -45,7 +45,9 @@ enum OpeningFog {
         let values = ramp.map(String.init).joined(separator: ",")
         return try [
             header, LayeredMaterial.shaderSource(), "constant uchar depthRamp[128] = {\(values)};",
-            shader("StreetSilt"), shader("StreetSurface"), shader(fragment),
+            // StreetSurface.metal calls this function. Without a mod, nothing of it reaches the shader.
+            layer.map { $0.source + "\n#define STREET_LAYER \($0.function)" } ?? "",
+            shader("StreetSurface"), shader(fragment),
         ].joined(separator: "\n")
     }
 
