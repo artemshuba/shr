@@ -15,12 +15,12 @@ extension AirScreamer {
         var relax = false, crossing: AirAttack?, alerted = false
         switch step {
         case 0, 1:
-            if control == 36 && step == 0 && canHover(field) {
+            if control == .glideInvestigate && step == 0 && canHover(field) {
                 // Step 0 rolls for a lift, then falls through to step 1,
                 // which always sets step 2 after selecting a target.
                 _ = random.randomQ12(.decision)
             }
-            if step == 0 || control == 36 { timer = 24576 }
+            if step == 0 || control == .glideInvestigate { timer = 24576 }
             wander(radius, around: sense.head, flying: !ground, field: field, random: &random)
             if ground {
                 step = canHover(field) && random.randomQ12(.decision) < (curious ? 2048 : 1228) ? 4 : 2
@@ -34,12 +34,12 @@ extension AirScreamer {
             let changeHeight = ground ? drop(field, random: &random) != 0 : (glide ? exit != 0 : landed(field))
             if changeHeight {
                 step = exit == 4 ? 8 : 4
-            } else if remaining < 4096 && (control != 35 || timer > 0) {
+            } else if remaining < 4096 && (control != .glideWatch || timer > 0) {
                 relax = step == 2 && curious && !ground
-                step = control == 36 ? 0 : 1
+                step = control == .glideInvestigate ? 0 : 1
             } else if timer == 0 {
                 relax = step == 2 && (!curious || ground)
-                step = control == 36 ? 1 : 0
+                step = control == .glideInvestigate ? 1 : 0
             } else if sense.detected {
                 step = 3
                 if field.noise > 0 {
@@ -84,7 +84,7 @@ extension AirScreamer {
             }
         } else if curious ? sense.visible : interested {
             change(curious ? kind.evaluate : kind.investigate)
-        } else if relax && (control != 6 || random.randomQ12(.decision) < 2048)
+        } else if relax && (control != .groundWatch || random.randomQ12(.decision) < 2048)
             && random.randomQ12(.decision) < (mode == 1 ? 2049 : 2867)
         {
             change(curious ? kind.watch : kind.disengage)

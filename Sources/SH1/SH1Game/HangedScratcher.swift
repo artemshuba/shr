@@ -25,7 +25,7 @@ package struct HangedScratcher: Sendable {
     private var hurt = false, struck = false
     private var landing: (id: Int, volume: Int)?
 
-    var control: Int { state.control }
+    var control: ScratcherState { state.control }
     var yaw: Int { state.yaw }
     var clock: ScratcherPlayback { state.clock }
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
@@ -44,7 +44,7 @@ package struct HangedScratcher: Sendable {
         positionQ12 = [p.x, overhead ? -14745 : 0, p.z]
         roll = overhead ? 2048 : 0
         let idle = ScratcherPlayback(overhead ? .overheadIdle : .groundIdle, tracks: assets.tracks)
-        state = ScratcherControl(control: overhead ? 2 : 6, clock: idle, yaw: yaw)
+        state = ScratcherControl(control: overhead ? .overheadIdle : .groundIdle, clock: idle, yaw: yaw)
         hull = ScratcherHull(idle, assets: assets)
         pose = EnemyPose(model: assets.model, sample: idle.sample, position: positionQ12, yaw: yaw, roll: roll)
         let radii: (Int, Int)
@@ -77,9 +77,9 @@ package struct HangedScratcher: Sendable {
         impulse.x += (previous * CombatAngles.sine(yaw)) >> 14
         impulse.z += (previous * CombatAngles.sine(yaw + 1024)) >> 14
         state.speed = ScratcherControl.Target(impulse, yaw: yaw).distance >> 2
-        if control == 4 || control == 15 { state.locked = false }
+        if control == .overheadStrike || control == .groundStrike { state.locked = false }
         switch control {
-        case 1...4, 9:
+        case .overheadWait, .overheadIdle, .overheadChase, .overheadStrike, .overheadRecoil:
             if healthQ12 == 0 && material == 7 {
                 healthQ12 = 1
                 if random.rand16(.decision) & 15 < 12 {
@@ -92,15 +92,15 @@ package struct HangedScratcher: Sendable {
             {
                 drop = true
             }
-            state.control = 9
+            state.control = .overheadRecoil
             state.clock.link(.overheadRecoil)
-        case 5...7, 10, 15:
-            state.control = healthQ12 > 409600 ? 10 : 12
+        case .groundPatrol, .groundIdle, .groundChase, .groundRecoil, .groundStrike:
+            state.control = healthQ12 > 409600 ? .groundRecoil : .collapse
             state.clock.link(healthQ12 > 409600 ? .groundRecoil : .collapse)
-        case 8, 11:
-            if control == 11 && clock.active && clock.motion == .downBack { state.clock.link(.downHitBack) }
+        case .drop, .fallBack:
+            if control == .fallBack && clock.active && clock.motion == .downBack { state.clock.link(.downHitBack) }
             fallSpeed += impulse.y / 4
-        case 12:
+        case .collapse:
             if clock.active && clock.motion == .downFront { state.clock.link(.downHitFront) }
         default: break
         }
@@ -120,7 +120,7 @@ package struct HangedScratcher: Sendable {
     ) {
         let frame = clock.frame
         switch control {
-        case 8:
+        case .drop:
             if airborne {
                 fallSpeed += gravity >> 1
                 fallRate = frame == 259 ? 0 : 15 << 12
@@ -131,35 +131,35 @@ package struct HangedScratcher: Sendable {
             if clock.motion == .groundIdle {
                 state.speed = 0
                 if healthQ12 > 409600 {
-                    state.control = 6
+                    state.control = .groundIdle
                     state.timer = 2048
                 } else {
-                    state.control = 12
+                    state.control = .collapse
                     state.clock.link(.fallingFront)
                     hull.previous = 31
                 }
             }
-        case 9:
+        case .overheadRecoil:
             approach(0, by: delta * 4)
             if clock.motion == .overheadIdle && state.speed == 0 {
                 if healthQ12 <= 409600 && material != 7 {
-                    state.control = 11
+                    state.control = .fallBack
                     state.clock.link(.fallingBack)
                 } else if drop {
-                    state.control = 8
+                    state.control = .drop
                     state.clock.link(.drop)
                 } else if random.rand16(.decision) & 7 == 0 {
-                    state.control = 3
+                    state.control = .overheadChase
                     state.clock.link(.run)
                 }
             }
-        case 10:
+        case .groundRecoil:
             approach(0, by: delta * 4)
             if clock.motion == .groundIdle && state.speed == 0 && random.rand16(.decision) & 7 == 0 {
-                state.control = 7
+                state.control = .groundChase
                 state.clock.link(.walk)
             }
-        case 11:
+        case .fallBack:
             if airborne {
                 fallSpeed += gravity >> 1
                 fallRate = (176...184).contains(frame) ? 40960 : 0
@@ -178,7 +178,7 @@ package struct HangedScratcher: Sendable {
                 return
             }
             if clock.active && clock.motion == .downBack { prone(.deathBack) }
-        case 12:
+        case .collapse:
             approach(0, by: delta * 4)
             if (192...199).contains(frame) {
                 let row = assets.tracks[clock.motion]
@@ -189,7 +189,7 @@ package struct HangedScratcher: Sendable {
                 extra &+= GroanerMovement.offset(travel, along: yaw)
             }
             if clock.active && clock.motion == .downFront { prone(.deathFront) }
-        case 13:
+        case .death:
             approach(0, by: delta * 4)
             if healthQ12 == 0 && !targeted {
                 healthQ12 = -1
@@ -203,7 +203,7 @@ package struct HangedScratcher: Sendable {
     private mutating func prone(_ death: ScratcherMotion) {
         down = true
         if healthQ12 <= 0 {
-            state.control = 13
+            state.control = .death
             state.clock.link(death)
         }
     }
@@ -211,7 +211,7 @@ package struct HangedScratcher: Sendable {
     mutating func travel(delta: Int, gravity: Int) -> Vector {
         state.yaw = GroanerMovement.signed(yaw)
         switch control {
-        case 5, 6, 7, 10, 12, 13: fallSpeed += gravity
+        case .groundPatrol, .groundIdle, .groundChase, .groundRecoil, .collapse, .death: fallSpeed += gravity
         default: break
         }
         let displacement = (state.speed * delta) >> 12
@@ -269,7 +269,7 @@ extension HangedScratcher {
         struck = false
         var contact: Contact?
         switch control {
-        case 4, 15:
+        case .overheadStrike, .groundStrike:
             if let strike = state.strike(from: positionQ12, at: player, delta: delta, random: &random),
                 let volume = target.inner
             {
@@ -281,14 +281,14 @@ extension HangedScratcher {
                     contact = Contact(kind: strike.kind, point: point)
                 }
             }
-        case 8...13:
+        case .drop, .overheadRecoil, .groundRecoil, .fallBack, .collapse, .death:
             recover(
                 delta: delta, gravity: time.gravityQ12, material: surface.material,
                 targeted: targeted, random: &random)
         default:
             let trace = PursuitTrace(origin: position, collision: collision, actors: others, player: target)
             let offset = CombatSpace.world(player &- positionQ12)
-            let blocked = control == 7 && trace.wallToPlayer([offset.x, offset.z])
+            let blocked = control == .groundChase && trace.wallToPlayer([offset.x, offset.z])
             navigate(
                 player: player, trace: trace, blocked: blocked, canAttack: canAttack,
                 exit: false, delta: delta, random: &random)

@@ -8,8 +8,12 @@ package struct CameraZone: Sendable {
         package let low, high: SIMD2<Float>
 
         fileprivate init(_ data: Data, at p: Int) throws {
-            low = SIMD2(Float(data.i16(p)), -Float(data.i16(p + 6))) / 16
-            high = SIMD2(Float(data.i16(p + 2)), -Float(data.i16(p + 4))) / 16
+            // Signed Q4 bounds are stored X min/max, then Z min/max.
+            // Reversing Z also swaps its lower and upper endpoints.
+            let minX = data.i16(p), maxX = data.i16(p + 2)
+            let minZ = data.i16(p + 4), maxZ = data.i16(p + 6)
+            low = SIMD2(Float(minX), -Float(maxZ)) / 16
+            high = SIMD2(Float(maxX), -Float(minZ)) / 16
             guard low.x <= high.x, low.y <= high.y else {
                 throw FormatError("Inverted camera region at \(p).")
             }
@@ -48,45 +52,60 @@ package struct CameraZone: Sendable {
         static let merge = Self(rawValue: 1 << 7)
     }
 
+    private enum Road {
+        static let table = 0x3d0
+        static let stride = 24
+        static let limit = 128
+        static let trigger = 0, rail = 8, flags = 16, attributes = 17
+        static let firstHeight = 18, lastHeight = 19, watchHeight = 20
+        static let movement = 21, firstAngle = 22, lastAngle = 23
+
+        static func view(_ data: Data, at start: Int, index: Int) throws -> View {
+            // Angles are signed bytes in 1/256 turn. Fixed cameras use the
+            // first angle for pitch, which changes sign in scene coordinates.
+            let first = Float(data.i8(start + firstAngle)) * .pi / 128
+            let last = Float(data.i8(start + lastAngle)) * .pi / 128
+            switch data.u8(start + movement) >> 4 {
+            case 0: return .chase
+            case 1: return .settle(from: first, to: last)
+            case 2: return .fixed(yaw: last, pitch: -first)
+            default: throw FormatError("Unsupported camera movement at \(index).")
+            }
+        }
+    }
+
     /// SLES-01514 stores 24-byte VC_ROAD_DATA records in the map header.
     /// The terminator precedes unrelated overlay data, never read past it.
     static func decode(_ data: Data) throws -> [Self] {
-        let tableStart = 0x3d0
-        let recordSize = 24
-        let recordLimit = 128
+        let data = Data(data)
         var zones = [Self]()
-        for index in 0..<recordLimit {
-            let p = tableStart + recordSize * index
-            try data.check(p, recordSize)
-            let flags = Flags(rawValue: data[p + 16])
+        for index in 0..<Road.limit {
+            let p = Road.table + Road.stride * index
+            try data.check(p, Road.stride)
+            let flags = Flags(rawValue: data[p + Road.flags])
             if flags.contains(.end) {
                 guard !zones.isEmpty else { throw FormatError("Empty camera table.") }
                 return zones
             }
-            let packed = data.u8(p + 17)
+            // Low to high bits encode size (2), priority (3) and elevation (3).
+            let packed = data.u8(p + Road.attributes)
             guard let size = Size(rawValue: packed & 3),
                 let priority = Priority(rawValue: (packed >> 2) & 7),
                 let elevation = Elevation(rawValue: packed >> 5)
             else {
                 throw FormatError("Unknown camera region type at \(index).")
             }
-            let a = Float(data.i8(p + 22)) * .pi / 128
-            let b = Float(data.i8(p + 23)) * .pi / 128
-            let view: View
-            switch data.u8(p + 21) >> 4 {
-            case 0: view = .chase
-            case 1: view = .settle(from: a, to: b)
-            case 2: view = .fixed(yaw: b, pitch: -a)
-            default: throw FormatError("Unsupported camera movement at \(index).")
-            }
-            // One enemy-only café record has its height endpoints reversed.
-            let h0 = -Float(data.i8(p + 18)) / 16, h1 = -Float(data.i8(p + 19)) / 16
+            // Signed Q4 heights are positive down. One enemy-only café record
+            // reverses the endpoints, so sort them after conversion.
+            func height(_ field: Int) -> Float { -Float(data.i8(p + field)) / 16 }
+            let h0 = height(Road.firstHeight), h1 = height(Road.lastHeight)
             zones.append(
                 try Self(
-                    id: index, trigger: Region(data, at: p), rail: Region(data, at: p + 8),
+                    id: index, trigger: Region(data, at: p + Road.trigger), rail: Region(data, at: p + Road.rail),
                     size: size, priority: priority, elevation: elevation,
-                    heights: min(h0, h1)...max(h0, h1), watchHeight: -Float(data.i8(p + 20)) / 16,
-                    view: view, cutOnEntry: flags.contains(.cutOnEntry), cutOnExit: flags.contains(.cutOnExit),
+                    heights: min(h0, h1)...max(h0, h1), watchHeight: height(Road.watchHeight),
+                    view: Road.view(data, at: p, index: index), cutOnEntry: flags.contains(.cutOnEntry),
+                    cutOnExit: flags.contains(.cutOnExit),
                     excludeFront: !flags.contains(.allowFront), limitSky: flags.contains(.limitSky),
                     merge: flags.contains(.merge), requiresEnemy: flags.contains(.requireEnemy),
                     excludesEnemy: flags.contains(.excludeEnemy)))

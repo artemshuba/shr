@@ -58,8 +58,9 @@ func combatAirBanks() throws {
             if !active { clock.link(motion) }
             let driver =
                 active
-                ? AirPlayback.Driver(control: 3, forward: -10101, turn: 2, fall: -2785, altitude: 41222, dead: true)
-                : AirPlayback.Driver(control: 1, forward: 18063, turn: 515, fall: 2123, altitude: 4672)
+                ? AirPlayback.Driver(
+                    control: .alertGround, forward: -10101, turn: 2, fall: -2785, altitude: 41222, dead: true)
+                : AirPlayback.Driver(control: .freeFlight, forward: 18063, turn: 515, fall: 2123, altitude: 4672)
             var trace: Int32 = 0
             for _ in 0..<(active ? 119 : 123) {
                 clock.advance(delta: active ? 164 : 163, driver: driver)
@@ -76,7 +77,7 @@ func combatAirBanks() throws {
     }
     var bite = AirPlayback(.standing, key: 442)
     bite.link(.standBite)
-    let driver = AirPlayback.Driver(control: 12)
+    let driver = AirPlayback.Driver(control: .standBite)
     bite.advance(delta: 163, driver: driver)
     #expect(bite.time == 1810432 && bite.key == 442 && bite.alpha == 1630)
     bite.advance(delta: 163, driver: driver)
@@ -86,14 +87,14 @@ func combatAirBanks() throws {
     for _ in 0..<14 { bite.advance(delta: 163, driver: driver) }
     #expect(bite.key == 11 && bite.motion == .standing && !bite.active)
     let glide = AirPlayback(.glide)
-    #expect(glide.rate(.init(control: 1, forward: 18063, fall: 2123)) == 81253)
+    #expect(glide.rate(.init(control: .freeFlight, forward: 18063, fall: 2123)) == 81253)
     let walk = AirPlayback(.walk)
-    #expect(walk.rate(.init(control: 1, forward: -2047)) == 81920)
-    #expect(walk.rate(.init(control: 1, forward: -2048)) == -81920)
-    #expect(walk.rate(.init(control: 1, forward: 2250, turn: -500)) == -90000)
+    #expect(walk.rate(.init(control: .freeFlight, forward: -2047)) == 81920)
+    #expect(walk.rate(.init(control: .freeFlight, forward: -2048)) == -81920)
+    #expect(walk.rate(.init(control: .freeFlight, forward: 2250, turn: -500)) == -90000)
     let stun = AirPlayback(.stunned)
-    #expect(stun.rate(.init(control: 1, dead: true)) == 0)
-    #expect(stun.rate(.init(control: 1)) == 20480)
+    #expect(stun.rate(.init(control: .freeFlight, dead: true)) == 0)
+    #expect(stun.rate(.init(control: .freeFlight)) == 20480)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
@@ -150,7 +151,7 @@ func combatAirPoses() throws {
                         let outcome = kind.prepare(&clock, step: &step, hit: first >= 0 && connected)
                         if outcome != .stay {
                             exit = tick
-                            next = kind.resume(outcome, mode: &mode, random: &random)
+                            next = kind.resume(outcome, mode: &mode, random: &random).rawValue
                             break
                         }
                         clock.advance(delta: 163, driver: .init(control: kind.control))
@@ -439,7 +440,7 @@ func combatAirPursuit() throws {
     func entry(_ k: AirAttack, z: Int, y: Int? = nil) -> Int {
         var bird = make(k, z: z, y: y)
         _ = bird.advance(field, delta: 163, random: &random)
-        return bird.control
+        return bird.control.rawValue
     }
     #expect(entry(.standBite, z: -3500) == 12)
     #expect(entry(.standBite, z: -3900) == 10)
@@ -469,7 +470,7 @@ func combatAirPursuit() throws {
                 #expect(bird.control == kind.control)
                 #expect(bird.strike.hit)
                 #expect(bird.advance(field, delta: 34, random: &random) == nil)
-                #expect(bird.control == kind.control - 1)
+                #expect(bird.control.rawValue == kind.control.rawValue - 1)
                 connected = true
                 break
             }
@@ -484,10 +485,10 @@ func combatAirPursuit() throws {
         var bird = make(kind, z: -12288)
         _ = bird.advance(hidden, delta: 163, random: &random)
         #expect(!bird.sense.visible)
-        #expect(bird.control == kind.control + 1)
+        #expect(bird.control.rawValue == kind.control.rawValue + 1)
         _ = bird.advance(field, delta: 163, random: &random)
         #expect(bird.sense.visible)
-        #expect(bird.control == kind.control - 2)
+        #expect(bird.control.rawValue == kind.control.rawValue - 2)
     }
     #expect(assets.ceilings.count == 176)
     for zone in assets.ceilings {
@@ -515,21 +516,21 @@ func combatAirRecovery() throws {
         bird.hit(50 * 4096, attack: 30, impulse: .zero)
         #expect(bird.healthQ12 == hp)
         _ = bird.advance(field, delta: 34, random: &random)
-        #expect(bird.control == recoil && bird.healthQ12 == hp - 50 * 4096)
+        #expect(bird.control.rawValue == recoil && bird.healthQ12 == hp - 50 * 4096)
         var dead = bird
         // At the 0.6 multiplier, two numbers isolate the <=120 HP and <=0 cases.
         bird.hit((bird.hp - 80) * 6827, attack: 30, impulse: .zero)
         dead.hit(1000 * 4096, attack: 30, impulse: .zero)
         _ = bird.advance(field, delta: 34, random: &random)
         _ = dead.advance(field, delta: 34, random: &random)
-        #expect(bird.control == fall && bird.hp == 80)
-        #expect(dead.control == fall && dead.hp == 0)
+        #expect(bird.control.rawValue == fall && bird.hp == 80)
+        #expect(dead.control.rawValue == fall && dead.hp == 0)
         for t in 0..<540 {
             let delta = ((t + 1) * 4096) / 120 - (t * 4096) / 120
             _ = bird.advance(field, delta: delta, random: &random)
             _ = dead.advance(field, delta: delta, random: &random)
         }
-        #expect(bird.control == 2 && bird.lowAimPriority && bird.clock.motion == .stunned)
+        #expect(bird.control.rawValue == 2 && bird.lowAimPriority && bird.clock.motion == .stunned)
         #expect(bird.positionQ12.y == 0)
         #expect(dead.healthQ12 == -1 && !dead.lowAimPriority)
         bird.hit(1000 * 4096, attack: 3, impulse: .zero)

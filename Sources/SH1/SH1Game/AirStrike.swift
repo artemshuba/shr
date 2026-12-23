@@ -7,14 +7,6 @@ enum AirAttack: Int, CaseIterable, Sendable {
     // This bound is in whole keys even though 8192 also represents 2 in Q12.
     private static let attackKeyLimit = 8192
 
-    var control: Int {
-        switch self {
-        case .standBite: 12
-        case .hoverBite: 25
-        case .scratch: 40
-        }
-    }
-
     var approach: AirScreamerMotion {
         switch self {
         case .standBite: .standing
@@ -94,16 +86,15 @@ enum AirAttack: Int, CaseIterable, Sendable {
     }
 
     // Controls 12, 25 and 40 branch only after the damage check.
-    func resume(_ result: Exit, mode: inout Int, random: inout CombatRandom) -> Int {
+    func resume(_ result: Exit, mode: inout Int, random: inout CombatRandom) -> AirControl {
         if result == .stay { return control }
         if self == .scratch {
             if mode == 5 && result == .connected {
                 mode = 1
-                return 42
+                return .glideEvade
             }
-            return 39
+            return .glideWithdraw
         }
-        let follow = self == .standBite ? 11 : 24
         let retreat: Bool
         if mode == 3 {
             mode = 2
@@ -111,7 +102,7 @@ enum AirAttack: Int, CaseIterable, Sendable {
         } else {
             retreat = result == .connected || random.randomQ12(.decision) < 2048
         }
-        return retreat ? follow : follow - 1
+        return retreat ? withdraw : pursue
     }
 }
 

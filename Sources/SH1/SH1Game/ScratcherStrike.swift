@@ -32,10 +32,39 @@ struct ScratcherStrike {
     }
 }
 
+/// PAL SLT controlState. The two strike states own the whole attack,
+/// including recovery. The animation key and timer distinguish its phases.
+/// Event entrances 1, 5, 14 and 16 are only used by rate and sound checks.
+enum ScratcherState: Int, Sendable {
+    case overheadWait = 1
+    case overheadIdle = 2
+    case overheadChase = 3
+    case overheadStrike = 4
+    case groundPatrol = 5
+    case groundIdle = 6
+    case groundChase = 7
+    case drop = 8
+    case overheadRecoil = 9
+    case groundRecoil = 10
+    case fallBack = 11
+    case collapse = 12
+    case death = 13
+    case triggeredEntry = 14
+    case groundStrike = 15
+    case waiting = 16
+
+    var canCall: Bool {
+        switch self {
+        case .overheadWait, .overheadIdle, .overheadChase, .groundPatrol, .groundIdle, .groundChase, .waiting: true
+        default: false
+        }
+    }
+}
+
 /// Movement and attack controls share the heading, speed and recovery timer.
 /// Angles wrap once the controller has submitted its strike.
 struct ScratcherControl: Sendable {
-    var control: Int
+    var control: ScratcherState
     var clock: ScratcherPlayback
     var yaw: Int
     var speed = 0
@@ -51,7 +80,7 @@ struct ScratcherControl: Sendable {
         let target = Target(player &- position, yaw: yaw)
         let key = clock.frame
         speed = 0
-        if control == 4 {
+        if control == .overheadStrike {
             if (98...103).contains(key) {
                 if abs(target.turn) > (delta >> 2) + 1 {
                     yaw += target.turn.signum() * (delta >> 1)
@@ -67,7 +96,7 @@ struct ScratcherControl: Sendable {
                     aim: CombatAngles(yaw: yaw, pitch: pitch), offset: key - 98)
             } else if clock.motion == .overheadIdle {
                 if target.distance > 24576 && random.rand16(.decision) & 15 == 0 {
-                    control = 3
+                    control = .overheadChase
                     timer = 0
                     locked = false
                     clock.link(.run)
@@ -75,7 +104,7 @@ struct ScratcherControl: Sendable {
                     timer += delta
                     if timer > 12288 && random.rand16(.decision) & 7 == 0 {
                         timer = 0
-                        control = 2
+                        control = .overheadIdle
                         locked = false
                     }
                 }
@@ -97,7 +126,7 @@ struct ScratcherControl: Sendable {
             if timer == 0 { locked = false }
             timer += delta
             if timer > 10240 || (timer > 3276 && random.rand16(.decision) & 31 == 0) {
-                control = 7
+                control = .groundChase
                 clock.link(.walk)
             }
         } else {

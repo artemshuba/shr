@@ -62,9 +62,9 @@ extension AirScreamer {
         guard response != .none else { return false }
         let knockdown = response == .stun || response == .kill
         switch kind {
-        case .standBite: change(knockdown ? 17 : 16)
-        case .hoverBite: change(knockdown ? 32 : (response == .rear ? 30 : 29))
-        case .scratch: change(knockdown ? 45 : 44)
+        case .standBite: change(knockdown ? .groundFall : .groundRecoil)
+        case .hoverBite: change(knockdown ? .hoverFall : (response == .rear ? .injuredBite : .hoverRecoil))
+        case .scratch: change(knockdown ? .glideFall : .glideRecoil)
         }
         pain = true
         return true
@@ -76,20 +76,20 @@ extension AirScreamer {
         let roll = random.randomQ12(.decision)
         if sense.visible {
             if mode == 5 {
-                change(kind.control + 2)
+                change(kind.evade)
                 if roll < fraction + bonus * 2 { mode = 3 }
             } else {
-                change(kind.control - 2)
+                change(kind.pursue)
                 mode = roll <= fraction + bonus * 2 ? 3 : 5
             }
         } else if mode == 3 {
-            change(kind.control + 1)
+            change(kind.search)
             if roll < 2048 - bonus * 3 { mode = 2 }
         } else if mode == 5 {
-            change(kind.control + 2)
+            change(kind.evade)
             if roll < fraction { mode = 3 }
         } else {
-            change(kind == .standBite ? 7 : (kind == .hoverBite ? 21 : 36))
+            change(kind.investigate)
             if roll > fraction + bonus * 2 {
                 mode = 5
             } else if random.randomQ12(.decision) < 1228 + bonus * 3 {
@@ -114,28 +114,28 @@ extension AirScreamer {
         drive.turn = .init(sign * (frames.drive[33].speed / 2), sign * frames.drive[33].acceleration, distance: turn)
         let hit = take(2457, field: field, delta: delta)
         if hit != .none { pain = true }
-        if hit == .stun || hit == .kill { change(32) }
+        if hit == .stun || hit == .kill { change(.hoverFall) }
         return drive
     }
 
     mutating func reaction(_ field: AirField, delta: Int, random: inout CombatRandom) -> AirDrive {
         hasDetectedPlayer = true
-        if control == 31 { return injured(field, delta: delta, random: &random) }
+        if control == .injuredHover { return injured(field, delta: delta, random: &random) }
         let kind: AirAttack, motion: AirScreamerMotion
         switch control {
-        case 16: (kind, motion) = (.standBite, .standRecoil)
-        case 17: (kind, motion) = (.standBite, .standFall)
-        case 29: (kind, motion) = (.hoverBite, .hoverRecoil)
-        case 30: (kind, motion) = (.hoverBite, .injuredBite)
-        case 32:
+        case .groundRecoil: (kind, motion) = (.standBite, .standRecoil)
+        case .groundFall: (kind, motion) = (.standBite, .standFall)
+        case .hoverRecoil: (kind, motion) = (.hoverBite, .hoverRecoil)
+        case .injuredBite: (kind, motion) = (.hoverBite, .injuredBite)
+        case .hoverFall:
             let weak = [.injuredHover, .injuredBite, .injuredFall].contains(clock.motion)
             (kind, motion) = (.hoverBite, weak ? .injuredFall : .hoverFall)
-        case 44: (kind, motion) = (.scratch, .glideRecoil)
+        case .glideRecoil: (kind, motion) = (.scratch, .glideRecoil)
         default: (kind, motion) = (.scratch, .glideFall)
         }
-        let falling = control == 17 || control == 32 || control == 45
-        let start = control == 16 ? 1 : 0
-        if control == 16 && step == 0 {
+        let falling = control == .groundFall || control == .hoverFall || control == .glideFall
+        let start = control == .groundRecoil ? 1 : 0
+        if control == .groundRecoil && step == 0 {
             if sense.visible {
                 _ = aim(kind, field: field, delta: delta, random: &random)
             } else {
@@ -163,29 +163,29 @@ extension AirScreamer {
         let look = angle(target) / 4
         let drive: AirDrive
         switch control {
-        case 16: drive = AirDrive(frames, 2, 11, 30, look: look)
-        case 17:
+        case .groundRecoil: drive = AirDrive(frames, 2, 11, 30, look: look)
+        case .groundFall:
             let slide = clock.active && clock.motion == .standFall && clock.time > 64 * 4096
             drive = slide ? AirDrive(frames, 4, 11, 32) : AirDrive(frames, 2, 11, 30)
-        case 29: drive = AirDrive(frames, 7, 20, 35, look: look)
-        case 30, 32: drive = AirDrive(frames, 7, 19, 35)
-        case 44: drive = AirDrive(frames, 9, 27, 37, look: look)
+        case .hoverRecoil: drive = AirDrive(frames, 7, 20, 35, look: look)
+        case .injuredBite, .hoverFall: drive = AirDrive(frames, 7, 19, 35)
+        case .glideRecoil: drive = AirDrive(frames, 9, 27, 37, look: look)
         default: drive = shape == .gliding ? AirDrive(frames, 9, 26, 37) : AirDrive(frames, 2, 11, 30)
         }
         let response = take(2457, field: field, delta: delta)
         if falling {
             if completed {
-                change(2)
+                change(.grounded)
                 mode = 1
             }
         } else if response == .stun || response == .kill {
-            change(kind == .standBite ? 17 : (kind == .hoverBite ? 32 : 45))
+            change(kind.fall)
             pain = true
-        } else if control == 29 && response == .rear {
-            change(30)
+        } else if control == .hoverRecoil && response == .rear {
+            change(.injuredBite)
             pain = true
         } else if completed {
-            if control == 30 { change(31) } else { recover(kind, random: &random) }
+            if control == .injuredBite { change(.injuredHover) } else { recover(kind, random: &random) }
         }
         return drive
     }

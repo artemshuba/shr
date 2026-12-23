@@ -183,6 +183,8 @@ package struct Groaner: Sendable {
         }
     }
 
+    /// Sample the incoming pose for perception and bites, resolve movement,
+    /// then advance the animation. Direction changes affect the stride rate.
     @discardableResult
     mutating func advance(
         _ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
@@ -192,22 +194,7 @@ package struct Groaner: Sendable {
         spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
-        if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
-            healthQ12 = -1
-        }
-        if healthQ12 > 0 {
-            let at = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
-            if collision.streetSurface(at).material == 12,
-                16384 + random.rand16(.floor) % 12288 < GroanerMovement.q(-position.y)
-            {
-                hit(damageQ12: 1000 * 4096, heading: 0)
-            }
-        }
-        // The player can hit multiple slots in one update. Spend the save
-        // draw in NPC order, after the floor check and before navigation.
-        if firstUpdate && phase == .fall && difficulty.removesEnemy(random: &random) {
-            removedOnReentry = true
-        }
+        updateLife(targeted: targeted, collision: collision, difficulty: difficulty, random: &random)
         var previousYaw = movement.yaw
         let target = SIMD2(player.x, player.z)
         if struck { navigation.target = target }
@@ -218,13 +205,7 @@ package struct Groaner: Sendable {
         firstUpdate = false
         let trace = PursuitTrace(
             origin: position, collision: collision, actors: actors, player: playerCylinder ?? .harry(player))
-        if control != nil {
-            let eye = (cylinder?.inner?.center.y ?? (position.y + 0.5)) - position.y
-            navigation.sense(
-                player: player, distance: distance, angle: bearing - movement.yaw,
-                noise: noise, eye: eye, trace: trace)
-            if navigation.detecting { hasDetectedPlayer = true }
-        }
+        sense(player, distance: distance, bearing: bearing, noise: noise, cylinder: cylinder, trace: trace)
         let key = playback.key
         var contact: SIMD3<Float>?
         var extra = SIMD2<Int>.zero
@@ -244,19 +225,9 @@ package struct Groaner: Sendable {
                 &movement, trace: trace, speed: baseSpeedQ12, delta: time.delta, decide: decide, random: &random)
             if decide && !playback.linking && navigation.tracksPlayer && navigation.detecting { enter(.chase) }
         case .run, .circle:
-            if movement.reacting { break }
-            let wall = decide && phase == .chase && trace.wallToPlayer(offset)
-            navigation.run(
-                &movement, trace: trace, circle: phase == .circle, toPlayer: bearing, distance: distance,
-                wall: wall, speedLimit: speedLimitQ12, delta: time.delta, decide: decide, random: &random)
-            if decide,
-                let next = navigation.next(
-                    distance: distance, angle: GroanerMovement.signed(bearing - movement.yaw),
-                    height: GroanerMovement.q(player.y - position.y), wall: wall,
-                    canAttack: canAttack, random: &random)
-            {
-                enter(next)
-            }
+            pursue(
+                player, trace: trace, distance: distance, bearing: bearing, canAttack: canAttack,
+                delta: time.delta, decide: decide, random: &random)
         case .jump:
             let motion = playback.motion
             let launching = motion == .jump && !movement.launched
@@ -281,23 +252,90 @@ package struct Groaner: Sendable {
             extra = movement.stun(key: key, side: side, delta: time.delta, alert: true)
             if !movement.airborne && phase == .stunned && hp == 0 { enter(.dying) }
         case .death:
-            if !movement.reacting { movement.approach(0, acceleration: 7372, delta: time.delta) }
-            // Groaner_ControlDeath reads the incoming animation, after
-            // braking and independently of lock-on or target removal.
-            if !spilled && !movement.airborne && movement.speed == 0 {
-                let layout: BloodLayout? =
-                    switch playback.motion {
-                    case .downFront: .groanerFront
-                    case .downRight: .groanerRight
-                    case .downLeft: .groanerLeft
-                    default: nil
-                    }
-                if let layout {
-                    spill(layout, ParticlePoint(particle: position), movement.yaw, &random)
-                    spilled = true
-                }
+            advanceDeath(delta: time.delta, random: &random, spill: spill)
+        }
+        move(
+            time, extra: extra, previousYaw: previousYaw, collision: collision, actors: actors,
+            cylinder: cylinder, playerCylinder: playerCylinder)
+        animate(delta: time.delta, previousYaw: previousYaw)
+        return contact
+    }
+
+    private mutating func updateLife(
+        targeted: Bool, collision: TownCollision, difficulty: CombatDifficulty, random: inout CombatRandom
+    ) {
+        if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
+            healthQ12 = -1
+        }
+        if healthQ12 > 0 {
+            let at = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
+            if collision.streetSurface(at).material == 12,
+                16384 + random.rand16(.floor) % 12288 < GroanerMovement.q(-position.y)
+            {
+                hit(damageQ12: 1000 * 4096, heading: 0)
             }
         }
+        // The player can hit multiple slots in one update. Spend the save
+        // draw in NPC order, after the floor check and before navigation.
+        if firstUpdate && phase == .fall && difficulty.removesEnemy(random: &random) {
+            removedOnReentry = true
+        }
+    }
+
+    private mutating func sense(
+        _ player: SIMD3<Float>, distance: Int, bearing: Int, noise: Int,
+        cylinder: ActorCylinder?, trace: PursuitTrace
+    ) {
+        guard control != nil else { return }
+        let eye = (cylinder?.inner?.center.y ?? (position.y + 0.5)) - position.y
+        navigation.sense(
+            player: player, distance: distance, angle: bearing - movement.yaw,
+            noise: noise, eye: eye, trace: trace)
+        if navigation.detecting { hasDetectedPlayer = true }
+    }
+
+    private mutating func pursue(
+        _ player: SIMD3<Float>, trace: PursuitTrace, distance: Int, bearing: Int,
+        canAttack: Bool, delta: Int, decide: Bool, random: inout CombatRandom
+    ) {
+        guard !movement.reacting else { return }
+        let wall = decide && phase == .chase && trace.wallToPlayer(SIMD2(player.x, player.z) - point)
+        navigation.run(
+            &movement, trace: trace, circle: phase == .circle, toPlayer: bearing, distance: distance,
+            wall: wall, speedLimit: speedLimitQ12, delta: delta, decide: decide, random: &random)
+        if decide,
+            let next = navigation.next(
+                distance: distance, angle: GroanerMovement.signed(bearing - movement.yaw),
+                height: GroanerMovement.q(player.y - position.y), wall: wall,
+                canAttack: canAttack, random: &random)
+        {
+            enter(next)
+        }
+    }
+
+    private mutating func advanceDeath(delta: Int, random: inout CombatRandom, spill: BloodLayout.Emit) {
+        if !movement.reacting { movement.approach(0, acceleration: 7372, delta: delta) }
+        // Groaner_ControlDeath reads the incoming animation, after
+        // braking and independently of lock-on or target removal.
+        if !spilled && !movement.airborne && movement.speed == 0 {
+            let layout: BloodLayout? =
+                switch playback.motion {
+                case .downFront: .groanerFront
+                case .downRight: .groanerRight
+                case .downLeft: .groanerLeft
+                default: nil
+                }
+            if let layout {
+                spill(layout, ParticlePoint(particle: position), movement.yaw, &random)
+                spilled = true
+            }
+        }
+    }
+
+    private mutating func move(
+        _ time: CombatStep, extra: SIMD2<Int>, previousYaw: Int, collision: TownCollision,
+        actors: [ActorCylinder], cylinder: ActorCylinder?, playerCylinder: ActorCylinder?
+    ) {
         let offsetQ12 = movement.displacement(time, playback: playback, extra: extra)
         // Groaner_AnimUpdate saves the previous heading after applying
         // the flex, including the 45 degree landing correction.
@@ -322,10 +360,12 @@ package struct Groaner: Sendable {
         }
         let y = movement.settle(y: GroanerMovement.q(-position.y) + offsetQ12.y, floor: floor)
         position = [next.x, -GroanerMovement.metres(y), next.y]
+    }
 
+    private mutating func animate(delta: Int, previousYaw: Int) {
         let stride = previousYaw == movement.yaw ? movement.speed : max(4096, movement.speed)
         let rate = stride * 20 * 4096 / speedLimitQ12
-        playback.advance(delta: time.delta, stride: rate)
+        playback.advance(delta: delta, stride: rate)
         movement.yaw = GroanerMovement.signed(movement.yaw)
         switch playback.motion {
         case .jump:
@@ -337,7 +377,6 @@ package struct Groaner: Sendable {
             if phase != .down { enter(.down) }
         default: break
         }
-        return contact
     }
 
     func planning(_ time: CombatStep) -> Bool {

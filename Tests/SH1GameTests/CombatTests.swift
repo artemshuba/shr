@@ -301,6 +301,34 @@ func combatBanks() throws {
 // (0x4000) and zeroed globals. Each triple is the state *after* a poll,
 // in hold / attack / shoot order. A set tap bit clears the five-bit word
 // even on the next press. The aimed firearm path skips all three shifts.
+@Test func combatWeaponInputInterruption() {
+    var input = WeaponInput()
+    let ammo = CombatAmmunition(unlimited: false, inventory: [.handgun: .init(loaded: 1, reserve: 2)])
+    func press(_ key: CombatKey) {
+        input.set(key, down: true, phase: .aiming, reacting: false, finishing: false)
+    }
+    press(.aim)
+    press(.select(.shotgun))
+    press(.reload)
+    press(.attack)
+    input.set(.attack, down: false, phase: .aiming, reacting: false, finishing: false)
+    #expect(input.trigger.requested && input.selection == .shotgun)
+    input.interrupt()
+    #expect(input.aim && !input.trigger.requested && input.selection == nil)
+    #expect(input.nextPhase(.lowered, weapon: .handgun, track: nil, ammunition: ammo) == .raising)
+
+    // Reselecting the same gun keeps its pending reload. Switching guns cancels it.
+    press(.reload)
+    press(.select(.handgun))
+    #expect(input.takeSelection(replacing: .handgun) == nil)
+    #expect(input.nextPhase(.aiming, weapon: .handgun, track: nil, ammunition: ammo) == .reload)
+    #expect(input.nextPhase(.aiming, weapon: .handgun, track: nil, ammunition: ammo) == nil)
+    press(.reload)
+    press(.select(.shotgun))
+    #expect(input.takeSelection(replacing: .handgun) == .shotgun)
+    #expect(input.nextPhase(.aiming, weapon: .handgun, track: nil, ammunition: ammo) == nil)
+}
+
 @Test func combatActionPolls() {
     func replay(_ pattern: String) -> [SIMD3<Int>] {
         var input = AttackHistory()

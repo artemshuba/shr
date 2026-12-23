@@ -3,10 +3,6 @@ import SHCore
 import SH1Assets
 import simd
 
-package enum CombatKey: Sendable {
-    case select(Weapon), aim, attack, reload
-}
-
 package struct CombatStatus: Equatable, Sendable {
     package let rules: CombatRules
     package let weapon: Weapon
@@ -98,8 +94,8 @@ package struct CombatScene: Sendable {
     private(set) var aimTime = 0  // player field_104, Q12 seconds
     private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
-    package private(set) var enemies: [CombatActor]
-    private var pendingReplies = 0
+    private var group: CombatEnemyGroup
+    package var enemies: [CombatActor] { group.enemies }
     package private(set) var weapon = Weapon.handgun
     private(set) var phase = Phase.lowered
     var injury: PlayerInjury
@@ -112,18 +108,14 @@ package struct CombatScene: Sendable {
     private var splitBase = false
     private var strikeOffset: Int?
     private var swingSoundPlayed = false
-    private var awake = false
     private(set) var noise: UInt8 = 0
     private var feet = PlayerFootsteps()
-    private var aim = false
-    private var trigger = CombatTrigger()
+    private var weaponInput = WeaponInput()
     private var chain = false
-    private var reload = false
     private var gunFired = false
     private var reloadSoundPlayed = false
     private var hitTicks = 0
     private var hurtTicks = 0
-    private var selection: Weapon?
     private var rounds: Int { ammunition[weapon].loaded }
 
     init(
@@ -135,9 +127,10 @@ package struct CombatScene: Sendable {
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         self.rig = rig
         var stream = random
-        enemies = rules.opponents.spawn(
+        let actors = rules.opponents.spawn(
             spawns: spawns, stats: stats, player: player, rig: rig,
             collision: collision, rules: rules, random: &stream)
+        group = CombatEnemyGroup(enemies: actors, rig: rig, difficulty: rules.difficulty)
         self.random = stream
     }
 
@@ -147,9 +140,9 @@ package struct CombatScene: Sendable {
         var subject = CameraSubject(player, turnRate: turnRate)
         subject.enemy = cameraTracker.update(
             center: subject.center, elapsed: elapsed,
-            aimedAt: tracking ? target : nil, count: enemies.count
+            aimedAt: tracking ? target : nil, count: group.enemies.count
         ) { i in
-            let actor = enemies[i]
+            let actor = group.enemies[i]
             return CameraEnemy.Actor(
                 position: actor.position, health: actor.healthQ12, knockedDown: actor.lowAimPriority)
         }
@@ -166,7 +159,7 @@ package struct CombatScene: Sendable {
             reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
             powerSeconds: weapon.isGasPowered ? (gas.remaining + 4095) >> 12 : nil,
             unlimited: ammunition.unlimited, hp: hp,
-            enemies: enemies.filter { $0.hp > 0 }.count,
+            enemies: group.enemies.filter { $0.hp > 0 }.count,
             reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
     }
 
@@ -176,24 +169,13 @@ package struct CombatScene: Sendable {
     package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
 
     mutating func key(_ key: CombatKey, down: Bool) {
-        switch key {
-        case .select(let value):
-            if down && !reacting { selection = value }
-        case .aim: aim = down
-        case .attack:
-            trigger.set(down, queue: !reacting && finisher == nil && phase != .swing && phase != .reload)
-        case .reload:
-            if down && !reacting { reload = true }
-        }
+        weaponInput.set(key, down: down, phase: phase, reacting: reacting, finishing: finisher != nil)
     }
 
     mutating func stop() {
         if switching != nil { enter(.lowering) }
-        aim = false
-        trigger = CombatTrigger()
-        reload = false
+        weaponInput = WeaponInput()
         chain = false
-        selection = nil
     }
 
     private mutating func enter(_ next: Phase) {
@@ -204,7 +186,7 @@ package struct CombatScene: Sendable {
         raising = nil
         // The empty trigger requests a reload only. A shot after the
         // transfer requires a held button or a new press.
-        if next == .reload { trigger.consume() }
+        if next == .reload { weaponInput.trigger.consume() }
         chain = false
         entered = true
         swingSoundPlayed = false
@@ -236,7 +218,7 @@ package struct CombatScene: Sendable {
             // Player_LowerBodyUpdate 6438–6460. The tap bit normally
             // lasts into the next poll. When it drops, the saw legs
             // wait for the torso to enter status 63.
-            if weapon == .chainsaw && entered && !trigger.shooting {
+            if weapon == .chainsaw && entered && !weaponInput.trigger.shooting {
                 row = prior?.row ?? .ready
             } else {
                 row = swingRow
@@ -341,13 +323,13 @@ package struct CombatScene: Sendable {
             target = nil
             enter(.aiming)
         case .lowering:
-            guard selection != nil || track?.row == .lower && track?.finished == true else {
+            guard weaponInput.selection != nil || track?.row == .lower && track?.finished == true else {
                 playRow(.lower, delta: step.delta)
                 return
             }
             track?.advance(step.delta)
             enter(.lowered)
-            if selection == nil { return }
+            if weaponInput.selection == nil { return }
         }
 
         equipSelection(player: &player)
@@ -360,7 +342,7 @@ package struct CombatScene: Sendable {
         if !restart, let track, track.row == row, !track.linking {
             let key = track.key
             let window = weapon.melee?.chain ?? 0..<0
-            if phase == .swing && trigger.pulse != nil && window.contains(key) { chain = true }
+            if phase == .swing && weaponInput.trigger.pulse != nil && window.contains(key) { chain = true }
             if phase == .swing && chain && key >= window.upperBound {
                 enter(.followThrough)
                 playRow(.follow, delta: step.delta)
@@ -402,7 +384,7 @@ package struct CombatScene: Sendable {
                 track?.seek(WeaponTrack.firstKey)
             }
         }
-        if target == nil && !weapon.isMelee && !(aimedAttack && trigger.requested)
+        if target == nil && !weapon.isMelee && !(aimedAttack && weaponInput.trigger.requested)
             && (track?.row == .freeShot || track?.row == .recover || (track?.row == .change && weapon != .rifle)
                 || track?.row == .locked || track?.row == .shot)
         {
@@ -411,9 +393,7 @@ package struct CombatScene: Sendable {
     }
 
     private mutating func equipSelection(player: inout TownPlayer) {
-        guard let selection else { return }
-        self.selection = nil
-        guard weapon != selection else { return }
+        guard let selection = weaponInput.takeSelection(replacing: weapon) else { return }
         gas = GasWeapon()
         weapon = selection
         player.releaseWeapon()
@@ -424,44 +404,20 @@ package struct CombatScene: Sendable {
         // The new equipment performs its own search below.
         target = nil
         targetPitch = 1024
-        reload = false
         track = nil
         enter(.lowered)
     }
 
     private mutating func acceptWeaponInput(aimedAttack: Bool) {
-        let wantsAttack = trigger.requested
-        if phase == .aiming && !aim && !wantsAttack && !reload {
-            enter(.lowering)
+        guard let next = weaponInput.nextPhase(phase, weapon: weapon, track: track, ammunition: ammunition) else {
             return
         }
-        // R is an arena shortcut. Automatic reload needs an empty
-        // raised gun. A new raise itself fills silently.
-        if reload && ammunition.canReload(weapon) {
-            reload = false
-            enter(.reload)
-            return
+        if next == .raising { ammunition.refill(weapon) }
+        if next == .priming {
+            attackEntryKey = upper.frame
+            directShot = aimedAttack
         }
-        reload = false
-        if phase == .lowered {
-            if aim || wantsAttack {
-                ammunition.refill(weapon)
-                enter(.raising)
-            }
-        } else if wantsAttack && (track?.finished == true || (weapon.isGasPowered && track?.linking == false)) {
-            if weapon.isMelee {
-                guard let choice = trigger.choice else { return }
-                trigger.consume()
-                enter(choice == .hold && weapon != .drill ? .heavy : .swing)
-            } else if rounds == 0 && ammunition.canReload(weapon) {
-                enter(.reload)
-            } else {
-                trigger.consume()
-                attackEntryKey = upper.frame
-                directShot = aimedAttack
-                enter(.priming)
-            }
-        }
+        enter(next)
     }
 
     // MARK: - Target selection and aim
@@ -514,7 +470,7 @@ package struct CombatScene: Sendable {
         case .lost:
             target = nil
             targetPitch = 1024
-            trigger.consume()
+            weaponInput.trigger.consume()
             enter(.aiming)
         case .fire:
             directShot = true
@@ -522,13 +478,13 @@ package struct CombatScene: Sendable {
         case .locked where state.ready && priorKey == weapon.lockKey:
             // A held turn is polled in AimTargetLock on the following
             // update. CombatStateUpdate can accept fire on this one.
-            if trigger.requested && rounds == 0 && ammunition.canReload(weapon) {
+            if weaponInput.trigger.requested && rounds == 0 && ammunition.canReload(weapon) {
                 enter(.reload)
-            } else if trigger.requested {
+            } else if weaponInput.trigger.requested {
                 let lock = trace.lock(
                     from: origin, yaw: player.yaw, previous: target,
                     search: aimRules.attack(weapon))
-                trigger.consume()
+                weaponInput.trigger.consume()
                 if let lock, lock.index != target {
                     beginSwitch(player, reference: Float(state.aim) * .pi / 2048, throughAttack: true)
                     target = lock.index
@@ -563,7 +519,7 @@ package struct CombatScene: Sendable {
             let firstRaise = entered && phase == .raising
             search = firstRaise || target != nil ? aimRules.raise : nil
         } else if phase == .aiming, let target,
-            lastPlayerPosition != player.position || lastEnemyPosition != enemies[target].position
+            lastPlayerPosition != player.position || lastEnemyPosition != group.enemies[target].position
         {
             search = aimRules.moved
         } else {
@@ -597,7 +553,7 @@ package struct CombatScene: Sendable {
             targetPitch = lock?.pitch ?? 1024
         }
         lastPlayerPosition = player.position
-        lastEnemyPosition = target.map { enemies[$0].position }
+        lastEnemyPosition = target.map { group.enemies[$0].position }
         if target != oldTarget {
             aimTime = 0
         }
@@ -732,7 +688,7 @@ package struct CombatScene: Sendable {
                 weapon: weapon, random: &random)
         }
         let victim = target.map {
-            ShotTarget(from: player.position, to: enemies[$0].position, fallen: trace.flagged.contains($0))
+            ShotTarget(from: player.position, to: group.enemies[$0].position, fallen: trace.flagged.contains($0))
         }
         let hits = random.fire(
             weapon: weapon, ray: ray, aimTime: aimTime, target: victim, trace: trace,
@@ -740,14 +696,14 @@ package struct CombatScene: Sendable {
         ) {
             index, point, stream in
             effects.hit(
-                at: point, size: gun.bloodSize, owner: index, blood: enemies[index].blood,
+                at: point, size: gun.bloodSize, owner: index, blood: group.enemies[index].blood,
                 anchor: trace.bodies[index]?.center ?? point,
                 camera: listener, surface: trace.collision.bloodSurface, random: &stream)
         }
         // Combat_HitApply accumulates every pellet before the enemy
         // update consumes damage once. Only the rifle imparts momentum.
-        var damage = Array(repeating: 0, count: enemies.count)
-        var impulse = Array(repeating: SIMD3<Float>.zero, count: enemies.count)
+        var damage = Array(repeating: 0, count: group.enemies.count)
+        var impulse = Array(repeating: SIMD3<Float>.zero, count: group.enemies.count)
         for hit in hits {
             if weapon != .blaster && damage[hit.index] == 0 {
                 play(.impact(weapon), at: hit.point, volume: 192)
@@ -756,8 +712,8 @@ package struct CombatScene: Sendable {
             impulse[hit.index] += hit.impulse
             hitTicks = 22
         }
-        for i in enemies.indices where damage[i] > 0 {
-            enemies[i].hit(damageQ12: damage[i], attack: weapon.shotID, heading: player.yaw, impulse: impulse[i])
+        for i in group.enemies.indices where damage[i] > 0 {
+            group.enemies[i].hit(damageQ12: damage[i], attack: weapon.shotID, heading: player.yaw, impulse: impulse[i])
         }
     }
 
@@ -783,8 +739,8 @@ package struct CombatScene: Sendable {
         // Dispatch in substep then NPC slot order. Effect allocation
         // consumes random draws between hits. Each NPC reads the sum once.
         var mask = prior
-        var damage = Array(repeating: 0, count: enemies.count)
-        var push = Array(repeating: SIMD3<Float>.zero, count: enemies.count)
+        var damage = Array(repeating: 0, count: group.enemies.count)
+        var push = Array(repeating: SIMD3<Float>.zero, count: group.enemies.count)
         for hit in result.hits {
             for contact in hit.contacts {
                 let i = contact.index
@@ -795,19 +751,19 @@ package struct CombatScene: Sendable {
                     play(.cue(.finish), at: contact.point, volume: 192)
                 }
                 mask |= 1 << i
-                let amount = result.roll(aware: enemies[i].hasDetectedPlayer, random: &random)
+                let amount = result.roll(aware: group.enemies[i].hasDetectedPlayer, random: &random)
                 damage[i] += amount
                 push[i] += hit.impulse
                 if amount != 0 || result.shock != 0 {
                     effects.hit(
-                        at: contact.point, size: attack.bloodSize, owner: i, blood: enemies[i].blood,
+                        at: contact.point, size: attack.bloodSize, owner: i, blood: group.enemies[i].blood,
                         anchor: body.center, camera: listener, surface: trace.collision.bloodSurface,
                         random: &random)
                 }
             }
         }
-        for i in enemies.indices where damage[i] != 0 || push[i] != .zero {
-            enemies[i].hit(damageQ12: damage[i], attack: attack.rawValue, heading: player.yaw, impulse: push[i])
+        for i in group.enemies.indices where damage[i] != 0 || push[i] != .zero {
+            group.enemies[i].hit(damageQ12: damage[i], attack: attack.rawValue, heading: player.yaw, impulse: push[i])
             hitTicks = 22
         }
     }
@@ -821,13 +777,13 @@ package struct CombatScene: Sendable {
             let i = contact.index
             guard let body = trace.bodies[i] else { continue }
             play(finish ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
-            let multiplier = enemies[i].hasDetectedPlayer ? 1 : 4
+            let multiplier = group.enemies[i].hasDetectedPlayer ? 1 : 4
             let amount = finish && trace.flagged.contains(i) ? 1000 : strike.damage
-            enemies[i].hit(
+            group.enemies[i].hit(
                 damageQ12: random.damageQ12(amount) * multiplier, attack: strike.rawValue, heading: heading,
                 impulse: hit.impulse)
             effects.hit(
-                at: contact.point, size: strike.bloodSize, owner: i, blood: enemies[i].blood,
+                at: contact.point, size: strike.bloodSize, owner: i, blood: group.enemies[i].blood,
                 anchor: body.center, camera: listener, surface: trace.collision.bloodSurface, random: &random)
         }
         hitTicks = 22
@@ -839,23 +795,21 @@ package struct CombatScene: Sendable {
         splitBase = false
         strikeOffset = nil
         finisher = nil
-        reload = false
-        selection = nil
+        weaponInput.interrupt()
         flex = PlayerFlex()
         previousAttackOrigin = nil
         target = nil
-        trigger.clearHistory()
     }
 
     private mutating func tryFinish(_ player: TownPlayer) -> Bool {
-        guard trigger.requested, phase == .lowered || phase == .aiming, player.motor?.canReady != false,
+        guard weaponInput.trigger.requested, phase == .lowered || phase == .aiming, player.motor?.canReady != false,
             let move = FinishingMove.select(
                 from: player.position, yaw: player.yaw,
                 changingGait: player.changingGait,
-                aimedGun: !weapon.isMelee && (aim || phase == .aiming),
-                held: trigger.choice == .hold, enemies: enemies, body: rig.volume)
+                aimedGun: !weapon.isMelee && (weaponInput.aim || phase == .aiming),
+                held: weaponInput.trigger.choice == .hold, enemies: enemies, body: rig.volume)
         else { return false }
-        guard trigger.choice != nil else { return true }
+        guard weaponInput.trigger.choice != nil else { return true }
         actionFrom = player.sample
         actionUpper = torsoPose
         resetAction()
@@ -874,7 +828,7 @@ package struct CombatScene: Sendable {
             player.resumeCombat(from: action.playback.key)
             return false
         }
-        let target = rig.volume(enemies[action.move.slot]).center
+        let target = rig.volume(group.enemies[action.move.slot]).center
         let foot = previousAttackOrigin ?? player.position
         let delta = SIMD2(target.x - foot.x, target.z - foot.z)
         let result = action.advance(
@@ -923,7 +877,7 @@ package struct CombatScene: Sendable {
         _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
         collision: TownCollision, demoSeed: UInt32?
     ) {
-        let actors = enemies.filter(\.collidable).map(rig.solid)
+        let actors = group.enemies.filter(\.collidable).map(rig.solid)
         if updateFinisher(step, &player, actors: actors, collision: collision) {
             motorEffects(step, player)
             return
@@ -979,7 +933,7 @@ package struct CombatScene: Sendable {
         // Player_CombatStateUpdate accepts an initial raise only after
         // returning to a walking or stationary upper state, outside both links.
         if phase == .lowered && (changingGait || player.motor?.canReady == false) {
-            trigger.clearHistory()
+            weaponInput.trigger.clearHistory()
         } else {
             updateWeapon(step, player: &player)
         }
@@ -996,40 +950,13 @@ package struct CombatScene: Sendable {
         guard step.delta > 0 else { return }
         // GameState_InGame restores the frame seed before player, combat and NPC updates.
         random.restoreDemoSeed(demoSeed)
-        effects.beam = nil
-        effects.starterCord = nil
-        if let attack = gasAttack { gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
-        listener = camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0)
-        listenerPlayer = player.position
-        presentationTime += step.frames
-        while presentationTime >= 1 {
-            presentationTime -= 1
-            hitTicks = max(0, hitTicks - 1)
-            hurtTicks = max(0, hurtTicks - 1)
-        }
+        beginFrame(step, player: player, camera: camera)
+        let hurtCue = receiveDamage(player: &player, collision: collision)
         let delta = step.delta
-        var hurtCue = false
-        if let slot = injury.attacker {
-            let from = fullBody ?? player.sample
-            let heading = enemies[slot].heading - Int((player.yaw * 2048 / .pi).rounded())
-            let first = injury.receive(heading: heading, changingGait: player.changingGait)
-            if first || injury.dead {
-                if injury.dead { gas = GasWeapon() } else { gas.interrupt() }
-                actionFrom = from
-                actionUpper = torsoPose
-                resetAction()
-                player.startInjury(carrySpeed: injury.headReaction, collision: collision)
-                hurtTicks = 30
-            }
-            if first {
-                play(.cue(injury.hurtSound), at: player.position, volume: 32)
-                hurtCue = true
-            }
-        }
         let poll = step.control > 0
         // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
         if hurtCue { noise = 32 } else { noise >>= 1 }
-        trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
+        weaponInput.trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
         let blocked = injury.animation != nil
         if let cue = injury.advance(delta: delta) {
             play(.cue(cue), at: player.position, volume: 128)
@@ -1041,140 +968,63 @@ package struct CombatScene: Sendable {
         }
         defer {
             effects.advance(
-                step, camera: listener, ownerCount: enemies.count, surface: collision.bloodSurface, random: &random
+                step, camera: listener, ownerCount: group.enemies.count, surface: collision.bloodSurface,
+                random: &random
             ) { i in
-                i == -1 ? player.position + [0, 1.1, 0] : rig.volume(enemies[i]).center
+                i == -1 ? player.position + [0, 1.1, 0] : rig.volume(group.enemies[i]).center
             }
         }
         guard !injury.dead else { return }
         if blocked {
             player.moveDuringInjury(
                 step, carrySpeed: injury.headReaction,
-                actors: enemies.filter(\.collidable).map(rig.solid), collision: collision)
+                actors: group.enemies.filter(\.collidable).map(rig.solid), collision: collision)
             motorEffects(step, player)
         } else {
             updatePlayer(step, &player, controls: controls, running: running, collision: collision, demoSeed: demoSeed)
         }
         random.restoreDemoSeed(demoSeed)
-        awake = awake || phase != .lowered || enemies.contains { simd_distance($0.point, player.groundPosition) < 4 }
-        for i in enemies.indices {
-            random.actor = i
-            let hit = advanceEnemy(i, step: step, player: player, collision: collision)
-            if let hit {
-                injury.contact(
-                    random.damageQ12(hit.attack.damage), from: i, sound: hit.sound, attack: hit.attack.rawValue)
-                effects.hit(
-                    at: hit.point, size: hit.attack.bloodSize, owner: -1, blood: .harry,
-                    anchor: player.position + [0, 1.1, 0],
-                    camera: listener, surface: collision.bloodSurface, random: &random)
-            }
-            emitEnemySounds(i, delta: delta, player: player.position)
-            random.actor = nil
+        group.advance(
+            EnemyFrame(
+                step: step, player: player, collision: collision, armed: phase != .lowered,
+                aiming: tracking, aimTime: aimTime, target: target, finisher: finisher,
+                noise: Int(noise), listener: listener, listenerPlayer: listenerPlayer),
+            injury: &injury, effects: &effects, sounds: &sounds, random: &random)
+    }
+
+    private mutating func beginFrame(_ step: CombatStep, player: TownPlayer, camera: CameraPose?) {
+        effects.beam = nil
+        effects.starterCord = nil
+        if let attack = gasAttack { gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
+        listener = camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0)
+        listenerPlayer = player.position
+        presentationTime += step.frames
+        while presentationTime >= 1 {
+            presentationTime -= 1
+            hitTicks = max(0, hitTicks - 1)
+            hurtTicks = max(0, hurtTicks - 1)
         }
     }
 
-    private typealias EnemyHit = (attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue)
-
-    // Each slot sees already updated actors to its left. Preserve the
-    // order of attack, player contact, then post-motion sound callbacks.
-    private mutating func advanceEnemy(
-        _ i: Int, step: CombatStep, player: TownPlayer,
-        collision: TownCollision
-    ) -> EnemyHit? {
-        let obstacles: [ActorCylinder] = enemies.indices.compactMap { j in
-            j != i && enemies[j].collidable ? rig.solid(enemies[j]) : nil
+    /// An enemy hit is consumed on the next player update. Only the first
+    /// damage tick starts the hurt cue and resets the noise envelope.
+    private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
+        guard let slot = injury.attacker else { return false }
+        let from = fullBody ?? player.sample
+        let heading = group.enemies[slot].heading - Int((player.yaw * 2048 / .pi).rounded())
+        let first = injury.receive(heading: heading, changingGait: player.changingGait)
+        if first || injury.dead {
+            if injury.dead { gas = GasWeapon() } else { gas.interrupt() }
+            actionFrom = from
+            actionUpper = torsoPose
+            resetAction()
+            player.startInjury(carrySpeed: injury.headReaction, collision: collision)
+            hurtTicks = 30
         }
-        func spill(_ layout: BloodLayout, _ point: ParticlePoint, _ heading: Int, _ stream: inout CombatRandom) {
-            effects.spill(
-                layout, owner: i, at: point, yaw: heading,
-                surface: collision.bloodSurface, random: &stream)
+        if first {
+            play(.cue(injury.hurtSound), at: player.position, volume: 32)
+            return true
         }
-        let hit: EnemyHit?
-        switch enemies[i] {
-        case .groaner(var dog):
-            // charaGroupFlags[3] admits just one Groaner until landing or interruption.
-            let canAttack = !enemies.contains(where: \.leaping) && injury.protection == nil
-            let bite = dog.advance(
-                step, towards: player.position, awake: awake, canAttack: canAttack,
-                collision: collision, random: &random, actors: obstacles, noise: Int(noise),
-                targeted: target == i || finisher?.slot == i, cylinder: rig.cylinder(dog),
-                playerCylinder: .harry(player.position, box: finisher?.box ?? .zero),
-                difficulty: rules.difficulty, spill: spill)
-            hit = bite.map { (.bite, $0, .bite) }
-            enemies[i] = .groaner(dog)
-        case .air(var bird):
-            if bird.healthQ12 >= 0 {
-                bird.voice.emit(bird.frames.sounds, health: bird.healthQ12) { sample, volume in
-                    play(sample, at: bird.position, volume: volume)
-                }
-            }
-            var field = AirField(player, collision: collision, assets: bird.assets, difficulty: rules.difficulty)
-            field.others = obstacles
-            field.aiming = tracking
-            field.aimTime = aimTime
-            field.targeted = target == i || finisher?.slot == i
-            field.canAttack = injury.protection == nil
-            field.noise = Int(noise)
-            field.box = finisher?.box ?? .zero
-            if let contact = bird.advance(field, delta: step.delta, random: &random, spill: spill),
-                let point = contact.hit.contacts.first?.point
-            {
-                hit = (contact.kind.attack, point, contact.kind == .scratch ? .bite : .beak)
-            } else {
-                hit = nil
-            }
-            enemies[i] = .air(bird)
-        case .creeper(var actor):
-            let available = injury.protection == nil && !enemies.contains(where: \.leaping)
-            let origin = actor.positionQ12
-            let result = actor.advance(
-                step, player: CombatSpace.native(player.position),
-                box: finisher?.box ?? .zero, noise: Int(noise), canAttack: available,
-                targeted: target == i || finisher?.slot == i,
-                collision: collision, others: obstacles, pending: &pendingReplies,
-                random: &random, spill: spill)
-            if let signal = result.signal {
-                for j in enemies.indices where j != i {
-                    guard case .creeper(var other) = enemies[j] else { continue }
-                    other.state.listen(signal, offset: other.positionQ12 &- origin, pending: &pendingReplies)
-                    enemies[j] = .creeper(other)
-                }
-            }
-            if let cue = result.cue { play(.cue(cue), at: CombatSpace.world(origin), volume: 128) }
-            hit = result.contact.map { (CreeperBite.attack, $0, .beak) }
-            enemies[i] = .creeper(actor)
-        case .scratcher(var actor):
-            let available = injury.protection == nil && !enemies.contains(where: \.leaping)
-            let contact = actor.advance(
-                step, player: CombatSpace.native(player.position),
-                box: finisher?.box ?? .zero, canAttack: available,
-                targeted: target == i || finisher?.slot == i,
-                collision: collision, others: obstacles, random: &random, spill: spill)
-            hit = contact.map { ($0.kind.attack, $0.point, $0.kind == .ground ? .bite : .beak) }
-            enemies[i] = .scratcher(actor)
-        }
-        return hit
-    }
-
-    private mutating func emitEnemySounds(_ i: Int, delta: Int, player: SIMD3<Float>) {
-        if case .groaner(var dog) = enemies[i] {
-            let point = dog.position
-            dog.audio(delta: delta, random: &random) { cue, volume, pitch in
-                sounds.append(
-                    CombatSound(
-                        .cue(cue), at: point, volume: volume,
-                        pitch: pitch, player: listenerPlayer, camera: listener))
-            }
-            enemies[i] = .groaner(dog)
-        } else if case .scratcher(var actor) = enemies[i] {
-            let point = actor.position
-            actor.audio(delta: delta, player: CombatSpace.native(player), random: &random) { cue, volume, pitch in
-                sounds.append(
-                    CombatSound(
-                        .cue(cue), at: point, volume: volume,
-                        pitch: pitch, player: listenerPlayer, camera: listener))
-            }
-            enemies[i] = .scratcher(actor)
-        }
+        return false
     }
 }

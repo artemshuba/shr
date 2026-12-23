@@ -1,5 +1,68 @@
 import SH1Assets
 
+package enum CombatKey: Sendable {
+    case select(Weapon), aim, attack, reload
+}
+
+/// Buttons arrive between simulation polls. Preserve a held aim through
+/// injury, but discard queued equipment changes and the attack history.
+struct WeaponInput: Sendable {
+    typealias Phase = CombatScene.Phase
+
+    private(set) var aim = false
+    private(set) var selection: Weapon?
+    private var reload = false
+    var trigger = CombatTrigger()
+
+    mutating func set(_ key: CombatKey, down: Bool, phase: Phase, reacting: Bool, finishing: Bool) {
+        switch key {
+        case .select(let value):
+            if down && !reacting { selection = value }
+        case .aim: aim = down
+        case .attack:
+            trigger.set(down, queue: !reacting && !finishing && phase != .swing && phase != .reload)
+        case .reload:
+            if down && !reacting { reload = true }
+        }
+    }
+
+    mutating func interrupt() {
+        reload = false
+        selection = nil
+        trigger.clearHistory()
+    }
+
+    mutating func takeSelection(replacing current: Weapon) -> Weapon? {
+        defer { selection = nil }
+        guard let selection, selection != current else { return nil }
+        reload = false
+        return selection
+    }
+
+    /// Called only when the current animation permits a new action. Manual
+    /// reload takes priority. An automatic reload requires an empty raised gun.
+    mutating func nextPhase(
+        _ phase: Phase, weapon: Weapon, track: WeaponTrack?, ammunition: CombatAmmunition
+    ) -> Phase? {
+        defer { reload = false }
+        let wantsAttack = trigger.requested
+        if phase == .aiming && !aim && !wantsAttack && !reload { return .lowering }
+        if reload && ammunition.canReload(weapon) { return .reload }
+        if phase == .lowered { return aim || wantsAttack ? .raising : nil }
+        guard wantsAttack, track?.finished == true || (weapon.isGasPowered && track?.linking == false) else {
+            return nil
+        }
+        if weapon.isMelee {
+            guard let choice = trigger.choice else { return nil }
+            trigger.consume()
+            return choice == .hold && weapon != .drill ? .heavy : .swing
+        }
+        if ammunition[weapon].loaded == 0 && ammunition.canReload(weapon) { return .reload }
+        trigger.consume()
+        return .priming
+    }
+}
+
 /// Active gun rows of the EUR weapon table. Angles use one turn = 4096.
 /// ring and step are decoded once from the spread byte and D_800AFD1C.
 struct GunAttack: Sendable {

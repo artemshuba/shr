@@ -11,6 +11,49 @@ func openingPlayback() throws {
     let disc = try Library(url: URL(fileURLWithPath: path))
     let map = try disc.map(.opening)
     let track = try #require(map.opening)
+    try checkOpeningTrack(track, disc: disc)
+    var world = World(map: map)
+    #expect(world.blackOpacity == 1 && world.cheryl == nil)
+    let early = try checkEarlySkip(world)
+    let first = try #require(world.visiblePlayer)
+    let camera = world.camera
+    try checkOpeningInput(&world, track: track)
+    checkOpeningContacts(map, reference: world)
+
+    // Continue the input test from its three-second checkpoint without
+    // resetting the event clock. Only the skip paths play on copies.
+    for _ in 0..<2160 {
+        if world.opening == nil { break }
+        #expect(world.cheryl == nil && world.harryFootstepPan == nil)
+        world.advance(seconds: 1 / 120, controls: [], running: false)
+    }
+    #expect(world.borderOpacity == 1 && world.cheryl?.sample.frame == 0)
+    #expect(world.openingAmbience && world.events.flags == [1])
+    #expect(world.opening == nil)
+    let last = try #require(world.visiblePlayer)
+    #expect(last.position == SIMD3<Float>(-1554, 0, -39157) / 256)
+    #expect(last.position != early.walking)
+    #expect(world.cheryl?.position == early.child)
+    #expect(world.cheryl?.yaw == -1280 * Float.pi / 2048)
+    #expect(last.action == .idle)
+    #expect(world.fieldOfView(gameplay: 68) == 68)
+    for _ in 0..<60 { world.advance(seconds: 1 / 60, controls: [.forward], running: false) }
+    #expect(try #require(world.visiblePlayer).position.z > last.position.z + 1)
+    world.reset()
+    #expect(world.visiblePlayer?.position == first.position)
+    #expect(world.cheryl == nil && !world.openingAmbience && world.blackOpacity == 1)
+    #expect(world.camera.position == camera.position)
+    world.controlHarry(false)
+    #expect(world.visiblePlayer == nil && world.opening == nil)
+    world.controlHarry(true)
+    #expect(world.visiblePlayer?.position == last.position)
+
+    // The broken jeep lies behind Harry, across the FF04/FF05 seam.
+    for _ in 0..<460 { world.advance(seconds: 0.1, controls: [.backward], running: false) }
+    #expect(try #require(world.visiblePlayer).position.z < -204)
+}
+
+private func checkOpeningTrack(_ track: OpeningTrack, disc: Library) throws {
     #expect(track.messages.map(\.duration) == [2.5, 1.5, 2, 3, 3, 1.5, 2.8, 1.2, 1.8])
     #expect(track.messages.map(\.endsGroup) == [true, false, false, true, true, true, true, true, true])
     #expect(track.messages.allSatisfy { !$0.text.contains("{") && !$0.text.contains("\t") })
@@ -55,9 +98,9 @@ func openingPlayback() throws {
     #expect(search != hero.positions(frame: 567))
     #expect(search != hero.positions(sample: PoseSample(frame: 952), opening: track))
     #expect(search.allSatisfy { simd_length($0) < 400 })
+}
 
-    var world = World(map: map)
-    #expect(world.blackOpacity == 1 && world.cheryl == nil)
+private func checkEarlySkip(_ world: World) throws -> (walking: SIMD3<Float>, child: SIMD3<Float>?) {
     var early = world
     early.skipCutscene()
     early.advance(seconds: 1 / 120, controls: [], running: false)
@@ -82,6 +125,10 @@ func openingPlayback() throws {
     for _ in 0..<60 { early.advance(seconds: 1 / 120, controls: [], running: false) }
     #expect(early.borderOpacity == 0)
     #expect(early.cheryl?.sample.frame == 5)
+    return (walking.position, early.cheryl?.position)
+}
+
+private func checkOpeningInput(_ world: inout World, track: OpeningTrack) throws {
     let first = try #require(world.visiblePlayer)
     #expect(first.position == SIMD3<Float>(-1558, 0, -39546) / 256)
     #expect(world.camera.position == SIMD3<Float>(-1539, 207, -40297) / 256)
@@ -99,6 +146,9 @@ func openingPlayback() throws {
     skipped.advance(seconds: 1 / 120, controls: [], running: false)
     #expect(skipped.opening == nil && skipped.subtitle == nil)
     #expect(skipped.visiblePlayer?.position == actor.position && skipped.visiblePlayer?.yaw == actor.yaw)
+}
+
+private func checkOpeningContacts(_ map: MapScene, reference: World) {
     for hz in [30, 60, 120] {
         var replay = World(map: map)
         var contacts = [Int]()
@@ -114,8 +164,8 @@ func openingPlayback() throws {
         // at the start of the tick, for offsets 5, 17, 28 and 40.
         let stride = 120 / hz
         #expect(contacts == [34, 99, 159, 225].map { ($0 + stride - 1) / stride })
-        #expect(replay.opening?.sequence.cursor == world.opening?.sequence.cursor)
-        #expect(replay.subtitle == world.subtitle && replay.camera.position == world.camera.position)
+        #expect(replay.opening?.sequence.cursor == reference.opening?.sequence.cursor)
+        #expect(replay.subtitle == reference.subtitle && replay.camera.position == reference.camera.position)
     }
     var interrupted = World(map: map)
     for _ in 0..<33 { interrupted.advance(seconds: 1 / 120, controls: [], running: false) }
@@ -128,35 +178,6 @@ func openingPlayback() throws {
     #expect(interrupted.harryFootstepPan != nil)
     interrupted.advance(seconds: 1 / 240, controls: [], running: false)
     #expect(interrupted.harryFootstepPan == nil)
-    for _ in 0..<2160 {
-        if world.opening == nil { break }
-        #expect(world.cheryl == nil && world.harryFootstepPan == nil)
-        world.advance(seconds: 1 / 120, controls: [], running: false)
-    }
-    #expect(world.borderOpacity == 1 && world.cheryl?.sample.frame == 0)
-    #expect(world.openingAmbience && world.events.flags == [1])
-    #expect(world.opening == nil)
-    let last = try #require(world.visiblePlayer)
-    #expect(last.position == SIMD3<Float>(-1554, 0, -39157) / 256)
-    #expect(last.position != walking.position)
-    #expect(world.cheryl?.position == early.cheryl?.position)
-    #expect(world.cheryl?.yaw == -1280 * Float.pi / 2048)
-    #expect(last.action == .idle)
-    #expect(world.fieldOfView(gameplay: 68) == 68)
-    for _ in 0..<60 { world.advance(seconds: 1 / 60, controls: [.forward], running: false) }
-    #expect(try #require(world.visiblePlayer).position.z > last.position.z + 1)
-    world.reset()
-    #expect(world.visiblePlayer?.position == first.position)
-    #expect(world.cheryl == nil && !world.openingAmbience && world.blackOpacity == 1)
-    #expect(world.camera.position == camera.position)
-    world.controlHarry(false)
-    #expect(world.visiblePlayer == nil && world.opening == nil)
-    world.controlHarry(true)
-    #expect(world.visiblePlayer?.position == last.position)
-
-    // The broken jeep lies behind Harry, across the FF04/FF05 seam.
-    for _ in 0..<460 { world.advance(seconds: 0.1, controls: [.backward], running: false) }
-    #expect(try #require(world.visiblePlayer).position.z < -204)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
@@ -200,6 +221,20 @@ func openingEventsAndRoutes() throws {
     let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
+    let events = checkOpeningTriggers(track)
+    try checkFootstepsRoutes(events, track: track, collision: collision)
+    var world = World(map: map)
+    world.finishForExploration()
+    try checkCenterRoute(&world, track: track)
+    let exit = try #require(world.visiblePlayer).position
+    for _ in 0..<30 { world.advance(seconds: 1 / 60, controls: [.forward], running: false) }
+    #expect(try #require(world.visiblePlayer).position.x < exit.x)
+    #expect(!world.inCutscene && world.events.flags.isSuperset(of: [1, 2, 3, 4, 5]))
+    world.reset()
+    #expect(world.activeEvent?.callback == .wake && world.events.flags.isEmpty)
+}
+
+private func checkOpeningTriggers(_ track: OpeningTrack) -> EventDispatcher {
     // Independent SLES-01514 MAP0_S00 records at overlay + 0x1615c.
     let rows = track.events.prefix(7)
     #expect(rows.map(\.row) == Array(0...6))
@@ -223,7 +258,10 @@ func openingEventsAndRoutes() throws {
     #expect(events.next(at: [29.8, -154], yaw: .pi / 2, action: false) == nil)
     #expect(events.next(at: [29.8, -154], yaw: -.pi / 2, action: true) == nil)
     #expect(events.next(at: [29.8, -154], yaw: .pi / 2, action: true)?.callback == .east)
+    return events
+}
 
+private func checkFootstepsRoutes(_ events: EventDispatcher, track: OpeningTrack, collision: TownCollision) throws {
     for x: Float in [-10, -6, 21] {
         let point = SIMD2(x, -145)
         let event = try #require(events.next(at: point, yaw: .pi, action: false))
@@ -258,9 +296,9 @@ func openingEventsAndRoutes() throws {
         #expect(completed.next(at: [-10, -144], yaw: .pi, action: false)?.row == 5)
         #expect(completed.next(at: [20, -144], yaw: .pi, action: false)?.row == 5)
     }
+}
 
-    var world = World(map: map)
-    world.finishForExploration()
+private func checkCenterRoute(_ world: inout World, track: OpeningTrack) throws {
     for _ in 0..<240 {
         world.advance(seconds: 1 / 60, controls: [.forward], running: true)
         if world.inCutscene { break }
@@ -309,23 +347,20 @@ func openingEventsAndRoutes() throws {
     #expect(frames == Set(0..<119))
     #expect(cues == [0, 1, 2])
     #expect(pages == track.messages.suffix(4).map(\.text))
-    for finished in [world, skip] {
-        #expect(finished.events.flags.isSuperset(of: [1, 2, 3, 4]))
-        #expect(!finished.inCutscene && finished.movieFrame == nil && finished.subtitle == nil)
-        let child = try #require(finished.cheryl)
-        let actor = try #require(finished.visiblePlayer)
-        #expect(simd_distance(SIMD2(child.position.x, child.position.z), [-36, -119.5]) < 0.2)
-        #expect(abs((child.yaw + 5 * .pi / 8).wrapped) < 0.001)
-        #expect(simd_distance(actor.groundPosition, [-29, -125]) < 0.6)
-        #expect(abs((actor.yaw + 3 * .pi / 4).wrapped) < 0.001)
-    }
+    try checkRouteExit(world)
+    try checkRouteExit(skip)
     #expect(world.visiblePlayer?.position == skip.visiblePlayer?.position)
-    let exit = try #require(world.visiblePlayer).position
-    for _ in 0..<30 { world.advance(seconds: 1 / 60, controls: [.forward], running: false) }
-    #expect(try #require(world.visiblePlayer).position.x < exit.x)
-    #expect(!world.inCutscene && world.events.flags.isSuperset(of: [1, 2, 3, 4, 5]))
-    world.reset()
-    #expect(world.activeEvent?.callback == .wake && world.events.flags.isEmpty)
+}
+
+private func checkRouteExit(_ finished: World) throws {
+    #expect(finished.events.flags.isSuperset(of: [1, 2, 3, 4]))
+    #expect(!finished.inCutscene && finished.movieFrame == nil && finished.subtitle == nil)
+    let child = try #require(finished.cheryl)
+    let actor = try #require(finished.visiblePlayer)
+    #expect(simd_distance(SIMD2(child.position.x, child.position.z), [-36, -119.5]) < 0.2)
+    #expect(abs((child.yaw + 5 * .pi / 8).wrapped) < 0.001)
+    #expect(simd_distance(actor.groundPosition, [-29, -125]) < 0.6)
+    #expect(abs((actor.yaw + 3 * .pi / 4).wrapped) < 0.001)
 }
 
 // EUR ae9ba34, MapEvent_CutsceneCherylSpotted. Use a constant 1/128 s

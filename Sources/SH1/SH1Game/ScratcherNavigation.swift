@@ -24,13 +24,13 @@ extension HangedScratcher {
         let turn = abs(target.turn)
         let offset = SIMD2<Float>(Float(difference.x), -Float(difference.z)) / 4096
         switch control {
-        case 2:
+        case .overheadIdle:
             approach(0, by: delta * 4)
             if distance < 20480 || (distance < 81920 && random.rand16(.decision) == 0) {
-                state.control = 3
+                state.control = .overheadChase
                 state.clock.link(.run)
             }
-        case 3:
+        case .overheadChase:
             let threshold = (delta >> 2) + 1
             if turn < threshold {
                 approach(runLimit, by: delta * 4)
@@ -56,30 +56,30 @@ extension HangedScratcher {
                 if abs(difference) > threshold { state.yaw += difference.signum() * (delta >> 1) }
             }
             if exit {
-                state.control = 8
+                state.control = .drop
                 state.clock.link(.drop)
                 state.speed = 0
                 drop = true
             } else if canAttack && distance < 4096 && turn < 341 && difference.y > 14336 && difference.y < 15155 {
                 requestStrike(overhead: true)
             } else if distance > 81920 && random.rand16(.decision) & 31 == 0 {
-                state.control = 2
+                state.control = .overheadIdle
                 state.clock.link(.overheadIdle)
             }
-        case 6:
+        case .groundIdle:
             approach(0, by: delta * 4)
             if state.timer == 0 && clock.active && clock.motion == .groundIdle {
                 if (distance < 49152 && random.rand16(.decision) & 127 == 0)
                     || (distance < 24576 && random.rand16(.decision) & 15 == 0)
                 {
-                    state.control = 7
+                    state.control = .groundChase
                     state.clock.link(.walk)
                 }
             }
             state.timer = max(0, state.timer - delta)
-        case 7:
+        case .groundChase:
             if distance > 65536 {
-                state.control = 6
+                state.control = .groundIdle
                 state.timer = 2048
                 state.clock.link(.groundIdle)
                 hull.previous = 37
@@ -119,7 +119,7 @@ extension HangedScratcher {
     }
 
     private mutating func requestStrike(overhead: Bool) {
-        state.control = overhead ? 4 : 15
+        state.control = overhead ? .overheadStrike : .groundStrike
         state.timer = 0
         state.locked = true
         state.clock.link(overhead ? .overheadStrike : .groundStrike)

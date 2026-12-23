@@ -8,7 +8,7 @@ struct ScratcherVoice: Sendable {
     private(set) var first = 0, second = 0
 
     mutating func update(
-        delta: Int, control: Int, clock: ScratcherPlayback, speed: Int,
+        delta: Int, control: ScratcherState, clock: ScratcherPlayback, speed: Int,
         distance: Int, airborne: Bool, struck: Bool, hurt: Bool,
         random: inout CombatRandom, play: (CombatCue, Int, Int?) -> Void
     ) {
@@ -28,8 +28,8 @@ struct ScratcherVoice: Sendable {
             delay = -1228
         }
 
-        let waiting = control == 1 || control == 16
-        if canCall && (waiting || (2...3).contains(control) || (5...7).contains(control)) {
+        let waiting = control == .overheadWait || control == .waiting
+        if canCall && control.canCall {
             if callDelay > 0 {
                 callDelay = max(0, callDelay - delta)
             } else if random.rand16(.voice) & (waiting ? 511 : 255) == 0 && distance > (waiting ? 26624 : 18432) {

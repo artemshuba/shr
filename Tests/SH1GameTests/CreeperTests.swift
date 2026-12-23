@@ -536,7 +536,7 @@ func combatCreeperFinish() throws {
     }
     #expect(select(.creeper(bug), bug.body, 2662, false) == nil)
     bug.down = true
-    bird.control = 2
+    bird.control = .grounded
     for (actor, box, radius) in [(CombatActor.creeper(bug), bug.body, 2662), (.air(bird), bird.body, 4915)] {
         #expect(select(actor, box, radius, false)?.action == .kick)
         #expect(select(actor, box, radius, true)?.action == .stomp)

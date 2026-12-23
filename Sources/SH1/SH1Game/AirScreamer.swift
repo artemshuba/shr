@@ -8,7 +8,7 @@ package struct AirScreamer: Sendable {
     let assets: CombatAssets
     var frames: AirFrames { assets.airFrames }
 
-    var control: Int
+    var control: AirControl
     var step = 1, mode = 2, timer = 16384
     var alert = false
     var positionQ12: Vector
@@ -28,7 +28,7 @@ package struct AirScreamer: Sendable {
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
     var healthQ12: Int { life.value }
     var hp: Int { (life.value + 4095) >> 12 }
-    var lowAimPriority: Bool { control == 2 && healthQ12 > 0 }
+    var lowAimPriority: Bool { control == .grounded && healthQ12 > 0 }
     var cylinder: ActorCylinder { hull.cylinder(at: positionQ12) }
     var body: BodyVolume { hull.volume(at: positionQ12) }
     var yaw: Int { movement.yaw }
@@ -43,7 +43,7 @@ package struct AirScreamer: Sendable {
         assets: CombatAssets, random: inout CombatRandom
     ) {
         self.assets = assets
-        control = kind.control - 2
+        control = kind.pursue
         life = AirHealth(difficulty: field.difficulty, random: &random)
         positionQ12 = p
         movement = AirMovement(yaw: yaw)
@@ -58,7 +58,7 @@ package struct AirScreamer: Sendable {
         hull = AirHull(pose: pose, position: p, shape: frames[clock.key].shape, frames: frames)
     }
 
-    mutating func change(_ next: Int) {
+    mutating func change(_ next: AirControl) {
         if next == control { return }
         control = next
         step = 0
@@ -132,9 +132,12 @@ package struct AirScreamer: Sendable {
         _ field: AirField, delta: Int, random: inout CombatRandom,
         spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> AirDrive {
-        if control == 2 { return grounded(field, delta: delta, random: &random, spill: spill) }
-        if [16, 17, 29, 30, 31, 32, 44, 45].contains(control) {
+        if control == .grounded { return grounded(field, delta: delta, random: &random, spill: spill) }
+        switch control {
+        case .groundRecoil, .groundFall, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall, .glideRecoil,
+            .glideFall:
             return reaction(field, delta: delta, random: &random)
+        default: break
         }
         if let kind = attack {
             let previous = step
@@ -148,7 +151,7 @@ package struct AirScreamer: Sendable {
             }
             return drive
         }
-        let kind: AirAttack = control < 18 ? .standBite : (control < 33 ? .hoverBite : .scratch)
+        let kind = control.attackGroup
         if control == kind.patrol { return patrol(kind, field: field, delta: delta, random: &random) }
         if control == kind.disengage { return disengage(kind, field: field, delta: delta, random: &random) }
         if control == kind.watch || control == kind.investigate {
@@ -157,12 +160,12 @@ package struct AirScreamer: Sendable {
         if control == kind.evaluate { return evaluate(kind, field: field, delta: delta, random: &random) }
         if control == kind.evade { return evade(kind, field: field, delta: delta, random: &random) }
         let drive: AirDrive
-        if control == kind.control - 2 {
+        if control == kind.pursue {
             drive = pursue(kind, field: field, delta: delta, random: &random)
-        } else if control == kind.control - 1 {
+        } else if control == kind.withdraw {
             drive = withdraw(kind, field: field, random: &random)
         } else {
-            precondition(control == kind.control + 1, "Unsupported outdoor control")
+            precondition(control == kind.search, "Unsupported outdoor control")
             drive = search(kind, field: field, random: &random)
         }
         _ = damaged(kind, field: field, multiplier: 4096, delta: delta)

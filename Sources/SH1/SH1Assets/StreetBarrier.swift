@@ -54,93 +54,136 @@ package struct IPDRayGrid: Sendable {
         }
     }
 
-    init(_ d: Data) throws {
-        let h = 0x54
-        try d.check(h, 0x30)
-        let x = d.i32(h), z = d.i32(h + 4)
-        base = [x, z]
-        let count = d.u8(h + 8), surfaceCount = d.u8(h + 9), polygons = d.u8(h + 10), cylinders = d.u8(h + 11)
-        let vertices = h + d.u32(h + 12), surfaces = h + d.u32(h + 16), edges = h + d.u32(h + 20),
-            posts = h + d.u32(h + 24)
-        try d.check(vertices, count * 6)
-        try d.check(surfaces, surfaceCount * 12)
-        try d.check(edges, polygons * 10)
-        try d.check(posts, cylinders * 10)
+    init(_ data: Data) throws {
+        let records = try Records(data)
+        base = records.origin
+        let surfaces = try records.surfaces.map(records.surface)
+        floors = surfaces
+        var shapes = try records.edges.map { try records.edge(at: $0, floors: surfaces) }
+        shapes.append(contentsOf: records.posts.map(records.post))
+        self.shapes = shapes
+        cellSize = records.cellSize
+        width = records.width
+        depth = records.depth
+        (offsets, indices) = try records.lookup(.shapes, limit: shapes.count)
+        (floorOffsets, floorIndices) = try records.lookup(.floors, limit: surfaces.count)
+    }
 
-        func point(_ i: Int) -> SIMD3<Int> { [x + d.i16(i), d.i16(i + 2), z + d.i16(i + 4)] }
-        floors = try (0..<surfaceCount).map { i in
-            let p = surfaces + i * 12
-            let flags = d.u8(p + 6), slot = d.u8(p + 7) & 7
+    /// All IPD pointers are relative to the collision header. Validate each
+    /// table once before decoding individual records in authored order.
+    private struct Records {
+        private static let header = 0x54
+        private static let vertexSize = 6
+        private let data: Data
+        private let vertexStart, vertexCount: Int
+        let origin: SIMD2<Int>
+        let surfaces, edges, posts: StrideTo<Int>
+        let cellSize, width, depth: Int
+
+        init(_ bytes: Data) throws {
+            let data = Data(bytes)
+            self.data = data
+            let start = Self.header
+            try data.check(start, 0x30)
+            origin = [data.i32(start), data.i32(start + 4)]
+
+            func table(count: Int, pointer: Int, size: Int) throws -> StrideTo<Int> {
+                let first = start + data.u32(start + pointer)
+                let length = data.u8(start + count) * size
+                try data.check(first, length)
+                return stride(from: first, to: first + length, by: size)
+            }
+            vertexStart = start + data.u32(start + 12)
+            vertexCount = data.u8(start + 8)
+            try data.check(vertexStart, vertexCount * Self.vertexSize)
+            surfaces = try table(count: 9, pointer: 16, size: 12)
+            edges = try table(count: 10, pointer: 20, size: 10)
+            posts = try table(count: 11, pointer: 24, size: 10)
+            cellSize = data.i16(start + 28)
+            width = data.u8(start + 30)
+            depth = data.u8(start + 31)
+        }
+
+        // All three components are signed Q8. Only X and Z are relative.
+        private func point(at p: Int) -> SIMD3<Int> {
+            [origin.x + data.i16(p), data.i16(p + 2), origin.y + data.i16(p + 4)]
+        }
+
+        private struct Flags {
+            let raw: Int
+            var material: Int { raw & 0x1f }
+            var disabled: Bool { raw >> 5 == 1 }
+        }
+
+        func surface(at p: Int) throws -> Surface {
+            let flags = Flags(raw: data.u8(p + 6))
+            let cache = data.u8(p + 7)
+            let slot = cache & 0b111
             guard slot < 4 else { throw FormatError("Invalid IPD surface cache slot.") }
             return Surface(
-                origin: point(p), slope: [d.i16(p + 8), d.i16(p + 10)],
-                material: flags & 31, slot: slot, trigger: (d.u8(p + 7) >> 3) & 15,
-                disabled: (flags >> 5) == 1)
-        }
-        func direction(_ i: Int) -> Int { (d.u16(i) & 0x3fff) - ((d.u16(i) & 0x2000) << 1) }
-        func solid(_ type: Int) -> Bool { type != 0 && type != 12 }
-        func surface(_ index: Int) throws -> Bool {
-            if index == 255 { return false }
-            guard index < surfaceCount else { throw FormatError("Invalid IPD surface index.") }
-            return solid(d.u8(surfaces + index * 12 + 6) & 31)
+                origin: point(at: p), slope: [data.i16(p + 8), data.i16(p + 10)],
+                material: flags.material, slot: slot, trigger: (cache >> 3) & 0x0f, disabled: flags.disabled)
         }
 
-        var result = [Shape]()
-        for i in 0..<polygons {
-            let p = edges + i * 10
-            let a = d.u8(p + 6), b = d.u8(p + 7)
-            guard a < count, b < count else { throw FormatError("Invalid street collision edge.") }
-            let side0 = d.u8(p + 8), side1 = d.u8(p + 9)
-            let left = try surface(side0), right = try surface(side1)
+        private func solid(_ material: Int) -> Bool { material != 0 && material != 12 }
+
+        func edge(at p: Int, floors: [Surface]) throws -> Shape {
+            func vertex(_ index: Int) throws -> SIMD3<Int> {
+                guard index < vertexCount else { throw FormatError("Invalid street collision edge.") }
+                return point(at: vertexStart + index * Self.vertexSize)
+            }
+            func material(_ index: Int) throws -> Int? {
+                if index == 0xff { return nil }
+                guard floors.indices.contains(index) else { throw FormatError("Invalid IPD surface index.") }
+                return floors[index].material
+            }
+            // Each direction stores a signed 14-bit component below two
+            // trigger bits. X supplies the high half of the trigger ID.
+            func signedAxis(_ word: Int) -> Int { (word & 0x3fff) - ((word & 0x2000) << 1) }
+            let x = data.u16(p), z = data.u16(p + 2)
+            let start = try vertex(data.u8(p + 6)), end = try vertex(data.u8(p + 7))
             let split = Split(
-                axis: [direction(p), direction(p + 2)], length: d.i16(p + 4),
-                left: side0, right: side1)
-            let trigger = ((d.u16(p) >> 14) << 2) | (d.u16(p + 2) >> 14)
-            // func_8006E78C reads surface 0 first. Surface 1 overwrites
-            // the material even when both sides are present.
-            let surfaceID = side1 == 255 ? side0 : side1
-            let material = surfaceID == 255 ? 0 : floors[surfaceID].material
-            result.append(
-                Shape(
-                    start: point(vertices + a * 6), end: point(vertices + b * 6),
-                    radius: 0, trigger: trigger, solid: left || right,
-                    split: split, material: material, disabled: false))
+                axis: [signedAxis(x), signedAxis(z)], length: data.i16(p + 4),
+                left: data.u8(p + 8), right: data.u8(p + 9))
+            let left = try material(split.left), right = try material(split.right)
+            // func_8006E78C checks both sides for solidity, but the last
+            // present side wins for the contact material, even if it is zero.
+            return Shape(
+                start: start, end: end, radius: 0, trigger: ((x >> 14) << 2) | (z >> 14),
+                solid: solid(left ?? 0) || solid(right ?? 0), split: split,
+                material: right ?? left ?? 0, disabled: false)
         }
-        for i in 0..<cylinders {
-            let p = posts + i * 10
-            let center = point(p + 2), radius = d.i16(p + 8)
-            result.append(
-                Shape(
-                    start: center, end: center, radius: radius,
-                    trigger: d.u8(p + 1) & 15, solid: radius > 0 && solid(d.u8(p) & 31),
-                    split: nil, material: d.u8(p) & 31, disabled: (d.u8(p) >> 5) == 1))
+
+        func post(at p: Int) -> Shape {
+            let flags = Flags(raw: data.u8(p))
+            let trigger = data.u8(p + 1) & 0x0f
+            let center = point(at: p + 2), radius = data.i16(p + 8)
+            return Shape(
+                start: center, end: center, radius: radius, trigger: trigger,
+                solid: radius > 0 && solid(flags.material), split: nil,
+                material: flags.material, disabled: flags.disabled)
         }
-        shapes = result
-        cellSize = d.i16(h + 28)
-        width = d.u8(h + 30)
-        depth = d.u8(h + 31)
-        let cells = width * depth
-        if cells == 0 {
-            offsets = []
-            indices = []
-            floorOffsets = []
-            floorIndices = []
-            return
-        }
-        let table = h + d.u32(h + 32)
-        try d.check(table, (cells + 1) * 4)
-        guard cellSize > 0 else { throw FormatError("Invalid IPD collision cell size.") }
-        func lookup(_ column: Int, limit: Int) throws -> ([Int], [Int]) {
-            let size = d.u16(h + 36 + column * 2), lut = h + d.u32(h + 40 + column * 4)
-            try d.check(lut, size)
-            let starts = (0...cells).map { d.u16(table + 4 * $0 + column * 2) }
-            let ids = (0..<size).map { d.u8(lut + $0) }
+
+        enum Column: Int { case shapes, floors }
+
+        /// A pair of UInt16 offsets per cell and one sentinel pair index
+        /// separate byte lists. Empty cells share an offset with the next cell.
+        func lookup(_ column: Column, limit: Int) throws -> ([Int], [Int]) {
+            let cells = width * depth
+            guard cells > 0 else { return ([], []) }
+            guard cellSize > 0 else { throw FormatError("Invalid IPD collision cell size.") }
+            let start = Self.header
+            let table = start + data.u32(start + 32)
+            let size = data.u16(start + 36 + column.rawValue * 2)
+            let list = start + data.u32(start + 40 + column.rawValue * 4)
+            try data.check(table, (cells + 1) * 4)
+            try data.check(list, size)
+            let starts = (0...cells).map { data.u16(table + 4 * $0 + column.rawValue * 2) }
+            let ids = (0..<size).map { data.u8(list + $0) }
             guard starts[cells] <= size, zip(starts, starts.dropFirst()).allSatisfy({ $0 <= $1 }),
                 ids.allSatisfy({ $0 < limit })
             else { throw FormatError("Invalid IPD collision grid.") }
             return (starts, ids)
         }
-        (offsets, indices) = try lookup(0, limit: result.count)
-        (floorOffsets, floorIndices) = try lookup(1, limit: surfaceCount)
     }
 }

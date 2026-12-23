@@ -135,6 +135,62 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(east.contains { $0.uv == backing })
 }
 
+@Test func cameraRoadFieldsAndBounds() throws {
+    let road = 0x3d0
+    var map = AssetBytes(count: road + 2 * 24)
+    map.write(UInt8(0b1101_1010), at: road + 16)  // Merge, require enemy, limit sky, allow front, entry cut.
+    map.write(UInt8(0b010_010_11), at: road + 17)  // Distance, event, outdoor.
+    map.write(Int8(-16), at: road + 18)
+    map.write(Int8(32), at: road + 19)
+    map.write(Int8(-24), at: road + 20)
+    map.write(UInt8(0x20), at: road + 21)  // Fixed camera
+    map.write(Int8(-32), at: road + 22)
+    map.write(Int8(64), at: road + 23)
+    map.write(UInt8(1), at: road + 24 + 16)  // End of table
+    let zones = try CameraZone.decode(map.data)
+    try #require(zones.count == 1)
+    let zone = zones[0]
+    #expect(zone.merge && zone.limitSky && zone.requiresEnemy && !zone.excludesEnemy)
+    #expect(zone.cutOnEntry && !zone.cutOnExit && !zone.excludeFront)
+    #expect(zone.size == .outdoor && zone.elevation == .distance && zone.priority == .event)
+    #expect(zone.heights == -2...1 && zone.watchHeight == 1.5)
+    guard case .fixed(let yaw, let pitch) = zone.view else {
+        Issue.record("Expected a fixed camera.")
+        return
+    }
+    #expect(yaw == .pi / 2 && pitch == .pi / 4)
+    #expect(throws: FormatError.self) { try CameraZone.decode(map.data.dropLast()) }
+    map.write(UInt8(0x1c), at: road + 17)  // Priority 7 is undefined.
+    #expect(throws: FormatError.self) { try CameraZone.decode(map.data) }
+}
+
+@Test func collisionEdgeReferencesAndPackedDirection() throws {
+    let header = 0x54
+    let vertices = 48, floor = vertices + 12, edge = floor + 12
+    var map = AssetBytes(count: header + edge + 10)
+    map.write(UInt8(2), at: header + 8)  // Two vertices, one floor and one edge.
+    map.write(UInt8(1), at: header + 9)
+    map.write(UInt8(1), at: header + 10)
+    map.write(UInt32(vertices), at: header + 12)
+    map.write(UInt32(floor), at: header + 16)
+    map.write(UInt32(edge), at: header + 20)
+    map.write(Int16(-256), at: header + vertices + 6)
+    map.write(UInt8(3), at: header + floor + 6)  // Solid material
+    map.write(UInt16(0xbfff), at: header + edge)  // Trigger high bits 10, axis -1
+    map.write(UInt16(0x4002), at: header + edge + 2)  // Trigger low bits 01, axis 2
+    map.write(UInt8(1), at: header + edge + 7)
+    map.write(UInt8.max, at: header + edge + 9)  // Open right side
+    let grid = try IPDRayGrid(map.data)
+    let shape = try #require(grid.shapes.first)
+    #expect(shape.end.x == -256 && shape.material == 3 && shape.solid)
+    #expect(shape.trigger == 9 && shape.split?.axis == [-1, 2])
+    map.write(UInt8(1), at: header + edge + 9)  // Missing second floor
+    #expect(throws: FormatError.self) { try IPDRayGrid(map.data) }
+    map.write(UInt8.max, at: header + edge + 9)
+    map.write(UInt8(2), at: header + edge + 7)  // Missing third vertex
+    #expect(throws: FormatError.self) { try IPDRayGrid(map.data) }
+}
+
 @Test func rejectsTruncatedStreetCollision() {
     #expect(throws: FormatError.self) { try IPDRayGrid(Data(count: 0x54)) }
     let gridOffset = 0x54

@@ -1,13 +1,91 @@
 import SH1Assets
 
+/// PAL BIRD controlState. The same control can run several stateStep
+/// phases, including steering while a height change is still in progress.
+/// Controls 1, 3 and 9 are only sampled by the rate and perception helpers.
+enum AirControl: Int, Sendable {
+    case freeFlight = 1
+    case grounded = 2
+    case alertGround = 3
+    case groundPatrol = 4
+    case groundWatch = 6
+    case groundInvestigate = 7
+    case groundEvaluate = 8
+    case alertPursuit = 9
+    case groundPursue = 10
+    case groundWithdraw = 11
+    case standBite = 12
+    case groundSearch = 13
+    case groundEvade = 14
+    case groundDisengage = 15
+    case groundRecoil = 16
+    case groundFall = 17
+    case hoverPatrol = 18
+    case hoverWatch = 20
+    case hoverInvestigate = 21
+    case hoverEvaluate = 22
+    case hoverPursue = 23
+    case hoverWithdraw = 24
+    case hoverBite = 25
+    case hoverSearch = 26
+    case hoverEvade = 27
+    case hoverDisengage = 28
+    case hoverRecoil = 29
+    case injuredBite = 30
+    case injuredHover = 31
+    case hoverFall = 32
+    case glidePatrol = 33
+    case glideWatch = 35
+    case glideInvestigate = 36
+    case glideEvaluate = 37
+    case glidePursue = 38
+    case glideWithdraw = 39
+    case scratch = 40
+    case glideSearch = 41
+    case glideEvade = 42
+    case glideDisengage = 43
+    case glideRecoil = 44
+    case glideFall = 45
+
+    var attackGroup: AirAttack {
+        switch self {
+        case .alertGround, .groundPatrol, .groundWatch, .groundInvestigate, .groundEvaluate, .alertPursuit,
+            .groundPursue, .groundWithdraw, .standBite, .groundSearch, .groundEvade, .groundDisengage, .groundRecoil,
+            .groundFall:
+            return .standBite
+        case .hoverPatrol, .hoverWatch, .hoverInvestigate, .hoverEvaluate, .hoverPursue, .hoverWithdraw, .hoverBite,
+            .hoverSearch, .hoverEvade, .hoverDisengage, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall:
+            return .hoverBite
+        case .glidePatrol, .glideWatch, .glideInvestigate, .glideEvaluate, .glidePursue, .glideWithdraw, .scratch,
+            .glideSearch, .glideEvade, .glideDisengage, .glideRecoil, .glideFall:
+            return .scratch
+        case .freeFlight, .grounded: preconditionFailure("No active pursuit group")
+        }
+    }
+}
+
 extension AirAttack {
-    // Corresponding outdoor controls in the ground, hover and glide groups.
-    var watch: Int { self == .standBite ? 6 : (self == .hoverBite ? 20 : 35) }
-    var investigate: Int { watch + 1 }
-    var evaluate: Int { watch + 2 }
-    var evade: Int { control + 2 }
-    var disengage: Int { control + 3 }
-    var patrol: Int { self == .standBite ? 4 : (self == .hoverBite ? 18 : 33) }
+    // Each route has separate ground, hover and glide entries. The PAL
+    // table has gaps, so select a named entry rather than adding to an ID.
+    private func route(_ ground: AirControl, _ hover: AirControl, _ glide: AirControl) -> AirControl {
+        switch self {
+        case .standBite: ground
+        case .hoverBite: hover
+        case .scratch: glide
+        }
+    }
+
+    var patrol: AirControl { route(.groundPatrol, .hoverPatrol, .glidePatrol) }
+    var watch: AirControl { route(.groundWatch, .hoverWatch, .glideWatch) }
+    var investigate: AirControl { route(.groundInvestigate, .hoverInvestigate, .glideInvestigate) }
+    var evaluate: AirControl { route(.groundEvaluate, .hoverEvaluate, .glideEvaluate) }
+    var pursue: AirControl { route(.groundPursue, .hoverPursue, .glidePursue) }
+    var withdraw: AirControl { route(.groundWithdraw, .hoverWithdraw, .glideWithdraw) }
+    var control: AirControl { route(.standBite, .hoverBite, .scratch) }
+    var search: AirControl { route(.groundSearch, .hoverSearch, .glideSearch) }
+    var evade: AirControl { route(.groundEvade, .hoverEvade, .glideEvade) }
+    var disengage: AirControl { route(.groundDisengage, .hoverDisengage, .glideDisengage) }
+    var fall: AirControl { route(.groundFall, .hoverFall, .glideFall) }
 }
 
 extension AirScreamer {
@@ -118,7 +196,9 @@ extension AirScreamer {
             if glide { step -= 1 }
             switching = !step.isMultiple(of: 2) || ready(kind)
             let current = control
-            transition(kind, upper: glide && step > 2, field: field, ground: 8, hover: 22, glide: 37)
+            transition(
+                kind, upper: glide && step > 2, field: field, ground: .groundEvaluate, hover: .hoverEvaluate,
+                glide: .glideEvaluate)
             if glide && current == control { step += 1 }
         }
         let drive = glide || go ? steer(kind, field) : facePoint(kind, field, still: still)
@@ -126,7 +206,7 @@ extension AirScreamer {
         if first {
             let odds = chances(kind, slot: random.actor ?? 0)
             if random.randomQ12(.decision) < odds.attack {
-                change(kind.control - 2)
+                change(kind.pursue)
                 voice.call()
             } else if random.randomQ12(.decision) < odds.retreat {
                 change(kind.evade)
@@ -180,13 +260,14 @@ extension AirScreamer {
             }
         default:
             switching = !step.isMultiple(of: 2) || ready(kind)
-            transition(kind, upper: step >= 4, field: field, ground: 14, hover: 27, glide: 42)
+            transition(
+                kind, upper: step >= 4, field: field, ground: .groundEvade, hover: .hoverEvade, glide: .glideEvade)
         }
         let drive = steer(kind, field, fast: true)
         guard !damaged(kind, field: field, multiplier: 4096, delta: delta), !switching else { return drive }
         let range = previousRange ?? remaining
         if closer || (((sense.visible && distance < 61440) || distance < 16384) && range < 6144) {
-            change(kind.control - 2)
+            change(kind.pursue)
             mode = 3
             voice.call()
         } else if distance > 122880 && range < 4096 {

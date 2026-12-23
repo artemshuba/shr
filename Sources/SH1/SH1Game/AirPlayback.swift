@@ -5,7 +5,7 @@ typealias AirPlayback = EnemyPlayback<AirScreamerMotion>
 
 extension EnemyPlayback where Motion == AirScreamerMotion {
     struct Driver {
-        var control: Int
+        var control: AirControl
         var forward = 0  // signed Q12 m/s
         var turn = 0  // signed turns/s, 4096 per turn
         var fall = 0  // positive down
@@ -29,7 +29,7 @@ extension EnemyPlayback where Motion == AirScreamerMotion {
 
     func rate(_ driver: Driver) -> Int {
         let track = motion.track
-        let free = driver.control == 1
+        let free = driver.control == .freeFlight
         switch active ? track.rate : track.link {
         case .fixed(let value): return value
         case .pose:

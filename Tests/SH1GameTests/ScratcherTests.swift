@@ -81,7 +81,8 @@ func combatScratcherClock() throws {
                 for tick in 0..<96 {
                     let delta = ((tick + 1) * 4096) / frequency - (tick * 4096) / frequency
                     let driver = ScratcherDriver(
-                        control: control, difficulty: difficulty, speed: (600 * tick) % 15117,
+                        control: try #require(ScratcherState(rawValue: control)), difficulty: difficulty,
+                        speed: (600 * tick) % 15117,
                         turned: tick > 0 && tick.isMultiple(of: 4),
                         fallRate: tick < 20 ? 0 : 49152, triggered: tick >= 3)
                     clock.advance(delta: delta, driver: driver, tracks: tracks)
@@ -119,11 +120,12 @@ func combatScratcherStrike() throws {
                     var random = CombatRandom()
                     var clock = ScratcherPlayback(overhead ? .overheadIdle : .groundIdle, tracks: tracks)
                     clock.link(overhead ? .overheadStrike : .groundStrike)
-                    var state = ScratcherControl(control: control, clock: clock, yaw: yaw, locked: true)
+                    var state = ScratcherControl(
+                        control: try #require(ScratcherState(rawValue: control)), clock: clock, yaw: yaw, locked: true)
                     let start = SIMD3<Int>(0, overhead ? -14745 : -512, 0)
                     var first: Int?, last: Int?, release: Int?
                     for tick in 0..<(hz * 10) {
-                        if state.control != control { break }
+                        if state.control.rawValue != control { break }
                         let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz
                         let request = state.strike(from: start, at: [0, 0, distance], delta: delta, random: &random)
                         if request != nil {
@@ -133,7 +135,7 @@ func combatScratcherStrike() throws {
                         if !state.locked && release == nil { release = tick }
                         let status = state.clock.motion.rawValue * 2 + (state.clock.active ? 1 : 0)
                         let row: [Int] = [
-                            state.control, status, state.clock.time, state.yaw, state.speed, state.timer,
+                            state.control.rawValue, status, state.clock.time, state.yaw, state.speed, state.timer,
                             request?.kind.rawValue ?? 0, request?.aim.yaw ?? 0, request?.aim.pitch ?? 0,
                             request?.origin.y ?? 0, state.locked ? 1 : 0, Int(random.seed),
                         ]
@@ -146,7 +148,7 @@ func combatScratcherStrike() throws {
                         #expect(last == (overhead ? 12 : 19))
                         #expect(release == (overhead ? 120 : 37))
                     }
-                    #expect(!state.locked && state.control == (overhead ? (distance > 24576 ? 3 : 2) : 7))
+                    #expect(!state.locked && state.control.rawValue == (overhead ? (distance > 24576 ? 3 : 2) : 7))
                 }
                 #expect(check == expected[index], "Control \(control), \(difficulty), \(hz) Hz")
                 index += 1
@@ -252,7 +254,7 @@ func combatScratcherDamage() throws {
                 var s = HangedScratcher(
                     overhead: !ground, at: [2048, 0, 2048], yaw: 430,
                     difficulty: .normal, assets: assets, random: &spawn)
-                s.state.control = ground ? 15 : 4
+                s.state.control = ground ? .groundStrike : .overheadStrike
                 s.state.clock = ScratcherPlayback(
                     ground ? .groundStrike : .overheadStrike,
                     tracks: assets.tracks, key: ground ? 125 : 105)
@@ -270,7 +272,7 @@ func combatScratcherDamage() throws {
                         s.hit(amount * 4096, impulse: CombatSpace.world([-5000, 1536, 2500]))
                     }
                     s.takeDamage(player: player, material: material, random: &random)
-                    guard (8...13).contains(s.control) else { break }
+                    guard (8...13).contains(s.control.rawValue) else { break }
                     s.recover(
                         delta: delta, gravity: gravity, material: material, targeted: tick < hz * 3, random: &random)
                     let offset = s.travel(delta: delta, gravity: gravity)
@@ -281,16 +283,16 @@ func combatScratcherDamage() throws {
                     let status = s.clock.motion.rawValue * 2 + (s.clock.active ? 1 : 0)
                     let p = s.positionQ12
                     let row: [Int] = [
-                        s.control, status, s.clock.key, s.clock.time, s.clock.alpha, s.roll,
+                        s.control.rawValue, status, s.clock.key, s.clock.time, s.clock.alpha, s.roll,
                         p.x, p.y, p.z, s.state.speed, s.fallSpeed, s.healthQ12, flags, s.down ? 1 : 0,
                         s.state.timer, s.state.locked ? 1 : 0, Int(random.seed), landing, s.recorded ? 1 : 0,
                     ]
                     for x in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
                 }
                 if trial == 1 || trial == 2 {
-                    #expect(s.recorded && s.healthQ12 == -1 && s.control == 13)
+                    #expect(s.recorded && s.healthQ12 == -1 && s.control.rawValue == 13)
                 } else if trial == 3 {
-                    #expect(s.control == 6 && !s.airborne && s.roll == 0)
+                    #expect(s.control.rawValue == 6 && !s.airborne && s.roll == 0)
                 } else if trial >= 4 {
                     #expect(s.healthQ12 == 1 && !s.drop && !s.state.locked)
                 }
@@ -322,11 +324,11 @@ func combatScratcherRoutes() throws {
                         overhead: !ground, at: [0, 0, -12 * 4096], yaw: trial == 1 ? -1000 : 0,
                         difficulty: difficulty, assets: assets, random: &random)
                     if trial >= 2 {
-                        actor.state.control = ground ? 7 : 3
+                        actor.state.control = ground ? .groundChase : .overheadChase
                         actor.state.clock.link(ground ? .walk : .run)
                     }
                     for tick in 0..<(hz * 5) {
-                        guard [2, 3, 6, 7].contains(actor.control) else { break }
+                        guard [2, 3, 6, 7].contains(actor.control.rawValue) else { break }
                         let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz
                         let z = actor.positionQ12.z
                         let player: SIMD3<Int>
@@ -348,14 +350,14 @@ func combatScratcherRoutes() throws {
                         let status = clock.motion.rawValue * 2 + (clock.active ? 1 : 0)
                         let flags = (actor.airborne ? 1 : 0) | (actor.drop ? 2 : 0)
                         let row: [Int] = [
-                            actor.control, status, clock.key, clock.time, clock.alpha, actor.yaw,
+                            actor.control.rawValue, status, clock.key, clock.time, clock.alpha, actor.yaw,
                             p.x, p.y, p.z, actor.state.speed, actor.fallSpeed, actor.healthQ12, flags,
                             actor.targetHeading, actor.state.timer, (trial == 2 || actor.state.locked) ? 1 : 0,
                             Int(random.seed), actor.runLimit, actor.walkLimit,
                         ]
                         for x in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
                     }
-                    if trial < 2 { #expect(actor.state.locked && actor.control == (ground ? 15 : 4)) }
+                    if trial < 2 { #expect(actor.state.locked && actor.control.rawValue == (ground ? 15 : 4)) }
                     if trial == 2 { #expect(!actor.state.locked) }
                 }
                 #expect(check == expected[index], "Ground \(ground) difficulty \(difficulty) at \(hz) Hz")
@@ -402,7 +404,7 @@ func combatScratcherVoice() throws {
                 let clock = ScratcherPlayback(motion, tracks: tracks, key: key)
                 let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz
                 voice.update(
-                    delta: delta, control: t > 110 ? 9 : control, clock: clock,
+                    delta: delta, control: try #require(ScratcherState(rawValue: t > 110 ? 9 : control)), clock: clock,
                     speed: (tick * 417) % 15000, distance: tick < 80 ? 4000 : 32000,
                     airborne: control < 4, struck: tick % 101 < 2, hurt: tick % 71 == 0,
                     random: &random
@@ -463,7 +465,7 @@ func combatScratcherObstacle() throws {
     var actor = HangedScratcher(
         overhead: false, at: .zero, yaw: 0,
         difficulty: .normal, assets: assets, random: &random)
-    actor.state.control = 7
+    actor.state.control = .groundChase
     actor.state.clock.link(.walk)
     let trace = PursuitTrace(origin: .zero, collision: street, actors: [])
     #expect(trace.wallToPlayer([0, -1.875]))
@@ -504,7 +506,7 @@ func combatScratcherStreet() throws {
         for hz in [120, 30] {
             world.reset(combatRules: CombatRules(opponents: preset))
             let start = try #require(world.combat?.scratcher)
-            #expect(start.control == (overhead ? 2 : 6) && start.healthQ12 == 350 * 4096)
+            #expect(start.control.rawValue == (overhead ? 2 : 6) && start.healthQ12 == 350 * 4096)
             #expect(start.roll == (overhead ? 2048 : 0))
             #expect(start.positionQ12.y == (overhead ? -14745 : 0))
             let player = try #require(world.presentation.player)
@@ -521,7 +523,7 @@ func combatScratcherStreet() throws {
                 let p = actor.positionQ12, clock = actor.clock
                 sounds += scene.sounds.map { $0.sample.id }
                 if actor.state.locked {
-                    #expect(actor.control == (overhead ? 4 : 15))
+                    #expect(actor.control.rawValue == (overhead ? 4 : 15))
                     attack = true
                 } else if attack {
                     release = true
@@ -542,7 +544,7 @@ func combatScratcherStreet() throws {
                 }
                 if tick.isMultiple(of: hz / 30) {
                     trace.append([
-                        p.x, p.y, p.z, actor.yaw, clock.key, clock.time, actor.control, actor.state.timer,
+                        p.x, p.y, p.z, actor.yaw, clock.key, clock.time, actor.control.rawValue, actor.state.timer,
                         scene.injury.health, scene.injury.pending, Int(scene.random.seed),
                     ])
                 }
@@ -597,13 +599,13 @@ func combatScratcherWeapons() throws {
                     mark = mark || scene.effects.stains.contains { $0.tile.palette == 6 }
                     acquired = acquired || scene.target == 0
                     hit = hit || (scene.status.hit && actor.healthQ12 < 350 * 4096)
-                    fall = fall || actor.control == (overhead ? 11 : 12)
+                    fall = fall || actor.control.rawValue == (overhead ? 11 : 12)
                     released = released || (scene.target == nil && actor.healthQ12 == -1)
                     sounds += scene.sounds.map { $0.sample.id }
                     if (tick + 1).isMultiple(of: hz / 30) {
                         let p = actor.positionQ12
                         trace.append([
-                            p.x, p.y, p.z, actor.roll, actor.clock.key, actor.control, actor.healthQ12,
+                            p.x, p.y, p.z, actor.roll, actor.clock.key, actor.control.rawValue, actor.healthQ12,
                             actor.down ? 1 : 0, scene.hp, scene.target ?? -1, Int(scene.random.seed),
                         ])
                     }
@@ -613,7 +615,7 @@ func combatScratcherWeapons() throws {
                 let actor = try #require(world.combat?.scratcher)
                 #expect(fall && released && actor.recorded && mark)
                 #expect(actor.positionQ12.y == 0 && !actor.airborne)
-                #expect(!actor.state.locked && actor.control == 13 && world.combat?.status.enemies == 0)
+                #expect(!actor.state.locked && actor.control.rawValue == 13 && world.combat?.status.enemies == 0)
                 #expect(sounds.contains(1580))
                 if overhead { #expect(sounds.contains(1581)) }
                 if let baseline { #expect(trace == baseline) } else { baseline = trace }

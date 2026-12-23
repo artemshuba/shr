@@ -7,7 +7,7 @@ extension AirScreamer {
         var time = 0
         switch kind {
         case .standBite:
-            if control == 12 { return 0 }
+            if control == .standBite { return 0 }
             target = field.groundTarget(from: positionQ12)
         case .hoverBite:
             target = field.hoverTarget(from: positionQ12, yaw: yaw, radius: hull.outer, baseFloor: baseFloor)
@@ -78,8 +78,8 @@ extension AirScreamer {
     }
 
     mutating func transition(
-        _ kind: AirAttack, upper: Bool, field: AirField, ground: Int,
-        hover: Int, glide: Int
+        _ kind: AirAttack, upper: Bool, field: AirField, ground: AirControl,
+        hover: AirControl, glide: AirControl
     ) {
         let motion: AirScreamerMotion =
             switch kind {
@@ -167,17 +167,18 @@ extension AirScreamer {
                 }
             }
         default:
-            transition(kind, upper: step >= 4, field: field, ground: 10, hover: 23, glide: 38)
+            transition(
+                kind, upper: step >= 4, field: field, ground: .groundPursue, hover: .hoverPursue, glide: .glidePursue)
         }
         let drive = steer(kind, field, fast: true)
         if attackNow {
             if field.canAttack {
                 if ready(kind) { change(kind.control) }
             } else if kind != .scratch {
-                change(kind.control - 1)
+                change(kind.withdraw)
             }
         } else if incoming <= 1 {
-            if !sense.visible { change(kind.control + 1) } else if turnAway { change(39) }
+            if !sense.visible { change(kind.search) } else if turnAway { change(.glideWithdraw) }
         }
         return drive
     }
@@ -252,16 +253,18 @@ extension AirScreamer {
                     expired = AirField.length(target &- positionQ12) < 8192 || abs(angle(target)) > 1024 || timer == 0
                 }
             } else {
-                transition(kind, upper: step >= 4, field: field, ground: 13, hover: 26, glide: 39)
+                transition(
+                    kind, upper: step >= 4, field: field, ground: .groundSearch, hover: .hoverSearch,
+                    glide: .glideWithdraw)
                 return steer(kind, field)
             }
             if sense.visible && sense.distance > 28672 {
-                change(38)
+                change(.glidePursue)
             } else if expired {
                 if mode != 3 {
                     mode = 2
                 }
-                change(41)
+                change(.glideSearch)
             }
             return steer(kind, field)
         }
@@ -295,8 +298,8 @@ extension AirScreamer {
         case 2, 3:
             switching = step == 3 || ready(kind)
             transition(
-                kind, upper: false, field: field, ground: sense.visible ? 11 : 13,
-                hover: sense.visible ? 24 : 26, glide: 39)
+                kind, upper: false, field: field, ground: sense.visible ? .groundWithdraw : .groundSearch,
+                hover: sense.visible ? .hoverWithdraw : .hoverSearch, glide: .glideWithdraw)
         case 4:
             forward = true
             if down {
@@ -312,12 +315,12 @@ extension AirScreamer {
                 step = 6
             }
             forward = step == 6
-            if forward && shape == .gliding { change(39) }
+            if forward && shape == .gliding { change(.glideWithdraw) }
         }
         if !forward {
             setTarget(sense.head, flying: !ground, field: field, random: &random)
             if !switching && (timer == 0 || sense.distance > 8192) {
-                change(sense.visible ? kind.control - 2 : kind.control + 1)
+                change(sense.visible ? kind.pursue : kind.search)
             }
         }
         return steer(kind, field, retreat: !forward)
@@ -327,7 +330,7 @@ extension AirScreamer {
     mutating func search(_ kind: AirAttack, field: AirField, random: inout CombatRandom) -> AirDrive {
         let ground = kind == .standBite
         let flying = kind == .scratch
-        var switching = false, fallback: Int?
+        var switching = false, fallback: AirControl?
         if step == 0 { setTarget(sense.head, flying: !ground, field: field, random: &random) }
         switch step {
         case 0, 1:
@@ -340,9 +343,13 @@ extension AirScreamer {
                 if exit != 0 {
                     step = exit == 2 ? 3 : 5
                 } else if range < 2048 {
-                    if canHover(field) && random.randomQ12(.decision) < 1228 { step = 5 } else { fallback = 36 }
+                    if canHover(field) && random.randomQ12(.decision) < 1228 {
+                        step = 5
+                    } else {
+                        fallback = .glideInvestigate
+                    }
                 } else if range < 16384 && abs(angle(target)) > 1024 {
-                    fallback = 39
+                    fallback = .glideWithdraw
                 }
                 if timer == 0 {
                     wander(10240, around: sense.head, flying: true, field: field, random: &random)
@@ -361,18 +368,18 @@ extension AirScreamer {
                 let current = control
                 step -= 1
                 transition(
-                    kind, upper: upper, field: field, ground: sense.visible ? 10 : 13,
-                    hover: sense.visible ? 23 : 26, glide: 38)
+                    kind, upper: upper, field: field, ground: sense.visible ? .groundPursue : .groundSearch,
+                    hover: sense.visible ? .hoverPursue : .hoverSearch, glide: .glidePursue)
                 if current == control { step += 1 }
             }
         }
         if !switching {
             if sense.visible {
-                change(kind.control - 2)
+                change(kind.pursue)
             } else if let fallback {
                 change(fallback)
             } else if !flying && timer == 0 && !sense.nearby && random.randomQ12(.decision) < 2048 {
-                change(ground ? 7 : 21)
+                change(ground ? .groundInvestigate : .hoverInvestigate)
             }
         }
         return steer(kind, field, speed: 1)

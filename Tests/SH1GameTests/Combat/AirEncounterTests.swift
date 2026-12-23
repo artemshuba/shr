@@ -39,7 +39,7 @@ func combatAirSlots() throws {
     world.reset(combatRules: CombatRules())
     #expect(world.combat?.dogs.map(\.position) == pairPositions)
     #expect(world.combat?.bird == nil)
-    #expect(snapshot.combat?.bird?.control == 38)
+    #expect(snapshot.combat?.bird?.control.rawValue == 38)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
@@ -66,7 +66,7 @@ func combatAirStreet() throws {
                 if i.isMultiple(of: rate / 30) {
                     let p = bird.positionQ12
                     trace.append([
-                        p.x, p.y, p.z, bird.yaw, bird.clock.key, bird.clock.time, bird.control, bird.step,
+                        p.x, p.y, p.z, bird.yaw, bird.clock.key, bird.clock.time, bird.control.rawValue, bird.step,
                         scene.injury.health, scene.injury.pending, Int(scene.random.seed),
                     ])
                 }
@@ -144,9 +144,9 @@ func combatAirWeapons() throws {
                 Issue.record("Missing slot")
                 return
             }
-            if bird.control == reaction && scene.status.hit && bird.healthQ12 < initial { connected = true }
-            if bird.control == 31 { injured = true }
-            if bird.control == 2 && bird.positionQ12.y >= -128 { knockdown = true }
+            if bird.control.rawValue == reaction && scene.status.hit && bird.healthQ12 < initial { connected = true }
+            if bird.control.rawValue == 31 { injured = true }
+            if bird.control.rawValue == 2 && bird.positionQ12.y >= -128 { knockdown = true }
             if bird.healthQ12 < 0 && scene.target == nil && scene.status.enemies == 0 { retired = true }
         }
         #expect(connected)
@@ -191,7 +191,7 @@ func combatAirDeath() throws {
     #expect(contacts >= 3 && world.combat?.injury.dead == true)
     world.reset()
     #expect(world.combat?.hp == 100 && world.combat?.injury.protection == nil)
-    #expect(world.combat?.bird?.control == 10)
+    #expect(world.combat?.bird?.control.rawValue == 10)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
@@ -312,7 +312,7 @@ func combatAirNavigation() throws {
         var rng = CombatRandom()
         let p: SIMD3<Int> = [0, kind == .standBite ? 0 : -6553, 0]
         var base = AirScreamer(kind, at: p, yaw: 0, field: field, assets: assets, random: &rng)
-        base.control = control
+        base.control = try #require(AirControl(rawValue: control))
         base.sense.threat = 2048
         base.sense.distance = 20480
         var check: UInt32 = 0
@@ -335,7 +335,8 @@ func combatAirNavigation() throws {
                         let status = Int(actor.clock.motion.rawValue) * 2 + (actor.clock.active ? 1 : 0)
                         let t = actor.target
                         for v in [
-                            actor.control, actor.step, actor.timer, random.draws?.count ?? -1, status, t.x, t.y, t.z,
+                            actor.control.rawValue, actor.step, actor.timer, random.draws?.count ?? -1, status, t.x,
+                            t.y, t.z,
                         ] {
                             check = check &* 31 &+ UInt32(truncatingIfNeeded: v)
                         }
@@ -369,7 +370,7 @@ func combatAirDetour() throws {
                 let contact = bird.advance(field, delta: delta, random: &random)
                 if tick == 0 {
                     #expect(!bird.sense.visible)
-                    #expect(bird.control == kind.control + 1)
+                    #expect(bird.control.rawValue == kind.control.rawValue + 1)
                     // 800D4E84. Tied lanes at ±22.5°, choose the first
                     // in the nine-ray scan. The obstacle blocks the centre.
                     #expect(bird.waypoint.x == -1567 * 8)
@@ -379,7 +380,7 @@ func combatAirDetour() throws {
                     #expect(abs(bird.positionQ12.x) > 3277)
                     crossed = true
                 }
-                if bird.sense.visible && [10, 23, 38].contains(bird.control) { reacquired = true }
+                if bird.sense.visible && [10, 23, 38].contains(bird.control.rawValue) { reacquired = true }
                 if contact != nil {
                     #expect(crossed && reacquired)
                     hit = true

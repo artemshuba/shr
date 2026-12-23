@@ -422,34 +422,68 @@ func openingSubtitleBitmaps() throws {
     }
 
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
-        let resources = try CombatAssets(disc)
-        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
-        let stage = try Stage { _ in }
-        stage.install(world)
-        var pose = world.camera
-        func render() {
+        let fixture = try EnemyFrameFixture()
+        for preset in presets {
+            fixture.reset(preset)
+            switch preset {
+            case .creepers: try await fixture.checkCreepers()
+            case .scratcherGround, .scratcherCeiling:
+                try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
+            default: try await fixture.checkAirScreamer(hovering: preset == .hover)
+            }
+        }
+        try await fixture.checkRemoval()
+    }
+
+    /// Keep a single installed stage and its original nodes across restarts.
+    /// Reinstalling the scene here would hide stale textures and unused slots.
+    @MainActor private final class EnemyFrameFixture {
+        private let resources: CombatAssets
+        private var world: World
+        private let stage: Stage
+        private var rules: CombatRules
+        private lazy var pose = world.camera
+        // Character slots 0...2 are Harry, his weapon and the opening NPC.
+        private lazy var actors = stage.output.scene.root.children.filter { $0.name == "Character" }
+        private var slot = 3
+
+        init() throws {
+            let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+            let disc = try Library(url: URL(fileURLWithPath: path))
+            resources = try CombatAssets(disc)
+            let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+            stage = try Stage { _ in }
+            self.world = world
+            rules = try #require(world.combat?.status.rules)
+            stage.install(world)
+            render()
+            #expect(stage.visibleEnemies == 2)
+            try #require(actors.count == 5)
+        }
+
+        func reset(_ preset: CombatOpponents) {
+            rules.opponents = preset
+            world.reset(combatRules: rules)
+        }
+
+        private func render() {
             stage.render(
                 camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
                 combat: world.combat)
         }
-        render()
-        #expect(stage.visibleEnemies == 2)
-        // The enemy nodes follow Harry, his weapon and the opening NPC.
-        let actors = stage.output.scene.root.children.filter { $0.name == "Character" }
-        try #require(actors.count == 5)
-        var slot = actors[3]
-        func image(_ visible: Bool) async throws -> [UInt8] {
-            slot.isVisible = visible
+
+        private func image(_ visible: Bool) async throws -> [UInt8] {
+            actors[slot].isVisible = visible
             let shot = await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0)
             return try #require(shot).rgba8Pixels
         }
-        func bird() throws -> AirScreamer {
+
+        private func bird() throws -> AirScreamer {
             guard case .air(let bird) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
             return bird
         }
-        func silhouette() async throws -> Set<Int> {
+
+        private func silhouette() async throws -> Set<Int> {
             let without = try await image(false)
             let withEnemy = try await image(true)
             var pixels = Set<Int>()
@@ -462,100 +496,95 @@ func openingSubtitleBitmaps() throws {
             }
             return pixels
         }
-        var rules = try #require(world.combat?.status.rules)
-        for preset in presets {
-            rules.opponents = preset
-            world.reset(combatRules: rules)
-            if preset == .creepers {
-                let player = try #require(world.visiblePlayer)
-                for i in [1, 0] {
-                    guard case .creeper(let actor) = world.combat?.enemies[i] else { throw EnemyFrameError.noActor }
-                    let vertices = actor.pose.positions(model: resources.creeper.model)
-                    let center = vertices.reduce(SIMD3<Float>.zero, +) / Float(vertices.count)
-                    #expect(center.y > 0 && center.y < 0.4)
-                    slot = actors[3 + i]
-                    pose.position = center + [0, 0.3, -1.7]
-                    pose.yaw = .pi
-                    pose.pitch = atan2(0.3, 1.7)
-                    render()
-                    #expect(stage.visibleEnemies == 2)
-                    let mask = try await silhouette()
-                    #expect(
-                        mask.count > 120 && mask.contains { abs(($0 % 320) - 160) < 20 && abs(($0 / 320) - 90) < 20 })
-                    if i == 1 { continue }
-                    let close = pose
-                    // Place Harry on the ray to this actor, then hide Harry.
-                    let delta = center - player.position
-                    pose.position = player.position - 0.3 * delta + [0, 1.0, 0]
-                    pose.yaw = atan2(delta.x, -delta.z)
-                    pose.pitch = atan2(pose.position.y - center.y, 1.3 * sqrt(delta.x * delta.x + delta.z * delta.z))
-                    render()
-                    let occluded = try await silhouette()
-                    stage.render(
-                        camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
-                    let exposed = try await silhouette()
-                    #expect(exposed.count > 25 && exposed.subtracting(occluded).count > 20)
-                    pose = close
-                    for _ in 0..<72 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
-                    render()
-                    let moved = try await silhouette()
-                    #expect(moved.count > 80 && mask.symmetricDifference(moved).count > 50)
-                    rules.opponents = .ground
-                    world.reset(combatRules: rules)
-                    render()
-                    #expect(stage.visibleEnemies == 1)
-                    slot = actors[4]
-                    let cleared = try await silhouette()
-                    #expect(cleared.isEmpty)
-                    slot = actors[3]
-                    let swapped = try await silhouette()
-                    #expect(swapped.count > 100 && mask.symmetricDifference(swapped).count > 50)
-                }
-                continue
-            }
-            if preset == .scratcherGround || preset == .scratcherCeiling {
-                let overhead = preset == .scratcherCeiling
-                guard case .scratcher(let actor) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
-                let model = resources.scratcher.model
-                let initial = actor.pose.positions(model: model)
-                let center = initial.reduce(SIMD3<Float>.zero, +) / Float(initial.count)
-                #expect(overhead ? center.y > 2.7 : center.y < 1)
-                pose.position = center + [3, 0, 0]
-                pose.yaw = -.pi / 2
-                pose.pitch = 0
+
+        func checkCreepers() async throws {
+            let player = try #require(world.visiblePlayer)
+            for i in [1, 0] {
+                guard case .creeper(let actor) = world.combat?.enemies[i] else { throw EnemyFrameError.noActor }
+                let vertices = actor.pose.positions(model: resources.creeper.model)
+                let center = vertices.reduce(SIMD3<Float>.zero, +) / Float(vertices.count)
+                #expect(center.y > 0 && center.y < 0.4)
+                slot = 3 + i
+                pose.position = center + [0, 0.3, -1.7]
+                pose.yaw = .pi
+                pose.pitch = atan2(0.3, 1.7)
                 render()
-                #expect(stage.visibleEnemies == 1)
+                #expect(stage.visibleEnemies == 2)
                 let mask = try await silhouette()
-                #expect(mask.count > 200 && mask.contains { abs(($0 % 320) - 160) < 24 && abs(($0 / 320) - 90) < 24 })
-                if !overhead {
-                    // With Harry between the camera and SLT, the depth pass
-                    // must remove at least part of the Scratcher silhouette.
-                    let player = try #require(world.visiblePlayer)
-                    pose.position = player.position + [0, 0.68, -1.2]
-                    pose.yaw = .pi
-                    render()
-                    let occluded = try await silhouette()
-                    stage.render(
-                        camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
-                    let exposed = try await silhouette()
-                    #expect(exposed.count > 200 && exposed.subtracting(occluded).count > 100)
-                    pose.position = center + [3, 0, 0]
-                    pose.yaw = -.pi / 2
-                }
+                #expect(
+                    mask.count > 120 && mask.contains { abs(($0 % 320) - 160) < 20 && abs(($0 / 320) - 90) < 20 })
+                if i == 1 { continue }
+                let close = pose
+                // Place Harry on the ray to this actor, then hide Harry.
+                let delta = center - player.position
+                pose.position = player.position - 0.3 * delta + [0, 1.0, 0]
+                pose.yaw = atan2(delta.x, -delta.z)
+                pose.pitch = atan2(pose.position.y - center.y, 1.3 * sqrt(delta.x * delta.x + delta.z * delta.z))
+                render()
+                let occluded = try await silhouette()
+                stage.render(
+                    camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
+                let exposed = try await silhouette()
+                #expect(exposed.count > 25 && exposed.subtracting(occluded).count > 20)
+                pose = close
                 for _ in 0..<72 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
                 render()
                 let moved = try await silhouette()
-                #expect(moved.count > 100 && mask.symmetricDifference(moved).count > 50)
-                // A different model in the same slot must replace both UVs
-                // and texture before the next Scratcher restart.
-                rules.opponents = .hover
-                world.reset(combatRules: rules)
-                pose.position = try bird().position + [3, 0.5, 0]
+                #expect(moved.count > 80 && mask.symmetricDifference(moved).count > 50)
+                reset(.ground)
                 render()
+                #expect(stage.visibleEnemies == 1)
+                slot = 4
+                let cleared = try await silhouette()
+                #expect(cleared.isEmpty)
+                slot = 3
                 let swapped = try await silhouette()
-                #expect(swapped.count > 200 && mask.symmetricDifference(swapped).count > 100)
-                continue
+                #expect(swapped.count > 100 && mask.symmetricDifference(swapped).count > 50)
             }
+        }
+
+        func checkScratcher(overhead: Bool) async throws {
+            guard case .scratcher(let actor) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
+            let model = resources.scratcher.model
+            let initial = actor.pose.positions(model: model)
+            let center = initial.reduce(SIMD3<Float>.zero, +) / Float(initial.count)
+            #expect(overhead ? center.y > 2.7 : center.y < 1)
+            pose.position = center + [3, 0, 0]
+            pose.yaw = -.pi / 2
+            pose.pitch = 0
+            render()
+            #expect(stage.visibleEnemies == 1)
+            let mask = try await silhouette()
+            #expect(mask.count > 200 && mask.contains { abs(($0 % 320) - 160) < 24 && abs(($0 / 320) - 90) < 24 })
+            if !overhead {
+                // With Harry between the camera and SLT, the depth pass
+                // must remove at least part of the Scratcher silhouette.
+                let player = try #require(world.visiblePlayer)
+                pose.position = player.position + [0, 0.68, -1.2]
+                pose.yaw = .pi
+                render()
+                let occluded = try await silhouette()
+                stage.render(
+                    camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
+                let exposed = try await silhouette()
+                #expect(exposed.count > 200 && exposed.subtracting(occluded).count > 100)
+                pose.position = center + [3, 0, 0]
+                pose.yaw = -.pi / 2
+            }
+            for _ in 0..<72 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+            render()
+            let moved = try await silhouette()
+            #expect(moved.count > 100 && mask.symmetricDifference(moved).count > 50)
+            // A different model in the same slot must replace both UVs
+            // and texture before the next Scratcher restart.
+            reset(.hover)
+            pose.position = try bird().position + [3, 0.5, 0]
+            render()
+            let swapped = try await silhouette()
+            #expect(swapped.count > 200 && mask.symmetricDifference(swapped).count > 100)
+        }
+
+        func checkAirScreamer(hovering: Bool) async throws {
             let first = try bird()
             pose.position = first.position + [3, 0.5, 0]
             pose.yaw = -.pi / 2
@@ -579,7 +608,7 @@ func openingSubtitleBitmaps() throws {
             let firstNeck = first.pose[AirScreamerPoint.beak[1]] &- first.pose[AirScreamerPoint.body[0]]
             let nextNeck = next.pose[AirScreamerPoint.beak[1]] &- next.pose[AirScreamerPoint.body[0]]
             #expect(firstNeck != nextNeck)
-            if preset == .hover {
+            if hovering {
                 // Strike the airborne actor. The same slot must still render on the ground.
                 world.combatKey(.select(.shotgun), down: true)
                 world.combatKey(.aim, down: true)
@@ -595,15 +624,18 @@ func openingSubtitleBitmaps() throws {
                 #expect(grounded.count > 50)
             }
         }
-        rules.opponents = .groaners
-        world.reset(combatRules: rules)
-        render()
-        #expect(stage.visibleEnemies == 2)
-        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero)
-        #expect(stage.visibleEnemies == 0)
-        let removed = try await silhouette()
-        #expect(removed.isEmpty)
+
+        func checkRemoval() async throws {
+            reset(.groaners)
+            render()
+            #expect(stage.visibleEnemies == 2)
+            stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero)
+            #expect(stage.visibleEnemies == 0)
+            let removed = try await silhouette()
+            #expect(removed.isEmpty)
+        }
     }
+
     private enum EnemyFrameError: Error { case noActor }
 #endif
 
