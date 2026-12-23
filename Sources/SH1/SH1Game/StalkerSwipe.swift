@@ -50,10 +50,12 @@ struct StalkerSwipe: Sendable {
             collision: collision)
         guard !hits.isEmpty else { return nil }
 
-        defer { bled = true }
+        // A check at the very start of the window does no damage and no blood.
+        let bleeds = !bled && share > 0
+        if bleeds { bled = true }
         return EnemyStrike(
             attack: Self.attack, points: hits.flatMap(\.contacts).map(\.point), share: share, sound: .bite,
-            bleeds: !bled)
+            bleeds: bleeds)
     }
 
     /// From the Stalker's axis at the height of the attack towards its claw.

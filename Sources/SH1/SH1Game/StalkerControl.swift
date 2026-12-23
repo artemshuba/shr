@@ -27,7 +27,7 @@ struct StalkerControl: Sendable {
 
     /// What it shouts. The voice decides whether anything is heard.
     enum Cry: Sendable {
-        case notice, attack
+        case notice, attack, hurt, grab
     }
 
     var state = State.wander

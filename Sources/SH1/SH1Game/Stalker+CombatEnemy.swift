@@ -45,6 +45,13 @@ extension Stalker: HoldingEnemy {
         }
         return result.strike
     }
+
+    mutating func speak(_ turn: EnemyTurn, field: inout CombatField) {
+        let point = position, listener = field.listener
+        cry(delta: turn.step.delta, random: &field.random) { sample, volume, pitch in
+            field.sounds.append(listener.sound(sample, at: point, volume: volume, pitch: pitch))
+        }
+    }
 }
 
 private extension StalkerView {

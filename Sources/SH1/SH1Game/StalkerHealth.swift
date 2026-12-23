@@ -67,7 +67,6 @@ struct StalkerHealth: Sendable {
 
     /// sharedFunc_800D3308, the first step of an update. True when the Stalker
     /// cries out, which it does even if the damage is dropped.
-    @discardableResult
     mutating func receive(_ stalker: inout StalkerControl, at p: SIMD3<Int>, player: SIMD3<Int>, delta: Int) -> Bool {
         defer {
             damage = 0

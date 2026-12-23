@@ -2,7 +2,7 @@ import SHCore
 import SH1Assets
 
 /// MAP7_S02 CLD2 in the order of Stalker_Update: damage, control, movement,
-/// playback with its swipe, and last the hull that the next update reads.
+/// playback with its swipe, the hull that the next update reads, and the voice.
 struct Stalker: Sendable {
     typealias Vector = SIMD3<Int>
 
@@ -36,6 +36,7 @@ struct Stalker: Sendable {
     /// Height of the point that both attacks start from. Q12, native Y.
     private(set) var reach = 0
     private var swipe = StalkerSwipe()
+    private var voice = StalkerVoice()
     private var shape: EnemyShape
     /// The yaw that the offsets of `shape` were turned by.
     private var shapeYaw: Int
@@ -75,7 +76,9 @@ struct Stalker: Sendable {
 
         var result = Result()
         let step = view.step
-        health.receive(&state, at: positionQ12, player: view.point, delta: step.delta)
+        if health.receive(&state, at: positionQ12, player: view.point, delta: step.delta) {
+            voice.request(.hurt, random: &random)
+        }
         if state.aware { detected = true }
         result.grip = control(view, in: scene, random: &random)
         move(step, in: scene)
@@ -90,6 +93,13 @@ struct Stalker: Sendable {
         return result
     }
 
+    /// The last step of an update, after the damage of its strike.
+    mutating func cry(delta: Int, random: inout CombatRandom, emit: StalkerVoice.Emit) {
+        guard !health.gone else { return }
+
+        voice.update(delta: delta, unaware: !state.aware && state.state != .down, random: &random, emit: emit)
+    }
+
     // Stalker_ControlUpdate
     private mutating func control(
         _ view: StalkerView, in scene: Surroundings, random: inout CombatRandom
@@ -102,16 +112,21 @@ struct Stalker: Sendable {
 
         switch state.state {
         case .chase, .wander, .swipe:
+            var voice = voice
             state.pursue(
                 view, from: p, probe: trace, random: &random, hidden: hidden,
                 onScreen: {
                     ScreenBox(p &+ Self.screenBox.low, p &+ Self.screenBox.high).isVisible(from: scene.camera)
                 },
-                cry: { _ in })
+                cry: { voice.request($0, random: &$1) })
+            self.voice = voice
         case .grab:
-            return state.hold(
+            let free = !state.caught
+            let grip = state.hold(
                 view, from: p, reach: reach, eye: eye, player: view.alive ? scene.harry.inner : nil,
                 collision: scene.collision, assets: assets, random: &random)
+            if free && state.caught { voice.request(.grab, random: &random) }
+            return grip
         case .stagger: state.recover(step, random: &random)
         case .rise: state.rise(view, from: p, assets: assets, random: &random, hidden: hidden)
         case .down: health.lie(&state, step: step, assets: assets, difficulty: difficulty, random: &random)

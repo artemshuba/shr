@@ -21,7 +21,7 @@ extension StalkerControl {
     /// the camera sees the Stalker. Both are asked only when it matters.
     mutating func pursue(
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
-        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry) -> Void
+        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         switch state {
         case .chase: chase(view, from: p, probe: probe, random: &random, hidden: hidden, onScreen: onScreen, cry: cry)
@@ -57,7 +57,7 @@ extension StalkerControl {
     // Stalker_Control_3
     private mutating func chase(
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
-        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry) -> Void
+        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let senses = StalkerSenses(view.light)
         let goal = view.spot &+ view.lead
@@ -72,7 +72,7 @@ extension StalkerControl {
             unseen = 0
             if !aware {
                 aware = true
-                cry(.notice)
+                cry(.notice, &random)
             }
         } else if aware {
             forget(view.step.delta, chance: 512, poll: view.step.control > 0, random: &random)
@@ -99,7 +99,7 @@ extension StalkerControl {
     /// Straight at Harry, faster the better it faces him.
     private mutating func approach(
         _ view: StalkerView, from p: Vector, goal: SIMD2<Int>, bearing: EnemyBearing, near: Int,
-        random: inout CombatRandom, cry: (Cry) -> Void
+        random: inout CombatRandom, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let delta = view.step.delta
         var turn = bearing.turn
@@ -126,7 +126,8 @@ extension StalkerControl {
 
     /// Choose between a swipe, a grab and a step back.
     private mutating func strike(
-        _ view: StalkerView, from p: Vector, distance: Int, turn: Int, random: inout CombatRandom, cry: (Cry) -> Void
+        _ view: StalkerView, from p: Vector, distance: Int, turn: Int, random: inout CombatRandom,
+        cry: (Cry, inout CombatRandom) -> Void
     ) {
         // No grab while Harry is held or stands 0.3 m higher or lower. A hit
         // that interrupted its own hold leaves the mark behind.
@@ -145,7 +146,7 @@ extension StalkerControl {
                 && abs(turn) < 1024 && view.alive
             {
                 beginSwipe()
-                cry(.attack)
+                cry(.attack, &random)
                 return
             }
         } else if open && distance < 4096 && distance > 2048 && abs(turn) < 682 {
@@ -221,7 +222,7 @@ extension StalkerControl {
     // Stalker_Control_4
     private mutating func wander(
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
-        hidden: () -> Bool, cry: (Cry) -> Void
+        hidden: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let delta = view.step.delta, poll = view.step.control > 0
         let senses = StalkerSenses(view.light)
@@ -243,7 +244,7 @@ extension StalkerControl {
             }
             if !aware {
                 aware = true
-                cry(.notice)
+                cry(.notice, &random)
             }
 
             if poll && attacksNow(far: senses.near >> 1 < distance, random: &random) {

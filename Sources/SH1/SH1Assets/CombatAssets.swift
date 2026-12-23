@@ -7,6 +7,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case concrete = 1311, grass = 1312, floor4 = 1313, stumble = 1314, finish = 1316
     case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
+    case stalkerNotice = 1363, stalkerAttack = 1364, stalkerHurt = 1365, stalkerGrab = 1366
     case airCry = 1376, airPain = 1377, airCall = 1378, airAttack = 1379
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
     case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
@@ -23,10 +24,12 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case outdoor = "SND/MAP200.VAB"
         case central = "SND/MAP201.VAB"
         case sewer = "SND/MAP500.VAB"
+        case nowhere = "SND/MAP702.VAB"
     }
 
     var bank: Bank {
         switch rawValue {
+        case 1363...1366: .nowhere
         case ..<1376: .standard
         case 1400...1405: .central
         case 1424...1427, 1578...1584: .sewer
@@ -41,6 +44,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath, .jackStep: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
+        case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall: 4
@@ -64,6 +68,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .wound: (9, 57)
         case .bite: (10, 58)
         case .beak: (12, 60)
+        case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: (rawValue - 1362, rawValue - 1314)
         case .airCry: (0, 48)
         case .airPain: (1, 49)
         case .airCall: (2, 50)

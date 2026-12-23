@@ -102,7 +102,7 @@ private struct PursuitReplay {
             stalker.pursue(
                 view, from: p, probe: probe, random: &random,
                 hidden: { probe.crosses(probe.player &- probe.from) }, onScreen: { now < shown },
-                cry: { if $0 == .notice { noticed += 1 } else { attacked += 1 } })
+                cry: { cry, _ in if cry == .notice { noticed += 1 } else { attacked += 1 } })
 
             var offset = stalker.travel(delta: dt, gravity: (dt * 40141) >> 12)
             if probe.crosses([offset.x, offset.z]) { offset.z = 0 }
@@ -192,7 +192,7 @@ func combatStalkerSenses() throws {
         let probe = WallProbe(walls: [], from: .zero, player: [0, distance])
         var random = CombatRandom()
         stalker.pursue(
-            view, from: .zero, probe: probe, random: &random, hidden: { hidden }, onScreen: { true }, cry: { _ in })
+            view, from: .zero, probe: probe, random: &random, hidden: { hidden }, onScreen: { true }, cry: { _, _ in })
         return stalker.aware
     }
 
@@ -235,7 +235,7 @@ func combatStalkerStrike() throws {
         let probe = WallProbe(walls: [], from: .zero, player: [0, distance])
         var random = CombatRandom(seed: seed)
         stalker.pursue(
-            view, from: .zero, probe: probe, random: &random, hidden: { false }, onScreen: { true }, cry: { _ in })
+            view, from: .zero, probe: probe, random: &random, hidden: { false }, onScreen: { true }, cry: { _, _ in })
         return stalker
     }
 
@@ -277,7 +277,7 @@ func combatStalkerSurrender() throws {
         let probe = WallProbe(walls: [], from: .zero, player: [0, distance])
         var random = CombatRandom()
         stalker.pursue(
-            view, from: .zero, probe: probe, random: &random, hidden: { true }, onScreen: { true }, cry: { _ in })
+            view, from: .zero, probe: probe, random: &random, hidden: { true }, onScreen: { true }, cry: { _, _ in })
         return stalker.state == .wander
     }
 
@@ -310,7 +310,7 @@ func combatStalkerMemory() throws {
             var random = CombatRandom(seed: seed)
             stalker.pursue(
                 view, from: .zero, probe: probe, random: &random, hidden: { true }, onScreen: { true },
-                cry: { _ in })
+                cry: { _, _ in })
             return stalker.aware
         }
 

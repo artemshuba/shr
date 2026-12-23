@@ -111,7 +111,8 @@ private struct GrabReplay {
             } else {
                 let probe = WallProbe(walls: [], from: [p.x, p.z], player: [harry.x, harry.z])
                 stalker.pursue(
-                    view, from: p, probe: probe, random: &random, hidden: { false }, onScreen: { true }, cry: { _ in })
+                    view, from: p, probe: probe, random: &random, hidden: { false }, onScreen: { true },
+                    cry: { _, _ in })
             }
             let offset = stalker.travel(delta: dt, gravity: (dt * 40141) >> 12)
             p = stalker.integrate(at: p, move: CombatMove(offset: offset, height: 0, material: 1))

@@ -17,7 +17,7 @@ import Testing
 /// their random draws are absent. Rounded sine and arctangent, floored square
 /// root, the SQRT table of the PAL disc. The PAL poll gates what PursuitReplay
 /// lists, and the rolls that end controls 7, 8 and 9.
-private struct HitReplay {
+struct HitReplay {
     struct Blow {
         enum Damage {
             case points(Int)
@@ -212,8 +212,12 @@ private struct HitReplay {
         return cases
     }
 
-    func run(seed: Int, hz: Int, assets: StalkerAssets, collision: TownCollision, tally: inout HitTally) {
-        var actor = HitActor(self, seed: seed, assets: assets, collision: collision)
+    /// `voiced` adds the cries, their random draws and the voice's state.
+    func run(
+        seed: Int, hz: Int, voiced: Bool = false, assets: StalkerAssets, collision: TownCollision,
+        tally: inout HitTally
+    ) {
+        var actor = HitActor(self, seed: seed, voiced: voiced, assets: assets, collision: collision)
         var phase = 0, next = 0
         for tick in 0..<(hz * tenths / 10) {
             let now = tick * 4096 / hz, dt = ((tick + 1) * 4096) / hz - now
@@ -241,7 +245,7 @@ private struct HitReplay {
     }
 }
 
-private struct HitTally {
+struct HitTally {
     var check: UInt32 = 0
     var updates = 0, dead = 0, removed = 0
     var states = [StalkerControl.State: Int]()
@@ -267,11 +271,14 @@ private struct HitActor {
     private var p: SIMD3<Int>
     private var reach = 0, top: Float = 0
     private var caught: Int?
+    /// Nil leaves the cries out with their draws, like the first reference.
+    private var voice: StalkerVoice?
 
-    init(_ replay: HitReplay, seed: Int, assets: StalkerAssets, collision: TownCollision) {
+    init(_ replay: HitReplay, seed: Int, voiced: Bool, assets: StalkerAssets, collision: TownCollision) {
         self.replay = replay
         self.assets = assets
         self.collision = collision
+        voice = voiced ? StalkerVoice() : nil
         random = CombatRandom(seed: UInt32(seed))
         health = StalkerHealth(replay.difficulty)
         p = [0, replay.height, 0]
@@ -304,7 +311,10 @@ private struct HitActor {
             step: step)
 
         var cries = health.receive(&stalker, at: p, player: harry, delta: step.delta) ? 1 : 0
+        if cries > 0 { voice?.request(.hurt, random: &random) }
+        let free = !stalker.caught
         let grip = control(view, targeted: now < replay.aimed, cries: &cries)
+        if free && stalker.caught { voice?.request(.grab, random: &random) }
         var drained = 0
         switch grip {
         case .caught:
@@ -322,7 +332,32 @@ private struct HitActor {
         let points = strike?.points.count ?? 0
         for _ in 0..<points { drained += strike?.damage(random: &random) ?? 0 }
         fit()
-        return row(cries: cries) + [drained, points, points * StalkerSwipe.attack.bloodSize, Int(random.seed)]
+        let splashes = strike?.bleeds == true ? points : 0
+        let harm = [drained, splashes, splashes * StalkerSwipe.attack.bloodSize]
+        guard voice != nil else { return row(cries: cries) + harm + [Int(random.seed)] }
+
+        let sounds = speak(step)
+        return sounds + row(cries: 0) + harm + [Int(random.seed)] + voiceRow
+    }
+
+    private var voiceRow: [Int] {
+        guard let voice, voice.priority > 0 else { return [0, 0] }
+        return [voice.priority, voice.time]
+    }
+
+    private mutating func speak(_ step: CombatStep) -> [Int] {
+        var sounds: [Int] = []
+        let p = p
+        voice?.update(
+            delta: step.delta, unaware: !stalker.aware && stalker.state != .down, random: &random
+        ) { sample, volume, _ in
+            if case .stop(let cue) = sample {
+                sounds.append(-cue.rawValue)
+            } else {
+                sounds += [sample.id, volume, p.x, p.y, p.z]
+            }
+        }
+        return sounds
     }
 
     private mutating func control(_ view: StalkerView, targeted: Bool, cries: inout Int) -> StalkerControl.Grip? {
@@ -339,9 +374,14 @@ private struct HitActor {
                 player: .harry(CombatSpace.world(view.point)), collision: collision, assets: assets, random: &random)
         case .chase, .wander, .swipe:
             let probe = WallProbe(walls: [], from: [p.x, p.z], player: view.spot)
+            var voice = voice
             stalker.pursue(
                 view, from: p, probe: probe, random: &random, hidden: { false }, onScreen: { true },
-                cry: { cries |= $0 == .notice ? 2 : 4 })
+                cry: { cry, random in
+                    cries |= cry == .notice ? 2 : 4
+                    voice?.request(cry, random: &random)
+                })
+            self.voice = voice
         }
         return nil
     }

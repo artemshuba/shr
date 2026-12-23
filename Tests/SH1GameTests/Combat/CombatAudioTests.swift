@@ -192,6 +192,9 @@ func combatPCM() throws {
         (.wound, 4424, -33346, 11671), (.jackPain, 11872, 143656, 13889), (.jackHold, 23352, 96795, 7364),
         (.jackDrain, 10864, -343112, 15601), (.jackLeap, 5964, -30805, 11025), (.jackBreath, 10808, -132085, 9830),
         (.jackStep, 4508, 129610, 11682),
+        // PAL SND/MAP702.VAB sector 28385, program 3, which MAP7_S02 loads.
+        (.stalkerNotice, 7588, 58118, 4231), (.stalkerAttack, 7448, -65388, 9378), (.stalkerHurt, 6524, -40623, 11230),
+        (.stalkerGrab, 7504, -220148, 9518),
     ]
     for (cue, count, sum, rate) in cues {
         let sample = try #require(assets.cues[cue])

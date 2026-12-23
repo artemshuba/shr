@@ -86,7 +86,7 @@ private struct SwipeReplay {
             let probe = WallProbe(walls: [], from: [p.x, p.z], player: [harry.x, harry.z])
             stalker.pursue(
                 view, from: p, probe: probe, random: &random, hidden: { false }, onScreen: { true },
-                cry: { if $0 == .attack { swiped = true } })
+                cry: { cry, _ in if cry == .attack { swiped = true } })
             let offset = stalker.travel(delta: dt, gravity: (dt * 40141) >> 12)
             p = stalker.integrate(at: p, move: CombatMove(offset: offset, height: 0, material: 1))
             stalker.clock.advance(delta: dt, speed: stalker.speed, assets: assets)
