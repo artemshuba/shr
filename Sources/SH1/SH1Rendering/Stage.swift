@@ -26,7 +26,7 @@ package final class Stage {
     private var enemyModels: [Int: String] = [:]
     var visibleEnemies: Int { enemies.count(where: \.isInstalled) }
     private(set) var combatParticles: CombatParticles?
-    private var beamMesh: BeamMesh?
+    private(set) var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
     private var hasTranslucentBody = false
     private let cherylActor: CharacterMesh
@@ -81,7 +81,7 @@ package final class Stage {
     /// The light of a dark street, while the game wants one.
     private var night: NightStreet?
     private var hasNightShaders = false
-    private var lensFlare: LensFlareMesh?
+    private(set) var lensFlare: LensFlareMesh?
     private var lampOcclusion: LampOcclusion?
     /// Who stands on the street in this frame. Only the lens flare asks.
     private var bodies: [LampOcclusion.Body] = []
@@ -717,7 +717,7 @@ package final class Stage {
 
     private func updateActor(
         _ actor: CharacterMesh, model: CharacterModel, pose: CharacterPose?,
-        at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0
+        at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0, fade: Float = 0
     ) {
         if !actor.isInstalled { installActor(model, mesh: actor) }
         let place = position + [0, height, 0] - renderOrigin
@@ -729,7 +729,10 @@ package final class Stage {
             if night != nil {
                 let skin = skins[model.name] ?? model.skin
                 skins[model.name] = skin
-                bodies.append(LampOcclusion.Body(skin: skin, pose: pose, position: place, yaw: yaw))
+                bodies.append(
+                    LampOcclusion.Body(
+                        skin: skin, atlas: model.atlas, pose: pose, position: place, yaw: yaw,
+                        fade: model.translucent ? fade : nil))
             }
         }
         actor.place(at: place, yaw: yaw)
@@ -776,6 +779,11 @@ package final class Stage {
             yaw: player.yaw, height: HeroStance.originHeight)
 
         return pose
+    }
+
+    private func nightLamp(_ player: TownPlayer, pose: CharacterPose) -> NightStreet.Lamp {
+        NightStreet.Lamp(
+            pose: pose, at: player.position + [0, HeroStance.originHeight, 0] - renderOrigin, yaw: player.yaw)
     }
 
     /// From Harry's own space to the renderer's, as ``CharacterMesh/place(at:yaw:)`` puts him there.
@@ -828,7 +836,7 @@ package final class Stage {
             }
             updateActor(
                 mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
-                height: figure.height)
+                height: figure.height, fade: figure.fade)
             TranslucentBody.setFade(figure.fade, on: mesh.material)
         }
     }
@@ -860,28 +868,34 @@ package final class Stage {
         }
         updateProps(wheelchair)
         let view = CameraView(pose, origin: renderOrigin)
+        if let combat {
+            combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
+        }
         if let night, let player, let harryPose, let light = combat?.night {
-            let lamp = NightStreet.Lamp(
-                pose: harryPose, at: player.position + [0, HeroStance.originHeight, 0] - renderOrigin, yaw: player.yaw)
-            night.update(light.environment, lamp: lamp, bodies: [harry, item] + enemies)
+            night.update(
+                light.environment, lamp: nightLamp(player, pose: harryPose), bodies: [harry, item] + enemies)
             combatParticles?.setNight(light.environment)
-            lensFlare?.update(
-                lamp: lamp, intensity: Float(light.environment.flare) / 4096, camera: pose, view: view, fov: fov,
-                time: sceneTime
-            ) { lampOcclusion?.hides(lamp.position, from: view.eye, bodies: bodies) ?? false }
         }
         lights?.update(combat?.effects.flash, origin: renderOrigin)
         updateFlame(
             lighter, pose: harryPose, placement: placement, time: sceneTime, view: view)
-        if let combat {
-            combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
-        }
         mods.update(StreetFrame(view: view, strayShots: combat?.strayShots))
+        beamMesh?.isDark = combat?.night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
         // Preset 1 has a grey for the snow, the others a color.
         let snowColor = combat?.night.map { SIMD3<Float>($0.snow) } ?? SIMD3(repeating: light.snow)
         snow?.update(flakes, view: view, origin: renderOrigin, fov: fov, color: snowColor)
+        if let harryPose, let player, let light = combat?.night?.environment {
+            // After everything that can stand in front of the lamp.
+            let lamp = nightLamp(player, pose: harryPose)
+            let effects = LampOcclusion.Effects(particles: combatParticles, beams: beamMesh, snow: snow)
+            lensFlare?.update(
+                lamp: lamp, intensity: Float(light.flare) / 4096, camera: pose, view: view, fov: fov, time: sceneTime
+            ) {
+                lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, effects: effects) ?? false
+            }
+        }
         rain?.update(
             drops, view: CameraView(pose), origin: renderOrigin, fov: fov, splashShift: weather.splashShift,
             light: light, isLit: lighter.isBurning)

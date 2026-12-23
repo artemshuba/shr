@@ -28,6 +28,19 @@ import simd
     }
 }
 
+/// The light that ``LampOcclusion`` computes for a body, against the same packets.
+@Test func nightBodyLightMatchesPackets() {
+    let lamp = NightStreet.Lamp(position: .zero, direction: SIMD3(0, -1060, -3956) / 4096)
+    for row in packets {
+        let origin = SIMD3(row.place.x, -1, -row.place.y), inward = simd_normalize(normals[row.normal])
+        let light = NightBodyLight(row.light.environment, lamp: lamp, origin: origin, depth: row.place.y)
+        let color = light.color(normal: [-inward.x, inward.y, inward.z])
+        // The mean of the dither and the brightness screen, as in the packets.
+        let packet = simd_min(simd_max(SIMD3<Float>(16, 10, 4) * 8 * color - 4, .zero) / 8 + 3, [31, 31, 31])
+        #expect(simd_reduce_max(simd_abs(packet * 16 - row.body)) <= 6, "\(row): \(packet * 16)")
+    }
+}
+
 /// The corners of a tree crown: top, right, left and bottom, as the colors of the packet.
 @Test(.needsMetal)
 @MainActor func nightCrownsMatchPackets() async throws {
@@ -109,10 +122,11 @@ import simd
     let day = try await picture()
     restart(.night)
     let lamp = try await picture()
-    #expect(hasFlare())
+    #expect(hasFlare() && stage.beamMesh?.isDark == false)
     world.toggleFlashlight()
     for _ in 0..<60 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
     let dark = try await picture()
+    #expect(stage.beamMesh?.isDark == true)
     restart(.day)
     let again = try await picture()
     #expect(!hasFlare())

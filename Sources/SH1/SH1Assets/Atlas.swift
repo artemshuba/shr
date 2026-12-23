@@ -105,6 +105,17 @@ public struct Atlas: Sendable {
         }
     }
 
+    /// The texel at texture coordinates, kept inside the image.
+    package func texel(at uv: SIMD2<Float>) -> SIMD2<Int> {
+        let x = Int(uv.x * Float(atlasWidth)), y = Int(uv.y * Float(atlasHeight))
+        return [min(max(0, x), atlasWidth - 1), min(max(0, y), atlasHeight - 1)]
+    }
+
+    package func isOpaque(at uv: SIMD2<Float>) -> Bool {
+        let place = texel(at: uv)
+        return rgba[(place.y * atlasWidth + place.x) * 4 + 3] != 0
+    }
+
     func uv(_ x: Int, _ y: Int, _ palette: Int) throws -> SIMD2<Float> {
         guard x < width, y < height, palette < palettes else {
             throw FormatError("ILM texture coordinates outside TIM.")

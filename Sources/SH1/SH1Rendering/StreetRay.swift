@@ -45,7 +45,8 @@ package struct StreetRay {
             for index in cells[cell] ?? [] {
                 let triangle = triangles[index]
                 guard let hit = Self.intersect(triangle, from: origin, along: delta), hit.distance < nearest,
-                    isOpaque(hit.uv, batch: triangle.batch)
+                    // Bullets pass through the holes of fences and railings.
+                    atlases[triangle.batch].isOpaque(at: hit.uv)
                 else { continue }
                 nearest = hit.distance
                 found = (triangle, hit.uv)
@@ -100,19 +101,8 @@ package struct StreetRay {
         }
     }
 
-    private func texel(_ uv: SIMD2<Float>, in atlas: Atlas) -> SIMD2<Int> {
-        let x = Int(uv.x * Float(atlas.atlasWidth)), y = Int(uv.y * Float(atlas.atlasHeight))
-        return [min(max(0, x), atlas.atlasWidth - 1), min(max(0, y), atlas.atlasHeight - 1)]
-    }
-
-    /// Bullets pass through the holes of fences and railings.
-    private func isOpaque(_ uv: SIMD2<Float>, batch: Int) -> Bool {
-        let atlas = atlases[batch], p = texel(uv, in: atlas)
-        return atlas.rgba[(p.y * atlas.atlasWidth + p.x) * 4 + 3] != 0
-    }
-
     private func color(_ uv: SIMD2<Float>, batch: Int) -> SIMD3<Float> {
-        let atlas = atlases[batch], center = texel(uv, in: atlas)
+        let atlas = atlases[batch], center = atlas.texel(at: uv)
         // Stay on the page of this palette, whose neighbors show the same picture in other colors.
         let page = SIMD2(center.x / atlas.width * atlas.width, center.y / atlas.height * atlas.height)
         var sum = SIMD3<Float>.zero, count: Float = 0

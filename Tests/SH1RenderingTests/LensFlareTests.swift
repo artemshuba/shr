@@ -59,37 +59,6 @@ import simd
     #expect(LensFlare.View(lamp: [0, 0, 0.48], beam: [0, 0, -1], projection: 240) != nil)
 }
 
-/// Harry's own body covers the flashlight from behind, and a wall covers it from anywhere.
-@Test(.needsDisc)
-func lampOcclusionByBodiesAndWalls() throws {
-    let resources = try TestDisc.combatAssets()
-    let map = try TestDisc.map(.opening, loadStory: false)
-    var world = World(map: map, combatAssets: resources)
-    world.reset(combatRules: CombatRules())
-    for _ in 0..<60 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
-
-    let player = try #require(world.visiblePlayer)
-    let pose = try #require(resources.hero.pose(sample: player.sample))
-    let place = player.position + [0, HeroStance.originHeight, 0]
-    let lamp = NightStreet.Lamp(pose: pose, at: place, yaw: player.yaw)
-    let body = LampOcclusion.Body(skin: resources.hero.skin, pose: pose, position: place, yaw: player.yaw)
-    let occlusion = LampOcclusion(street: map, origin: .zero)
-    let ahead = simd_normalize(SIMD3(lamp.direction.x, 0, lamp.direction.z))
-
-    // Plain values, since a failed expectation would describe the whole street.
-    func hides(_ point: SIMD3<Float>, from offset: SIMD3<Float>, _ bodies: [LampOcclusion.Body]) -> Bool {
-        occlusion.hides(point, from: point + offset, bodies: bodies)
-    }
-    let front = hides(lamp.position, from: ahead * 2, [body])
-    let back = hides(lamp.position, from: ahead * -2, [body])
-    let alone = hides(lamp.position, from: ahead * -2, [])
-    #expect(!front && back && !alone)
-
-    // The road between the eye and a point under it.
-    let buried = hides(player.position - [0, 0.5, 0], from: [0, 2, 0], [])
-    #expect(buried)
-}
-
 private struct FlareCase {
     /// To the right, down and away from the camera, in metres.
     let lamp, beam: SIMD3<Float>
