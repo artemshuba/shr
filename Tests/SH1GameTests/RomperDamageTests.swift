@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
@@ -172,9 +173,9 @@ private struct DamageReplay {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperDamage() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [
             0x3c9bd0e7, 0x02aaeceb, 0x744b3ede, 0xd881f772, 0x08269747, 0x38314c27, 0x968885e3,
@@ -200,9 +201,9 @@ func combatRomperDamage() throws {
 
 // The assembled actor on a street, with real collision and blood pools.
 // This is a regression test of the wiring, not a source comparison.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperDefeat() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let street = try combatStreet()
     for difficulty in CombatDifficulty.allCases {
         var random = CombatRandom(recording: true)

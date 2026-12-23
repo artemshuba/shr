@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -65,10 +66,9 @@ private func isUnit(_ normal: SIMD3<Float>) -> Bool { abs(simd_length(normal) - 
     #expect(throws: FormatError.self) { try MeshNormals(empty, header: 0) }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil), arguments: Location.allCases)
+@Test(.needsDisc, arguments: Location.allCases)
 func mapNormalsFaceOutward(location: Location) throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(location, loadStory: false)
+    let map = try TestDisc.library().map(location, loadStory: false)
     var facing = Facing()
     for corners in map.batches.flatMap({ [$0.corners, $0.overlays] }) {
         #expect(corners.allSatisfy { isUnit($0.normal) })
@@ -78,10 +78,9 @@ func mapNormalsFaceOutward(location: Location) throws {
     #expect(facing.share > 0.995, "\(facing)")
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func characterNormalsFollowTheirJoints() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let library = try Library(url: URL(fileURLWithPath: path))
+    let library = try TestDisc.library()
     for name in library.names {
         let model = try library.model(name)
         #expect(model.points.allSatisfy { isUnit($0.normal) }, "\(name)")

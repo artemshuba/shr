@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
@@ -145,9 +146,9 @@ private struct PursuitReplay {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperPursuit() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [
             0x2f42a2a1, 0x0372480e, 0xcba36e5b, 0xa2efb9bd, 0xd66d6a48, 0x9c422969,
@@ -171,9 +172,9 @@ func combatRomperPursuit() throws {
 
 // func_8006FD90 and func_80070360 constants from Romper_Control_1...4.
 // Distances round down to 64 Q12 units before the comparison.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperSenses() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     func notices(
         _ control: RomperControl.State, _ distance: Int, yaw: Int = 0, noise: Int = 0, hidden: Bool = false,
         difficulty: CombatDifficulty = .normal
@@ -232,9 +233,9 @@ func combatRomperSenses() throws {
 
 // The assembled actor on a street, with real rays, hulls and collision.
 // This is a regression test of the wiring, not a source comparison.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperStreet() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let street = try combatStreet()
     var random = CombatRandom()
     var slots = [-4096, 4096].map {

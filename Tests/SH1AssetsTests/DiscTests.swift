@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHCore
 import Foundation
 import Testing
@@ -9,10 +10,9 @@ import Testing
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func localImage() throws {
-    guard let path = ProcessInfo.processInfo.environment["SH_DISC"] else { return }
-    let library = try Library(url: URL(fileURLWithPath: path))
+    let library = try TestDisc.library()
     #expect(library.fileCount == 2310)
     #expect(library.names.count == 48)
     var frames = 0

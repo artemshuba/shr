@@ -1,0 +1,55 @@
+import SH1Assets
+import simd
+
+/// One enemy in an encounter slot.
+///
+/// A new kind implements this protocol and gets a row in ``CombatOpponents``.
+/// Targeting, traces, effects, rendering and the player's code only use these
+/// requirements. Each kind keeps the update order of its own map function.
+protocol CombatEnemy: Sendable {
+    var blood: BloodSource { get }
+    /// How close Harry has to be for a kick or a stomp, Q12 metres.
+    var finishRadius: Int { get }
+
+    var position: SIMD3<Float> { get }
+    /// The body's Q12 yaw, which can differ from the direction of travel.
+    var facing: Int { get }
+    /// Negative once the slot is retired.
+    var healthQ12: Int { get }
+    /// The inner volume for shots, swings and aim.
+    var body: BodyVolume { get }
+    /// The outer volume for movement.
+    var cylinder: ActorCylinder { get }
+    var collidable: Bool { get }
+    /// CharaFlag_Unk2, a knocked down enemy. Aim prefers the others.
+    var lowAimPriority: Bool { get }
+    /// An unaware enemy takes four times the melee damage.
+    var hasDetectedPlayer: Bool { get }
+    /// charaGroupFlags[3]. One enemy at a time holds it during its attack.
+    var leaping: Bool { get }
+    /// What the renderer draws. Nil without disc assets.
+    var figure: EnemyFigure? { get }
+
+    mutating func take(_ damage: EnemyDamage)
+
+    /// Runs one NPC update. The returned strike is applied before ``speak(_:field:)``.
+    mutating func update(
+        _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
+    ) -> EnemyStrike?
+
+    /// Sounds that the original draws and plays after the motion.
+    mutating func speak(_ turn: EnemyTurn, field: inout CombatField)
+
+    /// A call from another slot in the same pass.
+    mutating func hear(_ call: EnemyPack.Call, pack: inout EnemyPack)
+}
+
+extension CombatEnemy {
+    var finishRadius: Int { 3481 }
+    var collidable: Bool { healthQ12 >= 0 }
+    var hp: Int { (healthQ12 + 4095) >> 12 }
+    var point: SIMD2<Float> { [position.x, position.z] }
+
+    mutating func speak(_ turn: EnemyTurn, field: inout CombatField) {}
+    mutating func hear(_ call: EnemyPack.Call, pack: inout EnemyPack) {}
+}

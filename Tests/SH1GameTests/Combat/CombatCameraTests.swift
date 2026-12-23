@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -55,10 +56,9 @@ import Testing
 // vcMakeFarWatchTgtPos with SLES-01514 MAP0_S00 +0x3d0. Inject a
 // stationary subject and the first cut of referenceTrajectory. Host
 // atan2, sine and integer square root. Test both sides of 2 and 4 m.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCameraRoads() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let map = try Library(url: URL(fileURLWithPath: path)).map(.opening, loadStory: false)
+    let map = try TestDisc.library().map(.opening, loadStory: false)
     let zones = map.cameraZones
     #expect(zones.filter(\.requiresEnemy).map(\.id) == [76, 77])
     #expect(zones.filter(\.excludesEnemy).map(\.id) == [1, 73, 74, 75])

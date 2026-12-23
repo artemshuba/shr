@@ -1,14 +1,14 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCrashSite() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let map = try disc.map(.opening, loadStory: false)
     #expect(map.media == nil && map.cheryl == nil)
     // PAL BG/THRFF03.IPD. Column 15, rows 11–14. Cylinder 2

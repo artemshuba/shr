@@ -1,0 +1,41 @@
+# Architecture
+
+The [Swift audit](SWIFT_AUDIT.md) records review findings and remaining maintenance work. [SH1 scene architecture](SH1_SCENE_ARCHITECTURE.md) covers the story dispatcher.
+
+SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift package in the same repository. Both packages resolve Atomic from the same workspace checkout. The app opens directly into the game when a supported image is available.
+
+| Target | Responsibility |
+| --- | --- |
+| SHEngine / SHCore | World clock, playback and blending, timeline, control axes, camera interpolation and collision queries |
+| SHEngine / SHRendering | Atomic runtime, camera submission, character meshes and layered fog |
+| SH1 / SH1Assets | Read PAL sectors and decode models, animation banks, textures, maps, camera zones and obstacles |
+| SH1 / SH1Game | Harry, scene events, MAP0 camera rules and selection of walkable surfaces |
+| SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow and optional café details |
+| SH1TestSupport | The disc gate that the test targets share |
+| SHR | macOS window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
+
+The two SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
+
+Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
+
+## Combat
+
+[CombatScene](../Sources/SH1/SH1Game/CombatScene.swift) runs one encounter. It owns the update order and Harry's full-body actions: finishing moves, injuries and the struggle under a Romper. The rest belongs to three types:
+
+- [WeaponController](../Sources/SH1/SH1Game/WeaponController.swift) is Harry's armed upper body: buttons, weapon phases, animation rows, aiming and attacks. Entering a phase replaces its [WeaponAction](../Sources/SH1/SH1Game/WeaponAction.swift), so a phase never sees what the previous one latched.
+- [CombatEnemyGroup](../Sources/SH1/SH1Game/CombatEnemyGroup.swift) holds the enemies in stable slots and applies their strikes to Harry in slot order.
+- [CombatField](../Sources/SH1/SH1Game/CombatField.swift) is what both sides write to: random draws, effects, sounds and the noise that enemies hear.
+
+The order of updates and random draws is observable in the original. Keep it when moving code between these types.
+
+### Adding an enemy
+
+1. Conform the actor to [CombatEnemy](../Sources/SH1/SH1Game/CombatEnemy.swift) in its own `Name+CombatEnemy.swift`. The conformance covers damage, the update, sounds and the figure that the stage draws.
+2. Add a preset to [CombatOpponents](../Sources/SH1/SH1Game/CombatOpponents.swift). The menu and the HUD read their names from it.
+3. Place the preset in [EncounterSpawner](../Sources/SH1/SH1Game/EncounterSpawner.swift).
+
+The scene, the weapon code, the stage and the app need no changes. An enemy that holds Harry also conforms to `HoldingEnemy`.
+
+## Tests
+
+Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. The Xcode scheme compiles them into a single bundle, so internal helper names must be unique across targets.

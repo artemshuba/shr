@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -157,10 +158,9 @@ import Testing
 // SLES-01514. Independently enumerated VAB program/tone sample indices
 // from sd_dat.c, accumulated signed samples after integer ADPCM filtering
 // through the first end flag. Counts, totals and rates, no bank data.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatPCM() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     func check(_ wave: Data, _ count: Int, _ sum: Int, _ rate: Int) {
         #expect(wave.count == 44 + count * 2)
         #expect(Int(wave.u32(24)) == rate && Int(wave.u32(28)) == rate * 2)

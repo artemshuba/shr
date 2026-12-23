@@ -1,13 +1,9 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
-
-private func demoDisc() throws -> Library {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    return try Library(url: URL(fileURLWithPath: path))
-}
 
 /// Independent wire examples. Keep these offsets and codes separate from the
 /// production decoder so an incorrect layout cannot round-trip unnoticed.
@@ -82,9 +78,9 @@ private enum DemoFixture {
 }
 
 // Independently read from the PAL files. The last PLAY slot can be unused.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func demoReplayDiscCatalogue() throws {
-    let disc = try demoDisc()
+    let disc = try TestDisc.library()
     let counts = [2048, 1535, 1535, 1535, 2048, 2048, 1407, 1407, 1407, 2047, 2047, 2047, 1535, 1535, 2048, 2048]
     let intervals = [5701, 4544, 5387, 5170, 5752, 5731, 4173, 5001, 4687, 6097, 7667, 6462, 4559, 5635, 5701, 5905]
     for id in counts.indices {
@@ -105,9 +101,9 @@ func demoReplayDiscCatalogue() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func demoReplayMapBoundaries() throws {
-    let demo = try demoDisc().demoRecording(5)
+    let demo = try TestDisc.library().demoRecording(5)
     let frames = demo.frames
     let changes = frames.indices.dropFirst().filter { frames[$0].expected != frames[$0 - 1].expected }
     #expect(changes.map { $0 + 1 } == [779, 1037, 1974])
@@ -132,7 +128,7 @@ private struct DemoSample: Equatable {
     let yaw, speed: Float
     let action: TownPlayer.Action
     let legs, torso, legTime: Int?
-    let phase: CombatScene.Phase
+    let phase: WeaponPhase
     let status: CombatStatus
     let sounds: [CombatSound]
     let target, enemyHealth, flashRoll: Int?
@@ -203,9 +199,9 @@ private func checkedExcerpt(
     return slow
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func demoReplayRunRelease() throws {
-    let disc = try demoDisc()
+    let disc = try TestDisc.library()
     let demo = try disc.demoRecording(0)
     #expect(demo.room == 3 && demo.inventory[.handgun] == 9)
     #expect(demo.xQ12 == 0x1532c && demo.zQ12 == 0x387af && demo.heading == 0xbec)
@@ -222,9 +218,9 @@ func demoReplayRunRelease() throws {
     #expect(samples.suffix(4).allSatisfy { $0.position == stop.position && $0.speed == 0 })
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func demoReplayWeapons() throws {
-    let disc = try demoDisc()
+    let disc = try TestDisc.library()
     let rig = CombatRig(try CombatAssets(disc))
     let handgun = try disc.demoRecording(12)
     #expect(handgun.initialSeed == 9 && handgun.frames[163].seed == 0x7aa4f586)
@@ -255,9 +251,9 @@ func demoReplayWeapons() throws {
     #expect(pipe.contains { $0.sounds.contains { $0.sample == .attack(.pipe) } })
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func demoReplayTarget() throws {
-    let disc = try demoDisc()
+    let disc = try TestDisc.library()
     let rig = CombatRig(try CombatAssets(disc))
     // Same controlled spawn for a single trigger press and a longer burst.
     // These are SHR combat regressions, not the enemy placements in the saves.

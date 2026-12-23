@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -550,10 +551,9 @@ import Testing
     #expect(player.speed == 0)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatHeadBank() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let assets = try CombatAssets(disc)
     let opening = try disc.file("ANIM/HB_M0S00.ANM"), town = try disc.file("ANIM/HB_M2S00.ANM")
     let range = (125 * 156)..<(140 * 156)

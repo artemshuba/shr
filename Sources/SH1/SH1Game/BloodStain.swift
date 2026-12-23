@@ -39,18 +39,6 @@ enum BloodSource: Int, Sendable {
     }
 }
 
-extension CombatActor {
-    var blood: BloodSource {
-        switch self {
-        case .groaner: .groaner
-        case .air: .air
-        case .scratcher: .scratcher
-        case .creeper: .creeper
-        case .romper: .romper
-        }
-    }
-}
-
 extension CombatEffects {
     struct View {
         let eye, focus: SIMD2<Int>

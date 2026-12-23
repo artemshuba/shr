@@ -6,6 +6,9 @@ struct PlayerFlex: Sendable {
     enum Phase { case raising, change, switching, aligning, locked, firing }
     private(set) var pitch = 0
     private(set) var yaw = 0
+    /// The same angles in radians, for poses and grips.
+    var pitchAngle: Float { Float(pitch) * .pi / 2048 }
+    var yawAngle: Float { Float(yaw) * .pi / 2048 }
     private var polls = 0
     private var origin = 0
     private var immediate = false

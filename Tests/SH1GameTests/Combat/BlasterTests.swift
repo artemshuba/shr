@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -170,10 +171,9 @@ import Testing
 // PAL HB_WEP53.ANM, joint 10 and (0,-39,87) in Q8. Independent
 // fixed-point skeleton sample at the aiming key and an interpolated
 // recoil pose. The two display rates use the same 120 Hz simulation.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatStreetBlaster() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let assets = try CombatAssets(disc)
     for (sample, pitch, hand, tip) in [
         (PoseSample(frame: 574), 0, SIMD3<Float>(16, -353, 55), SIMD3<Float>(16, -370, 145)),

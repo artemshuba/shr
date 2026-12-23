@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHCore
 import Foundation
 import simd
@@ -5,13 +6,12 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Suite(.needsDisc)
 struct RoadCameraTests {
     private let map: MapScene
 
     init() throws {
-        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-        let disc = try Library(url: URL(fileURLWithPath: path))
+        let disc = try TestDisc.library()
         map = try disc.map(.opening)
     }
 

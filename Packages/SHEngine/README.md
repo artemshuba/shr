@@ -2,7 +2,7 @@
 
 A local Swift 6.4 package for macOS 27. It exposes two libraries that games can consume separately.
 
-- **SHCore** provides the simulation clock, animation playback and blending, timeline, camera poses, control axes, static collision queries and the character skin format. It has no target dependencies.
+- **SHCore** provides the simulation clock, the update gate for pausing, animation playback and blending, timeline, camera poses, control axes, static collision queries and the character skin format. It has no target dependencies.
 - **SHRendering** uses SHCore, AtomicBase and AtomicAnimation for scene updates, camera presentation, GPU-skinned characters and layered fog.
 
 The manifest resolves Atomic from `../../../Atomic/main` relative to this directory. The package needs no game data. Each game owns its file formats, scripts, camera rules and visual presets. Window management and physical input belong to the host app.
@@ -26,7 +26,7 @@ Add the local dependency to the host package and select the products needed by e
 ])
 ```
 
-Advance one simulation clock per world. Pass the delta returned by `advance(_:)` to `steps(for:)` once per simulated frame, then update all actors and the camera together for each step. Use `fraction` to interpolate the last two states for presentation. During scripted playback, advance the timeline with the frame delta and skip fixed steps for paused systems.
+Advance one simulation clock per world. Pass the delta returned by `advance(_:)` to `steps(for:)` once per simulated frame, then update all actors and the camera together for each step. When the host pauses, use `UpdateGate` to drop the time that passed in between. Use `fraction` to interpolate the last two states for presentation. During scripted playback, advance the timeline with the frame delta and skip fixed steps for paused systems.
 
 ## Character rendering
 

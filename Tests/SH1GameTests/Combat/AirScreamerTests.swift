@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -8,10 +9,9 @@ import Testing
 // SLES-01514, MAP2_S00. The 52 table entries below are offsets from
 // 0x800cb370, independently checked against the PAL function boundaries.
 // The outdoor controller omits the café-only logic in entries 46–51.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirBanks() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let resources = try CombatAssets(disc)
     let bird = resources.airScreamer
     #expect(bird.name == "BIRD" && bird.motionPath == "ANIM/BIRD.ANM")
@@ -97,13 +97,12 @@ func combatAirBanks() throws {
     #expect(stun.rate(.init(control: .freeFlight)) == 20480)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirPoses() throws {
     // SLES-01514 BIRD.ANM at +404, 147 bytes/key. Independent signed-byte
     // interpolation, parent traversal and Q8 transforms with libkmath's sine
     // table, sharedFunc_800D7560 and 800D7B14. Coordinates in native Q12.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let model = try Library(url: URL(fileURLWithPath: path)).model("BIRD")
+    let model = try TestDisc.library().model("BIRD")
     func sample(_ frame: Int, _ alpha: Int) -> PoseSample {
         .init(frame: frame, next: frame + 1, fraction: Float(alpha) / 4096)
     }
@@ -180,13 +179,12 @@ func combatAirPoses() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirContacts() throws {
     // PAL body points and func_80080478 from the same independent pose
     // calculation as combatAirPoses. Combat_AttackHitLineUpdate, MeleeHitCheck
     // and HitApply with clear sight, host atan2, flat floor, seed 1514.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let model = try Library(url: URL(fileURLWithPath: path)).model("BIRD")
+    let model = try TestDisc.library().model("BIRD")
     let street = try combatStreet()
     let poses: [(Int, Int, Int, Int, SIMD3<Int>)] = [
         (2, 1588, 0, 0, .zero), (17, 2048, 450, 318, [5111, -3612, -121]), (39, 325, 3133, -411, [-879, -6441, 208]),
@@ -258,13 +256,12 @@ func combatAirContacts() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirHull() throws {
     // PAL MAP2_S00 +0x1848, 524 words. EUR sharedFunc_800D2390,
     // 800D4A80, 800D82B8 and 800D8714. C run on the joint positions
     // calculated independently in combatAirPoses, with Q12 root lookup.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let frames = try AirFrames(disc.file("VIN/MAP2_S00.BIN"))
     let model = try disc.model("BIRD")
     var flags: UInt32 = 0
@@ -384,13 +381,12 @@ func combatAirHull() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirSteering() throws {
     // EUR MAP2_S00 sharedFunc_800DF358, 800D5C90 and 800E0514 feeding
     // 800D6EC4. Actor at origin, constant target (-1040,436,2222),
     // dt 163, host atan2. No translation or floor correction in this trace.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let frames = try AirFrames(Library(url: URL(fileURLWithPath: path)).file("VIN/MAP2_S00.BIN"))
+    let frames = try AirFrames(TestDisc.library().file("VIN/MAP2_S00.BIN"))
     let checkpoints = [
         [1, 0, 3759, -9296, 228, 0, 0, -10, 202, 0, 0, -245],
         [1, 8, 0, 3480, 104, 0, 0, -247, -455, 0, 0, -292],
@@ -424,12 +420,11 @@ func combatAirSteering() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirPursuit() throws {
     // AirScreamer_Control_10/23/38. The open fixture puts Harry at
     // the origin facing the attacker. Positive Y is down in native space.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let collision = try combatStreet()
     var field = AirField(player: .zero, yaw: 2048, collision: collision, ceilings: AirCeilings([], around: .zero))
     var random = CombatRandom()
@@ -500,12 +495,11 @@ func combatAirPursuit() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirRecovery() throws {
     // Controls 16/29/44, 17/32/45 and 2. Stun and death enter
     // the same fall. Only the living body accepts a grounded finisher.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let field = AirField(
         player: .zero, yaw: 2048, collision: try combatStreet(), ceilings: AirCeilings([], around: .zero))
     for (k, recoil, fall) in [(AirAttack.standBite, 16, 17), (.hoverBite, 29, 32), (.scratch, 44, 45)] {

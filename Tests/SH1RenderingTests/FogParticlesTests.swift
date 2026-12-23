@@ -1,3 +1,4 @@
+import SH1TestSupport
 import SHRendering
 import SH1Assets
 import Foundation
@@ -6,10 +7,9 @@ import SH1Game
 import Testing
 @testable import SH1Rendering
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil && MTLCreateSystemDefaultDevice() != nil))
+@Test(.needsDisc, .enabled(if: MTLCreateSystemDefaultDevice() != nil))
 @MainActor func outdoorFogModes() async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let hero = try disc.model("HERO")
     let stage = try Stage { _ in }
 

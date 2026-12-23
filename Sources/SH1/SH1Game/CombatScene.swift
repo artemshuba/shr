@@ -3,93 +3,42 @@ import SHCore
 import SH1Assets
 import simd
 
-package struct CombatStatus: Equatable, Sendable {
-    package let rules: CombatRules
-    package let weapon: Weapon
-    package let rounds, reserve, powerSeconds: Int?
-    package let unlimited: Bool
-    package let hp, enemies: Int
-    package let reloading, hit, hurt: Bool
-}
-
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
+///
+/// The scene owns the update order and Harry's full-body actions: finishing moves,
+/// injuries and the struggle under a Romper. ``WeaponController`` owns the armed
+/// upper body, ``CombatEnemyGroup`` the enemies. Both write to ``CombatField``.
 package struct CombatScene: Sendable {
-    enum Phase {
-        case lowered, raising, aiming, switching, priming, lowering, firing, swing, followThrough, heavy, reload
-
-        var isSwing: Bool { self == .swing || self == .heavy || self == .followThrough }
+    package var weapon: Weapon { arms.weapon }
+    package var sounds: [CombatSound] { field.sounds }
+    package var effects: CombatEffects { field.effects }
+    package var gasVoices: [GasVoice] {
+        arms.gas.voices(weapon, player: field.listener.player, camera: field.listener.camera)
+    }
+    /// One figure per slot. The slot numbers are stable for the whole encounter.
+    package var figures: [EnemyFigure?] { group.enemies.map(\.figure) }
+    package var status: CombatStatus {
+        let ammunition = arms.ammunition
+        return CombatStatus(
+            rules: arms.rules, weapon: weapon, rounds: weapon.hasMagazine ? arms.rounds : nil,
+            reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
+            powerSeconds: weapon.isGasPowered ? (arms.gas.remaining + 4095) >> 12 : nil,
+            unlimited: ammunition.unlimited, hp: injury.hp,
+            enemies: group.enemies.filter { $0.hp > 0 }.count,
+            reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt)
     }
 
-    private(set) var gas = GasWeapon()
-    private var slash = GasSlash()
-    private var drillRow = WeaponTrack.Row.light
-    private var warmRaise = false
-
-    // The animation row and attack number change on separate updates.
-    // The drill always uses attack 2, including both angled thrusts.
-    var gasAttack: MeleeSweep.Attack? {
-        switch weapon {
-        case .drill: return .drill
-        case .chainsaw:
-            let saw = MeleeWeapon.chainsaw
-            if phase == .heavy && track?.row == .heavy { return saw.heavy.attack }
-            if phase == .followThrough && track?.row == .follow { return saw.follow.attack }
-            return saw.light.attack
-        default: return nil
-        }
-    }
-
-    private var swingRow: WeaponTrack.Row {
-        if weapon == .drill { return drillRow }
-        return phase == .heavy ? .heavy : phase == .followThrough ? .follow : .light
-    }
-
-    private var strike: MeleeSweep.Attack? {
-        switch phase {
-        case .swing: weapon.melee?.light.attack
-        case .heavy: weapon.melee?.heavy.attack
-        case .followThrough: weapon.melee?.follow.attack
-        default: nil
-        }
-    }
-
-    package private(set) var sounds: [CombatSound] = []
-    private var listener = CameraPose(position: .zero, yaw: 0, pitch: 0)
-    private var listenerPlayer = SIMD3<Float>.zero
-
-    mutating func clearSounds() { sounds.removeAll(keepingCapacity: true) }
-
-    private mutating func play(_ sample: CombatSound.Sample, at point: SIMD3<Float>, volume: Int, pitch: Int? = nil) {
-        sounds.append(
-            CombatSound(sample, at: point, volume: volume, pitch: pitch, player: listenerPlayer, camera: listener))
-    }
-
-    private(set) var random: CombatRandom
-    package private(set) var effects = CombatEffects()
-    private let rig: CombatRig
-    private(set) var target: Int?
-    private var cameraTracker = CameraEnemy.Tracker()
-    private var switching: AimSwitch?
-    private var raising: AimSteering?
-    private var attackEntryKey = 0
-    private var directShot = false
-    private(set) var flex = PlayerFlex()
-    package var twist: Float { Float(flex.yaw) * .pi / 2048 }
-    package var pitch: Float { Float(flex.pitch) * .pi / 2048 }
-    private(set) var rules: CombatRules
-    var aimRules: AimRules {
-        get { rules.aim }
-        set { rules.aim = newValue }
-    }
-    private var targetPitch = 1024
-    private var lastPlayerPosition: SIMD3<Float>?
-    private var lastEnemyPosition: SIMD3<Float>?
-    private(set) var finisher: FinisherPlayback?
+    package var twist: Float { arms.aim.flex.yawAngle }
+    package var pitch: Float { arms.aim.flex.pitchAngle }
+    package var overlay: PoseSample? { arms.overlay }
+    package var torsoPose: PoseSample? { arms.torsoPose }
     package var fullBody: PoseSample? {
         injury.pin?.playback.pose ?? (reacting ? injury.animation?.pose : finisher?.playback.pose)
     }
+    package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
     package var reacting: Bool { injury.reacting || injury.pin != nil }
     package var reaction: HarryReaction { injury.pin != nil ? .pinned : injury.footBank ? .feet : .torso }
+    /// The poses that a full-body action blends from.
     package private(set) var actionFrom: PoseSample?
     package private(set) var actionUpper: PoseSample?
     package var actionBlend: Float {
@@ -97,732 +46,239 @@ package struct CombatScene: Sendable {
         return Float(playback?.blend ?? 4096) / 4096
     }
 
-    private(set) var aimTime = 0  // player field_104, Q12 seconds
-    private var previousAttackOrigin: SIMD3<Float>?
-    private var melee = MeleeSweep()
-    private var group: CombatEnemyGroup
-    package var enemies: [CombatActor] { group.enemies }
-    package private(set) var weapon = Weapon.handgun
-    private(set) var phase = Phase.lowered
+    var arms: WeaponController
     var injury: PlayerInjury
-    var hp: Int { injury.hp }
-    private var presentationTime = 0.0
-    var ammunition = CombatAmmunition()
-    private var entered = false
-    private(set) var track: WeaponTrack?
-    private var base = PoseSample(frame: 503)
-    private var splitBase = false
-    private var strikeOffset: Int?
-    private var swingSoundPlayed = false
-    private(set) var noise: UInt8 = 0
+    private(set) var field: CombatField
+    private(set) var finisher: FinisherPlayback?
+    var enemies: [any CombatEnemy] { group.enemies }
+    private var group: CombatEnemyGroup
     private var feet = PlayerFootsteps()
-    private var weaponInput = WeaponInput()
-    private var chain = false
-    private var gunFired = false
-    private var reloadSoundPlayed = false
-    private var hitTicks = 0
-    private var hurtTicks = 0
     private var struggle = StruggleInput()
-    private var captor: Int?  // the Romper that has Harry
-    private var rounds: Int { ammunition[weapon].loaded }
+    private var captor: Int?  // the slot that has Harry
+    private var markers = CombatMarkers()
+    private var cameraTracker = CameraEnemy.Tracker()
+    private let rig: CombatRig
 
     init(
         collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5, -146], [-8, -143]],
         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom(), rules: CombatRules = CombatRules(),
         player: TownPlayer? = nil
     ) {
-        self.rules = rules
-        injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         self.rig = rig
-        var stream = random
-        let actors = rules.opponents.spawn(
-            spawns: spawns, stats: stats, player: player, rig: rig,
-            collision: collision, rules: rules, random: &stream)
-        group = CombatEnemyGroup(enemies: actors, rig: rig, difficulty: rules.difficulty)
-        self.random = stream
+        arms = WeaponController(rules: rules)
+        injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
+        field = CombatField(random: random)
+        group = CombatEnemyGroup(
+            EncounterSpawner(rules: rules, form: rig.groaner, collision: collision)
+                .spawn(assets: rig.assets, player: player, points: spawns, stats: stats, random: &field.random))
     }
 
-    private var tracking: Bool { phase != .lowered && phase != .lowering && phase != .reload }
+    // MARK: - Host
+
+    mutating func key(_ key: CombatKey, down: Bool) {
+        arms.input.set(key, down: down, phase: arms.phase, reacting: reacting, finishing: finisher != nil)
+    }
+
+    mutating func stop() {
+        arms.releaseInput()
+    }
+
+    mutating func clearSounds() {
+        field.sounds.removeAll(keepingCapacity: true)
+    }
 
     mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
         var subject = CameraSubject(player, turnRate: turnRate)
         subject.enemy = cameraTracker.update(
             center: subject.center, elapsed: elapsed,
-            aimedAt: tracking ? target : nil, count: group.enemies.count
-        ) { i in
-            let actor = group.enemies[i]
+            aimedAt: arms.tracking ? arms.aim.target : nil, count: group.enemies.count
+        ) { slot in
+            let enemy = group[slot]
             return CameraEnemy.Actor(
-                position: actor.position, health: actor.healthQ12, knockedDown: actor.lowAimPriority)
+                position: enemy.position, health: enemy.healthQ12, knockedDown: enemy.lowAimPriority)
         }
         return subject
     }
 
-    package var gasVoices: [GasVoice] {
-        gas.voices(weapon, player: listenerPlayer, camera: listener)
-    }
+    // MARK: - Update order
 
-    package var status: CombatStatus {
-        CombatStatus(
-            rules: rules, weapon: weapon, rounds: weapon.hasMagazine ? rounds : nil,
-            reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
-            powerSeconds: weapon.isGasPowered ? (gas.remaining + 4095) >> 12 : nil,
-            unlimited: ammunition.unlimited, hp: hp,
-            enemies: group.enemies.filter { $0.hp > 0 }.count,
-            reloading: phase == .reload, hit: hitTicks > 0, hurt: hurtTicks > 0)
-    }
-
-    package var overlay: PoseSample? { phase == .lowered ? nil : track?.sample }
-    package var upper: PoseSample { track?.sample ?? base }
-    package var torsoPose: PoseSample? { overlay ?? (splitBase ? base : nil) }
-    package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
-
-    mutating func key(_ key: CombatKey, down: Bool) {
-        weaponInput.set(key, down: down, phase: phase, reacting: reacting, finishing: finisher != nil)
-    }
-
-    mutating func stop() {
-        if switching != nil { enter(.lowering) }
-        weaponInput = WeaponInput()
-        chain = false
-    }
-
-    private mutating func enter(_ next: Phase) {
-        phase = next
-        if next == .lowering || next == .lowered { slash = GasSlash() }
-        if next == .raising { warmRaise = weapon.isGasPowered && gas.powered }
-        switching = nil
-        raising = nil
-        // The empty trigger requests a reload only. A shot after the
-        // transfer requires a held button or a new press.
-        if next == .reload { weaponInput.trigger.consume() }
-        chain = false
-        entered = true
-        swingSoundPlayed = false
-        gunFired = false
-        reloadSoundPlayed = false
-        melee = MeleeSweep()
-        if next != .firing && next != .priming { aimTime = 0 }
-    }
-
-    // The lower controller runs first, before an attack changes the
-    // upper state. If moving, the motor keeps its own locomotion row.
-    private func stance(locked: Bool, prior: WeaponTrack?) -> PlayerMotor.Stance {
-        let row: WeaponTrack.Row?
-        switch phase {
-        case .lowered: row = nil
-        case .raising: row = warmRaise ? .warm : locked ? .locked : weapon.freeRaise
-        case .aiming:
-            if !weapon.isMelee && !locked && (track?.row == .freeShot || (weapon == .rifle && track?.row == .shot)) {
-                row = .recover
-            } else {
-                row = prior?.row ?? .ready
-            }
-        case .lowering: row = .lower
-        case .priming, .firing:
-            row = directShot ? .shot : .freeShot
-        case .switching: row = switching?.stage == .attack ? .shot : prior?.row ?? .ready
-        case .reload: row = .reload
-        case .swing:
-            // Player_LowerBodyUpdate 6438–6460. The tap bit normally
-            // lasts into the next poll. When it drops, the saw legs
-            // wait for the torso to enter status 63.
-            if weapon == .chainsaw && entered && !weaponInput.trigger.shooting {
-                row = prior?.row ?? .ready
-            } else {
-                row = swingRow
-            }
-        case .followThrough: row = track?.row == .follow && track?.linking == false ? .follow : .light
-        case .heavy: row = .heavy
-        }
-        let restart = entered && (phase == .priming || phase == .swing || phase == .heavy || phase == .reload)
-        return PlayerMotor.Stance(
-            weapon: weapon, phase: phase, locked: locked, lowerRow: row,
-            upperLinked: track?.linking != true, restart: restart,
-            follow: row == .follow ? track : nil, upperKey: track?.key)
-    }
-
-    private mutating func playRow(_ row: WeaponTrack.Row, delta: Int, restart: Bool = false) {
-        if track?.row != row || restart {
-            track = WeaponTrack(row, weapon: weapon, key: upper.frame, alpha: track?.alpha ?? 0)
-        }
-        track?.advance(delta)
-    }
-
-    private mutating func fire(delta: Int) {
-        enter(.firing)
-        if rounds == 0, let end = track?.end { track?.seek(end - 3) }
-        track?.advance(delta)
-    }
-
-    // MARK: - Upper-body animation and action selection
-
-    /// Process the incoming animation before accepting a new action. A branch
-    /// that consumes this tick returns without polling the trigger again.
-    private mutating func updateWeapon(_ step: CombatStep, player: inout TownPlayer) {
-        // The incoming upper state owns this delta. The first shot keeps
-        // accruing through the link and recoil. The final key clears it.
-        if target != nil {
-            switch phase {
-            case .aiming, .priming, .firing: aimTime += step.delta
-            case .switching where switching?.stage == .attack: aimTime += step.control
-            default: break
-            }
-        }
-        let start = entered
-        // PlayerFlag_Unk11 depends on the incoming, unlocked Aim row.
-        // On the tick finishing AimStart, that branch has not run yet.
-        let aimedAttack = phase == .aiming && target == nil && track?.canFireDirectly == true
-        entered = false
-        strikeOffset = nil
-        // Controls read the incoming key. A change of state selects a
-        // link on the next player update, then both masks advance.
-        switch phase {
-        case .lowered: track = nil
-        case .raising:
-            let row: WeaponTrack.Row = warmRaise ? .warm : target == nil ? weapon.freeRaise : .locked
-            if weapon.isGasPowered && !warmRaise && track?.startsMotor == true && !gas.powered {
-                gas.start(weapon)
-                noise = 64
-            }
-            guard track?.row == row && track?.finished == true,
-                target == nil || raising?.aligned == true
-            else {
-                playRow(row, delta: step.delta)
-                return
-            }
-            if weapon.isGasPowered && !warmRaise { gas.finishStart() }
-            enter(.aiming)
-        case .switching: return
-        case .priming:
-            guard switching == nil else { return }
-            // Unk36 can include lead-in frames. Both paths use the
-            // incoming Unk30 start as the shot window.
-            let row: WeaponTrack.Row = directShot ? .shot : .freeShot
-            if !start, track?.row == row, track?.linking == false, upper.frame >= weapon.shotKey {
-                fire(delta: step.delta)
-            } else {
-                playRow(row, delta: step.delta, restart: start)
-            }
-            return
-        case .firing:
-            if track?.finished == true { enter(.aiming) } else { track?.advance(step.delta) }
-            return
-        case .swing, .followThrough, .heavy:
-            advanceSwing(step, restart: start)
-            return
-        case .aiming:
-            advanceAimPose(step, aimedAttack: aimedAttack)
-        case .reload:
-            if let track, track.row == .reload, let gun = weapon.gun, !reloadSoundPlayed,
-                upper.frame >= track.start + gun.reloadOffset
-            {
-                play(.reload(weapon), at: listenerPlayer, volume: 128)
-                noise = 32
-                reloadSoundPlayed = true
-            }
-            guard track?.row == .reload && track?.finished == true else {
-                playRow(.reload, delta: step.delta)
-                return
-            }
-            ammunition.refill(weapon)
-            track = WeaponTrack(.ready, weapon: weapon, key: WeaponTrack.reloadReturnKey)
-            track?.seek(WeaponTrack.reloadReturnKey)
-            track?.advance(step.delta)
-            target = nil
-            enter(.aiming)
-        case .lowering:
-            guard weaponInput.selection != nil || track?.row == .lower && track?.finished == true else {
-                playRow(.lower, delta: step.delta)
-                return
-            }
-            track?.advance(step.delta)
-            enter(.lowered)
-            if weaponInput.selection == nil { return }
-        }
-
-        equipSelection(player: &player)
-        acceptWeaponInput(aimedAttack: aimedAttack)
-    }
-
-    private mutating func advanceSwing(_ step: CombatStep, restart: Bool) {
-        let row = swingRow
-        if weapon.isGasPowered && gas.powered { noise = 64 }
-        if !restart, let track, track.row == row, !track.linking {
-            let key = track.key
-            let window = weapon.melee?.chain ?? 0..<0
-            if phase == .swing && weaponInput.trigger.pulse != nil && window.contains(key) { chain = true }
-            if phase == .swing && chain && key >= window.upperBound {
-                enter(.followThrough)
-                playRow(.follow, delta: step.delta)
-                entered = false
-                return
-            }
-            if track.finished {
-                let ready = weapon.melee?.ready.keys.upperBound ?? 583
-                self.track = WeaponTrack(.ready, weapon: weapon, key: ready)
-                self.track?.seek(ready)
-                enter(.aiming)
-                return
-            }
-            let offset = key - track.start
-            if !gas.powered, let attack = gasAttack, attack.window.contains(offset) {
-                strikeOffset = offset
-            }
-            if !weapon.isGasPowered, let strike, strike.window.contains(offset) {
-                strikeOffset = offset
-                if !swingSoundPlayed {
-                    noise = 64
-                    play(.attack(weapon), at: listenerPlayer, volume: 128)
-                    swingSoundPlayed = true
-                }
-            }
-        }
-        playRow(row, delta: step.delta, restart: restart)
-    }
-
-    private mutating func advanceAimPose(_ step: CombatStep, aimedAttack: Bool) {
-        if weapon.isGasPowered {
-            target = nil
-            if gas.powered {
-                playRow(.running, delta: step.delta)
-            } else {
-                // With no power the old controller resets to the
-                // beginning of the cold row until the tool is lowered.
-                track = WeaponTrack(.ready, weapon: weapon, key: WeaponTrack.firstKey)
-                track?.seek(WeaponTrack.firstKey)
-            }
-        }
-        if target == nil && !weapon.isMelee && !(aimedAttack && weaponInput.trigger.requested)
-            && (track?.row == .freeShot || track?.row == .recover || (track?.row == .change && weapon != .rifle)
-                || track?.row == .locked || track?.row == .shot)
-        {
-            playRow(.recover, delta: step.delta)
-        }
-    }
-
-    private mutating func equipSelection(player: inout TownPlayer) {
-        guard let selection = weaponInput.takeSelection(replacing: weapon) else { return }
-        gas = GasWeapon()
-        weapon = selection
-        player.releaseWeapon()
-        base = player.motor?.torso.sample ?? player.sample
-        previousAttackOrigin = nil
-        flex = PlayerFlex()
-        // A retained firearm lock cannot drive a melee raise.
-        // The new equipment performs its own search below.
-        target = nil
-        targetPitch = 1024
-        track = nil
-        enter(.lowered)
-    }
-
-    private mutating func acceptWeaponInput(aimedAttack: Bool) {
-        guard let next = weaponInput.nextPhase(phase, weapon: weapon, track: track, ammunition: ammunition) else {
-            return
-        }
-        if next == .raising { ammunition.refill(weapon) }
-        if next == .priming {
-            attackEntryKey = upper.frame
-            directShot = aimedAttack
-        }
-        enter(next)
-    }
-
-    // MARK: - Target selection and aim
-
-    /// Re-evaluate the incoming AimStartTargetLock before the weapon can
-    /// consume the end key. No turn is due on the initial button press.
-    private mutating func advanceRaise(_ step: CombatStep, _ player: inout TownPlayer, trace: CombatTrace) {
-        guard let origin = previousAttackOrigin else { return }
-        updateLock(player, origin: origin, turn: 0, trace: trace)
-        guard let target, let body = trace.bodies[target] else {
-            enter(.aiming)
-            return
-        }
-        let heading = GroanerMovement.units(player.yaw)
-        let direction = SIMD2(body.center.x, body.center.z) - player.groundPosition
-        var state = raising ?? AimSteering(body: heading, aim: heading)
-        state.step(
-            from: heading, to: GroanerMovement.units(direction.yaw), extra: aimRules.extraAutoAiming,
-            atEnd: track?.row == .locked && track?.finished == true, delta: step.control)
-        raising = state
-        if !aimRules.extraAutoAiming && step.control > 0 { player.faceInCombat(state.body) }
-    }
-
-    private mutating func beginSwitch(_ player: TownPlayer, reference: Float?, throughAttack: Bool, key: Int? = nil) {
-        let start = Int((player.yaw * 2048 / .pi).rounded())
-        let bearing = Int(((reference ?? player.yaw) * 2048 / .pi).rounded())
-        if !throughAttack { flex.changeTarget() }
-        enter(.switching)
-        switching = AimSwitch(body: start, aim: bearing, weapon: weapon, throughAttack: throughAttack, key: key)
-    }
-
-    private mutating func advanceSwitch(
-        _ step: CombatStep, _ player: inout TownPlayer, origin: SIMD3<Float>,
-        turn: Int, trace: CombatTrace
+    mutating func tick(
+        _ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision,
+        camera: CameraPose? = nil, demoSeed: UInt32? = nil
     ) {
-        guard step.control > 0, var state = switching else { return }
-        let bearing = target.flatMap { trace.bodies[$0] }.map {
-            let direction = SIMD2($0.center.x, $0.center.z) - player.groundPosition
-            return Int((direction.yaw * 2048 / .pi).rounded())
-        }
-        let wasReady = state.ready
-        let priorKey = state.key
-        state.step(target: bearing, extra: aimRules.extraAutoAiming, delta: step.control)
-        switching = state
-        track = state.track
-        if !aimRules.extraAutoAiming {
-            player.faceInCombat(state.body)
-        }
-        switch state.stage {
-        case .lost:
-            target = nil
-            targetPitch = 1024
-            weaponInput.trigger.consume()
-            enter(.aiming)
-        case .fire:
-            directShot = true
-            fire(delta: step.control)
-        case .locked where state.ready && priorKey == weapon.lockKey:
-            // A held turn is polled in AimTargetLock on the following
-            // update. CombatStateUpdate can accept fire on this one.
-            if weaponInput.trigger.requested && rounds == 0 && ammunition.canReload(weapon) {
-                enter(.reload)
-            } else if weaponInput.trigger.requested {
-                let lock = trace.lock(
-                    from: origin, yaw: player.yaw, previous: target,
-                    search: aimRules.attack(weapon))
-                weaponInput.trigger.consume()
-                if let lock, lock.index != target {
-                    beginSwitch(player, reference: Float(state.aim) * .pi / 2048, throughAttack: true)
-                    target = lock.index
-                    targetPitch = lock.pitch
-                } else {
-                    if let lock { targetPitch = lock.pitch }
-                    switching?.requestAttack()
-                }
-            } else if wasReady {
-                enter(.aiming)
-                updateLock(player, origin: origin, turn: turn, trace: trace)
-            }
-        default: break
-        }
-    }
+        guard step.delta > 0 else { return }
 
-    private mutating func updateLock(
-        _ player: TownPlayer, origin: SIMD3<Float>,
-        turn: Int, trace: CombatTrace
-    ) {
-        let oldTarget = target
-        if let target, trace.bodies[target] == nil {
-            self.target = nil
+        // GameState_InGame restores the frame seed before player, combat and NPC updates.
+        field.random.restoreDemoSeed(demoSeed)
+        beginFrame(step, player: player, camera: camera)
+        let hurtCue = receiveDamage(player: &player, collision: collision)
+        // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
+        if hurtCue { field.noise = 32 } else { field.noise >>= 1 }
+
+        let poll = step.control > 0, phase = arms.phase
+        arms.input.trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
+        let injured = injury.animation != nil
+        let pressed = struggle.sample(
+            StruggleInput.buttons(controls: controls, aim: arms.input.aim, run: running, action: arms.input.attack),
+            poll: poll)
+        if let cue = injury.advance(delta: step.delta) {
+            field.play(.cue(cue), at: player.position, volume: 128)
+            field.noise = 64
         }
-        let startsAttack = entered && (phase == .priming || phase.isSwing)
-        let search: AimRules.Search?
-        if startsAttack {
-            search = aimRules.attack(weapon)
-        } else if phase == .aiming && !weapon.isMelee && turn != 0 && target != nil {
-            search = aimRules.change(turn)
-        } else if !weapon.isMelee && (phase == .raising) {
-            let firstRaise = entered && phase == .raising
-            search = firstRaise || target != nil ? aimRules.raise : nil
-        } else if phase == .aiming, let target,
-            lastPlayerPosition != player.position || lastEnemyPosition != group.enemies[target].position
-        {
-            search = aimRules.moved
+        if actionBlend >= 1 {
+            actionFrom = nil
+            actionUpper = nil
+        }
+
+        defer { advanceEffects(step, player: player, collision: collision) }
+        // Death in a hold does not end it. JACK keeps draining until game over.
+        guard !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
+
+        if injury.pin != nil {
+            hold(step, &player, pressed: pressed, collision: collision)
+        } else if injured {
+            player.moveDuringInjury(
+                step, carrySpeed: injury.headReaction, actors: group.obstacles, collision: collision)
+            motorEffects(step, player)
         } else {
-            search = nil
+            updatePlayer(step, &player, controls: controls, running: running, collision: collision, demoSeed: demoSeed)
         }
-        if let search {
-            let reference = target.flatMap { trace.bodies[$0] }.map {
-                (SIMD2($0.center.x, $0.center.z) - player.groundPosition).yaw
-            }
-            let lock = trace.lock(
-                from: origin, yaw: player.yaw, previous: target,
-                search: search, reference: reference)
-            switch search {
-            case .side:
-                if lock != nil { beginSwitch(player, reference: reference, throughAttack: false, key: upper.frame) }
-                target = lock?.index
-            case .nearest where phase == .priming && lock != nil && lock?.index != target:
-                // PlayerFlag_Unk9 carries an attack through the switch.
-                // Neither a round nor an attack sound is due on this tick.
-                beginSwitch(player, reference: reference, throughAttack: true, key: attackEntryKey)
-                target = lock?.index
-            case .nearest where phase == .priming:
-                directShot = lock != nil || directShot
-                target = lock?.index
-            case .cone where phase == .aiming:
-                // A moved lock can be lost, but cannot jump to another slot.
-                if lock?.index != target { target = nil }
-            default:
-                target = lock?.index
-            }
-            targetPitch = lock?.pitch ?? 1024
-        }
-        lastPlayerPosition = player.position
-        lastEnemyPosition = target.map { group.enemies[$0].position }
-        if target != oldTarget {
-            aimTime = 0
+
+        field.random.restoreDemoSeed(demoSeed)
+        group.advance(
+            EnemyFrame(
+                step: step, player: player, collision: collision, difficulty: arms.rules.difficulty,
+                armed: arms.phase != .lowered, aiming: arms.tracking, aimTime: arms.aim.time,
+                target: arms.aim.target, finisher: finisher, noise: Int(field.noise)),
+            harry: &injury, field: &field)
+    }
+
+    private mutating func beginFrame(_ step: CombatStep, player: TownPlayer, camera: CameraPose?) {
+        field.effects.beam = nil
+        field.effects.starterCord = nil
+        if let attack = arms.gasAttack { arms.gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
+        field.listener = CombatListener(
+            player: player.position,
+            camera: camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0))
+        markers.advance(frames: step.frames)
+    }
+
+    /// Runs after both sides, including on updates that end early with Harry's death.
+    private mutating func advanceEffects(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
+        field.effects.advance(
+            step, camera: field.listener.camera, ownerCount: group.enemies.count, surface: collision.bloodSurface,
+            random: &field.random
+        ) { owner in
+            owner == -1 ? player.bloodAnchor : group[owner].body.center
         }
     }
 
-    private mutating func targeting(
-        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>,
-        collision: TownCollision, raiseTrace: CombatTrace?
+    // MARK: - Harry in control
+
+    private mutating func updatePlayer(
+        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
+        collision: TownCollision, demoSeed: UInt32?
     ) {
-        guard tracking else {
-            target = nil
-            // Player_CombatUpdate 7787–7813 stores the right foot below
-            // Aim and the right hand while reloading. The next lock
-            // search reads this coordinate before updating the bones.
-            if phase == .reload {
-                previousAttackOrigin = rig.grip(player, weapon, torsoPose, 0, 0, nil).hand
-            } else {
-                previousAttackOrigin = rig.restingFoot(player, weapon)
-            }
-            if phase == .lowering { flex.lower(delta: step.control) } else { flex = PlayerFlex() }
+        let actors = group.obstacles
+        if updateFinisher(step, &player, actors: actors, collision: collision) {
+            motorEffects(step, player)
             return
         }
-        let trace = raiseTrace ?? CombatTrace(enemies: enemies, collision: collision, body: rig.volume)
-        // The original passes the last stored attack position to the gun trace.
-        let origin = previousAttackOrigin ?? rig.grip(player, weapon, torsoPose, pitch, twist, nil).hand
-        let turn = Int(controls.axis(.right, .left))
-        let switchingBeforePoll = switching != nil
-        if switchingBeforePoll {
-            advanceSwitch(step, &player, origin: origin, turn: turn, trace: trace)
-        } else if raiseTrace == nil || phase == .priming {
-            updateLock(player, origin: origin, turn: turn, trace: trace)
-        }
-        let beamYaw = alignAim(
-            step, player: &player, origin: origin, trace: trace,
-            switchingBeforePoll: switchingBeforePoll)
-        let grip = rig.grip(player, weapon, torsoPose, pitch, twist, strike?.range.upperBound)
-        let hand = weapon.isMelee ? grip.hand : GunRay.joint(grip.hand)
-        // Preserve the actual sample at the last player poll. Intermediate
-        // locomotion and presentation ticks must not move the ray origin.
-        if switching == nil || entered || step.control > 0 { previousAttackOrigin = hand }
-        if weapon == .blaster, track?.showsBeam == true {
-            // Player_CombatUpdate 7958–7991. Practice uses the regular
-            // map's beam callback even on the otherwise empty opening.
-            effects.beam = BlasterBeam(
-                muzzle: grip.tip, player: player.position, yaw: beamYaw,
-                pitch: targetPitch, color: rules.blasterColor, trace: trace)
-        }
-        if let attack = gasAttack {
-            cut(attack, grip: grip, player: player, trace: trace)
+        if tryFinish(player) {
+            player.moveInCombat(step, actors: actors, collision: collision)
+            motorEffects(step, player)
             return
         }
-        if effects.flash != nil { effects.follow(grip.tip) }
-        guard !gunFired else { return }
-        if phase == .firing {
-            resolveShot(player: player, origin: origin, hand: hand, muzzle: grip.tip, beamYaw: beamYaw, trace: trace)
-        } else if let strike, let strikeOffset,
-            let hit = melee.advance(
-                strike, offset: strikeOffset,
-                player: player.position, hand: grip.hand, tip: grip.tip, trace: trace)
-        {
-            apply(hit, strike: strike, trace: trace, heading: player.yaw)
-        }
-    }
 
-    private mutating func alignAim(
-        _ step: CombatStep, player: inout TownPlayer, origin: SIMD3<Float>,
-        trace: CombatTrace, switchingBeforePoll: Bool
-    ) -> Int {
-        var beamYaw = GroanerMovement.units(player.yaw)
-        if let i = target, let body = trace.bodies[i] {
-            let direction = SIMD2(body.center.x, body.center.z) - player.groundPosition
-            let bearing = GroanerMovement.units(direction.yaw) & 4095
-            if phase.isSwing && !entered && !aimRules.extraAutoAiming && step.control > 0,
-                trace.lock(from: origin, yaw: player.yaw, previous: i, search: aimRules.attack(weapon))?.index == i
-            {
-                let yaw = AimSteering.pipe(
-                    body: GroanerMovement.units(player.yaw), target: bearing, delta: step.control)
-                player.faceInCombat(yaw)
-            }
-            let heading = GroanerMovement.units(player.yaw) & 4095
-            let state: PlayerFlex.Phase
-            if let switching {
-                switch switching.stage {
-                case .turning: state = switchingBeforePoll ? .switching : .change
-                case .locked: state = switching.ready ? .locked : .aligning
-                default: state = .firing
-                }
-            } else {
-                switch phase {
-                case .raising: state = .raising
-                case .firing: state = .firing
-                default: state = .locked
-                }
-            }
-            let angle = switching.flatMap { $0.stage == .attack ? nil : $0.aim } ?? raising?.aim ?? bearing
-            if weapon == .blaster {
-                beamYaw = aimRules.extraAutoAiming ? angle : AimOffset(from: origin, to: body.center).yaw
-            }
-            if phase != .raising || !entered {
-                flex.aim(
-                    weapon: weapon, phase: state, inclination: targetPitch, direction: angle, body: heading,
-                    aligned: switching?.stage != .turning, delta: step.control)
-            }
+        let changingGait = player.changingGait
+        moveLegs(step, &player, controls: controls, running: running, actors: actors, collision: collision)
+
+        var raiseTrace: CombatTrace?
+        if arms.phase == .raising && arms.aim.target != nil {
+            let trace = CombatTrace(enemies: enemies, collision: collision)
+            arms.advanceRaise(step, &player, trace: trace, enemies: group)
+            raiseTrace = trace
+        }
+        // Player_CombatStateUpdate accepts an initial raise only after
+        // returning to a walking or stationary upper state, outside both links.
+        if arms.phase == .lowered && (changingGait || player.motor?.canReady == false) {
+            arms.input.trigger.clearHistory()
         } else {
-            flex.lower(delta: step.control)
+            arms.update(step, player: &player, field: &field)
         }
-        return beamYaw
+
+        field.listener.player = player.position
+        motorEffects(step, player)
+        field.random.restoreDemoSeed(demoSeed)
+        let hit = arms.attack(
+            step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace,
+            rig: rig, enemies: &group, field: &field)
+        if hit { markers.markHit() }
     }
 
-    private mutating func resolveShot(
-        player: TownPlayer, origin: SIMD3<Float>, hand: SIMD3<Float>,
-        muzzle: SIMD3<Float>, beamYaw: Int, trace: CombatTrace
+    private mutating func moveLegs(
+        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
+        actors: [ActorCylinder], collision: TownCollision
     ) {
-        gunFired = true
-        guard let gun = weapon.gun, ammunition.fire(weapon) else {
-            // Player_CombatAnimUpdate jumps to the final key minus
-            // three before the animation advances on this same poll.
-            play(.empty(weapon), at: listenerPlayer, volume: 128)
-            noise = 32
-            return
-        }
-        play(.attack(weapon), at: listenerPlayer, volume: weapon == .blaster ? 48 : 128)
-        let lock = target.map { AimLock(index: $0, pitch: targetPitch) }
-        let ray =
-            weapon == .blaster && aimRules.extraAutoAiming && effects.beam != nil
-            ? GunRay(origin: origin, yaw: beamYaw, pitch: targetPitch)
-            : trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
-        noise = 200
-        if weapon != .blaster {
-            effects.shoot(
-                at: muzzle, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
-                weapon: weapon, random: &random)
-        }
-        let victim = target.map {
-            ShotTarget(from: player.position, to: group.enemies[$0].position, fallen: trace.flagged.contains($0))
-        }
-        let hits = random.fire(
-            weapon: weapon, ray: ray, aimTime: aimTime, target: victim, trace: trace,
-            dark: aimRules.dark, blaster: rules.blasterColor
-        ) {
-            index, point, stream in
-            effects.hit(
-                at: point, size: gun.bloodSize, owner: index, blood: group.enemies[index].blood,
-                anchor: trace.bodies[index]?.center ?? point,
-                camera: listener, surface: trace.collision.bloodSurface, random: &stream)
-        }
-        // Combat_HitApply accumulates every pellet before the enemy
-        // update consumes damage once. Only the rifle imparts momentum.
-        var damage = Array(repeating: 0, count: group.enemies.count)
-        var impulse = Array(repeating: SIMD3<Float>.zero, count: group.enemies.count)
-        for hit in hits {
-            if weapon != .blaster && damage[hit.index] == 0 {
-                play(.impact(weapon), at: hit.point, volume: 192)
-            }
-            damage[hit.index] += hit.damage
-            impulse[hit.index] += hit.impulse
-            hitTicks = 22
-        }
-        for i in group.enemies.indices where damage[i] > 0 {
-            group.enemies[i].hit(damageQ12: damage[i], attack: weapon.shotID, heading: player.yaw, impulse: impulse[i])
+        let input = arms.locomotion(controls)
+        let material = player.floorMaterial, grounded = player.grounded, sample = player.sample
+        player.updateCombat(
+            step, controls: input, running: running && !arms.tracking,
+            stance: arms.stance(prior: player.locomotion?.weaponTrack), health: injury.health,
+            contacts: feet.runStepCount, actors: actors, collision: collision)
+        arms.follow(player.motor, sample: sample)
+
+        guard let motor = player.motor else { return }
+
+        if motor.skipFirstContact { feet.skipFirstContact() }
+        let events = feet.advance(
+            motor.legs.contact, material: material, wall: motor.wall.material,
+            grounded: grounded, random: &field.random)
+        for event in events {
+            field.play(.cue(event.cue), at: field.listener.player, volume: event.gain, pitch: event.pitch)
+            field.noise = event.noise
         }
     }
 
-    // MARK: - Melee and finishing moves
+    private mutating func motorEffects(_ step: CombatStep, _ player: TownPlayer) {
+        guard let attack = arms.gasAttack else { return }
 
-    private mutating func cut(
-        _ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer,
-        trace: CombatTrace
-    ) {
-        guard let track, !track.linking, phase != .raising,
-            gas.powered || strikeOffset != nil
-        else {
-            slash = GasSlash()
-            return
-        }
-        let prior = slash.flags
-        guard
-            let result = slash.advance(
-                attack, powered: gas.cutting, time: track.time - track.start * 4096,
-                player: player.position, hand: grip.hand, tip: grip.tip, trace: trace),
-            !result.hits.isEmpty
+        let puff = field.effects.emitsExhaust(
+            powered: arms.gas.powered, speed: player.motor?.speed ?? 0, control: step.control)
+        let pulling =
+            fullBody == nil
+            && StarterCord.visible(
+                attack: attack.rawValue,
+                lower: player.sample.frame, upper: arms.upper.frame)
+        guard puff || pulling,
+            let hands = rig.assets?.motorAnchors(
+                weapon, lower: player.sample, upper: torsoPose, action: fullBody,
+                position: player.position, heading: player.yaw, pitch: pitch,
+                yaw: twist, reaction: reaction)
         else { return }
-        // Dispatch in substep then NPC slot order. Effect allocation
-        // consumes random draws between hits. Each NPC reads the sum once.
-        var mask = prior
-        var damage = Array(repeating: 0, count: group.enemies.count)
-        var push = Array(repeating: SIMD3<Float>.zero, count: group.enemies.count)
-        for hit in result.hits {
-            for contact in hit.contacts {
-                let i = contact.index
-                guard let body = trace.bodies[i] else { continue }
-                if gas.cutting {
-                    gas.touch()
-                } else if mask & (1 << i) == 0 {
-                    play(.cue(.finish), at: contact.point, volume: 192)
-                }
-                mask |= 1 << i
-                let amount = result.roll(aware: group.enemies[i].hasDetectedPlayer, random: &random)
-                damage[i] += amount
-                push[i] += hit.impulse
-                if amount != 0 || result.shock != 0 {
-                    effects.hit(
-                        at: contact.point, size: attack.bloodSize, owner: i, blood: group.enemies[i].blood,
-                        anchor: body.center, camera: listener, surface: trace.collision.bloodSurface,
-                        random: &random)
-                }
-            }
-        }
-        for i in group.enemies.indices where damage[i] != 0 || push[i] != .zero {
-            group.enemies[i].hit(damageQ12: damage[i], attack: attack.rawValue, heading: player.yaw, impulse: push[i])
-            hitTicks = 22
+
+        if puff { field.effects.smoke(at: hands.exhaust, weapon: weapon, random: &field.random) }
+        if pulling {
+            field.effects.starterCord = StarterCord(right: hands.right, left: hands.left, player: player.position)
         }
     }
 
-    private mutating func apply(
-        _ hit: MeleeSweep.Impact, strike: MeleeSweep.Attack,
-        trace: CombatTrace, heading: Float
-    ) {
-        let finish = strike == .kick || strike == .stomp
-        for contact in hit.contacts {
-            let i = contact.index
-            guard let body = trace.bodies[i] else { continue }
-            play(finish ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
-            let multiplier = group.enemies[i].hasDetectedPlayer ? 1 : 4
-            let amount = finish && trace.flagged.contains(i) ? 1000 : strike.damage
-            group.enemies[i].hit(
-                damageQ12: random.damageQ12(amount) * multiplier, attack: strike.rawValue, heading: heading,
-                impulse: hit.impulse)
-            effects.hit(
-                at: contact.point, size: strike.bloodSize, owner: i, blood: group.enemies[i].blood,
-                anchor: body.center, camera: listener, surface: trace.collision.bloodSurface, random: &random)
-        }
-        hitTicks = 22
-    }
-
-    private mutating func resetAction() {
-        enter(.lowered)
-        track = nil
-        splitBase = false
-        strikeOffset = nil
-        finisher = nil
-        weaponInput.interrupt()
-        flex = PlayerFlex()
-        previousAttackOrigin = nil
-        target = nil
-    }
+    // MARK: - Finishing moves
 
     private mutating func tryFinish(_ player: TownPlayer) -> Bool {
-        guard weaponInput.trigger.requested, phase == .lowered || phase == .aiming, player.motor?.canReady != false,
+        let trigger = arms.input.trigger, phase = arms.phase
+        guard trigger.requested, phase == .lowered || phase == .aiming, player.motor?.canReady != false,
             let move = FinishingMove.select(
                 from: player.position, yaw: player.yaw,
                 changingGait: player.changingGait,
-                aimedGun: !weapon.isMelee && (weaponInput.aim || phase == .aiming),
-                held: weaponInput.trigger.choice == .hold, enemies: enemies, body: rig.volume)
+                aimedGun: !weapon.isMelee && (arms.input.aim || phase == .aiming),
+                held: trigger.choice == .hold, enemies: enemies)
         else { return false }
-        guard weaponInput.trigger.choice != nil else { return true }
-        actionFrom = player.sample
-        actionUpper = torsoPose
-        resetAction()
+        guard trigger.choice != nil else { return true }
+
+        beginAction(from: player.sample)
         finisher = FinisherPlayback(move, from: player.sample.frame)
-        previousAttackOrigin = rig.restingFoot(player, weapon)
+        arms.aim.origin = rig.restingFoot(player, weapon)
         return true
     }
 
@@ -836,8 +292,9 @@ package struct CombatScene: Sendable {
             player.resumeCombat(from: action.playback.key)
             return false
         }
-        let target = rig.volume(group.enemies[action.move.slot]).center
-        let foot = previousAttackOrigin ?? player.position
+
+        let target = group[action.move.slot].body.center
+        let foot = arms.aim.origin ?? player.position
         let delta = SIMD2(target.x - foot.x, target.z - foot.z)
         let result = action.advance(
             step, heading: GroanerMovement.units(player.yaw),
@@ -845,195 +302,38 @@ package struct CombatScene: Sendable {
         finisher = action
         player.faceInCombat(result.yaw)
         player.moveInCombat(step, actors: actors, collision: collision)
-        listenerPlayer = player.position
+        field.listener.player = player.position
         let line = rig.foot(player, action.footPose, weapon: weapon)
-        previousAttackOrigin = line.hand
+        arms.aim.origin = line.hand
         guard let offset = result.offset else { return true }
 
         // The lock supplies the turn target. Combat_MeleeHitCheck still
         // tests every live slot, including standing actors crossing the foot.
-        let trace = CombatTrace(enemies: enemies, collision: collision, body: rig.volume)
-        if let hit = melee.finish(action.strike, offset: offset, player: player.position, line: line, trace: trace) {
-            apply(hit, strike: action.strike, trace: trace, heading: player.yaw)
+        let trace = CombatTrace(enemies: enemies, collision: collision)
+        if let hit = arms.action.sweep.finish(
+            action.strike, offset: offset, player: player.position, line: line, trace: trace)
+        {
+            arms.land(
+                hit, of: action.strike, heading: player.yaw, trace: trace, enemies: &group, field: &field)
+            markers.markHit()
         }
         return true
     }
 
-    // MARK: - Encounter update order
-
-    private mutating func motorEffects(_ step: CombatStep, _ player: TownPlayer) {
-        guard let attack = gasAttack else { return }
-        let puff = effects.emitsExhaust(powered: gas.powered, speed: player.motor?.speed ?? 0, control: step.control)
-        let pulling =
-            fullBody == nil
-            && StarterCord.visible(
-                attack: attack.rawValue,
-                lower: player.sample.frame, upper: upper.frame)
-        guard puff || pulling,
-            let hands = rig.assets?.motorAnchors(
-                weapon, lower: player.sample, upper: torsoPose, action: fullBody,
-                position: player.position, heading: player.yaw, pitch: pitch,
-                yaw: twist, reaction: reaction)
-        else { return }
-        if puff { effects.smoke(at: hands.exhaust, weapon: weapon, random: &random) }
-        if pulling {
-            effects.starterCord = StarterCord(right: hands.right, left: hands.left, player: player.position)
-        }
-    }
-
-    private mutating func updatePlayer(
-        _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, running: Bool,
-        collision: TownCollision, demoSeed: UInt32?
-    ) {
-        let actors = group.enemies.filter(\.collidable).map(rig.solid)
-        if updateFinisher(step, &player, actors: actors, collision: collision) {
-            motorEffects(step, player)
-            return
-        }
-        if tryFinish(player) {
-            player.moveInCombat(step, actors: actors, collision: collision)
-            motorEffects(step, player)
-            return
-        }
-        let changingGait = player.changingGait
-        let aiming = tracking
-        var input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
-        // Player input 8686–8711 uses the incoming isAiming flag.
-        // Braced weapons still permit left/right turning.
-        if weapon == .drill && aiming && (!phase.isSwing || entered) {
-            drillRow = controls.contains(.forward) ? .drillUp : controls.contains(.backward) ? .drillDown : .light
-        }
-        if (weapon == .rifle || weapon == .hammer || weapon == .katana || weapon == .drill)
-            && (aiming || phase == .reload)
-        {
-            input.subtract([.forward, .backward, .stepLeft, .stepRight])
-        }
-        let material = player.floorMaterial
-        let grounded = player.grounded
-        let stance = stance(locked: aiming && target != nil, prior: player.locomotion?.weaponTrack)
-        base = player.sample
-        player.updateCombat(
-            step, controls: input, running: running && !aiming, stance: stance, health: injury.health,
-            contacts: feet.runStepCount, actors: actors, collision: collision)
-        if let motor = player.motor {
-            base = motor.torso.sample
-            splitBase =
-                motor.legs.weaponTrack == nil
-                && (motor.torso.status != motor.legs.status || motor.torso.time != motor.legs.time
-                    || motor.torso.alpha != motor.legs.alpha)
-            if motor.skipFirstContact { feet.skipFirstContact() }
-            for event in feet.advance(
-                motor.legs.contact, material: material, wall: motor.wall.material,
-                grounded: grounded, random: &random)
-            {
-                play(.cue(event.cue), at: listenerPlayer, volume: event.gain, pitch: event.pitch)
-                noise = event.noise
-            }
-        }
-        let raiseTrace: CombatTrace?
-        if phase == .raising && target != nil {
-            let trace = CombatTrace(enemies: enemies, collision: collision, body: rig.volume)
-            advanceRaise(step, &player, trace: trace)
-            raiseTrace = trace
-        } else {
-            raiseTrace = nil
-        }
-        // Player_CombatStateUpdate accepts an initial raise only after
-        // returning to a walking or stationary upper state, outside both links.
-        if phase == .lowered && (changingGait || player.motor?.canReady == false) {
-            weaponInput.trigger.clearHistory()
-        } else {
-            updateWeapon(step, player: &player)
-        }
-        listenerPlayer = player.position
-        motorEffects(step, player)
-        random.restoreDemoSeed(demoSeed)
-        targeting(step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace)
-    }
-
-    mutating func tick(
-        _ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, running: Bool, collision: TownCollision,
-        camera: CameraPose? = nil, demoSeed: UInt32? = nil
-    ) {
-        guard step.delta > 0 else { return }
-        // GameState_InGame restores the frame seed before player, combat and NPC updates.
-        random.restoreDemoSeed(demoSeed)
-        beginFrame(step, player: player, camera: camera)
-        let hurtCue = receiveDamage(player: &player, collision: collision)
-        let delta = step.delta
-        let poll = step.control > 0
-        // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
-        if hurtCue { noise = 32 } else { noise >>= 1 }
-        weaponInput.trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
-        let blocked = injury.animation != nil
-        let pressed = struggle.sample(
-            StruggleInput.buttons(controls: controls, aim: weaponInput.aim, run: running, action: weaponInput.attack),
-            poll: poll)
-        if let cue = injury.advance(delta: delta) {
-            play(.cue(cue), at: player.position, volume: 128)
-            noise = 64
-        }
-        if actionBlend >= 1 {
-            actionFrom = nil
-            actionUpper = nil
-        }
-        defer {
-            effects.advance(
-                step, camera: listener, ownerCount: group.enemies.count, surface: collision.bloodSurface,
-                random: &random
-            ) { i in
-                i == -1 ? player.position + [0, 1.1, 0] : rig.volume(group.enemies[i]).center
-            }
-        }
-        // Death in a hold does not end it. JACK keeps draining until game over.
-        guard !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
-
-        if injury.pin != nil {
-            hold(step, &player, pressed: pressed, collision: collision)
-        } else if blocked {
-            player.moveDuringInjury(
-                step, carrySpeed: injury.headReaction,
-                actors: group.enemies.filter(\.collidable).map(rig.solid), collision: collision)
-            motorEffects(step, player)
-        } else {
-            updatePlayer(step, &player, controls: controls, running: running, collision: collision, demoSeed: demoSeed)
-        }
-        random.restoreDemoSeed(demoSeed)
-        group.advance(
-            EnemyFrame(
-                step: step, player: player, collision: collision, armed: phase != .lowered,
-                aiming: tracking, aimTime: aimTime, target: target, finisher: finisher,
-                noise: Int(noise), listener: listener, listenerPlayer: listenerPlayer),
-            injury: &injury, effects: &effects, sounds: &sounds, random: &random)
-    }
-
-    private mutating func beginFrame(_ step: CombatStep, player: TownPlayer, camera: CameraPose?) {
-        effects.beam = nil
-        effects.starterCord = nil
-        if let attack = gasAttack { gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
-        listener = camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0)
-        listenerPlayer = player.position
-        presentationTime += step.frames
-        while presentationTime >= 1 {
-            presentationTime -= 1
-            hitTicks = max(0, hitTicks - 1)
-            hurtTicks = max(0, hurtTicks - 1)
-        }
-    }
+    // MARK: - Injury and the hold
 
     /// Harry's update under a Romper. Weapons and movement wait until he is up.
     private mutating func hold(
         _ step: CombatStep, _ player: inout TownPlayer, pressed: Bool,
         collision: TownCollision
     ) {
-        guard let slot = captor, case .romper(var jack) = group.enemies[slot] else { return }
+        guard let slot = captor, let holder = group.holder(in: slot) else { return }
+
         let point = CombatSpace.native(player.position)
         var placement = PlayerPin.Placement(point: [point.x, point.z], yaw: GroanerMovement.units(player.yaw))
-        let outcome = injury.struggle(step, captor: jack.captor(of: placement), placement: &placement, pressed: pressed)
-        if outcome.stopsCaptor {
-            jack.state.speed = 0
-            group.enemies[slot] = .romper(jack)
-        }
+        let outcome = injury.struggle(
+            step, captor: holder.captor(of: placement), placement: &placement, pressed: pressed)
+        if outcome.stopsCaptor { group.stopHolder(in: slot) }
 
         // Each row of the hold links from the pose that the previous one left.
         if let pin = injury.pin, !pin.playback.active, let origin = pin.origin {
@@ -1044,8 +344,8 @@ package struct CombatScene: Sendable {
 
         player.movePinned(
             step, to: placement, body: injury.pin?.body ?? .standing,
-            actors: group.enemies.filter(\.collidable).map(rig.solid), collision: collision)
-        listenerPlayer = player.position
+            actors: group.obstacles, collision: collision)
+        field.listener.player = player.position
     }
 
     /// An enemy hit is consumed on the next player update. Only the first
@@ -1055,25 +355,31 @@ package struct CombatScene: Sendable {
         guard let slot = injury.attacker ?? captor else { return false }
 
         let from = fullBody ?? player.sample
-        let heading = group.enemies[slot].heading - Int((player.yaw * 2048 / .pi).rounded())
+        let heading = group[slot].facing - GroanerMovement.units(player.yaw)
         let stage = injury.pin?.stage
         let first = injury.receive(heading: heading, changingGait: player.changingGait)
         let caught = injury.pin?.stage == .landing && stage != .landing
         captor = injury.pin == nil ? nil : caught ? slot : captor ?? slot
 
         if caught || (injury.pin == nil && (first || injury.dead)) {
-            if injury.dead { gas = GasWeapon() } else { gas.interrupt() }
-            actionFrom = from
-            actionUpper = torsoPose
-            resetAction()
+            if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
+            beginAction(from: from)
             player.startInjury(carrySpeed: injury.headReaction, collision: collision)
-            hurtTicks = 30
+            markers.markHurt()
         }
 
         guard first else { return false }
 
-        play(.cue(injury.hurtSound), at: player.position, volume: 32)
-        hurtTicks = 30
+        field.play(.cue(injury.hurtSound), at: player.position, volume: 32)
+        markers.markHurt()
         return true
+    }
+
+    /// Takes the whole body from the weapon and any finishing move.
+    private mutating func beginAction(from pose: PoseSample) {
+        actionFrom = pose
+        actionUpper = torsoPose
+        arms.interrupt()
+        finisher = nil
     }
 }

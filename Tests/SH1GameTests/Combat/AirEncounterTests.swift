@@ -1,4 +1,5 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
@@ -6,12 +7,11 @@ import Testing
 @testable import SH1Game
 
 private func airPractice() throws -> World {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     return try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirSlots() throws {
     // All consumers use the NPC index even if an actor has zero HP.
     var world = try airPractice()
@@ -42,7 +42,7 @@ func combatAirSlots() throws {
     #expect(snapshot.combat?.bird?.control.rawValue == 38)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirStreet() throws {
     // Exercise weapon_data.c 40–42 through World on the same street at
     // both render rates. Compare common presentation instants, including RNG.
@@ -83,7 +83,7 @@ func combatAirStreet() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirInjury() throws {
     // Combat_HitApply followed on the next player update by Player_ReceiveDamage.
     // The opening doubles the randomized amount on all three difficulties.
@@ -122,7 +122,7 @@ func combatAirInjury() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirWeapons() throws {
     // Ranged attacks use the current 3D hull. A pipe strike while
     // facing the hovered target selects the separate rear reaction.
@@ -154,7 +154,7 @@ func combatAirWeapons() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirDeath() throws {
     // No input. One attack may not queue damage twice during a single
     // animation, even if Harry stays in the volume until the last key.
@@ -194,7 +194,7 @@ func combatAirDeath() throws {
     #expect(world.combat?.bird?.control.rawValue == 10)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirVoice() throws {
     // EUR sharedFunc_800D2274 and 800D2390 compiled together with the
     // PAL 524 flags, a flat floor and the event schedule below. Hash order
@@ -271,7 +271,7 @@ func combatAirVoice() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirNavigation() throws {
     // EUR ae9ba34 air_screamer.c. C controls and their original target
     // and probability helpers, type 0, slot 0, 427 HP, threat 0.5,
@@ -280,8 +280,7 @@ func combatAirNavigation() throws {
     // inputs fold the resulting control, step, timer, draw count, raw
     // animation status and target XYZ in that order. Keep the hashes
     // separate by control to isolate discrepancies in the state graph.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     var field = AirField(
         player: [0, 0, 20480], yaw: 2048, collision: try combatStreet(), ceilings: AirCeilings([], around: .zero))
     let references: [(control: Int, last: Int, expected: UInt32)] = [
@@ -348,10 +347,9 @@ func combatAirNavigation() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirDetour() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let wall = StreetBarrier(start: [-0.8, -2.5], end: [0.8, -2.5], radius: 0, height: 3)
     let field = AirField(
         player: [0, 0, 20480], yaw: 2048, collision: try combatStreet(walls: [wall]),
@@ -392,12 +390,11 @@ func combatAirDetour() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatAirSignals() throws {
     // EUR 800D3758 records the old bearing/distance before proximity
     // and sound move the remembered head. A successful ray wins over both.
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let wall = StreetBarrier(start: [-3, -2.5], end: [3, -2.5], radius: 0, height: 3)
     let ceilings = AirCeilings([], around: .zero)
     let hidden = AirField(player: [0, 0, 20480], collision: try combatStreet(walls: [wall]), ceilings: ceilings)

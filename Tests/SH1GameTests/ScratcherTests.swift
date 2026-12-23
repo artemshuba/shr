@@ -1,18 +1,14 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-private func scratcherDisc() throws -> Library {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    return try Library(url: URL(fileURLWithPath: path))
-}
-
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherAssets() throws {
-    let disc = try scratcherDisc()
+    let disc = try TestDisc.library()
     let bank = try ScratcherAssets(disc)
     #expect(bank.model.name == "SLT")
     #expect(bank.model.triangles == 202)
@@ -48,13 +44,13 @@ func combatScratcherAssets() throws {
     #expect(throws: FormatError.self) { try EnemyTracks<ScratcherMotion>(map.prefix(0xff1f), at: 0xfbc0, frames: 293) }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherClock() throws {
     // EUR ae9ba34 hanged_scratcher.c 1169–1302, hanged_scratcher.h
     // 73–126 and anim.c 213–400. Each entry folds 96 ticks at 25 Hz
     // then 96 at 120 Hz, starting afresh in the same raw status.
     // Entrance trigger goes high on tick 3. Fall rate resumes at 20.
-    let tracks = try ScratcherAssets(scratcherDisc()).tracks
+    let tracks = try ScratcherAssets(TestDisc.library()).tracks
     let normal: [UInt32] = [
         0x349ee9a4, 0x251b9600, 0x0c7be7e4, 0x6b0c0075, 0x70263009, 0x214f7405,
         0xbd19ffb4, 0x94629f43, 0xb94607c7, 0x19822e62, 0x2edf7a83, 0x3f127ef4,
@@ -100,12 +96,12 @@ func combatScratcherClock() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherStrike() throws {
     // HangedScratcher_Control_4/15 with Combat_AttackPerform recording
     // arguments, fixed roots and the original playback. Three starting
     // headings, near and retreating targets, normal PAL and 120 Hz.
-    let tracks = try ScratcherAssets(scratcherDisc()).tracks
+    let tracks = try ScratcherAssets(TestDisc.library()).tracks
     let expected: [UInt32] = [
         0x2309a03e, 0x6394316e, 0x2309a03e, 0x6394316e, 0xeebea703, 0x6ba440b1,
         0xa7f62190, 0x087b1a10, 0xdb084f1c, 0xfdba11bf, 0xc22b9d36, 0x1c93e96a,
@@ -192,11 +188,11 @@ func combatScratcherStrike() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherHull() throws {
     // 14670 calls to HangedScratcher_CollisionUpdate with PAL rows, the
     // original lerp, signed yaw transform and nine incoming field_EE tags.
-    let assets = try ScratcherAssets(scratcherDisc())
+    let assets = try ScratcherAssets(TestDisc.library())
     let expected: [UInt32] = [
         0xe14fd356, 0xb2213680, 0x70bfcc56, 0xccc6dee8, 0xf225a55d, 0x3992d986,
         0x4820f446, 0xf41c279e, 0xcf35c81f, 0xffaf00d5, 0xe6bd127e, 0xb15547c5,
@@ -235,13 +231,13 @@ func combatScratcherHull() throws {
     #expect(count == 14670)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherDamage() throws {
     // EUR sharedFunc_800CFF74, controls 8–13 and the movement / animation
     // calls with an unobstructed plane. Impulse (-5000,1536,2500), initial
     // yaw 430, 8750 speed. Restore status 23's initial rate before
     // each replay. The player releases the target at three seconds.
-    let assets = try ScratcherAssets(scratcherDisc())
+    let assets = try ScratcherAssets(TestDisc.library())
     let expected: [UInt32] = [
         0x8d8ed0a9, 0xa4437137, 0x3c439657, 0x66ea4231, 0, 0x1eb4661b,
         0x31b11e69, 0x6a864b93, 0x62b50396,
@@ -302,12 +298,12 @@ func combatScratcherDamage() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherRoutes() throws {
     // Controls 2,3,6,7, the original speed and heading macros, movement,
     // MAP5_S00 ceiling exits and playback. Stub the incoming sight result,
     // with an unobstructed floor for the twelve individual steering rays.
-    let assets = try ScratcherAssets(scratcherDisc())
+    let assets = try ScratcherAssets(TestDisc.library())
     let street = try combatStreet()
     let expected: [UInt32] = [
         0xf783292f, 0x3da2e0c2, 0x1ccd4925, 0x8cf45ae9, 0x17f687e5, 0xab1938ef,
@@ -367,12 +363,12 @@ func combatScratcherRoutes() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherVoice() throws {
     // EUR sharedFunc_800D3300_5_s00, both flags, repeated animation
     // keys, intermittent recoil and speed changes. Include each pitch,
     // latch, delay and RNG draw in order. A non-pitched call uses -1.
-    let tracks = try ScratcherAssets(scratcherDisc()).tracks
+    let tracks = try ScratcherAssets(TestDisc.library()).tracks
     let expected: [UInt32] = [
         0x3fbdb2e9, 0xa41affa5, 0xa41affa5, 0xaa13ede0, 0xaa13ede0, 0xaa13ede0,
         0x972c76cc, 0x42226ecc, 0x42226ecc, 0x0e9f8776, 0x0e9f8776, 0x0e9f8776,
@@ -427,12 +423,12 @@ func combatScratcherVoice() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherPose() throws {
     // Independent SLT.ANM decode. Multiply signed-byte matrices on the
     // parental chain and truncate to Q8 after each transform. Include
     // the inverted ceiling, a partly rotated drop and a skewed attack.
-    let model = try ScratcherAssets(scratcherDisc()).model
+    let model = try ScratcherAssets(TestDisc.library()).model
     let rows: [(Int, Int, SIMD3<Int>, Int, Int, UInt32)] = [
         (222, 0, [0, -14745, 0], 0, 2048, 0x99206fd0),
         (232, 0, .zero, 0, 0, 0xdd44df10),
@@ -455,9 +451,9 @@ func combatScratcherPose() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherObstacle() throws {
-    let assets = try ScratcherAssets(scratcherDisc())
+    let assets = try ScratcherAssets(TestDisc.library())
     let fence = StreetBarrier(start: [-8, -1], end: [8, -1], radius: 0, height: 4)
     let street = try combatStreet(walls: [fence])
     let player = SIMD3<Int>(0, 0, 7680)
@@ -487,17 +483,16 @@ func combatScratcherObstacle() throws {
 
 private extension CombatScene {
     var scratcher: HangedScratcher? {
-        guard case .scratcher(let actor) = enemies.first else { return nil }
-        return actor
+        enemies.first as? HangedScratcher
     }
 }
 
 private func sewerPractice() throws -> World {
-    let disc = try scratcherDisc()
+    let disc = try TestDisc.library()
     return try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherStreet() throws {
     var world = try sewerPractice()
     for preset in [CombatOpponents.scratcherCeiling, .scratcherGround] {
@@ -567,7 +562,7 @@ func combatScratcherStreet() throws {
     #expect(world.combat?.scratcher == nil && world.combat?.status.enemies == 2)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatScratcherWeapons() throws {
     // Both shots and weapon sweeps use the current pose box. Trace a
     // complete knockdown, release and death at both display rates.

@@ -106,8 +106,7 @@ extension ActorCylinder {
 struct CombatRig: Sendable {
     typealias Grip = (hand: SIMD3<Float>, tip: SIMD3<Float>)
     let assets: CombatAssets?
-    let cylinder: @Sendable (Groaner) -> ActorCylinder
-    let body: @Sendable (Groaner) -> BodyVolume
+    let groaner: GroanerForm
     let restingFoot: @Sendable (TownPlayer, Weapon) -> SIMD3<Float>
     private let footLine: @Sendable (TownPlayer, PoseSample, Weapon?) -> MeleeLine
     let grip: @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float, Int?) -> Grip
@@ -122,23 +121,15 @@ struct CombatRig: Sendable {
         grip: @escaping @Sendable (TownPlayer, Weapon, PoseSample?, Float, Float, Int?) -> Grip
     ) {
         assets = nil
-        cylinder = { dog in
-            ActorCylinder(
-                point: dog.point, bottom: dog.position.y, top: dog.position.y + 0.8, radius: 0.14, inner: body(dog))
-        }
+        groaner = GroanerForm(body: body)
         footLine = { player, sample, _ in foot(player, sample) }
         restingFoot = { player, _ in foot(player, player.sample).hand }
-        self.body = body
         self.grip = grip
     }
 
     init(_ assets: CombatAssets) {
         self.assets = assets
-        cylinder = { dog in
-            let shape = assets.dogCollision.shape(dog.playback.rows)
-            return ActorCylinder(position: dog.position, yaw: dog.movement.yaw, shape: shape)
-        }
-        body = { BodyVolume($0, shapes: assets.dogCollision) }
+        groaner = GroanerForm(assets)
         restingFoot = { player, weapon in
             assets.footStrike(player.sample, position: player.position, heading: player.yaw, weapon: weapon).foot
         }

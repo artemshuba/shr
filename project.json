@@ -33,8 +33,11 @@
     "SHRTests": {
       "type": "bundle.unit-test",
       "platform": "macOS",
-      "sources": ["Tests"],
-      "dependencies": [{ "package": "SHR", "product": "SH1" }],
+      "sources": [{ "path": "Tests", "excludes": ["SH1TestSupport"] }],
+      "dependencies": [
+        { "package": "SHR", "product": "SH1" },
+        { "package": "SHR", "product": "SH1TestSupport" }
+      ],
       "settings": {
         "PRODUCT_BUNDLE_IDENTIFIER": "local.atomic.shr.tests"
       }

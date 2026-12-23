@@ -1,18 +1,14 @@
 import Foundation
+import SH1TestSupport
 import SHCore
 import simd
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-private func creeperDisc() throws -> Library {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    return try Library(url: URL(fileURLWithPath: path))
-}
-
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperAssets() throws {
-    let disc = try creeperDisc()
+    let disc = try TestDisc.library()
     let bank = try CreeperAssets(disc)
     #expect(bank.model.name == "COC")
     #expect(bank.model.frameCount == 132 && bank.model.jointCount == 26)
@@ -43,9 +39,9 @@ func combatCreeperAssets() throws {
     #expect(throws: FormatError.self) { try EnemyTracks<CreeperMotion>(mutated, at: 0x106dc, frames: 132) }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperClock() throws {
-    let tracks = try CreeperAssets(creeperDisc()).tracks
+    let tracks = try CreeperAssets(TestDisc.library()).tracks
     // ae9ba34 EUR Creeper_AnimUpdate and Anim_BlendLinear / PlayLoop /
     // PlayOnce. Original C reads the PAL rows, BonesUpdate records the
     // two source keys and interpolation. The link start is signed (−1).
@@ -81,11 +77,11 @@ func combatCreeperClock() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperHull() throws {
     // EUR Creeper_CollisionUpdate with PAL rows, Collision_CharaCollisionSet
     // and Chara_CollisionShapeOffsetsUpdate. Rows 5 and 6 have no cases.
-    let assets = try CreeperAssets(creeperDisc())
+    let assets = try CreeperAssets(TestDisc.library())
     let expected: [UInt32] = [
         0x998e0ce8, 0x121cd12f, 0xa23ef225, 0x293448f2, 0, 0,
         0x4ddc986e, 0x09760257, 0x5c4abe00, 0x88173659, 0x504a55c7,
@@ -128,9 +124,9 @@ func combatCreeperHull() throws {
 // Isolated ae9ba34 Creeper_ControlAttack, Creeper_AnimUpdate and
 // Creeper_CollisionUpdate. At the Combat_AttackPerform boundary record
 // every request including misses, the cue latch and the group lock.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperBite() throws {
-    let assets = try CreeperAssets(creeperDisc())
+    let assets = try CreeperAssets(TestDisc.library())
     let expected: [[UInt32]] = [
         [0x06eddfa9, 0xd21391ab, 0xfa20ac17, 0x36c9e500, 0x9db54475],
         [0x0fc265a4, 0x64924deb, 0x32619c55, 0xd8a7af56, 0xd6dd8d86],
@@ -218,9 +214,9 @@ func combatCreeperBite() throws {
 
 // MAP5_S00 +0xfb08, rows 7–8, and active records +0xfa08/+0xfa28.
 // Independent reads of the two 15 × 156 byte HB_M5S00 clips.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperFeet() throws {
-    let disc = try creeperDisc()
+    let disc = try TestDisc.library()
     let assets = try CombatAssets(disc)
     let map = try disc.file("VIN/MAP5_S00.BIN")
     for offset in [0x38, 0x3c, 0xf9f8, 0xfa10, 0xfa24, 0xfa34, 0xfb42, 0xfb4c] {
@@ -279,9 +275,9 @@ func combatCreeperFeet() throws {
 // Isolated creeper.c 144–264,586–692,708–852, Chara_MovementUpdate1
 // with an unobstructed floor, bank callbacks and a recording save/pool
 // sink. The damage impulse is retained for a second tick at 200 HP.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperDamage() throws {
-    let assets = try CreeperAssets(creeperDisc())
+    let assets = try CreeperAssets(TestDisc.library())
     let expected: [[UInt32]] = [
         [0x3a888e92, 0xf5948d06, 0xaf4d2d2b, 0xc193f51e, 0x815bd1d5, 0x7a0dbcb0, 0x3a6ebd9b, 0x21c13794, 0xf035b09e],
         [0xbfc253e3, 0x696a08c2, 0x79d9a594, 0x3a5cb596, 0x60f4aebe, 0xa42e6ecd, 0x0a8b447b, 0x413e6912, 0x1d19b96d],
@@ -339,9 +335,9 @@ func combatCreeperDamage() throws {
 // EUR Creeper_Init, ControlUpdate, movement, animation and collision.
 // Original sight/hearing with controlled ray results, steering return and
 // a level surface. Hash 19 independent outputs after each C update.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperRoutes() throws {
-    let assets = try CreeperAssets(creeperDisc())
+    let assets = try CreeperAssets(TestDisc.library())
     let checks: [[UInt32]] = [
         [
             2927295930, 1400671426, 2383407752, 4114354018, 510095456, 1602019287,
@@ -429,9 +425,9 @@ func combatCreeperRoutes() throws {
 // on the first update, then follow the unmodified random stream.
 // At exactly 16 m a reply is scheduled, at (65536,64) it is not.
 // An unanswered call outside the original time window remains pending.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperCalls() throws {
-    let assets = try CreeperAssets(creeperDisc())
+    let assets = try CreeperAssets(TestDisc.library())
     let checks: [[UInt32]] = [
         [2765666314, 1764610562, 737624222, 3391799506, 1152066464],
         [1363488013, 1132826207, 3561409688, 1149565698, 678787968],
@@ -478,11 +474,11 @@ func combatCreeperCalls() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperPose() throws {
     // Separate COC.ANM read. 228 bytes per frame, 25 animated matrices,
     // unit scale. Accumulate parent transforms at Q8 precision.
-    let model = try CreeperAssets(creeperDisc()).model
+    let model = try CreeperAssets(TestDisc.library()).model
     let rows: [(Int, Int, SIMD3<Int>, Int, UInt32)] = [
         (94, 0, .zero, 0, 0xdae8fbf0),
         (118, 991, [320, 0, 1178], 2048, 0x1da05630),
@@ -506,47 +502,47 @@ func combatCreeperPose() throws {
 }
 
 private func streetPair() throws -> World {
-    let disc = try creeperDisc()
+    let disc = try TestDisc.library()
     let map = try disc.map(.opening, loadStory: false)
     var world = try World(map: map, combatAssets: CombatAssets(disc))
     world.reset(combatRules: CombatRules(opponents: .creepers))
     return world
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperFinish() throws {
     // EUR player_control.c 8744–8766. Use real boxes, measuring the
     // distance from Harry's origin to the horizontal box centre.
     var world = try streetPair()
-    guard case .creeper(var bug) = world.combat?.enemies.first else {
+    guard var bug = world.combat?.enemies.first as? Creeper else {
         Issue.record("Lost COC")
         return
     }
     world.reset(combatRules: CombatRules(opponents: .ground))
-    guard case .air(var bird) = world.combat?.enemies.first else {
+    guard var bird = world.combat?.enemies.first as? AirScreamer else {
         Issue.record("Lost BIRD")
         return
     }
-    func select(_ slot: CombatActor, _ box: BodyVolume, _ range: Int, _ hold: Bool) -> FinishingMove? {
+    func select(_ slot: any CombatEnemy, _ box: BodyVolume, _ range: Int, _ hold: Bool) -> FinishingMove? {
         let p = SIMD3(box.center.x, slot.position.y, box.center.z + Float(range) / 4096)
         return FinishingMove.select(
             from: p, yaw: 0, changingGait: false, aimedGun: false,
             held: hold, enemies: [slot]
         ) { _ in box }
     }
-    #expect(select(.creeper(bug), bug.body, 2662, false) == nil)
+    #expect(select(bug, bug.body, 2662, false) == nil)
     bug.down = true
     bird.control = .grounded
-    for (actor, box, radius) in [(CombatActor.creeper(bug), bug.body, 2662), (.air(bird), bird.body, 4915)] {
+    for (actor, box, radius) in [(bug as any CombatEnemy, bug.body, 2662), (bird, bird.body, 4915)] {
         #expect(select(actor, box, radius, false)?.action == .kick)
         #expect(select(actor, box, radius, true)?.action == .stomp)
         #expect(select(actor, box, radius + 1, false) == nil)
     }
     bug.healthQ12 = 0
-    #expect(select(.creeper(bug), bug.body, 2000, true) == nil)
+    #expect(select(bug, bug.body, 2000, true) == nil)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatCreeperStreet() throws {
     var world = try streetPair()
     for arm in [Optional<Weapon>.none, .handgun, .shotgun, .rifle, .hammer] {
@@ -569,8 +565,8 @@ func combatCreeperStreet() throws {
                     world.combatKey(.aim, down: false)
                 }
                 world.advance(seconds: 1.0 / Double(hz), controls: [], running: false)
-                guard let scene = world.combat, case .creeper(let a) = scene.enemies[0],
-                    case .creeper(let b) = scene.enemies[1]
+                guard let scene = world.combat, let a = scene.enemies[0] as? Creeper,
+                    let b = scene.enemies[1] as? Creeper
                 else {
                     Issue.record("Lost COC pair")
                     return
@@ -624,7 +620,7 @@ func combatCreeperStreet() throws {
     }
     world.reset(combatRules: CombatRules())
     #expect(world.combat?.hp == 100 && world.combat?.sounds.isEmpty == true)
-    guard case .groaner = world.combat?.enemies.first else {
+    guard world.combat?.enemies.first is Groaner else {
         Issue.record("Practice pair leaked")
         return
     }

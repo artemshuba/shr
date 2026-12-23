@@ -1,4 +1,4 @@
-import Foundation
+import SH1TestSupport
 import Testing
 @testable import SH1Assets
 @testable import SH1Game
@@ -142,9 +142,9 @@ private struct Street: PursuitProbe {
     func wall(before player: SIMD2<Int>) -> Bool { walled }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperVoice() throws {
-    let assets = try RomperAssets(romperDisc())
+    let assets = try RomperAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [
             0xcdbcb5da, 0xa537677d, 0x8c99d88f, 0x01ca3206, 0x463ad354, 0xb0eaa1b0, 0x29b0967a, 0xf5e16ef1,
@@ -169,9 +169,9 @@ func combatRomperVoice() throws {
 
 // Regression of the wiring. JACK cries before he lands, Harry answers each
 // pulse of the drain on his next update and the growl ends with the hold.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 func combatRomperHoldSounds() throws {
-    let disc = try romperDisc()
+    let disc = try TestDisc.library()
     var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
     world.reset(combatRules: CombatRules(opponents: .rompers))
     var heard: [CombatSound.Sample] = [], pulses: [Int] = [], answers: [Int] = [], cry: Int?, caught: Int?

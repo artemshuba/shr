@@ -1,16 +1,16 @@
 import AtomicBase
 import Foundation
 @testable import SH1Assets
+import SH1TestSupport
 import SHCore
 import SHRendering
 import simd
 import Testing
 
 /// The meshes on screen against the vertices the game computes itself, on the disc's own models and motions.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 @MainActor func skinnedCharactersMatchTheirVertices() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let assets = try CombatAssets(disc)
 
     // Floating-point rigs: only the order of the same operations differs.
@@ -68,10 +68,9 @@ import Testing
 }
 
 /// Every rig turns its authored normals with their joints, whichever way the game builds those.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@Test(.needsDisc)
 @MainActor func skinnedNormalsFollowTheirJoints() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let assets = try CombatAssets(TestDisc.library())
     let tolerance: Float = 1e-3
     let sample = PoseSample(frame: 34)
 

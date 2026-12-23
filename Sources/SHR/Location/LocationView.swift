@@ -11,9 +11,12 @@ struct LocationView: View {
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var navigating: Bool
     @State private var movementMonitor: Any?
+    // On macOS the scene phase stays active behind another app, so track the app as well.
+    @State private var appIsActive = NSApplication.shared.isActive
 
     var body: some View {
-        let active = scenePhase == .active && session.continuous
+        let inFront = scenePhase == .active && appIsActive
+        let active = inFront && session.continuous
         let runtime = session.stage.output.runtime
         SceneView(runtime: runtime, renderingMode: active ? .continuous : .onDemand)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -57,13 +60,17 @@ struct LocationView: View {
                 navigating = true
                 runtime.requestRender()
             }
+            .onChange(of: inFront, initial: true) { host.setActive(inFront) }
             .onChange(of: navigating, initial: true) { monitorMovement(navigating) }
             .onDisappear {
                 monitorMovement(false)
-                session.stopMotor()
+                session.isPaused = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                appIsActive = true
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-                session.stopMoving()
+                appIsActive = false
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
                 session.stopMoving()
@@ -198,22 +205,12 @@ private struct CombatHUD: View {
         return " \(rounds) / \(status.reserve.map(String.init) ?? "∞")"
     }
 
-    private var opponent: String {
-        switch status.rules.opponents {
-        case .groaners: "Groaners"
-        case .ground, .hover, .glide: "Air Screamer"
-        case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
-        case .creepers: "Creepers"
-        case .rompers: "Rompers"
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 16) {
                 Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
                 Text("\(Self.name(status.weapon))\(ammunition)")
-                Text("\(opponent) \(status.enemies)")
+                Text("\(status.rules.opponents.name) \(status.enemies)")
                 if status.hit { Text("Hit").foregroundStyle(.yellow) }
                 if status.reloading { Text("Reloading…") }
             }

@@ -22,7 +22,6 @@ package final class Stage {
     private var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
-    private var dogHeight: Float = 0
     private let cherylActor: CharacterMesh
     private var cherylModel: CharacterModel?
     private var cherylHeight: Float = 0
@@ -97,7 +96,6 @@ package final class Stage {
         enemies.forEach { $0.clear() }
         enemyModels.removeAll()
         combatAssets = world.combatAssets
-        dogHeight = -(combatAssets?.dog.positions(frame: 191).map { $0.y }.min() ?? 0) / 256
         cherylModel = map.cheryl
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
@@ -292,41 +290,24 @@ package final class Stage {
     }
 
     private func updateEnemies(_ combat: CombatScene?) {
-        let actors = combat?.enemies ?? []
-        for i in enemies.indices where i >= actors.count && enemies[i].isVisible {
+        let figures = combat?.figures ?? []
+        for i in enemies.indices where i >= figures.count && enemies[i].isVisible {
             enemies[i].clear()
             enemyModels[i] = nil
         }
-        guard let assets = combatAssets else { return }
-        for (index, actor) in actors.enumerated() {
-            if enemies.count == index { enemies.append(CharacterMesh(parent: scene.root)) }
-            let mesh = enemies[index]
-            let model: CharacterModel
-            switch actor {
-            case .groaner: model = assets.dog
-            case .air: model = assets.airScreamer
-            case .scratcher: model = assets.scratcher.model
-            case .creeper: model = assets.creeper.model
-            case .romper: model = assets.romper.model
-            }
-            if enemyModels[index] != model.name {
+
+        for (slot, figure) in figures.enumerated() {
+            guard let figure else { continue }
+
+            if enemies.count == slot { enemies.append(CharacterMesh(parent: scene.root)) }
+            let mesh = enemies[slot]
+            if enemyModels[slot] != figure.model.name {
                 mesh.clear()
-                enemyModels[index] = model.name
+                enemyModels[slot] = figure.model.name
             }
-            switch actor {
-            case .groaner(let dog):
-                updateActor(
-                    mesh, model: model, pose: model.groanerPose(sample: dog.sample, flex: dog.flex),
-                    at: dog.position, yaw: dog.yaw, height: dogHeight)
-            case .air(let bird):
-                updateActor(mesh, model: model, pose: bird.pose.characterPose)
-            case .creeper(let actor):
-                updateActor(mesh, model: model, pose: actor.pose.characterPose)
-            case .romper(let actor):
-                updateActor(mesh, model: model, pose: actor.pose.characterPose)
-            case .scratcher(let scratcher):
-                updateActor(mesh, model: model, pose: scratcher.pose.characterPose)
-            }
+            updateActor(
+                mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
+                height: figure.height)
         }
     }
 

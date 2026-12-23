@@ -27,7 +27,6 @@ package struct AirScreamer: Sendable {
     package private(set) var pose: AirPose
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
     var healthQ12: Int { life.value }
-    var hp: Int { (life.value + 4095) >> 12 }
     var lowAimPriority: Bool { control == .grounded && healthQ12 > 0 }
     var cylinder: ActorCylinder { hull.cylinder(at: positionQ12) }
     var body: BodyVolume { hull.volume(at: positionQ12) }

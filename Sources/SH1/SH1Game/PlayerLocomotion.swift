@@ -226,7 +226,7 @@ struct PlayerLocomotion: Sendable {
 
     mutating func advance(
         from incoming: Motion, to outgoing: Motion, delta: Int, health: Int,
-        phase: CombatScene.Phase, contactStatus: Int? = nil
+        phase: WeaponPhase, contactStatus: Int? = nil
     ) {
         guard delta > 0 else { return }
         let attacking = phase == .reload || phase.isSwing || phase == .firing

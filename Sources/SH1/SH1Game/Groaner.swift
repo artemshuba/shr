@@ -64,7 +64,6 @@ package struct Groaner: Sendable {
     private(set) var movement = GroanerMovement()
     package var yaw: Float { Float(GroanerMovement.signed(movement.yaw)) * .pi / 2048 }
     private(set) var healthQ12: Int
-    var hp: Int { (healthQ12 + 4095) >> 12 }
     private(set) var phase = Phase.idle
     private(set) var side = Side.front
     private var firstUpdate = true
@@ -81,7 +80,7 @@ package struct Groaner: Sendable {
     private var spilled = false
     private let speedLimitQ12: Int
     private let baseSpeedQ12: Int
-    var point: SIMD2<Float> { [position.x, position.z] }
+    let form: GroanerForm
     var attacking: Bool { phase == .windup || phase == .leap || phase == .land }
     // groaner.c sets CharaFlag_Unk2 on knockdown and clears it on
     // grounded death, before ControlDeath retires the target slot.
@@ -115,7 +114,11 @@ package struct Groaner: Sendable {
 
     enum Spawn { case practice, patrol }
 
-    init(_ point: SIMD2<Float>, collision: TownCollision, stats: GroanerStats, spawn: Spawn = .practice) {
+    init(
+        _ point: SIMD2<Float>, collision: TownCollision, stats: GroanerStats, spawn: Spawn = .practice,
+        form: GroanerForm = .upright
+    ) {
+        self.form = form
         position = [point.x, collision.ground(point) ?? 0, point.y]
         healthQ12 = stats.healthQ12
         speedLimitQ12 = (stats.speedQ12 * 14745) >> 12
@@ -383,9 +386,6 @@ package struct Groaner: Sendable {
         guard phase == .patrol || phase == .chase || phase == .circle || phase == .recoil else { return false }
         return firstUpdate || time.control > 0
     }
-
-    // ControlDeath leaves the shape active until target release.
-    var collidable: Bool { healthQ12 >= 0 }
 
     mutating func audio(delta: Int, random: inout CombatRandom, emit: (CombatCue, Int, Int?) -> Void) {
         let motion: GroanerVoice.Motion =

@@ -120,7 +120,7 @@ package struct World: Sendable {
     }
 
     package mutating func setUnlimitedAmmunition(_ enabled: Bool) {
-        encounter?.scene.ammunition.unlimited = enabled
+        encounter?.scene.arms.ammunition.unlimited = enabled
     }
 
     package mutating func stopCombatInput() { encounter?.scene.stop() }
@@ -145,12 +145,12 @@ package struct World: Sendable {
         confirmPrompt = false
         alleySoundPan = nil
         pursuit = CherylPursuit()
-        let unlimited = encounter?.scene.ammunition.unlimited ?? true
-        let settings = rules ?? encounter?.scene.rules ?? CombatRules()
+        let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
+        let settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
         encounter = combatAssets.map {
             Encounter(CombatScene(collision: collision, rig: CombatRig($0), rules: settings, player: player))
         }
-        encounter?.scene.ammunition.unlimited = unlimited
+        encounter?.scene.arms.ammunition.unlimited = unlimited
         openingAmbience = encounter != nil
         voiceCue = nil
         lastRunKey = nil

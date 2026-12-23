@@ -3,19 +3,16 @@ import Foundation
 import Metal
 import SH1Assets
 import SH1Game
+import SH1TestSupport
 import SHCore
 import Testing
 import simd
 @testable import SH1Rendering
 
 /// The optional lighting against the original picture of the same frame.
-@Test(
-    .enabled(
-        if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
-            && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@Test(.needsDisc, .needsMetal)
 @MainActor func dynamicLightingShadesTheStreet() async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
+    let disc = try TestDisc.library()
     let resources = try CombatAssets(disc)
     let map = try disc.map(.opening, loadStory: false)
     let street = LitScene(
