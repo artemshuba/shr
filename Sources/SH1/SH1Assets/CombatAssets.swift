@@ -8,6 +8,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
     case stalkerNotice = 1363, stalkerAttack = 1364, stalkerHurt = 1365, stalkerGrab = 1366
+    // The Stalker's IDs plus 65536. The school's VABs hold other samples there.
+    case mumblerNotice = 66899, mumblerAttack = 66900, mumblerHurt = 66901, mumblerGrab = 66902
     case airCry = 1376, airPain = 1377, airCall = 1378, airAttack = 1379
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
     case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
@@ -24,11 +26,16 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case outdoor = "SND/MAP200.VAB"
         case central = "SND/MAP201.VAB"
         case sewer = "SND/MAP500.VAB"
+        case school = "SND/MAP100.VAB"
         case nowhere = "SND/MAP702.VAB"
     }
 
+    /// The SFX ID. Cues from different VABs can share one.
+    package var id: Int { rawValue & 0xffff }
+
     var bank: Bank {
         switch rawValue {
+        case 66899...66902: .school
         case 1363...1366: .nowhere
         case ..<1376: .standard
         case 1400...1405: .central
@@ -45,6 +52,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath, .jackStep: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: 3
+        case .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall: 4
@@ -68,7 +76,9 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .wound: (9, 57)
         case .bite: (10, 58)
         case .beak: (12, 60)
-        case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: (rawValue - 1362, rawValue - 1314)
+        case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab,
+            .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab:
+            (id - 1362, id - 1314)
         case .airCry: (0, 48)
         case .airPain: (1, 49)
         case .airCall: (2, 50)
@@ -230,7 +240,7 @@ package final class CombatAssets: Sendable {
     package let scratcher: ScratcherAssets
     package let creeper: CreeperAssets
     package let romper: RomperAssets
-    package let stalker: StalkerAssets
+    package let stalker, mumbler: StalkerAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     /// Only combat damage uses this bank. The opening's independent
@@ -321,6 +331,7 @@ package final class CombatAssets: Sendable {
         creeper = try CreeperAssets(library)
         romper = try RomperAssets(library)
         stalker = try StalkerAssets(library)
+        mumbler = try StalkerAssets(library, map: .map1S00)
         guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
             airScreamer.motion.scale == 2, airScreamer.motion.translations == 1
         else {

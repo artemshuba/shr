@@ -406,6 +406,11 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.stalkers])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatMumblerFrame() async throws {
+        try await checkEnemyFrames([.mumblers])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -414,6 +419,7 @@ func openingSubtitleBitmaps() throws {
             case .creepers: try await fixture.checkCreepers()
             case .rompers: try await fixture.checkRompers()
             case .stalkers: try await fixture.checkStalkers()
+            case .mumblers: try await fixture.checkMumblers()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -555,6 +561,30 @@ func openingSubtitleBitmaps() throws {
             #expect(try await silhouette().count > 200)
         }
 
+        /// The Stalkers' slots with an opaque model. It hides what is behind it, so
+        /// some of its pixels are brighter than the street. The next preset turns
+        /// the same slots translucent.
+        func checkMumblers() async throws {
+            for i in [1, 0] {
+                slot = 3 + i
+                try frameStalker(i, of: resources.mumbler.model)
+                #expect(stage.visibleEnemies == 2)
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+                #expect(try await brightens())
+            }
+
+            reset(.stalkers)
+            try frameStalker(0)
+            #expect(try await shade() > 1000)
+        }
+
+        private func brightens() async throws -> Bool {
+            let without = try await image(false), with = try await image(true)
+            let dither = 1
+            return without.indices.contains { $0 % 4 != 3 && Int(with[$0]) - Int(without[$0]) > dither }
+        }
+
         /// Shoots until one of them is gone and compares its body along the way.
         private func checkFading() async throws {
             rules.difficulty = .easy
@@ -596,9 +626,9 @@ func openingSubtitleBitmaps() throws {
             return sum
         }
 
-        private func frameStalker(_ i: Int) throws {
+        private func frameStalker(_ i: Int, of model: CharacterModel? = nil) throws {
             guard let actor = world.combat?.enemies[i] as? Stalker else { throw EnemyFrameError.noActor }
-            look(at: actor.pose, of: resources.stalker.model)
+            look(at: actor.pose, of: model ?? resources.stalker.model)
         }
 
         /// A pair that runs up to Harry, one JACK on top of him and a different

@@ -19,7 +19,7 @@ package struct CombatSound: Sendable, Equatable {
             case .empty(let w): (w.gun?.shotSound ?? 0) + 2
             case .impact(.blaster): 0
             case .impact(let w): w.fuelTones.map { 1293 + $0.impact } ?? 1286
-            case .cue(let cue), .stop(let cue): cue.rawValue
+            case .cue(let cue), .stop(let cue): cue.id
             }
         }
 

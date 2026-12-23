@@ -55,6 +55,8 @@ struct StalkerControl: Sendable {
     var hostile: Bool
     /// Flag_2. Three attacks in four are swipes, otherwise one in four.
     let prefersSwipe: Bool
+    /// How far it sees depends on its map.
+    let shortSighted: Bool
     /// Flag_3. A wandering Stalker turns to a new way.
     var turning = false
     /// Flag_4. A wandering Stalker turns away from an obstacle.
@@ -97,6 +99,7 @@ struct StalkerControl: Sendable {
         clock = StalkerClock(assets)
         hostile = spawn == .hunting || spawn == .swiping
         prefersSwipe = spawn == .swiping
+        shortSighted = assets.map.shortSighted
         strolling = spawn == .strolling
         // 2.5 s, enough to start the chase on the first lucky roll.
         if hostile { wait = 10240 }

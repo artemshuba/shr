@@ -178,7 +178,7 @@ func combatCameraAnchors() throws {
             switch opponents {
             case .groaners: groaner
             case .creepers: creeper
-            case .stalkers: stalker
+            case .stalkers, .mumblers: stalker
             default: hanging
             }
         world.reset(combatRules: CombatRules(difficulty: .normal, opponents: opponents))

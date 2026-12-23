@@ -2,10 +2,10 @@ import SHCore
 import SH1Assets
 
 extension Stalker: HoldingEnemy {
-    /// CHARA_FILE_INFOS row 7, -0.8 m in Q8.
+    /// CHARA_FILE_INFOS rows 7 and 9, -0.8 m in Q8.
     private static let cameraLift = 204 * 16
 
-    var blood: BloodSource { .stalker }
+    var blood: BloodSource { assets.map.species == .stalker ? .stalker : .mumbler }
     var facing: Int { state.yaw }
     var collidable: Bool { solid }
     var lowAimPriority: Bool { state.helpless }
@@ -37,7 +37,9 @@ extension Stalker: HoldingEnemy {
         let scene = Surroundings(
             harry: turn.harry(harry), collision: turn.collision, others: turn.obstacles,
             camera: field.listener.camera, targeted: turn.targeted)
-        let result = advance(view, in: scene, random: &field.random)
+        let result = field.act(in: turn.slot, on: turn.collision) { random, spill in
+            advance(view, in: scene, random: &random, spill: spill)
+        }
         pack.mark(turn.slot, grabbing: state.grabbing)
 
         switch result.grip {

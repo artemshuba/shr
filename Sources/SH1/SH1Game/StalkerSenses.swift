@@ -1,7 +1,6 @@
 import SH1Assets
 
-/// Distances that depend on the light, for every map but the first two of
-/// the school. All are Q12.
+/// Distances that depend on the light. All are Q12.
 struct StalkerSenses {
     /// Sight in Stalker_Control_3 and Stalker_Control_4.
     let chasing, wandering: EnemySight
@@ -12,7 +11,8 @@ struct StalkerSenses {
     /// Twice this far from Harry it gives up.
     let far: Int
 
-    init(_ light: StalkerView.Light) {
+    /// The first two maps of the school pass `short`. It does not matter in daylight.
+    init(_ light: StalkerView.Light, short: Bool = false) {
         switch light {
         case .day:
             chasing = EnemySight(base: 30720, reach: 30720, squared: false)
@@ -20,6 +20,12 @@ struct StalkerSenses {
             rising = EnemySight(base: 30720, reach: 0, squared: false)
             near = 22528
             far = 61440
+        case .lamp where short:
+            chasing = EnemySight(base: 24576, reach: 24576, squared: false)
+            wandering = EnemySight(base: 49152, reach: 0, squared: false)
+            rising = EnemySight(base: 24576, reach: 0, squared: false)
+            near = 18432
+            far = 49152
         case .lamp:
             chasing = EnemySight(base: 32768, reach: 32768, squared: false)
             wandering = EnemySight(base: 65536, reach: 0, squared: false)
@@ -30,7 +36,7 @@ struct StalkerSenses {
             chasing = EnemySight(base: 1638, reach: 1638, squared: true)
             wandering = chasing
             rising = EnemySight(base: 1638, reach: 0, squared: true)
-            near = 4915
+            near = short ? 4096 : 4915
             far = 3276
         }
     }
