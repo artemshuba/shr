@@ -11,8 +11,7 @@ struct RoadCameraTests {
     private let map: MapScene
 
     init() throws {
-        let disc = try TestDisc.library()
-        map = try disc.map(.opening)
+        map = try TestDisc.map(.opening)
     }
 
     @Test func intersectionAndCuts() {

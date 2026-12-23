@@ -6,7 +6,7 @@ import Testing
 // SLES-01514 MAP0_S00 at 0x800e1858 and 0x800e18a0, read independently of the Swift decoder.
 @Test(.needsDisc)
 func darknessTables() throws {
-    let path = try #require(try TestDisc.library().map(.opening).opening).darknessPath
+    let path = try #require(try TestDisc.map(.opening).opening).darknessPath
     let alley = [
         (-372736, 995328, 0), (-372736, 946176, 76250), (-385024, 937984, 99200), (-409600, 937984, 143700),
         (-421888, 929792, 166600), (-446464, 929792, 204800),
@@ -27,7 +27,7 @@ func darknessTables() throws {
 // BG_ETC.TIM rows 104 to 111 hold the palettes. Entry 0 is the brightest and entry 15 is black.
 @Test(.needsDisc)
 func rainSpritePixels() throws {
-    let sprites = try #require(try TestDisc.library().map(.opening).opening).rainSprites
+    let sprites = try #require(try TestDisc.map(.opening).opening).rainSprites
     try #require(sprites.rgba.count == sprites.width * sprites.height * 4)
     func pixel(_ x: Int, _ y: Int, palette: Int) -> [UInt8] {
         let p = ((palette * RainSprites.cell + y) * sprites.width + x) * 4
@@ -45,7 +45,7 @@ func rainSpritePixels() throws {
 // FLAME.TIM holds a flame of ten steps on black.
 @Test(.needsDisc)
 func lighterAssets() throws {
-    let track = try #require(try TestDisc.library().map(.opening).opening)
+    let track = try #require(try TestDisc.map(.opening).opening)
     let rgba = track.flame.rgba
     try #require(rgba.count == FlameSprite.size * FlameSprite.size * 4)
     func pixel(_ x: Int, _ y: Int) -> [UInt8] {

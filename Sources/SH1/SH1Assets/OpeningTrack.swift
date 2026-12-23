@@ -21,6 +21,7 @@ public struct OpeningTrack: Sendable {
     package let sounds: StorySounds
     package let darknessPath: DarknessPath
     package let rainSprites: RainSprites
+    package let insectSprites: InsectSprites
     package let flame: FlameSprite
     /// Untimed pages by the message index that starts them.
     private let notes: [Int: [String]]
@@ -94,6 +95,7 @@ public struct OpeningTrack: Sendable {
         sounds = try StorySounds(map: bank, base: baseBank)
         darknessPath = try DarknessPath(overlay: overlay)
         rainSprites = try RainSprites(sprites)
+        insectSprites = try InsectSprites(sprites)
         self.flame = try FlameSprite(flame)
     }
 }

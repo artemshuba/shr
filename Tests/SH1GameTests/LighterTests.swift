@@ -15,7 +15,7 @@ private struct Scene {
     var finished = false
 
     init() throws {
-        let map = try TestDisc.library().map(.opening)
+        let map = try TestDisc.map(.opening)
         collision = TownCollision(map: map)
         player = TownPlayer(collision: collision)
         scene = LighterScene(try #require(map.opening))
@@ -119,7 +119,7 @@ func lighterSceneFollowsItsSteps() throws {
 func lighterRaisesTheRightArm() throws {
     let library = try TestDisc.library()
     let hero = try library.model("HERO")
-    let track = try #require(try library.map(.opening).opening)
+    let track = try #require(try TestDisc.map(.opening).opening)
     let idle = PoseSample(frame: HeroStance.frames.lowerBound)
     let empty = hero.pose(sample: idle, stabilizeIdle: true, opening: track)
     let raised = hero.pose(sample: idle, stabilizeIdle: true, opening: track, raisesLighter: true)

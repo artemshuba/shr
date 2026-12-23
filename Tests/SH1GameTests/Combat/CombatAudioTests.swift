@@ -160,7 +160,7 @@ import Testing
 // through the first end flag. Counts, totals and rates, no bank data.
 @Test(.needsDisc)
 func combatPCM() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     func check(_ wave: Data, _ count: Int, _ sum: Int, _ rate: Int) {
         #expect(wave.count == 44 + count * 2)
         #expect(Int(wave.u32(24)) == rate && Int(wave.u32(28)) == rate * 2)
@@ -198,6 +198,8 @@ func combatPCM() throws {
         // PAL SND/MAP100.VAB sector 26179, program 3. MAP101…103, 603 and 604 hold the same samples.
         (.mumblerNotice, 16604, 1302135, 8979), (.mumblerAttack, 6496, 508462, 13340),
         (.mumblerHurt, 6076, 144424, 11897), (.mumblerGrab, 17500, -687613, 10680),
+        // Program 4 of the same bank. MAP101 and MAP604 hold the same sample.
+        (.larvalFright, 4816, -59473, 33926),
         // PAL SND/MAP402.VAB sector 27487, program 2. MAP600 holds the same samples. The outdoor bird never asks
         // for the first one, whose note lies above the highest pitch of the SPU, 0x3fff.
         (.nightCry, 7252, 30434, 176389), (.nightPain, 7252, 30434, 14707), (.nightCall, 4480, -15922, 11994),

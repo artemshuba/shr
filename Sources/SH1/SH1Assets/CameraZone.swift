@@ -1,22 +1,25 @@
 import Foundation
 import simd
 
-/// One MAP0 camera road, converted at the disc boundary to scene metres
+/// One camera road of a map, converted at the disc boundary to scene metres
 /// (+Y up, -Z forward). The switch region follows Harry, the rail limits the eye.
 package struct CameraZone: Sendable {
     package struct Region: Sendable {
         package let low, high: SIMD2<Float>
 
-        fileprivate init(_ data: Data, at p: Int) throws {
+        fileprivate init(low: SIMD2<Float>, high: SIMD2<Float>) {
+            self.low = low
+            self.high = high
+        }
+
+        /// A few records of the later maps have two bounds the wrong way round. They stay so.
+        fileprivate init(_ data: Data, at p: Int) {
             // Signed Q4 bounds are stored X min/max, then Z min/max.
             // Reversing Z also swaps its lower and upper endpoints.
             let minX = data.i16(p), maxX = data.i16(p + 2)
             let minZ = data.i16(p + 4), maxZ = data.i16(p + 6)
             low = SIMD2(Float(minX), -Float(maxZ)) / 16
             high = SIMD2(Float(maxX), -Float(minZ)) / 16
-            guard low.x <= high.x, low.y <= high.y else {
-                throw FormatError("Inverted camera region at \(p).")
-            }
         }
     }
 
@@ -29,16 +32,29 @@ package struct CameraZone: Sendable {
         case fixed(yaw: Float, pitch: Float)
     }
 
+    /// vcNullNearRoad. Follows Harry wherever the map has no road within 20 metres.
+    package static let open = Self(
+        id: -1, trigger: Region(low: [-480, -480], high: [480, 480]),
+        rail: Region(low: [-480, -480], high: [480, 480]),
+        size: .wide, priority: .road, elevation: .bounded, lowest: -6, highest: 6, watchHeight: -0.5, view: .chase,
+        cutOnEntry: false, cutOnExit: false, excludeFront: true, limitSky: false, merge: false, requiresEnemy: false,
+        excludesEnemy: false)
+
+    /// The place in the table of the map.
     package let id: Int
     package let trigger, rail: Region
     package let size: Size
     package let priority: Priority
     package let elevation: Elevation
-    package let heights: ClosedRange<Float>
+    /// Metres above the map's zero. One café road for fights has the two the wrong way round, as on the disc.
+    package let lowest, highest: Float
     package let watchHeight: Float
     package let view: View
     package let cutOnEntry, cutOnExit, excludeFront, limitSky, merge: Bool
     package let requiresEnemy, excludesEnemy: Bool
+
+    /// Whether this is ``open``, not a road of the map.
+    package var isOpen: Bool { id < 0 }
 
     private struct Flags: OptionSet {
         let rawValue: UInt8
@@ -57,7 +73,7 @@ package struct CameraZone: Sendable {
         static let stride = 24
         static let limit = 128
         static let trigger = 0, rail = 8, flags = 16, attributes = 17
-        static let firstHeight = 18, lastHeight = 19, watchHeight = 20
+        static let lowest = 18, highest = 19, watchHeight = 20
         static let movement = 21, firstAngle = 22, lastAngle = 23
 
         static func view(_ data: Data, at start: Int, index: Int) throws -> View {
@@ -95,15 +111,13 @@ package struct CameraZone: Sendable {
             else {
                 throw FormatError("Unknown camera region type at \(index).")
             }
-            // Signed Q4 heights are positive down. One enemy-only café record
-            // reverses the endpoints, so sort them after conversion.
+            // Signed Q4 heights are positive down.
             func height(_ field: Int) -> Float { -Float(data.i8(p + field)) / 16 }
-            let h0 = height(Road.firstHeight), h1 = height(Road.lastHeight)
             zones.append(
                 try Self(
                     id: index, trigger: Region(data, at: p + Road.trigger), rail: Region(data, at: p + Road.rail),
                     size: size, priority: priority, elevation: elevation,
-                    heights: min(h0, h1)...max(h0, h1), watchHeight: height(Road.watchHeight),
+                    lowest: height(Road.lowest), highest: height(Road.highest), watchHeight: height(Road.watchHeight),
                     view: Road.view(data, at: p, index: index), cutOnEntry: flags.contains(.cutOnEntry),
                     cutOnExit: flags.contains(.cutOnExit),
                     excludeFront: !flags.contains(.allowFront), limitSky: flags.contains(.limitSky),

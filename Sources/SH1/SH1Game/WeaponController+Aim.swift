@@ -13,6 +13,9 @@ extension WeaponController {
 
         updateLock(player, origin: origin, turn: 0, trace: trace, enemies: enemies)
         guard let target = aim.target, let body = trace.bodies[target] else {
+            // The original starts the locked row before it looks for the target. Without a row the gun would stay
+            // up and never be ready to fire.
+            if track == nil { play(.locked, delta: 0) }
             enter(.aiming)
             return
         }

@@ -13,7 +13,7 @@ import Testing
 @MainActor func modsFollowTheDarkness(_ mod: any StreetMod) async throws {
     let disc = try TestDisc.library()
     let hero = try disc.model("HERO")
-    let world = World(map: try disc.map(.opening))
+    let world = World(map: try TestDisc.map(.opening))
     let stage = try Stage(mods: [mod]) { _ in }
     stage.install(world)
     try stage.setLighting(.enhanced)

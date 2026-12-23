@@ -11,7 +11,7 @@ private struct DarkAlley {
     var darkness = Darkness()
 
     init() throws {
-        path = try #require(try TestDisc.library().map(.opening).opening).darknessPath
+        path = try #require(try TestDisc.map(.opening).opening).darknessPath
         events.setFlag(13)
     }
 

@@ -12,7 +12,7 @@ import simd
 /// Litter lies on the ground, gathers at the curbs and is the same on every run.
 @Test(.needsDisc)
 func litterGathersOnTheGround() throws {
-    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let gutters = StreetGutters(map.batches)
     let scatter = LitterScatter(map.batches, foliage: map.foliage, gutters: gutters)
     let again = LitterScatter(map.batches, foliage: map.foliage, gutters: gutters)
@@ -48,7 +48,7 @@ func litterGathersOnTheGround() throws {
 /// Silt lies against the feet of the curbs, deep in some places and hardly at all in others.
 @Test(.needsDisc)
 func siltGathersUnevenlyAlongTheCurbs() throws {
-    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let gutters = StreetGutters(map.batches)
     let beside = gutters.distances.indices.filter { gutters.distances[$0] < StreetGutters.cell }
     #expect(beside.count > 2_000)
@@ -78,9 +78,8 @@ func litterUsesThePapersOfTheDisc() throws {
 /// The litter follows the fog and lighting. While it is off, the picture is the one of a game without mods.
 @Test(.needsDisc, .needsMetal)
 @MainActor func litterComesAndGoes() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     for _ in 0..<360 { world.advance(seconds: 1.0 / 120, controls: [.forward], running: true) }
     let plain = try Stage { _ in }, littered = try Stage(mods: [StreetLitter()]) { _ in }
     for stage in [plain, littered] { stage.install(world) }
@@ -123,14 +122,13 @@ func litterUsesThePapersOfTheDisc() throws {
 /// The mods that ship with the game fit together, and the Enhanced preset turns them on where there is a street.
 @Test(.needsDisc, .needsMetal)
 @MainActor func enabledModsJoinTheEnhancedPreset() throws {
-    let disc = try TestDisc.library()
     let stage = try Stage(mods: EnabledMods.street) { _ in }
     #expect(stage.modTitles.isEmpty)
 
-    let map = try disc.map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let peaceful = EnabledMods.street.filter { !$0.needsCombat }
     for (world, mods) in [
-        (World(map: map, combatAssets: try CombatAssets(disc)), EnabledMods.street), (World(map: map), peaceful),
+        (World(map: map, combatAssets: try TestDisc.combatAssets()), EnabledMods.street), (World(map: map), peaceful),
     ] {
         stage.install(world)
         #expect(stage.modTitles == mods.filter(\.hasSwitch).map(\.title))
@@ -138,7 +136,7 @@ func litterUsesThePapersOfTheDisc() throws {
         #expect(stage.modTitles.allSatisfy { enhanced[mod: $0] && !original[mod: $0] })
     }
 
-    stage.install(World(map: try disc.map(.town, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
     #expect(stage.modTitles.isEmpty)
     #expect(throws: StreetMods.ModError.self) { try stage.setMod(StreetLitter().title, enabled: true) }
 }

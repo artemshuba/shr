@@ -19,7 +19,7 @@ enum KeyBindings {
     private static let story: [Int: PlayerAction] = [kVK_Space: .skip, kVK_Return: .interact]
     private static let combat: [Int: PlayerAction] = {
         var actions: [Int: PlayerAction] = [
-            kVK_Space: .attack, kVK_ANSI_Z: .aim, kVK_ANSI_R: .reload,
+            kVK_Space: .attack, kVK_ANSI_Z: .aim, kVK_ANSI_R: .reload, kVK_ANSI_L: .flashlight,
             kVK_ANSI_LeftBracket: .previousWeapon, kVK_ANSI_RightBracket: .nextWeapon,
         ]
         for (code, _, weapon) in weapons { actions[code] = .select(weapon) }
@@ -37,6 +37,7 @@ enum KeyBindings {
         case .aim: "Z"
         case .attack: "Space"
         case .reload: "R"
+        case .flashlight: "L"
         default: nil
         }
     }

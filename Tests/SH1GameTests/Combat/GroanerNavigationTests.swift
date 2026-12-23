@@ -332,7 +332,7 @@ private func contactStreet() throws -> TownCollision {
 // driveway slope and concrete / grass split at edge 15.
 @Test(.needsDisc)
 func combatStreetSurfaces() throws {
-    let street = TownCollision(map: try TestDisc.library().map(.opening, loadStory: false))
+    let street = TownCollision(map: try TestDisc.map(.opening, loadStory: false))
     for z in 37119...37122 {
         let body = ActorCylinder.harry([-2427.0 / 256, 608.0 / 4096, -Float(z) / 256])
         let r = street.sweep(body, offset: [0, 8, 128], actors: [])

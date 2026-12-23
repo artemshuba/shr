@@ -9,7 +9,7 @@ import Testing
 @Test(.needsDisc)
 func openingPlayback() throws {
     let disc = try TestDisc.library()
-    let map = try disc.map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     try checkOpeningTrack(track, disc: disc)
     var world = World(map: map)
@@ -183,8 +183,7 @@ private func checkOpeningContacts(_ map: MapScene, reference: World) {
 
 @Test(.needsDisc)
 func openingChaseCamera() throws {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     let eye = world.camera
     #expect(abs(world.defaultFOV - 55.959) < 0.001)
@@ -218,7 +217,7 @@ func openingChaseCamera() throws {
 
 @Test(.needsDisc)
 func openingEventsAndRoutes() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let events = checkOpeningTriggers(track)
@@ -367,7 +366,7 @@ private func checkRouteExit(_ finished: World) throws {
 // delta so both the 1.5 s gate and 2.5 s tween midpoint land on exact ticks.
 @Test(.needsDisc)
 func cherylCameraAndWait() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     var actor = TownPlayer(collision: collision, opening: track)
@@ -388,11 +387,15 @@ func cherylCameraAndWait() throws {
             tween += 32
             if tween == 10240 {
                 // Half of (-4, -1.5, +4) in renderer space, within Q12 rounding.
-                let eye = try #require(scene.camera).position
+                guard case .shot(let eye, _, false) = scene.command else {
+                    Issue.record("The camera must keep moving")
+                    break
+                }
                 #expect(simd_distance(eye, [-24, 1.65, -128.1]) < 0.001)
             }
         }
-        if step == 7 { #expect(scene.camera == nil) }
+        // The road takes over with a cut, D_800DFAC2, and only once.
+        if step >= 7 { #expect(scene.command == .release(cuts: step == 7)) }
         if done { break }
     }
     #expect(wait == 6176 && tween >= 10240)
@@ -404,7 +407,7 @@ func cherylCameraAndWait() throws {
 /// Tick 1 starts the run. Coordinates are in metres with PS1 Z negated.
 @Test(.needsDisc)
 func footstepsSteering() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     typealias Check = (tick: Int, point: SIMD2<Float>, body: Float, head: Float)
@@ -556,7 +559,7 @@ func footstepsSteering() throws {
 
 @Test(.needsDisc)
 func openingDispatchBoundaries() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     var world = World(map: map)
     let step = 1.0 / 120
     #expect(world.activeEvent?.row == 0 && world.events.flags.isEmpty)
@@ -688,7 +691,7 @@ func openingDispatchBoundaries() throws {
 
 @Test(.needsDisc)
 func pursuitToGate() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     var world = World(map: map)
     world.finishForExploration()
     for _ in 0..<480 {
@@ -757,7 +760,7 @@ func pursuitToGate() throws {
 // four-metre unsigned depth, even for the 180 degree strip at Z=90.
 @Test(.needsDisc)
 func pursuitTriggersAndPaths() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let rows = track.events[7..<15]
@@ -839,8 +842,21 @@ func pursuitTriggersAndPaths() throws {
     #expect(CherylPursuit.visible([0, 0, -12], from: camera, projection: 240))
     #expect(!CherylPursuit.visible([0, 0, 10], from: camera, projection: 240))
     #expect(!CherylPursuit.visible([11, 0, -12], from: camera, projection: 240))
-    #expect(CherylPursuit.alleyView([-62, -121], yaw: .pi) == nil)
-    #expect(CherylPursuit.alleyView([-62, -110], yaw: .pi)?.position == [-62, 2, -112])
-    let edge = try #require(CherylPursuit.alleyView([-56, -48], yaw: 0))
-    #expect(simd_distance(edge.position, [-61.5, 1.6, -54]) < 1 / 4096)
+}
+
+/// func_800DCA30. The first shot moves on from the one of the entrance, and every return from another place cuts.
+@Test func alleyChaseShots() {
+    var chase = AlleyChaseCamera()
+    let ahead = CameraCommand.shot(eye: [-62, 2, -112], target: [-62, 0.7, -105], cuts: false)
+    #expect(chase.command(at: [-62, -110], yaw: .pi) == ahead)
+    #expect(chase.command(at: [-62, -121], yaw: .pi) == .release(cuts: true))
+    #expect(chase.command(at: [-62, -121], yaw: .pi) == .release(cuts: false))
+    if case .shot(let eye, let target, true) = chase.command(at: [-56, -48], yaw: 0) {
+        #expect(simd_distance(eye, [-61.5, 1.6, -54]) < 1 / 4096 && target == [-56, 0.7, -43])
+    } else {
+        Issue.record("The camera must cut in front of Harry")
+    }
+    let corner = SIMD3<Float>(-60.55, 0.51, -47.63), exit = SIMD3<Float>(-56.91, 1.26, -46.14)
+    #expect(chase.command(at: [-56, -47], yaw: 0) == .shot(eye: corner, target: exit, cuts: true))
+    #expect(chase.command(at: [-56, -47], yaw: 0) == .shot(eye: corner, target: exit, cuts: false))
 }

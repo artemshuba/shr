@@ -48,6 +48,11 @@ struct EncounterSpawner {
             airScreamer(.hoverBite, species: .nightFlutter, before: player, assets: assets, random: &random)
         case .nurses: nurses(assets.nurse, before: player, random: &random)
         case .doctor: doctor(assets.doctor, before: player)
+        case .larvalStalkers:
+            pair(before: player, random: &random) { point, yaw, _ in
+                LarvalStalker(
+                    at: point, yaw: yaw, player: CombatSpace.native(player.position), assets: assets.larvalStalker)
+            }
         }
     }
 

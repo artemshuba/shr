@@ -19,6 +19,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
     case bugBite = 1424, bugHurt = 1425, bugChirp = 1426, bugCall = 1427
+    case larvalFright = 1429
     case nurseTriumph = 1506, nurseMoan = 1507, nurseGroan = 1508, nurseCut = 1509, nurseBruise = 1510
     case nurseShot = 1511, puppetDrag = 1512, puppetStep = 1519
     case doctorTriumph = 1513, doctorMoan = 1514, doctorGroan = 1515, doctorCut = 1516, doctorBruise = 1517
@@ -50,7 +51,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
 
     var bank: Bank {
         switch rawValue {
-        case 66899...66902: .school
+        case 1429, 66899...66902: .school
         case 66912...66919: .night
         case 1363...1366: .nowhere
         case ..<1376: .standard
@@ -76,7 +77,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash: 0
-        case .bugBite, .bugHurt, .bugChirp, .bugCall: 4
+        case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
         }
     }
 
@@ -117,6 +118,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .step: (8, 25)
         case .fall: (9, 56)
         case .bugBite, .bugHurt, .bugChirp, .bugCall: (rawValue - 1424, rawValue - 1424 + 48)
+        case .larvalFright: (7, 55)
         case .puppetDrag: (6, 35)
         case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot,
             .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot, .puppetStep:
@@ -258,6 +260,7 @@ package final class CombatAssets: Sendable {
     package let creeper: CreeperAssets
     package let romper: RomperAssets
     package let stalker, mumbler: StalkerAssets
+    package let larvalStalker: LarvalStalkerAssets
     package let nurse, doctor: PuppetAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
@@ -283,6 +286,7 @@ package final class CombatAssets: Sendable {
     package let dogCollision: GroanerCollision
     package let effects: Atlas
     package let beamAtlas: BeamAtlas
+    package let lensFlare: LensFlareAtlas
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
@@ -346,6 +350,7 @@ package final class CombatAssets: Sendable {
         romper = try RomperAssets(library)
         stalker = try StalkerAssets(library)
         mumbler = try StalkerAssets(library, map: .map1S00)
+        larvalStalker = try LarvalStalkerAssets(library)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)
         let birds = [airScreamer, nightFlutter]
@@ -396,7 +401,9 @@ package final class CombatAssets: Sendable {
         else {
             throw FormatError("Unknown MAP2_S00 Groaner walk or sight table.")
         }
-        beamAtlas = try BeamAtlas(library.file("TIM/BG_ETC.TIM"))
+        let sprites = try library.file("TIM/BG_ETC.TIM")
+        beamAtlas = try BeamAtlas(sprites)
+        lensFlare = try LensFlareAtlas(Atlas(sprites))
         effects = try Atlas(library.file("TIM/BLD.TIM"))
         guard effects.width == 256, effects.height == 256, effects.palettes == 16 else {
             throw FormatError("Unexpected BLD effects atlas.")

@@ -26,4 +26,13 @@ extension CombatMix {
         right = value - ((value * max(0, -balance)) >> 7)
         fine = 0
     }
+
+    /// Sfx_WithFalloffAndPitchPlay for a sound that loops at the table volume of 127. It fades evenly with the distance.
+    /// - Parameters:
+    ///   - volume: Q8 at the source.
+    ///   - range: Metres to where it is silent.
+    init(loopAt source: SIMD3<Float>, volume: Int, range: Float, player: SIMD3<Float>, camera: CameraPose) {
+        let lost = Int(Float(volume) * simd_distance(source, player) / range)
+        self.init(attenuation: min(255, 255 - volume + lost), balance: Self.pan(source, camera))
+    }
 }

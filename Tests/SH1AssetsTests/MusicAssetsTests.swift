@@ -66,7 +66,7 @@ import Testing
 // SLES-01514 SND/B.KDT and B.VAB, counted by a separate Python reader. Steps are four units.
 @Test(.needsDisc)
 func crashSiteSong() throws {
-    let music = try #require(try TestDisc.library().map(.opening).music)
+    let music = try #require(try TestDisc.map(.opening).music)
     let tracks = music.score.tracks
     try #require(tracks.count == 17)
 
@@ -120,11 +120,12 @@ func crashSiteSong() throws {
 // An independent read of program 0 in MAP000.VAB, and of programs 0 and 1 in BASE.VAB.
 @Test(.needsDisc)
 func storySounds() throws {
-    let sounds = try #require(try TestDisc.library().map(.opening).opening).sounds
+    let sounds = try #require(try TestDisc.map(.opening).opening).sounds
     let tones: [(cue: StorySounds.Cue, center: Int, shift: Int, attackDecay: Int, sustainRelease: Int)] = [
         (.footstep, 20, 39, 0x80ff, 0xdff5), (.alley, 76, 122, 0x80ff, 0xdff5),
         (.lockedDoor, 78, 57, 0x80ff, 0xdff5), (.lighter, 78, 122, 0x80ff, 0xdff5),
-        (.darkness, 93, 99, 0xa5ff, 0xdfef), (.rain, 89, 57, 0xc8ff, 0xdfee), (.ambience, 118, 55, 0xb9ff, 0xdff0),
+        (.wheel, 83, 0, 0xafff, 0xdfee), (.darkness, 93, 99, 0xa5ff, 0xdfef), (.rain, 89, 57, 0xc8ff, 0xdfee),
+        (.ambience, 118, 55, 0xb9ff, 0xdff0),
     ]
     for expected in tones {
         let tone = try #require(sounds[expected.cue]).tone
@@ -133,7 +134,7 @@ func storySounds() throws {
     }
     #expect(Set(sounds.steps.filter(\.value.tone.hasReverb).keys) == [.concrete, .metal, .floor8])
 
-    let looping: [StorySounds.Cue] = [.darkness, .rain, .ambience]
+    let looping: [StorySounds.Cue] = [.wheel, .darkness, .rain, .ambience]
     for cue in StorySounds.Cue.allCases {
         #expect((sounds[cue]?.sample.loopBlock != nil) == looping.contains(cue), "\(cue)")
     }

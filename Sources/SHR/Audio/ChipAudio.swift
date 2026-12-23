@@ -88,6 +88,11 @@ final class ChipAudio {
         source.update { $0.setVolume(ofVoice: index, left: mix.left, right: mix.right) }
     }
 
+    /// Lets an effect fade out as its envelope says.
+    func release(voice index: Int) {
+        source.update { $0.release(voice: index) }
+    }
+
     /// Silences everything. The next mix starts the song from the beginning.
     func stop() {
         engine.stop()

@@ -11,9 +11,8 @@ import simd
 /// The optional lighting against the original picture of the same frame.
 @Test(.needsDisc, .needsMetal)
 @MainActor func dynamicLightingShadesTheStreet() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let map = try disc.map(.opening, loadStory: false)
+    let resources = try TestDisc.combatAssets()
+    let map = try TestDisc.map(.opening, loadStory: false)
     let street = LitScene(
         stage: try Stage { _ in }, world: World(map: map, combatAssets: resources), hero: resources.hero)
     try #require(street.stage.supportsDynamicLighting)

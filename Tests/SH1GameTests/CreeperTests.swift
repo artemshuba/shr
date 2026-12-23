@@ -217,7 +217,7 @@ func combatCreeperBite() throws {
 @Test(.needsDisc)
 func combatCreeperFeet() throws {
     let disc = try TestDisc.library()
-    let assets = try CombatAssets(disc)
+    let assets = try TestDisc.combatAssets()
     let map = try disc.file("VIN/MAP5_S00.BIN")
     for offset in [0x38, 0x3c, 0xf9f8, 0xfa10, 0xfa24, 0xfa34, 0xfb42, 0xfb4c] {
         var mutated = map
@@ -373,7 +373,7 @@ func combatCreeperRoutes() throws {
                 let blocked = (i == 4 && tick > hz) || (i == 5 && tick < hz * 3)
                 let heading = tick % 3 == 0 ? 4096 : [0, -840, 124, 517][i % 4]
                 let bearing = EnemyBearing(player &- old, yaw: a.yaw)
-                let aware = a.state.detects(bearing, noise: heard, wall: !visible)
+                let aware = a.state.detects(bearing, noise: heard, light: .day, wall: !visible)
                 var cue: CombatCue?, signal: CreeperControl.Signal?
                 var id = 0
                 switch a.state.mode {
@@ -502,9 +502,8 @@ func combatCreeperPose() throws {
 }
 
 private func streetPair() throws -> World {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false)
-    var world = try World(map: map, combatAssets: CombatAssets(disc))
+    let map = try TestDisc.map(.opening, loadStory: false)
+    var world = try World(map: map, combatAssets: TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(opponents: .creepers))
     return world
 }

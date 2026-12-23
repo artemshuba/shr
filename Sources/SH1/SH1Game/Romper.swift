@@ -68,7 +68,7 @@ package struct Romper: Sendable {
             let trace = PursuitTrace(origin: position, collision: collision, actors: others, player: harry)
             let target = CombatSpace.world(view.player.point), eye = hull.shape.aim
             state.pursue(view, from: positionQ12, probe: trace, assets: assets, random: &random) {
-                trace.sightBlocked(to: target, eyeHeight: eye)
+                trace.sightBlocked(to: target, eyeHeight: eye, light: view.light)
             }
             if state.control == .leap { sweep = MeleeSweep() }
         case .leap:

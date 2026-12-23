@@ -41,14 +41,19 @@ public final class CharacterMesh {
     }
 
     /// Replaces the character. It shows nothing sensible until its first ``pose(_:variants:)``.
-    public func install(_ skin: CharacterSkin, material: any Material) {
+    ///
+    /// - Parameter jointOrigins: Whether a vertex shader can find the origin of a vertex's joint. The vertex color
+    ///   then holds the way from there to the vertex along its normal, its tangent and their cross product, in the
+    ///   units of the joint's space.
+    public func install(_ skin: CharacterSkin, material: any Material, jointOrigins: Bool = false) {
         clear()
         do {
             let animator = AnimatorComponent(skeleton: try Self.skeleton(of: skin))
             node.addComponent(animator)
             for (index, part) in skin.parts.enumerated() {
                 let child = try animator.addSkinnedMesh(
-                    Self.geometry(of: part, jointCount: skin.jointCount), template: Self.template(for: part),
+                    Self.geometry(of: part, jointCount: skin.jointCount, tangents: jointOrigins),
+                    template: Self.template(for: part, jointOrigins: jointOrigins),
                     material: material, name: "Part \(index)")
                 guard let component = child.getComponent(MeshComponent.self) else { continue }
                 component.castsShadows = castsShadows
@@ -85,7 +90,9 @@ public final class CharacterMesh {
             })
     }
 
-    private static func geometry(of part: CharacterSkin.Part, jointCount: Int) throws -> SkinnedGeometry {
+    private static func geometry(
+        of part: CharacterSkin.Part, jointCount: Int, tangents: Bool
+    ) throws -> SkinnedGeometry {
         let influences = part.corners.enumerated().map { index, corner in
             SkinBinding.Influence(vertex: index, joint: corner.joint, weight: 1)
         }
@@ -95,16 +102,33 @@ public final class CharacterMesh {
             inverseBindMatrices: Array(repeating: matrix_identity_float4x4, count: jointCount),
             binding: SkinBinding(vertexCount: part.corners.count, influences: influences))
         return SkinnedGeometry(
-            positions: part.corners.map(\.point), normals: part.corners.map(\.normal), skin: skin)
+            positions: part.corners.map(\.point), normals: part.corners.map(\.normal),
+            tangents: tangents ? part.corners.map { SIMD4(tangent(to: $0.normal), 1) } : [], skin: skin)
     }
 
     /// The second texture coordinate names the joint of each vertex, for shaders that light a body bone by bone.
-    private static func template(for part: CharacterSkin.Part) -> Mesh {
+    private static func template(for part: CharacterSkin.Part, jointOrigins: Bool) -> Mesh {
         Mesh(
-            vertices: part.corners.map {
-                Vertex(position: .zero, color: Vector3(1, 1, 1), uv: Vector2($0.uv.x, $0.uv.y),
-                    uv1: Vector2(Float($0.joint), 0))
+            vertices: part.corners.map { corner in
+                let color = jointOrigins ? offset(of: corner) : SIMD3(repeating: 1)
+                return Vertex(
+                    position: .zero, color: Vector3(color.x, color.y, color.z), uv: Vector2(corner.uv.x, corner.uv.y),
+                    uv1: Vector2(Float(corner.joint), 0))
             })
+    }
+
+    /// Any direction across the normal, the same for the same normal.
+    private static func tangent(to normal: SIMD3<Float>) -> SIMD3<Float> {
+        let axis: SIMD3<Float> = abs(normal.x) < 0.5 ? [1, 0, 0] : [0, 1, 0]
+        return simd_normalize(simd_cross(axis, normal))
+    }
+
+    private static func offset(of corner: CharacterSkin.Corner) -> SIMD3<Float> {
+        let side = tangent(to: corner.normal)
+        return [
+            simd_dot(corner.point, corner.normal), simd_dot(corner.point, side),
+            simd_dot(corner.point, simd_cross(corner.normal, side)),
+        ]
     }
 
     private static func jointName(_ index: Int) -> String { "joint\(index)" }

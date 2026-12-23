@@ -22,8 +22,8 @@ final class StoryAudio {
     private let sounds: StorySounds?
     private let voices: [Data]
     private var voice: AVAudioPlayer?
-    /// The chip voices of the two loops that start once.
-    private var ambience, rain: Int?
+    /// The chip voices of the loops, each of which starts once.
+    private var ambience, wheel, rain: Int?
 
     init(map: MapScene, output: SoundOutput) {
         self.output = output
@@ -40,6 +40,8 @@ final class StoryAudio {
     /// Plays the cues of the last simulation update.
     func play(_ world: World, ambienceWasPlaying: Bool) {
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
+        if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
+        if let mix = world.wheelMix { playWheel(mix) }
         if let cue = world.voiceCue { speak(cue) }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
@@ -67,7 +69,13 @@ final class StoryAudio {
     func stop() {
         chip?.stop()
         ambience = nil
+        wheel = nil
         rain = nil
+    }
+
+    private func stopAmbience() {
+        if let ambience { chip?.release(voice: ambience) }
+        ambience = nil
     }
 
     private func playRain(_ mix: CombatMix) {
@@ -76,6 +84,12 @@ final class StoryAudio {
         } else {
             rain = play(.rain, mix: mix)
         }
+    }
+
+    /// The loop keeps running out of earshot. SD_Call starts it at full volume, and the same frame sets its level.
+    private func playWheel(_ mix: CombatMix) {
+        if wheel == nil { wheel = play(.wheel, mix: CombatMix(attenuation: 0)) }
+        if let wheel { chip?.setVolume(ofVoice: wheel, mix) }
     }
 
     private func speak(_ cue: Int) {

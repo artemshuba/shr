@@ -26,6 +26,7 @@ struct CombatHUD: View {
             hints = [hint(.aim, "Ready"), hint(.attack, "Tap / hold"), Text("Tap again  Combo")]
         default: hints = [hint(.aim, "Aim"), hint(.attack, "Attack"), hint(.reload, "Reload")]
         }
+        if let isOn = status.flashlight { hints.append(hint(.flashlight, isOn ? "Light off" : "Light on")) }
         if gamepad != nil && padLayout == .modern { hints.append(Text("Right stick  Switch target")) }
         // On a controller the pause button restarts only once the fight is over.
         if gamepad == nil { hints.append(restart) }

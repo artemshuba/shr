@@ -12,7 +12,7 @@ import Testing
 // Stubbed: the ray, which hits no character, and the launch probe, both with a given answer, a flat floor of
 // type 1 and no ceilings.
 
-private struct Checksum {
+struct Checksum {
     private(set) var value: UInt32 = 0
 
     mutating func mix(_ number: Int) { value = value &* 31 &+ UInt32(truncatingIfNeeded: number) }
@@ -112,7 +112,7 @@ func combatWormheadMaps() throws {
 /// their palettes has the STP bit, as in SLT, CLD2 and all weapons. Harry and the enemies of the day have none.
 @Test(.needsDisc)
 func combatNightModels() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     #expect(assets.wormhead.triangles == 264 && assets.dog.triangles == 250)
     #expect(assets.nightFlutter.triangles == 232 && assets.airScreamer.triangles == 228)
     #expect(!assets.wormhead.translucent && !assets.nightFlutter.translucent)
@@ -149,7 +149,7 @@ func combatNightModels() throws {
 /// and whether it may launch. In the dark only a Night Flutter on Hard glides.
 @Test(.needsDisc)
 func combatNightFlutterGlide() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let wall = StreetBarrier(start: [-3, -1], end: [3, -1], radius: 0, height: 20)
     let streets = [try combatStreet(walls: [wall]), try combatStreet()]
     for species in AirSpecies.allCases {
@@ -195,7 +195,7 @@ func combatNightFlutterGlide() throws {
 
 @Test(.needsDisc)
 func combatNightFlutterCues() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let day = assets.airFrames.sounds, night = assets.airFrames.nightSounds
     #expect(night.map(\.cue.id) == day.map(\.cue.id) && night.map(\.volume) == day.map(\.volume))
     let own = zip(day, night).filter { $0.cue != $1.cue }.map(\.1.cue)
@@ -208,8 +208,7 @@ func combatNightFlutterCues() throws {
 }
 
 private func nightPractice(_ opponents: CombatOpponents, _ difficulty: CombatDifficulty = .normal) throws -> World {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(difficulty: difficulty, opponents: opponents))
     return world
 }

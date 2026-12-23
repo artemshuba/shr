@@ -354,8 +354,7 @@ import Testing
 // player_control.c 7891–7934. The street replay compares scheduling only.
 @Test(.needsDisc)
 func combatStreetGas() throws {
-    let library = try TestDisc.library()
-    let assets = try CombatAssets(library)
+    let assets = try TestDisc.combatAssets()
     let anchors: [(Weapon, Int, SIMD3<Float>, SIMD3<Float>)] = [
         (.chainsaw, 573, [16, -287, 68], [-148, -360, 236]),
         (.chainsaw, 599, [21, -242, -21], [-14, -196, 218]),
@@ -373,7 +372,7 @@ func combatStreetGas() throws {
         let native = SIMD3<Float>(256, -256, -256)
         #expect(actual.hand * native == hand && actual.tip * native == tip)
     }
-    var world = try World(map: library.map(.opening, loadStory: false), combatAssets: assets)
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: assets)
     // Shared smoke draws alter the attack jump timing. With the
     // same input schedule the downward thrust passes under the first
     // Groaner. Keep both paths as integration regressions.
@@ -481,8 +480,7 @@ func combatStreetGas() throws {
 // equipment change must not mutate an earlier saved state.
 @Test(.needsDisc)
 func combatWorldSnapshots() throws {
-    let disc = try TestDisc.library()
-    var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
     let start = world
     world.combatKey(.select(.drill), down: true)
     world.combatKey(.aim, down: true)

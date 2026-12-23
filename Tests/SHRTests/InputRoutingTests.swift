@@ -1,5 +1,6 @@
 import Metal
 import SH1Game
+import SH1Rendering
 import SH1TestSupport
 import SHCore
 import Testing
@@ -245,4 +246,37 @@ func modernAimStopsTheRun() async throws {
     host.pad(from: forward, GamepadState(buttons: [.leftTrigger], leftStick: [0, 1]))
     try host.run()
     #expect(try !host.game.isRunning)
+}
+
+@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+func flashlightWorksAtNightOnly() async throws {
+    let host = try await Host(combat: true)
+    #expect(try !host.game.accepts(.flashlight) && host.game.canChangeGraphics)
+    var chosen = try host.game.graphics
+    chosen.fog = .off
+    chosen.lighting = .dynamic
+    try host.game.setGraphics(chosen)
+
+    var rules = try #require(try host.game.combatStatus?.rules)
+    rules.time = .night
+    try host.game.reset(combatRules: rules)
+    #expect(try !host.game.canChangeGraphics && host.game.graphics == GraphicsSettings())
+    #expect(try host.game.combatStatus?.flashlight == true)
+
+    host.session.press(.flashlight, on: .keyboard)
+    host.session.release(.flashlight, on: .keyboard)
+    try host.run()
+    #expect(try host.game.combatStatus?.flashlight == false)
+    let circle = GamepadState(buttons: [.east])
+    host.pad(circle)
+    host.pad(from: circle, GamepadState())
+    try host.run()
+    #expect(try host.game.combatStatus?.flashlight == true)
+
+    // A restart keeps the night, and the day brings the chosen graphics back.
+    try host.game.reset()
+    #expect(try host.game.combatStatus?.flashlight == true && !host.game.canChangeGraphics)
+    rules.time = .day
+    try host.game.reset(combatRules: rules)
+    #expect(try host.game.canChangeGraphics && host.game.graphics == chosen)
 }

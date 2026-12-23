@@ -92,7 +92,7 @@ func combatStalkerHead() throws {
 /// PAL CLD2.ILM. Every packet has bit 15 at +6, and object 5 makes way for object 6.
 @Test(.needsDisc)
 func combatStalkerModel() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let model = assets.stalker.model
     #expect(model.translucent)
     let others = [

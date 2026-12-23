@@ -105,14 +105,21 @@ struct CreeperControl: Sendable {
 extension CreeperControl {
     enum Signal { case alert, reply }
 
-    // MAP2_S00 daylight, no flashlight. Idle sharpens the sight cone
-    // with an extra fixed point multiply. Hearing ignores obstructions.
-    func detects(_ player: EnemyBearing, noise: Int, wall: @autoclosure () -> Bool) -> Bool {
+    // Hearing ignores obstructions.
+    func detects(
+        _ player: EnemyBearing, noise: Int, light: EnemyLight, wall: @autoclosure () -> Bool
+    ) -> Bool {
         if (noise >> 1) > (player.distance >> 8) { return true }
-        let weight = 4096 - 2 * abs(player.turn)
-        var scale = (weight * weight) >> 12
-        if mode == .idle { scale = (scale * weight) >> 12 }
-        return player.distance <= 16384 + 12 * scale && !wall()
+        return Self.sight(light, idle: mode == .idle).covers(player) && !wall()
+    }
+
+    // Creeper_ControlIdle and Creeper_ControlWalkForward. A waiting Creeper has the sharper cone, except in the dark.
+    static func sight(_ light: EnemyLight, idle: Bool) -> EnemySight {
+        switch light {
+        case .day: EnemySight(base: 16384, reach: 49152, power: idle ? 3 : 2)
+        case .lamp: EnemySight(base: 49152, reach: 32768, power: idle ? 3 : 1)
+        case .dark: EnemySight(base: 3276, reach: 1638, power: 3)
+        }
     }
 
     // NPCs have distinct spawn indices. Apply to other slots in place,

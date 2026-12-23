@@ -175,9 +175,8 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
 /// On the opening street the flakes lie on the road and the sidewalks. The other locations have none.
 @Test(.needsDisc)
 func snowLiesOnTheStreet() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false)
-    var world = World(map: map, combatAssets: try CombatAssets(disc))
+    let map = try TestDisc.map(.opening, loadStory: false)
+    var world = World(map: map, combatAssets: try TestDisc.combatAssets())
     #expect(world.snowflakes.isEmpty)
     world.advance(seconds: 1.0 / 60, controls: [], running: false)
 
@@ -190,7 +189,7 @@ func snowLiesOnTheStreet() throws {
             return abs(flake.point.y - ground) < 0.001
         })
 
-    var town = World(map: try disc.map(.town, loadStory: false))
+    var town = World(map: try TestDisc.map(.town, loadStory: false))
     town.advance(seconds: 1.0 / 60, controls: [], running: false)
     #expect(town.snowflakes.isEmpty)
 }

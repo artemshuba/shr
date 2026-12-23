@@ -71,8 +71,8 @@ func allLayersMatchTheOriginalPlayer() throws {
     #expect(sums == expected)
 }
 
-// The same song with 117 effects in 30 seconds, which SdVoKeyOn and SdUtKeyOn of the original started
-// from MAP000.VAB and BASE.VAB. Steps with and without reverb end and take over voices of the song.
+// The same song with 118 effects in 30 seconds, which SdVoKeyOn and SdUtKeyOn of the original started
+// from MAP000.VAB and BASE.VAB. SdVoKeyOff stops the ambience as the wheel starts. Steps with and without reverb end and take over voices of the song.
 @Test(.needsDisc)
 func effectsMatchTheOriginalPlayer() throws {
     let expected = [
@@ -84,11 +84,11 @@ func effectsMatchTheOriginalPlayer() throws {
         [252_358_371, 256_804_307],
         [285_753_400, 290_212_312],
         [369_589_570, 363_180_938],
-        [377_613_188, 384_775_761],
-        [407_137_230, 397_584_850],
-        [404_417_756, 380_924_069],
+        [355_045_903, 359_666_138],
+        [370_301_744, 361_839_930],
+        [364_042_243, 343_876_967],
     ]
-    var script = EffectScript(sounds: try #require(try TestDisc.library().map(.opening).opening).sounds)
+    var script = EffectScript(sounds: try #require(try TestDisc.map(.opening).opening).sounds)
     let (sums, _) = try songSums(seconds: 30, flags: EffectScript.flags) { chip, frame in
         script.play(frame, on: &chip)
     }
@@ -98,7 +98,7 @@ func effectsMatchTheOriginalPlayer() throws {
 // Sd_SfxWithPitchPlay and Note2Pitch at pitches -16, 0, 1 and 15, evaluated apart from SHR.
 @Test(.needsDisc)
 func effectPitches() throws {
-    let sounds = try #require(try TestDisc.library().map(.opening).opening).sounds
+    let sounds = try #require(try TestDisc.map(.opening).opening).sounds
     let concrete = try #require(sounds.steps[.concrete])
     for (fine, pitch) in [(47, 758), (127, 786), (5, 744), (75, 768)] {
         #expect(MusicVoice.pitch(fine: concrete.note * 128 + fine, tone: concrete.tone) == pitch)
@@ -196,7 +196,7 @@ func channelsChooseTheReverb(reverb: MusicEvent.Reverb, tone: Bool, isHeard: Boo
 
 @Test(.needsDisc)
 func droneStartsAfterTheMovie() throws {
-    var walk = AlleyWalk(World(map: try TestDisc.library().map(.opening)))
+    var walk = AlleyWalk(World(map: try TestDisc.map(.opening)))
     #expect(walk.world.musicMix == nil)
     walk.wait(120)
     #expect(walk.world.musicMix?.layers[1] == 0)
@@ -229,7 +229,7 @@ func droneStartsAfterTheMovie() throws {
 private func songSums(
     seconds: Int, flags: (Double) -> Set<Int>, effects: (inout SoundChip, Int) -> Void = { _, _ in }
 ) throws -> (sums: [[Int]], first: Int?) {
-    let music = try #require(try TestDisc.library().map(.opening).music)
+    let music = try #require(try TestDisc.map(.opening).music)
     var player = SoundChip(music), playback = Playback()
     var sums = [[Int]](), first: Int?
 
@@ -278,7 +278,7 @@ private struct Playback {
 /// The effects of the reference run.
 private struct EffectScript {
     let sounds: StorySounds
-    private var rain: Int?
+    private var ambience, wheel, rain: Int?
 
     init(sounds: StorySounds) {
         self.sounds = sounds
@@ -295,7 +295,16 @@ private struct EffectScript {
             450: (.darkness, 40, 40), 550: (.darkness, 50, 50),
         ]
         if let (cue, left, right) = single[frame], let effect = sounds[cue] {
-            chip.play(effect, left: left, right: right)
+            let voice = chip.play(effect, left: left, right: right)
+            if cue == .ambience { ambience = voice }
+        }
+        if frame == 600, let ambience, let effect = sounds[.wheel] {
+            chip.release(voice: ambience)
+            wheel = chip.play(effect, left: 127, right: 127)
+        }
+        if let wheel {
+            let level = 20 + (frame - 600) % 12
+            chip.setVolume(ofVoice: wheel, left: level, right: level / 2)
         }
         if frame == 500, let effect = sounds[.rain] {
             rain = chip.play(effect, left: 127, right: 127)

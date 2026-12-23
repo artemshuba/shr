@@ -26,8 +26,7 @@ import Testing
 
 @Test(.needsDisc)
 func cameraModesAndReset() throws {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.town))
+    var world = World(map: try TestDisc.map(.town))
     world.lookStyle = .free
     let spawn = try #require(world.visiblePlayer?.position)
     #expect(abs(world.defaultFOV - 55.959) < 0.001)
@@ -66,8 +65,7 @@ func cameraModesAndReset() throws {
 
 @Test(.needsDisc)
 func cafeControlAndCamera() throws {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.cafe))
+    var world = World(map: try TestDisc.map(.cafe))
     func step(_ count: Int, _ controls: Set<Control>, run: Bool = false) {
         for _ in 0..<count { world.advance(seconds: 1 / 60, controls: controls, running: run) }
     }
@@ -128,8 +126,7 @@ func cafeControlAndCamera() throws {
 
 @Test(.needsDisc)
 func cafeFurnitureAndPerimeter() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.cafe)
+    let map = try TestDisc.map(.cafe)
     let grid = TownCollision(map: map)
     #expect(map.barriers.count == 116)
     #expect(grid.ground([-2, -269.5]) == nil)
@@ -152,8 +149,7 @@ func cafeFurnitureAndPerimeter() throws {
 
 @Test(.needsDisc)
 func presentationFollowsUnevenFramesBetweenFixedSteps() throws {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     for _ in 0..<90 {
         world.advance(seconds: 1 / 60, controls: [.forward], running: false)

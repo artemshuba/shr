@@ -6,4 +6,5 @@ struct RomperView {
     /// Harry is alive and unprotected, and no other Romper is in a jump.
     let canLeap: Bool
     let step: CombatStep
+    var light = EnemyLight.day
 }

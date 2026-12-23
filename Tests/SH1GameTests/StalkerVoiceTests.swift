@@ -109,8 +109,7 @@ func combatStalkerSilence() throws {
 // within the time that the source allows, at half volume from that Stalker.
 @Test(.needsDisc, arguments: [false, true])
 func combatStalkerSounds(_ armed: Bool) throws {
-    let disc = try TestDisc.library()
-    var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(difficulty: .hard, opponents: .stalkers))
     if armed {
         world.combatKey(.select(.handgun), down: true)

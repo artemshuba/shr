@@ -86,7 +86,7 @@ func steadyDirectionIgnoresTheSwingingCamera(controls: Set<Control>) throws {
 
 @Test(.needsDisc, arguments: [Set([Control.forward]), [.right], [.backward], [.left]])
 func harryWalksWhereTheKeyPointsOnScreen(controls: Set<Control>) throws {
-    var world = World(map: try TestDisc.library().map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     world.movement = .cameraRelative
     let intent = try #require(MoveIntent(controls, stick: .neutral))
@@ -101,10 +101,9 @@ func harryWalksWhereTheKeyPointsOnScreen(controls: Set<Control>) throws {
 }
 
 @Test(.needsDisc) func readyWeaponKeepsTheOriginalControls() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     func turn(_ style: MovementStyle, aiming: Bool) throws -> (yaw: Float, distance: Float) {
-        var world = World(map: map, combatAssets: try CombatAssets(disc))
+        var world = World(map: map, combatAssets: try TestDisc.combatAssets())
         world.movement = style
         if aiming {
             world.combatKey(.aim, down: true)
@@ -131,7 +130,7 @@ func harryWalksWhereTheKeyPointsOnScreen(controls: Set<Control>) throws {
 }
 
 @Test(.needsDisc) func limitedLookTurnsTheShotAndLetsItReturn() throws {
-    var world = World(map: try TestDisc.library().map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     #expect(world.lookStyle == .limited)
     func run(_ controls: Set<Control> = []) {
@@ -164,7 +163,7 @@ func harryWalksWhereTheKeyPointsOnScreen(controls: Set<Control>) throws {
 }
 
 @Test(.needsDisc) func originalLookIgnoresThePlayer() throws {
-    var world = World(map: try TestDisc.library().map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     world.lookStyle = .original
     var untouched = world
@@ -179,7 +178,7 @@ func harryWalksWhereTheKeyPointsOnScreen(controls: Set<Control>) throws {
 }
 
 @Test(.needsDisc) func glanceDoesNotSteerHarry() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     func yaw(glance: SIMD2<Float>) throws -> Float {
         var world = World(map: map)
         world.finishForExploration()

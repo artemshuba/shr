@@ -68,7 +68,7 @@ private func isUnit(_ normal: SIMD3<Float>) -> Bool { abs(simd_length(normal) - 
 
 @Test(.needsDisc, arguments: Location.allCases)
 func mapNormalsFaceOutward(location: Location) throws {
-    let map = try TestDisc.library().map(location, loadStory: false)
+    let map = try TestDisc.map(location, loadStory: false)
     var facing = Facing()
     for corners in map.batches.flatMap({ [$0.corners, $0.overlays] }) {
         #expect(corners.allSatisfy { isUnit($0.normal) })

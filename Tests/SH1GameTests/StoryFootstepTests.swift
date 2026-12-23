@@ -60,7 +60,7 @@ import Testing
 
 @Test(.needsDisc)
 func harryStepsInGameplay() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let sounds = try #require(map.opening).sounds
     #expect(Set(sounds.steps.keys) == Set(CombatCue.footsteps))
     // BASE.VAB stores program 0 at 55 of 127 and program 1 at 127. MAP000.VAB has 127.
@@ -105,7 +105,7 @@ func harryStepsInGameplay() throws {
 
 @Test(.needsDisc)
 func cherylRunsOutOfEarshot() throws {
-    var world = World(map: try TestDisc.library().map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     for _ in 0..<480 where !world.inCutscene {
         world.advance(seconds: 1 / 120, controls: [.forward], running: true)

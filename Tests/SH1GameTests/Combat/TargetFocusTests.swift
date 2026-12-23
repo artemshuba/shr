@@ -90,8 +90,7 @@ private extension RangeFixture {
 }
 
 @Test(.needsDisc) func modernLockStrafesWithoutLosingTheEnemy() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false), assets = try CombatAssets(disc)
+    let map = try TestDisc.map(.opening, loadStory: false), assets = try TestDisc.combatAssets()
     for movement in MovementStyle.allCases {
         var world = World(map: map, combatAssets: assets)
         world.movement = movement

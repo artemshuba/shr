@@ -190,8 +190,7 @@ private extension CombatAngles {
 }
 
 private func romperPractice(_ difficulty: CombatDifficulty = .normal) throws -> World {
-    let disc = try TestDisc.library()
-    var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(difficulty: difficulty, opponents: .rompers))
     return world
 }
@@ -276,7 +275,7 @@ func combatRomperKick(_ hold: Bool) throws {
     let slot = try #require(fallen)
 
     var scene = try #require(world.combat), player = try #require(world.visiblePlayer)
-    let map = try TestDisc.library().map(.opening, loadStory: false), street = TownCollision(map: map)
+    let map = try TestDisc.map(.opening, loadStory: false), street = TownCollision(map: map)
     scene.stop()
     let body = try #require(scene.romper(slot)).body.center
     player.place(at: [body.x, body.z + 0.6], facing: 0, collision: street)
@@ -379,7 +378,7 @@ func combatRomperDeath() throws {
 @Test(.needsDisc, arguments: [PlayerPin.Hold.ground, .legs])
 func combatHoldInterrupted(_ hold: PlayerPin.Hold) throws {
     var world = try romperPractice(.easy)
-    let street = TownCollision(map: try TestDisc.library().map(.opening, loadStory: false))
+    let street = TownCollision(map: try TestDisc.map(.opening, loadStory: false))
     if hold == .ground {
         for tick in 0..<(120 * 12) {
             world.advance(

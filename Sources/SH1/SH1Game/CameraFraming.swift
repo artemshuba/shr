@@ -1,189 +1,176 @@
+import Foundation
 import SHCore
 import SH1Assets
-import Foundation
 import simd
 
-/// PAL uses 255 progressive lines with a 240-unit projection distance.
-/// The framing guard uses half the angle to a full screen, unlike the lens.
-enum PALCamera {
-    static let projection: Float = 240
-    static let height: Float = 255
-
-    static func fov(projection: Float = projection) -> Float {
-        2 * atan(0.5 * height / projection) * 180 / .pi
-    }
-}
-
-/// Screen_CutsceneCameraStateUpdate drives the automatic camera from
-/// the border fade. OPEN.DMS has its own projection and bypasses this lens.
-struct EventLens: Sendable {
-    private(set) var shade: Double = 0
-    private(set) var bottomOffset: Float = 0
-    /// Whether the black bars are there to stay. False as soon as they begin to fade out.
-    private(set) var isFramed = false
-
-    // CutsceneActive suppresses the event zoom during OPEN's border exit.
-    private var openingShade: Int?
-    mutating func returnFromOpening() {
-        openingShade = 4095
-        shade = 1
-        bottomOffset = 0.5
-    }
-
-    // 240 + ((377 - 240) * 4095 >> 12) = 376 at full shade.
-    // Interpolate between endpoints to avoid stepping the zoom at 120 Hz.
-    private static let closeProjection: Float = 376
-    private func blendedProjection(from base: Float) -> Float {
-        openingShade != nil ? base : base + Float(shade) * (Self.closeProjection - base)
-    }
-    var projection: Float { blendedProjection(from: PALCamera.projection) }
-    var guardAngles: SIMD2<Float> {
-        SIMD2(atan2(320, projection), atan2(PALCamera.height, projection)) / 2
-    }
-
-    mutating func advance(active: Bool, seconds: Double, effective: Int? = nil) {
-        isFramed = active
-        // vcSetEvCamRate receives the shade before this tick's update.
-        bottomOffset = Float(shade) * 0.5
-        if let openingShade, !active {
-            let next = max(0, openingShade - (effective ?? Int(seconds * 4096)))
-            self.openingShade = next == 0 ? nil : next
-            shade = Double(next) / 4095
-            return
-        }
-        openingShade = nil
-        let next = shade + (active ? seconds : -seconds)
-        // Avoid keeping a nearly invisible overlay alive for an extra frame.
-        if next < 1e-10 { shade = 0 } else if next > 1 - 1e-10 { shade = 1 } else { shade = next }
-    }
-
-    func fov(gameplay: Float) -> Float {
-        guard openingShade == nil, shade > 0 else { return gameplay }
-        if shade == 1 { return PALCamera.fov(projection: Self.closeProjection) }
-        let base = PALCamera.height * 0.5 / tan(gameplay * .pi / 360)
-        return PALCamera.fov(projection: blendedProjection(from: base))
-    }
-}
-
+/// vcRenewalCamMatAng. The view is a turn away from a base, and only that turn has inertia.
+///
+/// The base looks straight ahead on most roads. A settle road keeps it within two angles of its own, so a view
+/// outside of them leans. In the alley the picture ends up on its side, or upside down.
 struct CameraFraming: Sendable {
-    private var angles = SIMD2<Float>.zero
-    private var pan = CameraAxis()
-    private var tilt = CameraAxis()
-    private var baseYaw: Float = 0
+    /// Metres above the floor for the top of Harry's head.
+    private static let headHeight: Float = 1.7
+    private static let turn = 2 * Float.pi
+    /// Radians per second for the base of a settle road, and the pitch from which it stands still.
+    private static let baseRate = turn / 3, baseLimit = turn * 75 / 360
+    /// The pitch of that base at every 22.5 degrees of the view, up to the vertical.
+    private static let basePitches: [Float] = [0, 15, 60, 110, 110].map { $0 * .pi / 180 }
+    /// The most that keeping Harry in the picture tilts the view.
+    private static let guardLimit = turn / 12
 
+    private var base = ViewAngles.zero
+    private var offset = ViewAngles.zero
+    private var pan = CameraAxis(), tilt = CameraAxis(), lean = CameraAxis()
+
+    /// - Parameters:
+    ///   - view: How to look, which differs from the zone's own way in a doorway.
+    ///   - farShare: From 0 for a view of Harry to 1 for a view of what is ahead of him.
+    ///   - keepsInPicture: Whether Harry may not leave the picture.
     mutating func frame(
-        _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone,
-        lens: EventLens, farView: Bool, cut: Bool, seconds dt: Float
+        _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone, view: CameraZone.View,
+        lens: EventLens, farShare: Float, keepsInPicture: Bool, cut: Bool, seconds dt: Float
     ) -> CameraPose {
         let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
-        let feet = SIMD3(subject.center.x, subject.floor, subject.center.y) - eye
-        let head = feet + [0, 1.7, 0]
-        let lowerBound = feet + [0, lens.bottomOffset, 0]
-        let aim: SIMD2<Float>
-        switch zone.view {
-        case .fixed(let yaw, let pitch):
-            aim = [yaw, pitch]
-        case .chase, .settle:
-            let view = watch(subject, from: motion, zone: zone, lens: lens, farView: farView)
-            let base = basis(for: zone.view, direction: view, moving: subject.speed > 0, cut: cut, dt: dt)
-            var local = direction(base.inverse.act(view))
-            if !farView {
-                // In the local shot frame, move just enough to keep Harry
-                // inside the guard angles. The head takes priority if cropped.
-                let bottom = direction(base.inverse.act(lowerBound))
-                let top = direction(base.inverse.act(head))
-                let guardBand = lens.guardAngles
-                let offset = (local.x - top.x).wrapped
-                local.x += offset.clamped(-guardBand.x...guardBand.x) - offset
-                let pitch = min(top.y + guardBand.y, max(bottom.y - guardBand.y, local.y))
-                local.y += (pitch - local.y).clamped(-Float.pi / 6...Float.pi / 6)
-            }
-            aim = direction(base.act(ray(local)))
-        }
-        let turn = 2 * Float.pi
-        if cut {
-            angles = aim
-            pan = CameraAxis()
-            tilt = CameraAxis()
+        var aim: ViewAngles
+        if case .fixed(let yaw, let pitch) = view {
+            rebase(to: .zero)
+            aim = ViewAngles(yaw: yaw, pitch: pitch)
         } else {
-            // The game expresses angular speeds in turns per second.
-            let accel = 2.2 + min(2, subject.speed)
-            angles.x += pan.advance(
-                error: (aim.x - angles.x).wrapped, acceleration: accel * turn,
-                maximum: 0.7 * turn, braking: accel * 3, seconds: dt)
-            angles.y += tilt.advance(
-                error: (aim.y - angles.y).wrapped, acceleration: 1.2 * turn,
-                maximum: 0.22 * turn, braking: 9.6, seconds: dt)
+            let watched = watch(subject, from: motion, zone: zone, view: view, lens: lens, farShare: farShare)
+            rebase(to: nextBase(for: view, toward: watched, moving: subject.speed > 0, cut: cut, seconds: dt))
+            let inverse = base.rotation.inverse
+            aim = ViewAngles(toward: inverse.act(watched))
+            if keepsInPicture {
+                let feet = SIMD3(subject.center.x, subject.floor, subject.center.y) - eye
+                aim = keepInPicture(
+                    aim, head: ViewAngles(toward: inverse.act(feet + [0, Self.headHeight, 0])),
+                    bottom: ViewAngles(toward: inverse.act(feet + [0, lens.bottomOffset, 0])),
+                    within: lens.guardAngles)
+            }
         }
-        return CameraPose(position: eye, yaw: angles.x, pitch: angles.y)
+
+        return turn(to: aim, eye: eye, cut: cut, speed: subject.speed, seconds: dt)
     }
 
+    /// Looks at a point that a script has chosen. Harry may leave the picture, and his speed does not matter.
+    mutating func frame(
+        _ point: SIMD3<Float>, from motion: CameraMotion, cut: Bool, seconds dt: Float
+    ) -> CameraPose {
+        let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
+        rebase(to: .zero)
+        return turn(to: ViewAngles(toward: point - eye), eye: eye, cut: cut, speed: 0, seconds: dt)
+    }
+
+    private mutating func turn(
+        to aim: ViewAngles, eye: SIMD3<Float>, cut: Bool, speed: Float, seconds dt: Float
+    ) -> CameraPose {
+        if cut {
+            offset = aim
+            pan = CameraAxis()
+            tilt = CameraAxis()
+            lean = CameraAxis()
+        } else {
+            turnOffset(to: aim, speed: speed, seconds: dt)
+        }
+        return CameraPose(position: eye, angles: ViewAngles(rotation: base.rotation * offset.rotation))
+    }
+
+    /// vcAdjCamOfsAngByOfsAngSpd. The game expresses angular speeds in turns per second.
+    private mutating func turnOffset(to aim: ViewAngles, speed: Float, seconds dt: Float) {
+        let acceleration = 2.2 + min(2, speed)
+        offset.yaw += pan.advance(
+            error: (aim.yaw - offset.yaw).wrapped, acceleration: acceleration * Self.turn,
+            maximum: 0.7 * Self.turn, braking: acceleration * 3, seconds: dt)
+        offset.pitch += tilt.advance(
+            error: (aim.pitch - offset.pitch).wrapped, acceleration: 1.2 * Self.turn,
+            maximum: 0.22 * Self.turn, braking: 9.6, seconds: dt)
+        offset.roll += lean.advance(
+            error: (aim.roll - offset.roll).wrapped, acceleration: 0.4 * Self.turn,
+            maximum: 0.4 * Self.turn, braking: 3, seconds: dt)
+    }
+
+    /// vcRenewalBaseCamAngAndAdjustOfsCamAng. The picture stays the same, seen from another base.
+    private mutating func rebase(to next: ViewAngles) {
+        guard next != base else { return }
+
+        offset = ViewAngles(rotation: next.rotation.inverse * base.rotation * offset.rotation)
+        base = next
+    }
+
+    /// vcMakeNewBaseCamAng.
+    private func nextBase(
+        for view: CameraZone.View, toward vector: SIMD3<Float>, moving: Bool, cut: Bool, seconds dt: Float
+    ) -> ViewAngles {
+        guard case .settle(let from, let to) = view else { return .zero }
+
+        let direction = ViewAngles(toward: vector)
+        let left = (direction.yaw - from).wrapped, right = (direction.yaw - to).wrapped
+        var yaw = left >= 0 && right <= 0 ? direction.yaw : (abs(left) < abs(right) ? from : to)
+        if !cut {
+            let step = moving && abs(direction.pitch) < Self.baseLimit ? Self.baseRate * dt : 0
+            yaw = base.yaw + (yaw - base.yaw).wrapped.clamped(-step...step)
+        }
+
+        let position = min(4, abs(direction.pitch) * 8 / .pi), index = min(3, Int(position))
+        let low = Self.basePitches[index], high = Self.basePitches[index + 1]
+        let pitch = min(.pi / 2, low + (high - low) * (position - Float(index)))
+        return ViewAngles(yaw: yaw, pitch: copysign(pitch, direction.pitch))
+    }
+
+    /// vcAdjCamOfsAngByCharaInScreen. The head takes priority if both ends of Harry do not fit.
+    private func keepInPicture(
+        _ aim: ViewAngles, head: ViewAngles, bottom: ViewAngles, within half: SIMD2<Float>
+    ) -> ViewAngles {
+        let side = (head.yaw - aim.yaw).wrapped
+        let above = (aim.pitch - head.pitch).wrapped, below = (aim.pitch - bottom.pitch).wrapped
+        var rise = min(0, below + half.y)
+        if above - rise > half.y { rise = above - half.y }
+
+        var result = aim
+        result.yaw += side - side.clamped(-half.x...half.x)
+        result.pitch -= rise.clamped(-Self.guardLimit...Self.guardLimit)
+        return result
+    }
+
+    /// vcAutoRenewalWatchTgtPosAndAngZ, from the eye.
     private func watch(
-        _ subject: CameraSubject, from motion: CameraMotion,
-        zone: CameraZone, lens: EventLens, farView: Bool
+        _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone, view: CameraZone.View,
+        lens: EventLens, farShare: Float
+    ) -> SIMD3<Float> {
+        let near = nearWatch(subject, from: motion, zone: zone, view: view, lens: lens)
+        var result = near
+        if farShare > 0 { result += (farWatch(subject, from: motion, zone: zone) - near) * farShare }
+        if case .chase = zone.view, zone.limitSky {
+            // vcAdjustWatchYLimitHighWhenFarView.
+            let horizon = atan2(floor(PALCamera.height / 2), lens.projection)
+            let minimumPitch = horizon - atan2(5 - motion.height, 13)
+            result.y = min(result.y, -hypot(result.x, result.z) * tan(minimumPitch))
+        }
+        return result
+    }
+
+    /// vcMakeNormalWatchTgtPos.
+    private func nearWatch(
+        _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone, view: CameraZone.View, lens: EventLens
     ) -> SIMD3<Float> {
         let delta = subject.center - motion.eye
         let distance = simd_length(delta)
-        var horizontal: SIMD2<Float>
-        var down: Float
-        if farView, let enemy = subject.enemy {
-            let target = enemy.farWatch(from: subject, size: zone.size)
-            horizontal = SIMD2(target.x, target.z) - motion.eye
-            down = motion.height - target.y
-        } else if farView {
-            let reach: Float = zone.size == .tiny ? 2.8 : (zone.size == .small ? 5.5 : 10)
-            horizontal = delta + subject.facing * reach
-            down = motion.height - subject.floor - 0.8
-        } else {
-            let compact = zone.size == .tiny || zone.size == .small
-            horizontal = delta + subject.facing * (compact ? 1 : 2.5)
-            if case .chase = zone.view {
-                let lead = max(0, (compact ? 4 : 8) - distance)
-                horizontal += (distance > 0 ? delta / distance : [0, -1]) * lead
-            }
-            down = motion.height - subject.floor - lens.bottomOffset - zone.watchHeight
+        let compact = zone.size == .tiny || zone.size == .small
+        var point = delta + subject.facing * (compact ? 1 : 2.5)
+        if case .chase = view {
+            let lead = max(0, (compact ? 4 : 8) - distance)
+            point += (distance > 0 ? delta / distance : [0, -1]) * lead
         }
-        if case .chase = zone.view, zone.limitSky {
-            let horizon = atan2(floor(PALCamera.height / 2), lens.projection)
-            let minimumPitch = horizon - atan2(5 - motion.height, 13)
-            down = max(down, simd_length(horizontal) * tan(minimumPitch))
-        }
-        return [horizontal.x, -down, horizontal.y]
+        return [point.x, subject.floor + lens.bottomOffset + zone.watchHeight - motion.height, point.y]
     }
 
-    /// Settle shots constrain the base to an authored yaw sector and slow
-    /// the reorientation as the view approaches vertical.
-    private mutating func basis(
-        for view: CameraZone.View, direction vector: SIMD3<Float>,
-        moving: Bool, cut: Bool, dt: Float
-    ) -> simd_quatf {
-        guard case .settle(let from, let to) = view else {
-            baseYaw = 0
-            return simd_quatf(real: 1, imag: .zero)
-        }
-        let a = direction(vector)
-        let left = (a.x - from).wrapped, right = (a.x - to).wrapped
-        let desired = left >= 0 && right <= 0 ? a.x : (abs(left) < abs(right) ? from : to)
-        if cut {
-            baseYaw = desired
-        } else if moving && abs(a.y) < 75 * .pi / 180 {
-            let step = (2 * Float.pi / 3) * dt
-            baseYaw += (desired - baseYaw).wrapped.clamped(-step...step)
-        }
-        let curve: [Float] = [0, 15, 60, 110, 110]
-        let t = min(4, abs(a.y) * 8 / .pi)
-        let i = min(3, Int(t))
-        let degrees = curve[i] + (curve[i + 1] - curve[i]) * (t - Float(i))
-        let pitch = copysign(min(90, degrees) * .pi / 180, a.y)
-        return simd_quatf(angle: -baseYaw, axis: [0, 1, 0]) * simd_quatf(angle: -pitch, axis: [1, 0, 0])
-    }
+    /// vcMakeFarWatchTgtPos.
+    private func farWatch(_ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone) -> SIMD3<Float> {
+        let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
+        if let enemy = subject.enemy { return enemy.farWatch(from: subject, size: zone.size) - eye }
 
-    private func direction(_ v: SIMD3<Float>) -> SIMD2<Float> {
-        [SIMD2(v.x, v.z).yaw, atan2(-v.y, hypot(v.x, v.z))]
-    }
-
-    private func ray(_ angles: SIMD2<Float>) -> SIMD3<Float> {
-        let xz = SIMD2<Float>.forward(angles.x) * cos(angles.y)
-        return [xz.x, -sin(angles.y), xz.y]
+        let reach: Float = zone.size == .tiny ? 2.8 : (zone.size == .small ? 5.5 : 10)
+        let point = subject.center + subject.facing * reach
+        return SIMD3(point.x, subject.floor + 0.8, point.y) - eye
     }
 }

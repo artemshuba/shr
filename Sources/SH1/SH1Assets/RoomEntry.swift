@@ -6,6 +6,8 @@ package struct RoomEntry: Equatable, Sendable {
     package let position: SIMD2<Float>
     /// Zero faces -Z in the renderer.
     package let yaw: Float
+    /// Whether the camera waits in the doorway first. SysFlag_SetCameraRail.
+    package let hasDoorCamera: Bool
 
     /// Points with a larger second parameter are door segments. Harry starts in front of them.
     private static let firstSegment = 2
@@ -13,7 +15,7 @@ package struct RoomEntry: Equatable, Sendable {
     /// SFX_PAIRS[4] opens with sound 1354 and closes in silence. MAP0_S00 uses no other pair.
     private static let gateSoundPair = 4
 
-    init(_ data: Data, point: Int, sound: Int) throws {
+    init(_ data: Data, point: Int, sound: Int, hasDoorCamera: Bool = false) throws {
         try data.check(point, 12)
         let segment = data.u8(point + 7)
         // A value of 1 keeps the offset from the previous trigger instead. No row here needs it.
@@ -26,5 +28,6 @@ package struct RoomEntry: Equatable, Sendable {
         let door = SIMD2(coordinate(point), -coordinate(point + 8))
         position = door + SIMD2(sin(yaw), -cos(yaw)) * Self.doorstep
         self.yaw = yaw
+        self.hasDoorCamera = hasDoorCamera
     }
 }

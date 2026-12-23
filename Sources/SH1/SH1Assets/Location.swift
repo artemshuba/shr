@@ -42,6 +42,8 @@ public struct MapScene: Sendable {
     public struct Sprite: Sendable {
         public let center: SIMD3<Float>
         public let halfWidth, halfHeight: Float
+        /// The point of the tree where the flashlight meets all its sprites, Gfx_BillboardDraw.
+        package let anchor: SIMD3<Float>
     }
 
     public struct Foliage: Sendable {
@@ -56,6 +58,8 @@ public struct MapScene: Sendable {
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     package var rayGrids: [IPDRayGrid] = []
+    /// The moving parts, which ``batches`` leaves out.
+    package var props: [MapProp] = []
     /// Background music. Only the opening has it, and only with its story.
     package var music: MapMusic?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
@@ -75,6 +79,7 @@ extension Library {
         let global = try ModelBank(file("BG/THR_GLB.PLM"), base: 0)
         var builder = MapBuilder(library: self)
         var grids = [IPDRayGrid]()
+        var props = [MapProp]()
         for id in location.files {
             do {
                 let chunk = try MapChunk(file("BG/\(id).IPD"))
@@ -87,6 +92,11 @@ extension Library {
                 }
                 if location == .cafe {
                     try builder.cafeObjects(id, bank: chunk.local)
+                }
+                for kind in MapProp.Kind.allCases where kind.sector == id {
+                    var parts = MapBuilder(library: self)
+                    for name in kind.models { try parts.add(name, in: chunk.local, transform: Transform()) }
+                    props.append(MapProp(kind: kind, batches: parts.batches))
                 }
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
@@ -111,7 +121,7 @@ extension Library {
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-            music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
+            props: props, music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
             disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
@@ -231,14 +241,20 @@ private struct MapBuilder {
         ],
     ]
 
+    /// `offsetY` of g_BillboardWorks for the two layouts, up, in 1/256 m.
+    private static let crownAnchors: [Float] = [0, 153]
+
     mutating func canopy(_ tree: MapChunk.Tree) throws {
         guard Self.crowns.indices.contains(tree.kind), sprites.count < 8192 else {
             throw FormatError("Invalid tree sprite group.")
         }
+
+        let anchor = tree.position + [0, Self.crownAnchors[tree.kind] / 256, 0]
         for (height, radius, degrees, w, h) in Self.crowns[tree.kind] {
             let a = degrees * .pi / 180
             let offset = SIMD3(radius * sin(a), h - height, -radius * cos(a)) / 256
-            sprites.append(.init(center: tree.position + offset, halfWidth: w / 256, halfHeight: h / 256))
+            sprites.append(
+                .init(center: tree.position + offset, halfWidth: w / 256, halfHeight: h / 256, anchor: anchor))
         }
     }
 

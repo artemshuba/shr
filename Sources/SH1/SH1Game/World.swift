@@ -54,11 +54,10 @@ package struct World: Sendable {
         return ticks * OpeningMedia.fps / Self.hz
     }
     package private(set) var voiceCue: Int?
-    private var eventCamera: CameraPose? {
-        if case let .spotted(shot) = script { return shot.camera }
-        if let eye = pursuit.camera { return eye }
-        if case let .pursuit(scene) = script { return scene.camera }
-        return nil
+    /// The picture of this tick. The player's look only turns the camera of a road.
+    private var eye: CameraPose {
+        roadCamera.isDirected
+            ? roadCamera.pose : manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
     }
     private var lens = EventLens()
     private var combatClock = CombatClock()
@@ -77,6 +76,10 @@ package struct World: Sendable {
     /// `nil` where it never snows.
     private var snow: SnowField?
     package private(set) var lighter = Lighter()
+    package private(set) var wheelchair = Wheelchair()
+    package private(set) var insects = AlleyInsects()
+    /// The loop of the wheel, while Harry is close to it.
+    package var wheelMix: CombatMix? { wheelchair.mix(player: player.position, camera: camera) }
     package private(set) var cheryl: OpeningCheryl?
     package var borderOpacity: Double { opening != nil ? 1 : lens.shade }
     /// Text moves up while the black bars of a scene cover the lower edge.
@@ -138,12 +141,14 @@ package struct World: Sendable {
     /// Present Harry and the camera on the same clock, one simulation tick
     /// behind wall time. Live mouse input still applies immediately.
     package var presentation: (player: TownPlayer?, camera: CameraPose) {
-        guard controlling, opening == nil, eventCamera == nil, let old = previousStep else {
+        guard controlling, opening == nil, let old = previousStep else {
             return (visiblePlayer, camera)
         }
         let t = clock.fraction
         let actor = player.interpolated(from: old.player, fraction: t, step: clock.step)
         let view = old.camera.interpolated(to: roadCamera.pose, fraction: t)
+        guard !roadCamera.isDirected else { return (actor, view) }
+
         return (actor, manualLook.apply(to: view, player: actor, collision: collision, fraction: t))
     }
 
@@ -172,7 +177,7 @@ package struct World: Sendable {
     /// Asks a modern lock for the next enemy on that side of the screen, 1 for the right.
     package mutating func switchTarget(toward side: Int) {
         // Facing the camera, Harry has the screen's right on his left.
-        let facesCamera = cos(player.yaw - roadCamera.pose.yaw) < 0
+        let facesCamera = cos(player.yaw - roadCamera.pose.heading) < 0
         encounter?.scene.switchTarget(to: facesCamera ? -side : side)
     }
 
@@ -182,6 +187,10 @@ package struct World: Sendable {
 
     package mutating func setUnlimitedAmmunition(_ enabled: Bool) {
         encounter?.scene.arms.ammunition.unlimited = enabled
+    }
+
+    package mutating func toggleFlashlight() {
+        if controlling { encounter?.scene.toggleFlashlight() }
     }
 
     package mutating func stopCombatInput() { encounter?.scene.stop() }
@@ -214,9 +223,12 @@ package struct World: Sendable {
         rain = RainField()
         snow = map.location == .opening ? SnowField() : nil
         lighter = Lighter()
+        wheelchair = Wheelchair()
+        insects = AlleyInsects()
         pursuit = CherylPursuit()
         let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
-        let settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
+        var settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
+        settings.aim.dark = false
         encounter = combatAssets.map {
             Encounter(CombatScene(collision: collision, rig: CombatRig($0), rules: settings, player: player))
         }
@@ -247,8 +259,11 @@ package struct World: Sendable {
         case .callback(.spotted):
             let shot = CherylScene(track: track, cheryl: cheryl ?? OpeningCheryl(collision: collision))
             script = .spotted(shot)
+            // Its first picture follows the movie at once.
+            shot.command.map { roadCamera.apply($0) }
+            roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
             previousStep = nil
-            camera = shot.camera ?? camera
+            camera = roadCamera.pose
         case .callback(.redirectSouth), .callback(.redirectEast), .callback(.redirectWest),
             .callback(.redirectDiagonal), .callback(.alley), .callback(.sideAlley):
             if let callback = row.callback {
@@ -351,11 +366,13 @@ package struct World: Sendable {
                 for _ in 0..<(Self.hz * 30) {
                     let raw = timer.tick()
                     let effective = scene.slow ? raw / 2 : raw
-                    let eye = pursuit.camera ?? scene.camera ?? roadCamera.pose
+                    let eye = roadCamera.pose
                     let done = scene.tick(
                         raw: raw, confirm: true, player: &player, child: &cheryl,
                         events: &events, collision: collision)
+                    scene.command.map { roadCamera.apply($0) }
                     updatePursuit(raw: effective, eye: eye, scripted: true)
+                    roadCamera.update(CameraSubject(player), seconds: Float(effective) / 4096, lens: lens)
                     if done {
                         completed = true
                         break
@@ -419,10 +436,11 @@ package struct World: Sendable {
         if enabled { startFollowing() }
     }
 
-    private mutating func startFollowing(returningFromOpening: Bool = false) {
+    /// - Parameter entrance: See ``RoadCamera/init(zones:entrance:)``.
+    private mutating func startFollowing(returningFromOpening: Bool = false, entrance: CameraDoor.Sway? = nil) {
         lens = EventLens()
         if returningFromOpening { lens.returnFromOpening() }
-        roadCamera = RoadCamera(zones: map.cameraZones)
+        roadCamera = RoadCamera(zones: map.cameraZones, entrance: entrance)
         previousStep = nil
         manualLook = CameraLook(style: manualLook.style)
         steering = CameraSteering()
@@ -430,17 +448,18 @@ package struct World: Sendable {
         retreat = Retreat()
         trail = CameraTrail()
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
+        pursuit.command.map { roadCamera.apply($0) }
         roadCamera.update(subject, seconds: 0, lens: lens)
-        camera = eventCamera ?? roadCamera.pose
+        camera = roadCamera.pose
     }
 
     package mutating func look(horizontal: Float, vertical: Float) {
         guard !inCutscene else { return }
         if controlling {
-            guard eventCamera == nil, manualLook.style == .free else { return }
+            guard !roadCamera.isDirected, manualLook.style == .free else { return }
             manualLook.drag(horizontal: horizontal, vertical: vertical)
             steering.turnView(by: -horizontal)
-            camera = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
+            camera = eye
         } else {
             camera.yaw -= horizontal
             camera.pitch = min(1.5, max(-1.5, camera.pitch + vertical))
@@ -455,13 +474,14 @@ package struct World: Sendable {
         pursuit.releaseCamera()
         player.place(at: entry.position, facing: entry.yaw, collision: collision)
         events.enterRoom()
-        startFollowing()
+        startFollowing(entrance: entry.hasDoorCamera ? .standard : nil)
     }
 
     private mutating func updatePursuit(raw: Int, eye: CameraPose, scripted: Bool) {
         pursuit.update(
             raw: raw, player: player, child: &cheryl, events: &events,
             eye: eye, projection: lens.projection, collision: collision)
+        pursuit.command.map { roadCamera.apply($0) }
         if let point = pursuit.contact { stepCheryl(at: point, running: true, eye: eye, scripted: scripted) }
         if pursuit.vanished {
             alleyCue = CombatMix(storySoundAt: Self.alleySource, player: player.position, camera: eye)
@@ -494,14 +514,23 @@ package struct World: Sendable {
         if cue == .deepens { weather.startRain() }
         lighter.update(
             raw: pace == .frozen ? 0 : raw, flickers: events.flags.contains(LighterScene.litFlag), random: &random)
-        let eye = eventCamera ?? manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
-        let height = player.position.y
+        let eye = eye, height = player.position.y
         weather.advance(raw: pace == .frozen ? 0 : raw) { weather in
             rain.step(weather, camera: eye) { collision.ground($0) ?? height }
         }
         rainMix = weather.rainAttenuation.map {
             CombatMix(attenuation: $0, balance: CombatMix.pan(player.position, eye))
         }
+    }
+
+    /// What moves in the alley whatever Harry does.
+    private mutating func updateAlley(raw: Int) {
+        guard map.opening != nil else { return }
+
+        let raw = darknessPace == .frozen ? 0 : raw
+        wheelchair.update(raw: raw, player: player.groundPosition)
+        if wheelchair.hasStarted { openingAmbience = false }
+        insects.update(raw: raw, player: player.groundPosition, flame: player.lighterHand)
     }
 
     /// A message holds the snow, as everything else.
@@ -552,8 +581,8 @@ package struct World: Sendable {
             bridge = IntentBridge()
         }
         let heading = steering.heading(
-            for: intent, shot: (eventCamera ?? roadCamera.pose).yaw,
-            look: eventCamera == nil ? manualLook.steeringYaw : 0, seconds: dt)
+            for: intent, shot: roadCamera.pose.heading,
+            look: roadCamera.isDirected ? 0 : manualLook.steeringYaw, seconds: dt)
 
         // A run turns him around, unless a ready weapon rules out running.
         let walks = !running || encounter?.scene.isWeaponReady == true
@@ -577,7 +606,7 @@ package struct World: Sendable {
             manualLook.glance(inCutscene ? .zero : glance, wide: roadCamera.isLookingAhead, seconds: dt)
         case (.free, .original): manualLook.advance(seconds: dt, moving: moving)
         case (.free, .cameraRelative):
-            manualLook.advance(seconds: dt, moving: moving, swing: (roadCamera.pose.yaw - oldView.yaw).wrapped)
+            manualLook.advance(seconds: dt, moving: moving, swing: (roadCamera.pose.heading - oldView.heading).wrapped)
         }
     }
 
@@ -603,6 +632,7 @@ package struct World: Sendable {
                 defer {
                     if revealing && black > 0 { black = max(0, black - 3 * raw) }
                 }
+                updateAlley(raw: raw)
                 if encounter != nil {
                     advanceCombat(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
                     continue
@@ -610,9 +640,7 @@ package struct World: Sendable {
                 advanceStory(
                     raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
             }
-            if opening == nil && eventCamera == nil {
-                camera = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
-            }
+            if opening == nil { camera = eye }
         } else {
             moveFreeCamera(delta: delta, controls: stick.steer(controls), strength: stick.strength)
         }
@@ -626,11 +654,7 @@ package struct World: Sendable {
     ) {
         // vwGetViewPosition still observes the last committed pose
         // when Map_WorldObjectsUpdate runs, including callback exits.
-        let lastEye =
-            eventCamera
-            ?? (spottedCheryl && !events.flags.contains(6)
-                ? manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
-                : roadCamera.pose)
+        let lastEye = spottedCheryl && !events.flags.contains(6) ? eye : roadCamera.pose
         let before = player
         let scripted =
             events.beginTick(at: player.groundPosition, yaw: player.yaw, worldLit: isLit) != nil
@@ -650,7 +674,7 @@ package struct World: Sendable {
             advanceMovie(ticks)
             return
         case .spotted(let scene):
-            if advanceSpotted(scene, raw: raw) { return }
+            advanceSpotted(scene, raw: raw)
         case .pursuit(let scene):
             cinematic = scene.cinematic
             if scene.slow { effective /= 2 }
@@ -682,12 +706,6 @@ package struct World: Sendable {
             updateDarkness(raw: effective, pace: pace)
         }
         lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
-        if let eye = eventCamera {
-            camera = eye
-            previousStep = nil
-            return
-        }
-
         followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
     }
 
@@ -756,16 +774,14 @@ package struct World: Sendable {
         }
     }
 
-    /// Returns true while the scene's own camera owns the tick.
-    private mutating func advanceSpotted(_ incoming: CherylScene, raw: Int) -> Bool {
+    private mutating func advanceSpotted(_ incoming: CherylScene, raw: Int) {
         var scene = incoming
-        let wasManual = scene.camera != nil
         let done = scene.tick(raw: raw, seconds: clock.step, player: &player, collision: collision)
         cheryl = scene.cheryl
         if let cue = scene.voice { voiceCue = cue }
         if scene.footstep {
             stepCheryl(
-                at: scene.cheryl.position, running: scene.cheryl.isRunning, eye: scene.camera ?? camera, scripted: true)
+                at: scene.cheryl.position, running: scene.cheryl.isRunning, eye: roadCamera.pose, scripted: true)
         }
 
         if done {
@@ -774,16 +790,7 @@ package struct World: Sendable {
         } else {
             script = .spotted(scene)
         }
-
-        if let eye = scene.camera {
-            lens.advance(active: true, seconds: clock.step, effective: raw)
-            camera = eye
-            previousStep = nil
-            return true
-        }
-
-        if wasManual { roadCamera = RoadCamera(zones: map.cameraZones) }
-        return false
+        scene.command.map { roadCamera.apply($0) }
     }
 
     private mutating func advancePursuit(_ incoming: PursuitScene, raw: Int) {
@@ -792,6 +799,7 @@ package struct World: Sendable {
             raw: raw, confirm: confirmPrompt, player: &player,
             child: &cheryl, events: &events, collision: collision)
         confirmPrompt = false
+        scene.command.map { roadCamera.apply($0) }
         if done { completeEvent() } else { script = .pursuit(scene) }
     }
 
@@ -821,7 +829,7 @@ package struct World: Sendable {
         if scene.rattles, case let .facing(center, _, _) = activeEvent?.trigger {
             let door = SIMD3(center.x, Self.doorSoundHeight, center.y)
             doorCue = .isLocked(
-                CombatMix(storySoundAt: door, player: player.position, camera: eventCamera ?? roadCamera.pose))
+                CombatMix(storySoundAt: door, player: player.position, camera: roadCamera.pose))
         }
 
         if done { completeEvent() } else { script = .lockedDoor(scene) }

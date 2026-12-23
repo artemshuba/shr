@@ -173,8 +173,7 @@ import Testing
 // recoil pose. The two display rates use the same 120 Hz simulation.
 @Test(.needsDisc)
 func combatStreetBlaster() throws {
-    let disc = try TestDisc.library()
-    let assets = try CombatAssets(disc)
+    let assets = try TestDisc.combatAssets()
     for (sample, pitch, hand, tip) in [
         (PoseSample(frame: 574), 0, SIMD3<Float>(16, -353, 55), SIMD3<Float>(16, -370, 145)),
         (PoseSample(frame: 575, next: 576, fraction: 3240 / 4096), 211, [5, -373, 46], [-3, -408, 130]),
@@ -185,7 +184,7 @@ func combatStreetBlaster() throws {
         #expect(grip.hand * [256, -256, -256] == hand)
         #expect(grip.tip * [256, -256, -256] == tip)
     }
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: assets)
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: assets)
     world.setUnlimitedAmmunition(false)
     for color in BlasterColor.allCases {
         var prior: [CombatSound]?

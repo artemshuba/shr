@@ -11,7 +11,7 @@ import simd
 /// The visible street tells its materials apart, from the front only.
 @Test(.needsDisc)
 func streetRaysFindTheVisibleSurface() throws {
-    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     for batch in map.batches {
         #expect(batch.surfaces.count * 3 == batch.corners.count, "\(batch.texture)")
         #expect(batch.overlaySurfaces.count * 3 == batch.overlays.count, "\(batch.texture)")
@@ -40,21 +40,20 @@ func streetRaysFindTheVisibleSurface() throws {
 /// A preset offers only what the location supports. The original one is the untouched look.
 @Test(.needsDisc, .needsMetal)
 @MainActor func presetsFollowTheLocation() throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
+    let resources = try TestDisc.combatAssets()
     let stage = try Stage { _ in }
 
-    stage.install(World(map: try disc.map(.opening, loadStory: false), combatAssets: resources))
+    stage.install(World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources))
     let combat = stage.settings(for: .enhanced)
     #expect(stage.settings(for: .original) == GraphicsSettings())
     #expect(combat.lighting == .enhanced && combat.shadows == .soft)
     #expect(combat.fog == .layered)
 
-    stage.install(World(map: try disc.map(.opening, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.opening, loadStory: false)))
     let story = stage.settings(for: .enhanced)
     #expect(story.lighting == .enhanced)
 
-    stage.install(World(map: try disc.map(.town, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
     let town = stage.settings(for: .enhanced)
     #expect(town.fog == .layered && town.lighting == .original)
 }
@@ -62,9 +61,8 @@ func streetRaysFindTheVisibleSurface() throws {
 /// The last ticks of a spray leave squares of fog in the original. Enhanced lighting lets the blood fade out.
 @Test(.needsDisc, .needsMetal)
 @MainActor func sprayFadesUnderEnhancedLighting() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     let stage = try Stage { _ in }
     stage.install(world)
     let particles = try #require(stage.combatParticles)

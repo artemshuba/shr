@@ -31,7 +31,8 @@ package struct CombatScene: Sendable {
             powerSeconds: weapon.isGasPowered ? (arms.gas.remaining + 4095) >> 12 : nil,
             unlimited: ammunition.unlimited, hp: injury.hp,
             enemies: group.enemies.filter { $0.hp > 0 }.count,
-            reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt)
+            reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt,
+            flashlight: night?.isOn)
     }
 
     /// Whether a modern lock holds an enemy.
@@ -56,6 +57,8 @@ package struct CombatScene: Sendable {
         return Float(playback?.blend ?? 4096) / 4096
     }
 
+    /// The light of the dark map, or nil by day.
+    package private(set) var night: NightLight?
     var arms: WeaponController
     var injury: PlayerInjury
     private(set) var field: CombatField
@@ -77,6 +80,7 @@ package struct CombatScene: Sendable {
     ) {
         self.rig = rig
         arms = WeaponController(rules: rules)
+        night = rules.time == .night ? NightLight() : nil
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         field = CombatField(random: random)
         group = CombatEnemyGroup(
@@ -101,6 +105,13 @@ package struct CombatScene: Sendable {
     /// Asks a modern lock for the next enemy on one side, 1 for clockwise.
     mutating func switchTarget(to side: Int) {
         arms.aim.focus?.requestSwitch(to: side)
+    }
+
+    /// SysState_Gameplay_Update ignores the button once Harry is dead.
+    mutating func toggleFlashlight() {
+        guard injury.health > 0 else { return }
+
+        night?.isOn.toggle()
     }
 
     mutating func stop() {
@@ -179,11 +190,14 @@ package struct CombatScene: Sendable {
             EnemyFrame(
                 step: step, player: player, collision: collision, difficulty: arms.rules.difficulty,
                 armed: arms.phase != .lowered, aiming: arms.tracking, aimTime: arms.aim.time,
-                target: arms.aim.target, finisher: finisher, noise: Int(field.noise)),
+                target: arms.aim.target, finisher: finisher, noise: Int(field.noise),
+                light: night?.enemyLight ?? .day),
             harry: &injury, field: &field)
     }
 
     private mutating func beginFrame(_ step: CombatStep, player: TownPlayer, camera: CameraPose?) {
+        night?.advance(step, flash: field.effects.fired)
+        if let night { arms.rules.aim.dark = night.enemyLight == .dark }
         field.strayShots.advance(step)
         field.effects.beam = nil
         field.effects.starterCord = nil

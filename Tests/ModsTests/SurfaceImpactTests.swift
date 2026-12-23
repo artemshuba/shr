@@ -12,9 +12,8 @@ import simd
 /// A shot at the shops leaves debris for a second and a mark for good, only while the option is on.
 @Test(.needsDisc, .needsMetal)
 @MainActor func surfaceImpactsAnswerAStrayShot() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let start = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    let start = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     var world = start
     let title = SurfaceImpacts().title
     let plain = try Stage { _ in }, answering = try Stage(mods: [SurfaceImpacts()]) { _ in }
@@ -66,7 +65,7 @@ import simd
 /// Long shooting keeps a limited number of marks. The oldest shrink away, and only while the game runs.
 @Test(.needsDisc, .needsMetal)
 @MainActor func oldBulletMarksGiveWay() throws {
-    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let stage = try Stage { _ in }
     let renderer = try #require(stage.output.runtime.renderer as? MetalRenderer)
     let impacts = StreetImpacts(in: StreetScene(map: map, origin: .zero, renderer: renderer))

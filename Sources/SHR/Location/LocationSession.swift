@@ -68,6 +68,8 @@ final class LocationSession {
     private(set) var combatStatus: CombatStatus?
     private(set) var keys = Set<Control>()
     private(set) var graphics = GraphicsSettings()
+    /// The options to return to after the night, which has only the original look.
+    private var dayGraphics: GraphicsSettings?
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
@@ -94,6 +96,8 @@ final class LocationSession {
 
     /// The preset that matches every current option, if any.
     var preset: GraphicsPreset? { GraphicsPreset.allCases.first { stage.settings(for: $0) == graphics } }
+    /// The night has only the original look.
+    var canChangeGraphics: Bool { dayGraphics == nil }
     /// Some locations have no enhancements to choose.
     var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
 
@@ -250,11 +254,31 @@ final class LocationSession {
         combatAudio.stop()
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
+        prepareNight()
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
         fov = world.defaultFOV
         gate.restart()
         render()
+        restoreDay()
         if controlling { prepareMovie() }
+    }
+
+    /// Before the first dark frame, while the street still has its day materials.
+    private func prepareNight() {
+        guard combatStatus?.flashlight != nil, dayGraphics == nil else { return }
+
+        let settings = graphics
+        do { try setGraphics(GraphicsSettings()) } catch { NSLog("Night keeps some options: %@", "\(error)") }
+        dayGraphics = settings
+    }
+
+    /// After the first frame by day, which has brought the day materials back.
+    private func restoreDay() {
+        guard combatStatus?.flashlight == nil, let settings = dayGraphics else { return }
+
+        dayGraphics = nil
+        do { try setGraphics(settings) } catch { NSLog("Some options are lost after the night: %@", "\(error)") }
+        render()
     }
 
     func controlHarry(_ enabled: Bool) {
@@ -303,6 +327,7 @@ final class LocationSession {
         case .move, .run: true
         case .toggleRun: !inCutscene
         case .interact: controlling && combatStatus == nil
+        case .flashlight: controlling && combatStatus?.flashlight != nil
         case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon: controlling && combatStatus != nil
         case .pause: false
         }
@@ -331,6 +356,7 @@ final class LocationSession {
         case .select(let weapon): world.combatKey(.select(weapon), down: down)
         case .nextWeapon: if down { world.cycleWeapon(by: 1) }
         case .previousWeapon: if down { world.cycleWeapon(by: -1) }
+        case .flashlight: if down { world.toggleFlashlight() }
         case .skip: if down { skipCutscene() }
         }
     }
@@ -462,7 +488,7 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            lighter: world.lighter)
+            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {

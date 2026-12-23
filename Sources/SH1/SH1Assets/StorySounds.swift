@@ -2,7 +2,7 @@ import Foundation
 
 /// The sound effects that the story of MAP0_S00 plays on the sound chip.
 package struct StorySounds: Sendable {
-    /// Sounds 1353...1356 and 1359...1361 of `g_Vab_InfoTable`, all in program 0 of MAP000.VAB.
+    /// Sounds 1353...1356 and 1358...1361 of `g_Vab_InfoTable`, all in program 0 of MAP000.VAB.
     package enum Cue: CaseIterable, Sendable {
         /// Cheryl's step.
         case footstep
@@ -10,6 +10,8 @@ package struct StorySounds: Sendable {
         case alley
         case lockedDoor
         case lighter
+        /// The turning wheel of the wheelchair.
+        case wheel
         /// The siren.
         case darkness
         case rain
@@ -21,6 +23,7 @@ package struct StorySounds: Sendable {
             case .alley: 51
             case .lockedDoor: 52
             case .lighter: 53
+            case .wheel: 57
             case .darkness: 58
             case .rain: 60
             case .ambience: 61

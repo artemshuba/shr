@@ -4,19 +4,19 @@ import SHCore
 package enum PadLayout: String, CaseIterable, Sendable {
     /// DEFAULT_CONTROLLER_CONFIGS[0] for PAL, settings_reset.c 43–58.
     ///
-    /// Circle (light) and Triangle (map) stay free until those features exist.
+    /// Triangle (map) stays free until that feature exists.
     /// L3 and R3 have no default in the original. They and Select, which opens the
     /// inventory there, stand in for the weapon keys of Combat Test.
     case original
     /// Custom. The triggers aim and attack, and running leaves the right thumb on the camera.
-    /// North, View and the vertical D-pad stay free for the light, the map and items.
+    /// View and the vertical D-pad stay free for the map and items.
     case modern
 
     private static let originalActions: [GamepadButton: [PlayerAction]] = [
         .up: [.move(.forward)], .down: [.move(.backward)], .left: [.move(.left)], .right: [.move(.right)],
         .leftShoulder: [.move(.stepLeft)], .rightShoulder: [.move(.stepRight)],
         .leftTrigger: [.move(.farView)], .rightTrigger: [.aim],
-        .south: [.interact, .attack], .west: [.run],
+        .south: [.interact, .attack], .west: [.run], .east: [.flashlight],
         .menu: [.skip, .pause],
         .options: [.nextWeapon], .rightStick: [.previousWeapon], .leftStick: [.reload],
     ]
@@ -24,7 +24,7 @@ package enum PadLayout: String, CaseIterable, Sendable {
         .left: [.previousWeapon], .right: [.nextWeapon],
         .leftShoulder: [.move(.stepLeft)], .rightShoulder: [.move(.stepRight)],
         .leftTrigger: [.aim], .rightTrigger: [.attack],
-        .south: [.interact], .east: [.run], .west: [.reload],
+        .south: [.interact], .east: [.run], .west: [.reload], .north: [.flashlight],
         .leftStick: [.toggleRun], .rightStick: [.move(.farView)],
         .menu: [.skip, .pause],
     ]

@@ -106,6 +106,8 @@ package struct CombatEffects: Sendable {
     }
 
     package private(set) var flash: Flash?
+    /// Whether the last update drew a new flash. The original lights the world with it on the next frame.
+    private(set) var fired = false
     package private(set) var sprites: [Sprite] = []
     package private(set) var stains: [Stain] = []
     package private(set) var pools: [Pool] = []
@@ -315,6 +317,7 @@ package struct CombatEffects: Sendable {
     ) {
         guard step.delta > 0 else { return }
         flash = nil
+        fired = false
         sprites.removeAll(keepingCapacity: true)
         stains.removeAll(keepingCapacity: true)
         pools.removeAll(keepingCapacity: true)
@@ -405,6 +408,7 @@ package struct CombatEffects: Sendable {
         }
 
         var value = incoming
+        fired = fired || value.elapsed == 0
         value.elapsed += step.delta
         flash = value
         slots[slot] = .flash(value)

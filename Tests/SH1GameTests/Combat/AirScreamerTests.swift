@@ -12,7 +12,7 @@ import Testing
 @Test(.needsDisc)
 func combatAirBanks() throws {
     let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
+    let resources = try TestDisc.combatAssets()
     let bird = resources.airScreamer
     #expect(bird.name == "BIRD" && bird.motionPath == "ANIM/BIRD.ANM")
     #expect(bird.texturePath == "CHARA/REBIRD.TIM" && bird.frameCount == 524 && bird.jointCount == 17)
@@ -424,7 +424,7 @@ func combatAirSteering() throws {
 func combatAirPursuit() throws {
     // AirScreamer_Control_10/23/38. The open fixture puts Harry at
     // the origin facing the attacker. Positive Y is down in native space.
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let collision = try combatStreet()
     var field = AirField(player: .zero, yaw: 2048, collision: collision, ceilings: AirCeilings([], around: .zero))
     var random = CombatRandom()
@@ -499,7 +499,7 @@ func combatAirPursuit() throws {
 func combatAirRecovery() throws {
     // Controls 16/29/44, 17/32/45 and 2. Stun and death enter
     // the same fall. Only the living body accepts a grounded finisher.
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let field = AirField(
         player: .zero, yaw: 2048, collision: try combatStreet(), ceilings: AirCeilings([], around: .zero))
     for (k, recoil, fall) in [(AirAttack.standBite, 16, 17), (.hoverBite, 29, 32), (.scratch, 44, 45)] {

@@ -40,6 +40,11 @@ package struct SoundChip: Sendable {
         sequencer.play(effect, left: left, right: right, fine: fine, on: &voices)
     }
 
+    /// `Sd_SfxStop` for a loop, which holds its voice until then. The envelope fades it out.
+    package mutating func release(voice index: Int) {
+        sequencer.release(voice: index, on: &voices)
+    }
+
     /// `Sd_SfxAttributesUpdate`, which leaves out the volumes of the bank. Both sides go up to 127.
     package mutating func setVolume(ofVoice index: Int, left: Int, right: Int) {
         voices[index].left = left << 7

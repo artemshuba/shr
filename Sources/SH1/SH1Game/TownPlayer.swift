@@ -47,6 +47,14 @@ package struct TownPlayer: Sendable {
     private var scripted: PoseSample?
     /// Whether the right arm holds up the lighter over every animation.
     package private(set) var carriesLighter = false
+    /// The raised right hand from Harry's feet, with the arm in the pose of the lighter and Harry facing -Z.
+    private static let raisedHand = SIMD3<Float>(0.03, 1.27, -0.35)
+    /// Where the lighter burns, while he carries it.
+    var lighterHand: SIMD3<Float>? {
+        guard carriesLighter else { return nil }
+
+        return position + simd_quatf(angle: -yaw, axis: [0, 1, 0]).act(Self.raisedHand)
+    }
     private var cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
     /// Keys per second of the current stride when the stick sets it.
     private var strideRate: Double?

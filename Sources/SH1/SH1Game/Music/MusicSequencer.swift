@@ -92,6 +92,15 @@ struct MusicSequencer: Sendable {
         return index
     }
 
+    /// `SdVoKeyOff`.
+    mutating func release(voice index: Int, on voices: inout [SoundVoice]) {
+        guard notes[index].channel == Self.effectChannel, notes[index].state != .free else { return }
+
+        voices[index].keyOff()
+        notes[index].note = 0
+        notes[index].state = .free
+    }
+
     // MARK: - Score
 
     private mutating func playTracks(on voices: inout [SoundVoice]) {
