@@ -11,16 +11,24 @@ import simd
 @MainActor
 final class BeamMesh {
     typealias V = SIMD3<Float>
+    /// The color of the cord, and the one in the dark. Particle_BeamDraw, header byte 0x1a of the overlay: 1 on the
+    /// opening street, which has only the first, and 2 on the dark maps.
+    static let cordColor = 255, darkCordColor = 48
+
     private let sight = MeshComponent(mesh: Mesh(vertices: []))
     private let starter = MeshComponent(mesh: Mesh(vertices: []))
+    private let atlas: BeamAtlas
     private var activeSight = false
     private var activeCord = false
+    /// Whether the flashlight of a dark map is off. The cord follows the switch, without the fade.
+    var isDark = false
     /// What the brightness screen adds to the opaque cord.
     var brightness: Float = 0 {
         didSet { (starter.material as? ShaderMaterial)?.parameters.vector0.x = max(0, brightness - 4) / 248 }
     }
 
     init(parent: Node, atlas: BeamAtlas, programmable: Bool) {
+        self.atlas = atlas
         let tex = TextureAsset(width: 16, height: 8, bytes: atlas.rgba)
         func install(_ part: MeshComponent, name: String, shader: String, additive: Bool) {
             if programmable {
@@ -51,8 +59,37 @@ final class BeamMesh {
         }
         if activeCord || cord != nil {
             activeCord = cord != nil
-            let vertices = cord.map { Self.vertices($0, view: view, origin: origin, fov: fov) } ?? []
+            let vertices =
+                cord.map {
+                    Self.vertices(
+                        $0, view: view, origin: origin, fov: fov, color: isDark ? Self.darkCordColor : Self.cordColor)
+                } ?? []
             starter.mesh.mutateVertices { $0 = vertices }
+        }
+    }
+
+    /// What the last update draws on a ray. The cord and the end of the sight cover the picture, the beam adds to it.
+    func layers(on ray: LampOcclusion.Ray) -> [WhitePixel.Layer] {
+        layers(of: sight, on: ray) { $0.x >= 8 } + layers(of: starter, on: ray) { _ in false }
+    }
+
+    private func layers(
+        of part: MeshComponent, on ray: LampOcclusion.Ray, adds: (SIMD2<Int>) -> Bool
+    ) -> [WhitePixel.Layer] {
+        let vertices = part.mesh.vertices
+        return stride(from: 0, to: vertices.count, by: 3).compactMap { first in
+            let corners = vertices[first..<(first + 3)]
+            let points = corners.map { V($0.position.x, $0.position.y, $0.position.z) }
+            guard let crossing = RayCrossing(points[...], from: ray.eye, along: ray.way) else { return nil }
+
+            let uv = crossing.blend(corners.map { SIMD2<Float>($0.uv.x * 16, $0.uv.y * 8) })
+            let place = SIMD2<Int>(simd_clamp(uv, .zero, [15, 7]), rounding: .down)
+            guard let texel = WhitePixel.texel(atlas.rgba, width: 16, at: place) else { return nil }
+
+            let tint = crossing.blend(corners.map { V($0.color.x, $0.color.y, $0.color.z) }) * 255
+            let color = WhitePixel.modulated(texel, by: SIMD3<Int>(tint, rounding: .toNearestOrAwayFromZero))
+            return WhitePixel.Layer(
+                depth: crossing.distance * ray.depth, paint: adds(place) ? .adds(color) : .replaces(color))
         }
     }
 
@@ -91,14 +128,16 @@ final class BeamMesh {
         }
     }
 
-    static func vertices(_ cord: StarterCord, view: CameraView, origin: V, fov: Float) -> [Vertex] {
+    static func vertices(_ cord: StarterCord, view: CameraView, origin: V, fov: Float, color: Int = cordColor)
+        -> [Vertex]
+    {
         let view = Projection(view, fov: fov, rgb: [1, 1, 1])
         let a = cord.right - origin, b = cord.left - origin
         let z0 = view.depth(a), z1 = view.depth(b)
         let bucket = Int(z0 * 32)
         // The regular daylight callback tests only the right-hand bucket.
         guard (1...158).contains(bucket), z1 > 0 else { return [] }
-        return view.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: 255, to: 255)
+        return view.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: color, to: color)
     }
 
     static func vertices(_ beam: BlasterBeam, view: CameraView, origin: V, fov: Float) -> [Vertex] {

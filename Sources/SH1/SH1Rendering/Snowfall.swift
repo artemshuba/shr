@@ -13,6 +13,14 @@ final class Snowfall {
     /// Sprites closer than 1 m have no place in the ordering table.
     private static let nearest: Float = 1
 
+    private struct Sprite {
+        let middle: SIMD3<Float>
+        let radius, depth: Float
+        /// Where 1 keeps the color of the texture.
+        let shade: SIMD3<Float>
+    }
+
+    private var sprites = [Sprite]()
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let material: TextureMaterial
 
@@ -28,14 +36,17 @@ final class Snowfall {
         parent.addChild(node)
     }
 
+    /// Particle_SnowDraw uses an additive, diagonally oriented sprite. Its color comes from the vertices.
+    private static func coverage(_ u: Float, _ v: Float) -> Float {
+        max(0, 1 - 0.5 * (u - v) * (u - v) - 3 * (u + v) * (u + v))
+    }
+
     private static func sprite() -> TextureAsset {
         var rgba = [UInt8]()
         for y in 0..<16 {
             for x in 0..<16 {
                 let u = (Float(x) - 7.5) / 7.5, v = (Float(y) - 7.5) / 7.5
-                // Particle_SnowDraw uses an additive, diagonally oriented sprite. Its color comes from the vertices.
-                let coverage = max(0, 1 - 0.5 * (u - v) * (u - v) - 3 * (u + v) * (u + v))
-                rgba += [255, 255, 255, UInt8(255 * coverage)]
+                rgba += [255, 255, 255, UInt8(255 * coverage(u, v))]
             }
         }
         return TextureAsset(width: 16, height: 16, bytes: rgba)
@@ -46,25 +57,29 @@ final class Snowfall {
     ///   - origin: The renderer's origin on the map, where the flakes are.
     ///   - color: The color of the flakes, where the street has 48.
     func update(_ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>) {
-        let right = view.right, up = view.up, forward = view.forward
         let halfPixel = tan(fov * .pi / 360) / 255
-        var vertices = [Vertex]()
-        vertices.reserveCapacity(flakes.count * 6)
+        sprites.removeAll(keepingCapacity: true)
         for flake in flakes {
             let point = flake.point - origin
-            let depth = simd_dot(point - view.eye, forward)
+            let depth = simd_dot(point - view.eye, view.forward)
             guard depth > Self.nearest else { continue }
 
             // 4, 3 or 1 screen pixels according to the ordering-table
             // depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep the size stable during lens cuts.
             let pixels: Float = depth < 2 ? 4 : (depth < 8 ? 3 : 1)
             let radius = depth * halfPixel * pixels
-            let x = right * radius, y = up * radius
             // The flake stands on its point, so that the ground does not cover half of it.
-            let middle = point + y
             // The renderer decodes the color of a vertex from sRGB, so this is the factor of the original.
-            let shade = flake.brightness * color / Self.neutral
-            let tint = Vector3(shade.x, shade.y, shade.z)
+            sprites.append(
+                Sprite(
+                    middle: point + view.up * radius, radius: radius, depth: depth,
+                    shade: flake.brightness * color / Self.neutral))
+        }
+        var vertices = [Vertex]()
+        vertices.reserveCapacity(sprites.count * 6)
+        for sprite in sprites {
+            let x = view.right * sprite.radius, y = view.up * sprite.radius, middle = sprite.middle
+            let tint = Vector3(sprite.shade.x, sprite.shade.y, sprite.shade.z)
             let corners = [middle - x + y, middle + x + y, middle - x - y, middle + x - y]
             for corner in [0, 1, 2, 2, 1, 3] {
                 let place = corners[corner]
@@ -75,5 +90,21 @@ final class Snowfall {
             }
         }
         part.mesh.mutateVertices { $0 = vertices }
+    }
+
+    /// What the flakes of the last update add on a ray.
+    func layers(on ray: LampOcclusion.Ray, view: CameraView) -> [WhitePixel.Layer] {
+        guard ray.depth > 0 else { return [] }
+
+        return sprites.compactMap { sprite in
+            guard sprite.depth < ray.depth else { return nil }
+
+            let offset = ray.eye + ray.way * (sprite.depth / ray.depth) - sprite.middle
+            let across = simd_dot(offset, view.right) / sprite.radius, down = -simd_dot(offset, view.up) / sprite.radius
+            guard abs(across) <= 1, abs(down) <= 1 else { return nil }
+
+            let light = 31 * Self.coverage(across, down) * sprite.shade
+            return WhitePixel.Layer(depth: sprite.depth, paint: .adds(SIMD3<Int>(light, rounding: .down)))
+        }
     }
 }
