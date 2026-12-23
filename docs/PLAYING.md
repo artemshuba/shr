@@ -48,6 +48,8 @@ In **Café 5to2**, toggle **Graphics → Enhanced Textures** without moving the 
 
 With a weapon ready, Harry returns to the original controls, so that left and right still switch targets. The target lock of the modern controller layout is the exception. Sidesteps and the quick turn work in both styles. The jump back needs the original style.
 
+The left stick of the modern controller layout goes further. Harry turns faster, the camera swings behind him slowly, so he runs across the screen instead of turning in its middle, and throwing the stick to the other side does not stop him. With a weapon ready and no enemy to aim at, the stick still leads him where it points. Pulling the stick back walks him backward without turning, and with a locked enemy always away from it. At a run he turns around instead. As in the original, the rifle, hammer, katana and rock drill hold him in place while aimed.
+
 ### Camera look
 
 **Game → Camera Look** sets how far the right stick and the mouse move the camera. SHR remembers the choice.

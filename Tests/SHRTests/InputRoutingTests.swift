@@ -126,7 +126,16 @@ func stickClickRunsUntilTheStickReturns() async throws {
     try host.run(30)
     #expect(try host.game.isRunning)
 
+    // Crossing the center on the way to another side keeps the run.
     host.pad(from: forward, GamepadState())
+    try host.run()
+    #expect(try host.game.isRunning)
+    host.pad(forward)
+    try host.run()
+    #expect(try host.game.isRunning)
+
+    host.pad(from: forward, GamepadState())
+    try host.run(20)
     host.pad(forward)
     #expect(try !host.game.isRunning)
 }
@@ -156,6 +165,25 @@ func movementStyleReachesTheGameAndIsKept() async throws {
     host.pad(from: back, GamepadState(buttons: [.leftStick], leftStick: [0, -1]))
     try host.run()
     #expect(try host.game.isRunning)
+}
+
+@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+func onlyTheModernStickSteersFreely() async throws {
+    let host = try await Host(combat: true, layout: .modern)
+    let game = try host.game, left = GamepadState(leftStick: [-1, 0])
+    #expect(!game.steersFreely)
+    host.pad(left)
+    #expect(game.steersFreely)
+
+    host.pad(from: left, GamepadState())
+    #expect(game.steersFreely)
+    host.session.press(.move(.left), on: .keyboard)
+    #expect(!game.steersFreely)
+    host.session.release(.move(.left), on: .keyboard)
+
+    host.session.padLayout = .original
+    host.pad(left)
+    #expect(!game.steersFreely)
 }
 
 @MainActor @Test(.needsDisc, .enabled(if: hasMetal))
