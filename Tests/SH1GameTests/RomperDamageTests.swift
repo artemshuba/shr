@@ -110,8 +110,9 @@ private struct DamageReplay {
             case 6: jack.recoil(delta: dt,assets: assets)
             case 7: health.tumble(&jack,delta: dt,assets: assets,difficulty: difficulty,random: &random)
             case 8:
-                health.retire(jack,at: p,targeted: now < aimed,random: &random) { layout,point,yaw,_ in
-                    #expect(layout == .romper && point == p && yaw == jack.yaw)
+                let facing = jack.yaw
+                health.retire(&jack,at: p,targeted: now < aimed,random: &random) { layout,point,yaw,_ in
+                    #expect(layout == .romper && point == p && yaw == facing)
                     spills += 1
                 }
             case 10: drained = jack.pin(at: p,holding: true,delta: dt,random: &random)?.damage ?? 0

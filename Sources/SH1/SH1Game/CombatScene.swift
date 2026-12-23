@@ -88,12 +88,18 @@ package struct CombatScene: Sendable {
     private var lastPlayerPosition: SIMD3<Float>?
     private var lastEnemyPosition: SIMD3<Float>?
     private(set) var finisher: FinisherPlayback?
-    package var fullBody: PoseSample? { reacting ? injury.animation?.pose : finisher?.playback.pose }
-    package var reacting: Bool { injury.reacting }
-    package var footBank: Bool { injury.footBank }
+    package var fullBody: PoseSample? {
+        injury.pin?.playback.pose ?? (reacting ? injury.animation?.pose : finisher?.playback.pose)
+    }
+    package var reacting: Bool { injury.reacting || injury.pin != nil }
+    package var reaction: HarryReaction { injury.pin != nil ? .pinned : injury.footBank ? .feet : .torso }
     package private(set) var actionFrom: PoseSample?
     package private(set) var actionUpper: PoseSample?
-    package var actionBlend: Float { Float(injury.animation?.blend ?? finisher?.playback.blend ?? 4096) / 4096 }
+    package var actionBlend: Float {
+        let playback = injury.pin?.playback ?? injury.animation ?? finisher?.playback
+        return Float(playback?.blend ?? 4096) / 4096
+    }
+
     private(set) var aimTime = 0 // player field_104, Q12 seconds
     private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
@@ -123,6 +129,9 @@ package struct CombatScene: Sendable {
     private var hitTicks = 0
     private var hurtTicks = 0
     private var selection: Weapon?
+    private var struggle = StruggleInput()
+    private var action = false       // the attack button as it is held now
+    private var captor: Int?         // the Romper that has Harry
     private var rounds: Int { ammunition[weapon].loaded }
 
     init(collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5,-146], [-8,-143]],
@@ -173,6 +182,7 @@ package struct CombatScene: Sendable {
             if down && !reacting { selection = value }
         case .aim: aim = down
         case .attack:
+            action = down
             trigger.set(down, queue: !reacting && finisher == nil && phase != .swing && phase != .reload)
         case .reload:
             if down && !reacting { reload = true }
@@ -182,6 +192,7 @@ package struct CombatScene: Sendable {
     mutating func stop() {
         if switching != nil { enter(.lowering) }
         aim = false
+        action = false
         trigger = CombatTrigger()
         reload = false
         chain = false
@@ -818,7 +829,7 @@ package struct CombatScene: Sendable {
         guard puff || pulling,
               let hands = rig.assets?.motorAnchors(weapon, lower: player.sample, upper: torsoPose, action: fullBody,
                                                     position: player.position, heading: player.yaw, pitch: pitch,
-                                                    yaw: twist, feet: footBank) else { return }
+                                                    yaw: twist, reaction: reaction) else { return }
         if puff { effects.smoke(at: hands.exhaust, weapon: weapon, random: &random) }
         if pulling {
             effects.starterCord = StarterCord(right: hands.right, left: hands.left, player: player.position)
@@ -902,11 +913,15 @@ package struct CombatScene: Sendable {
         }
         let delta = step.delta
         var hurtCue = false
-        if let slot = injury.attacker {
+        if let slot = injury.attacker ?? captor {
             let from = fullBody ?? player.sample
             let heading = enemies[slot].heading - Int((player.yaw * 2048 / .pi).rounded())
+            let stage = injury.pin?.stage
             let first = injury.receive(heading: heading, changingGait: player.changingGait)
-            if first || injury.dead {
+            let caught = injury.pin?.stage == .landing && stage != .landing
+            captor = injury.pin == nil ? nil : captor ?? slot
+            if caught { captor = slot }
+            if caught || (injury.pin == nil && (first || injury.dead)) {
                 if injury.dead { gas = GasWeapon() }
                 else { gas.interrupt() }
                 actionFrom = from
@@ -916,7 +931,9 @@ package struct CombatScene: Sendable {
                 hurtTicks = 30
             }
             if first {
-                play(.cue(injury.hurtSound), at: player.position, volume: 32)
+                // The drain has a cue of its own, still to be ported (RO-11).
+                if injury.pin == nil { play(.cue(injury.hurtSound), at: player.position, volume: 32) }
+                hurtTicks = 30
                 hurtCue = true
             }
         }
@@ -926,6 +943,8 @@ package struct CombatScene: Sendable {
         else { noise >>= 1 }
         trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
         let blocked = injury.animation != nil
+        let pressed = struggle.sample(StruggleInput.buttons(controls: controls, aim: aim, run: running, action: action),
+                                      poll: poll)
         if let cue = injury.advance(delta: delta) {
             play(.cue(cue), at: player.position, volume: 128)
             noise = 64
@@ -939,8 +958,11 @@ package struct CombatScene: Sendable {
                 i == -1 ? player.position + [0,1.1,0] : rig.volume(enemies[i]).center
             }
         }
-        guard !injury.dead else { return }
-        if blocked {
+        // Death in a hold does not end it. JACK keeps draining until game over.
+        guard !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
+        if injury.pin != nil {
+            hold(step, &player, pressed: pressed, collision: collision)
+        } else if blocked {
             player.moveDuringInjury(step, carrySpeed: injury.headReaction,
                                     actors: enemies.filter(\.collidable).map(rig.solid), collision: collision)
             motorEffects(step, player)
@@ -960,6 +982,62 @@ package struct CombatScene: Sendable {
             emitEnemySounds(i, delta: delta, player: player.position)
             random.actor = nil
         }
+    }
+
+    /// Harry's update under a Romper. Weapons and movement wait until he is up.
+    private mutating func hold(_ step: CombatStep, _ player: inout TownPlayer, pressed: Bool,
+                               collision: TownCollision) {
+        guard let slot = captor, case .romper(var jack) = enemies[slot] else { return }
+        let point = CombatSpace.native(player.position)
+        var placement = PlayerPin.Placement(point: [point.x, point.z], yaw: GroanerMovement.units(player.yaw))
+        let outcome = injury.struggle(step, captor: jack.captor(of: placement), placement: &placement, pressed: pressed)
+        if outcome.stopsCaptor {
+            jack.state.speed = 0
+            enemies[slot] = .romper(jack)
+        }
+
+        // Each row of the hold links from the pose that the previous one left.
+        if let pin = injury.pin, !pin.playback.active, let origin = pin.origin {
+            actionFrom = origin
+            actionUpper = nil
+        }
+        if injury.pin == nil { captor = nil }
+
+        player.movePinned(step, to: placement, body: injury.pin?.body ?? .standing,
+                          actors: enemies.filter(\.collidable).map(rig.solid), collision: collision)
+        listenerPlayer = player.position
+    }
+
+    private func body(of player: TownPlayer) -> ActorCylinder {
+        if let pin = injury.pin { return .harry(player.position, pinned: pin.body) }
+        return .harry(player.position, box: finisher?.box ?? .zero)
+    }
+
+    private func view(of player: TownPlayer, step: CombatStep, collision: TownCollision) -> RomperView {
+        let point = CombatSpace.native(player.position)
+        let harry = RomperTarget(point: point, yaw: GroanerMovement.units(player.yaw),
+                                  heading: GroanerMovement.units(player.travelHeading),
+                                  speed: GroanerMovement.q(player.speed),
+                                  floor: collision.streetSurface([point.x, point.z]).height)
+        let free = !injury.dead && injury.protection == nil && !enemies.contains(where: \.leaping)
+        return RomperView(player: harry, noise: Int(noise), difficulty: rules.difficulty, canLeap: free, step: step)
+    }
+
+    /// The catch and each pulse of the drain wait for Harry's next update.
+    private mutating func receive(_ result: Romper.Result, from slot: Int, player: TownPlayer,
+                                  collision: TownCollision) {
+        if result.contact != nil {
+            // Attack 54 does no damage, but Combat_HitApply still draws for it.
+            _ = random.damageQ12(RomperGrab.attack.damage)
+            injury.grab(from: slot)
+        }
+
+        guard let drain = result.drain else { return }
+
+        injury.contact(drain.damage, from: slot, attack: RomperDrain.attack)
+        effects.hit(at: CombatSpace.world(drain.point), size: RomperDrain.blood, owner: -1, blood: .romper,
+                    anchor: player.position + [0,1.1,0], camera: listener, surface: collision.bloodSurface,
+                    random: &random)
     }
 
     private typealias EnemyHit = (attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue)
@@ -1024,6 +1102,13 @@ package struct CombatScene: Sendable {
             if let cue = result.cue { play(.cue(cue),at: CombatSpace.world(origin),volume: 128) }
             hit = result.contact.map { (CreeperBite.attack,$0,.beak) }
             enemies[i] = .creeper(actor)
+        case .romper(var jack):
+            let result = jack.advance(view(of: player, step: step, collision: collision), harry: body(of: player),
+                                      held: injury.held, collision: collision, others: obstacles,
+                                      targeted: target == i || finisher?.slot == i, random: &random, spill: spill)
+            receive(result, from: i, player: player, collision: collision)
+            hit = nil
+            enemies[i] = .romper(jack)
         case .scratcher(var actor):
             let available = injury.protection == nil && !enemies.contains(where: \.leaping)
             let contact = actor.advance(step, player: CombatSpace.native(player.position),

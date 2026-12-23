@@ -183,7 +183,7 @@ struct CombatTrace {
     }
 
     init(enemies: [CombatActor], collision: TownCollision, body: (CombatActor) -> BodyVolume) {
-        self.init(bodies: enemies.map { $0.healthQ12 >= 0 ? body($0) : nil }, collision: collision,
+        self.init(bodies: enemies.map { $0.collidable ? body($0) : nil }, collision: collision,
                   flagged: Set(enemies.indices.filter { enemies[$0].lowAimPriority }))
     }
 

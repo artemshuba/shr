@@ -19,6 +19,9 @@ struct RomperControl: Sendable {
     var shouted = false
     var abovePlayer = false
     var drainReady = false
+    /// CharaCollisionState_Ignore. The first update of the hold and death set
+    /// it, only a release clears it. Killed on top of Harry he stays passable.
+    var passable = false
     var holdTime = 0
     var brake = 0
     var heading: Int

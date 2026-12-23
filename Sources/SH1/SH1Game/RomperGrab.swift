@@ -25,6 +25,9 @@ struct RomperGrab {
 }
 
 struct RomperDrain {
+    static let attack = 55
+    static let blood = 4 // the size func_8005F6B0 gets with JACK's own blood
+
     let damage: Int
     let point: SIMD3<Int>
 }
@@ -118,6 +121,7 @@ extension RomperControl {
         let active = clock.motion == .pin && clock.active
         speed = max(0,speed - ((brake * (active ? 4 : 1) * delta) >> 12))
         holdTime = active ? clock.time - 20*4096 : 0
+        passable = holding
         if !holding {
             clock.link(.release)
             control = 11

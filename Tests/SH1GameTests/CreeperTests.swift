@@ -217,10 +217,10 @@ func combatCreeperFeet() throws {
     for (heading,start) in [(0,816),(2046,816),(2047,801),(2048,801),(-1,801),(4096,816)] {
         let bytes = (start - 676)*156..<(start - 676 + 15)*156
         let key = PoseSample(frame: start, next: start+1, fraction: 0.25)
-        let bank = assets.damageBank(feet: true)
+        let bank = assets.bank(.feet)
         let expected = assets.hero.vertices(pose: assets.hero.skeleton(sample: key,from: nil,blend: 1,stabilizeIdle: false,
                                                                       mapBank: try disc.file("ANIM/HB_M5S00.ANM")))
-        #expect(assets.deathPose(key, feet: true) == expected)
+        #expect(assets.deathPose(key, reaction: .feet) == expected)
         #expect(assets.deathPose(key) != expected)
         let check = bank[bytes].reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
         #expect(check == (start == 801 ? 0x47b32bdf : 0x889b93ed))

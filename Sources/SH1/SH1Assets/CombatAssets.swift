@@ -159,6 +159,12 @@ package struct Armament: Sendable {
     }
 }
 
+/// Harry's reactions and the hold live in different map banks that reuse
+/// the same key numbers.
+package enum HarryReaction: Sendable {
+    case torso, feet, pinned
+}
+
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
 package final class CombatAssets: Sendable {
     package let dog, airScreamer: CharacterModel
@@ -173,8 +179,15 @@ package final class CombatAssets: Sendable {
     private let footBank: Data
 
     // MAP2_S00 uses 801...815 for a head injury, MAP5_S00 for
-    // DamageFeetBack. Keep both banks intact through death blends.
-    package func damageBank(feet: Bool) -> Data { feet ? footBank : mapBank }
+    // DamageFeetBack and MAP2_S02 for the hold. Keep the banks intact
+    // through death blends.
+    package func bank(_ reaction: HarryReaction) -> Data {
+        switch reaction {
+        case .torso: mapBank
+        case .feet: footBank
+        case .pinned: romper.harryBank
+        }
+    }
     package let airFrames: AirFrames
     package let ceilings: [AirFrames.Ceiling]
     package let dogCollision: GroanerCollision
@@ -198,8 +211,8 @@ package final class CombatAssets: Sendable {
     // local offset on the right hand, distinct from the attack tip.
     package func motorAnchors(_ weapon: Weapon, lower: PoseSample, upper: PoseSample?, action: PoseSample?,
                               position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float,
-                              feet: Bool = false) -> MotorAnchors {
-        let bank = action != nil ? damageBank(feet: feet) : self[weapon].bank
+                              reaction: HarryReaction = .torso) -> MotorAnchors {
+        let bank = action != nil ? self.bank(reaction) : self[weapon].bank
         func hand(_ bone: Int) -> CombatBone {
             hero.motion.combatBone(bone, bank: bank, lower: action ?? lower, upper: action ?? upper,
                                    position: position, heading: CombatBone.angle(heading),
@@ -212,9 +225,9 @@ package final class CombatAssets: Sendable {
     }
 
     package func deathPose(_ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
-                           feet: Bool = false) -> [SIMD3<Float>] {
+                           reaction: HarryReaction = .torso) -> [SIMD3<Float>] {
         hero.vertices(pose: hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false,
-                                          mapBank: damageBank(feet: feet)))
+                                          mapBank: bank(reaction)))
     }
 
     package init(_ library: Library) throws {

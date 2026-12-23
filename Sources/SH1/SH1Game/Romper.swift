@@ -21,6 +21,8 @@ package struct Romper: Sendable {
     private var sweep = MeleeSweep()
 
     var healthQ12: Int { health.amount }
+    /// Other actors, shots and swings can touch him, and he collides with them.
+    var solid: Bool { !state.passable }
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
     var cylinder: ActorCylinder { ActorCylinder(position: position,yaw: state.yaw,shape: hull.shape) }
     var body: BodyVolume { BodyVolume(position: position,yaw: state.yaw,shape: hull.shape) }
@@ -55,7 +57,7 @@ package struct Romper: Sendable {
         case 6: state.recoil(delta: view.step.delta,assets: assets)
         case 7:
             health.tumble(&state,delta: view.step.delta,assets: assets,difficulty: difficulty,random: &random)
-        case 8: health.retire(state,at: positionQ12,targeted: targeted,random: &random,spill: spill)
+        case 8: health.retire(&state,at: positionQ12,targeted: targeted,random: &random,spill: spill)
         case 10:
             result.drain = state.pin(at: positionQ12,holding: held,delta: view.step.delta,random: &random)
         case 11 where view.step.control > 0:
@@ -65,6 +67,12 @@ package struct Romper: Sendable {
 
         move(view,harry: harry,collision: collision,others: others)
         return result
+    }
+
+    /// What Harry reads under him before this update.
+    func captor(of harry: PlayerPin.Placement) -> PlayerPin.Captor {
+        PlayerPin.Captor(point: [positionQ12.x,positionQ12.z],yaw: state.yaw,time: state.clock.time,
+                         spot: state.pinTarget ?? harry.point)
     }
 
     mutating func hit(_ amount: Int) {
@@ -102,8 +110,7 @@ package struct Romper: Sendable {
                                others: [ActorCylinder]) {
         let delta = view.step.delta
         let offset = state.travel(delta: delta,gravity: view.step.gravityQ12)
-        // Nothing collides with JACK while he holds Harry or after he dies.
-        let actors = state.control == 10 || healthQ12 < 0 ? [] : [harry] + others
+        let actors = solid ? [harry] + others : []
         let step = collision.combatMove(cylinder,at: position,offset: offset,actors: actors)
         positionQ12 = state.integrate(at: positionQ12,move: step,playerHeight: view.player.point.y,delta: delta)
         hull = RomperHull(state.clock,assets: assets)

@@ -79,9 +79,13 @@ struct RomperHealth: Sendable {
     }
 
     /// Romper_Control_8. The body leaves collision once Harry aims elsewhere.
-    mutating func retire(_ jack: RomperControl, at p: SIMD3<Int>, targeted: Bool, random: inout CombatRandom,
+    mutating func retire(_ jack: inout RomperControl, at p: SIMD3<Int>, targeted: Bool, random: inout CombatRandom,
                          spill: BloodLayout.Emit) {
-        if amount == 0 && !targeted { amount = -1 }
+        if amount == 0 && !targeted {
+            amount = -1
+            jack.passable = true
+        }
+
         guard jack.speed == 0 && jack.fallSpeed == 0 && !bled else { return }
 
         bled = true

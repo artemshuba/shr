@@ -46,6 +46,7 @@ extension CombatActor {
         case .air: .air
         case .scratcher: .scratcher
         case .creeper: .creeper
+        case .romper: .romper
         }
     }
 }

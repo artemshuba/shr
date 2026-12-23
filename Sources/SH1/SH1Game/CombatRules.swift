@@ -35,7 +35,7 @@ package enum BlasterColor: Int, CaseIterable, Sendable {
 }
 
 package enum CombatOpponents: Sendable {
-    case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers
+    case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers
 }
 
 /// Settings used when creating the practice encounter. The later town option

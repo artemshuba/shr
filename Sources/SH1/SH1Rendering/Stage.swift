@@ -240,6 +240,7 @@ package final class Stage {
             case .air: model = assets.airScreamer
             case .scratcher: model = assets.scratcher.model
             case .creeper: model = assets.creeper.model
+            case .romper: model = assets.romper.model
             }
             if enemyModels[index] != model.name {
                 mesh.clear()
@@ -254,6 +255,9 @@ package final class Stage {
                 mesh.update(positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
                             unitsPerMeter: 1, originHeight: 0)
             case .creeper(let actor):
+                mesh.update(positions: actor.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                            unitsPerMeter: 1, originHeight: 0)
+            case .romper(let actor):
                 mesh.update(positions: actor.pose.positions(model: model), center: -renderOrigin, yaw: 0,
                             unitsPerMeter: 1, originHeight: 0)
             case .scratcher(let scratcher):
@@ -284,13 +288,13 @@ package final class Stage {
                                         weight: action == nil ? 1 : 1 - combat.actionBlend,
                                         pitch: combat.pitch, yaw: combat.twist,
                                         running: running && combat.overlay == nil && action == nil,
-                                        mapBank: combat.reacting ? combatAssets?.damageBank(feet: combat.footBank) : nil)
+                                        mapBank: combat.reacting ? combatAssets?.bank(combat.reaction) : nil)
                 positions = pose.hero
                 updateActor(item, model: arm.model, positions: pose.item, at: player.position,
                             yaw: player.yaw, height: HeroStance.originHeight)
             } else if let combat, let fall = combat.fall, let combatAssets {
                 positions = combatAssets.deathPose(fall, from: combat.actionFrom, blend: combat.actionBlend,
-                                                  feet: combat.footBank)
+                                                  reaction: combat.reaction)
             } else {
                 positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
                                            stabilizeIdle: true, opening: opening, headYaw: player.headYaw)

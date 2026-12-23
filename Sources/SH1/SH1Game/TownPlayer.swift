@@ -166,11 +166,11 @@ package struct TownPlayer: Sendable {
     }
 
     @discardableResult
-    mutating func moveInCombat(_ time: CombatStep, travel: SIMD2<Int> = .zero, actors: [ActorCylinder],
-                               collision: TownCollision) -> SIMD3<Int> {
+    mutating func moveInCombat(_ time: CombatStep, travel: SIMD2<Int> = .zero, body: ActorCylinder? = nil,
+                               actors: [ActorCylinder], collision: TownCollision) -> SIMD3<Int> {
         fallSpeedQ12 += time.gravityQ12
         let offset = SIMD3(travel.x,(fallSpeedQ12 * time.delta) >> 12,travel.y)
-        let result = collision.combatMove(.harry(position), at: position, offset: offset, actors: actors,
+        let result = collision.combatMove(body ?? .harry(position), at: position, offset: offset, actors: actors,
                                           playerYaw: GroanerMovement.units(yaw))
         let y = GroanerMovement.q(-position.y)
         let floor = result.material == 0 ? (lastFloorQ12 ?? y) : result.height
@@ -181,6 +181,15 @@ package struct TownPlayer: Sendable {
         position += SIMD3(Float(result.offset.x),0,-Float(result.offset.z)) / 4096
         position.y = -GroanerMovement.metres(min(dy,floor))
         return result.offset
+    }
+
+    /// A Romper decides where Harry lies. Gravity and walls still apply.
+    mutating func movePinned(_ time: CombatStep, to placement: PlayerPin.Placement, body: PlayerPin.Body,
+                             actors: [ActorCylinder], collision: TownCollision) {
+        faceInCombat(placement.yaw)
+        position.x = GroanerMovement.metres(placement.point.x)
+        position.z = -GroanerMovement.metres(placement.point.y)
+        moveInCombat(time,body: .harry(position,pinned: body),actors: actors,collision: collision)
     }
 
     mutating func resumeCombat(from key: Int) {

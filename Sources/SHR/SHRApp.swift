@@ -59,6 +59,7 @@ struct SHRApp: App {
                             Text("Hanged Scratcher — Ceiling").tag(CombatOpponents.scratcherCeiling)
                             Text("Hanged Scratcher — Ground").tag(CombatOpponents.scratcherGround)
                             Text("Creepers").tag(CombatOpponents.creepers)
+                            Text("Rompers").tag(CombatOpponents.rompers)
                         }
                         Picker("Difficulty", selection: game.restartOption(\.difficulty, in: status.rules)) {
                             Text("Easy").tag(CombatDifficulty.easy)
