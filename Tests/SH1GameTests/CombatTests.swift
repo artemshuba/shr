@@ -7396,14 +7396,15 @@ func combatHeadBank() throws {
         [[0,6,744,131,2,0],[1,426,650,116,3,0]],
         [[0,-470,669,58,2,6],[1,746,1194,60,3,6],[2,400,1283,66,3,6]],
         [[0,-37,-266,90,2,0],[1,487,-968,94,3,0],[2,158,-2950,82,3,0]],
-        [[0,424,1230,60,2,6]], [[0,-617,483,60,2,6]]
+        [[0,424,1230,60,2,6]], [[0,-617,483,60,2,6]],
+        [[0,-267,359,106,2,0],[1,664,1114,95,3,0]]
     ]
     let step = CombatStep(vCount: 632)
     try #require(step.delta == 164)
     for (index,layout) in BloodLayout.allCases.enumerated() {
         var fx = CombatEffects()
         var stream = CombatRandom()
-        let yaw = [0,-1024,512,705,2037,512,512][index]
+        let yaw = [0,-1024,512,705,2037,512,512,512][index]
         fx.spill(layout, owner: 2, at: [-153,0,855], yaw: yaw, surface: pavement, random: &stream)
         let seeds: [UInt32] = [1778080517,2400099796,2977880839]
         #expect(stream.seed == seeds[rows[index].count-1])

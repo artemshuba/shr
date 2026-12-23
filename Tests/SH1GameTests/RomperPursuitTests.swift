@@ -79,7 +79,7 @@ private struct PursuitReplay {
 
     func run(hz: Int, assets: RomperAssets) -> UInt32 {
         var random = CombatRandom()
-        var check = UInt32(Romper.health(difficulty,random: &random))
+        var check = UInt32(RomperHealth(difficulty,random: &random).amount)
         var jack = RomperControl(yaw: yaw,assets: assets)
         jack.control = control
         if control == 1 { jack.clock = RomperPlayback(.crouch,tracks: assets.tracks) }
@@ -211,7 +211,7 @@ func combatRomperSenses() throws {
     let expected = [1843200 - roll,1843200 + roll,((6144 + roll%2048) * 1843200) / 4096]
     for (difficulty,health) in zip([CombatDifficulty.easy,.normal,.hard],expected) {
         var random = CombatRandom()
-        #expect(Romper.health(difficulty,random: &random) == health)
+        #expect(RomperHealth(difficulty,random: &random).amount == health)
     }
 }
 

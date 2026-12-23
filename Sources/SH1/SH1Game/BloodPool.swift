@@ -5,6 +5,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
     static func ignore(_: BloodLayout, _: ParticlePoint, _: Int, _: inout CombatRandom) {}
 
     case groanerFront = 5, groanerRight, groanerLeft, scratcher, air, creeperFront, creeperBack
+    case romper = 13
 
     var source: BloodSource {
         switch self {
@@ -12,6 +13,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .scratcher: .scratcher
         case .air: .air
         case .creeperFront, .creeperBack: .creeper
+        case .romper: .romper
         }
     }
 
@@ -21,6 +23,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .scratcher: 58
         case .air: 80
         case .creeperFront, .creeperBack: 60
+        case .romper: 94
         }
     }
 
@@ -35,6 +38,7 @@ enum BloodLayout: Int, Sendable, CaseIterable {
         case .air: [(448,3392,384,112), (1440,496,2866,-1328), (2720,-1360,512,-240)]
         case .creeperFront: [(1440,-368,352,-224)]
         case .creeperBack: [(1568,-896,320,-208)]
+        case .romper: [(1408,384,544,-528), (1408,-640,544,-480)]
         }
     }
 }
