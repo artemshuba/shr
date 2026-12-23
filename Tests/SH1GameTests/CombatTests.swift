@@ -451,7 +451,7 @@ private struct RangeFixture {
     let trace = CombatTrace(bodies: [body], collision: RangeFixture(distance: 7).collision)
     var random = CombatRandom()
     let ray = GunRay(origin: .zero, yaw: 0, pitch: 1024)
-    let hits = random.fire(weapon: .shotgun, ray: ray, ticks: 0, distance: 7, trace: trace)
+    let hits = random.fire(weapon: .shotgun, ray: ray, aimTime: 0, target: ShotTarget(deltaQ12: [0,0,28672]), trace: trace)
     #expect(hits.count == 12)
     for axis in 0...1 {
         #expect(hits.contains { $0.point[axis] < 0 })
@@ -473,7 +473,7 @@ private struct RangeFixture {
     let trace = CombatTrace(bodies: [body], collision: f.collision)
     var stream = CombatRandom()
     let ray = GunRay(origin: [0,205.0/256,0], yaw: 2048, pitch: 959)
-    let hits = stream.fire(weapon: .shotgun, ray: ray, ticks: 0, distance: 2, trace: trace)
+    let hits = stream.fire(weapon: .shotgun, ray: ray, aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192]), trace: trace)
     let rolls = [3864,4146,4344,4498]
     let points: [SIMD3<Float>] = [[-23,92,452],[3,138,449],[-39,184,461],[38,113,462]]
     #expect(hits.map { $0.point * 256 } == points)
@@ -907,12 +907,12 @@ private func checkStreetRetreat(_ world: World) {
 @Test func combatSpreadAndContact() {
     var random = CombatRandom()
     #expect((0..<4).map { _ in random.randomQ12() } == [1918,2814,2436,3555])
-    #expect(CombatRandom.handgunRadius(ticks: 0, distance: 2) == 0)
-    #expect(CombatRandom.handgunRadius(ticks: 60, distance: 4) == 60)
-    #expect(CombatRandom.handgunRadius(ticks: 60, distance: 4.01) == 119)
-    #expect(CombatRandom.handgunRadius(ticks: 150, distance: nil) == 68)
-    #expect(CombatRandom.handgunRadius(ticks: 240, distance: 5) == 17)
-    #expect(CombatRandom.handgunRadius(ticks: 360, distance: 5) == 17)
+    #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192])) == 0)
+    #expect(CombatRandom.handgunRadius(aimTime: 2048, target: ShotTarget(deltaQ12: [0,0,16384])) == 60)
+    #expect(CombatRandom.handgunRadius(aimTime: 2048, target: ShotTarget(deltaQ12: [0,0,16425])) == 60)
+    #expect(CombatRandom.handgunRadius(aimTime: 5120, target: nil) == 68)
+    #expect(CombatRandom.handgunRadius(aimTime: 8192, target: ShotTarget(deltaQ12: [0,0,20480])) == 17)
+    #expect(CombatRandom.handgunRadius(aimTime: 12288, target: ShotTarget(deltaQ12: [0,0,20480])) == 17)
 
     // First random pair scales the initial 119 to 55 then 37 angle
     // units. At six metres the vertical miss exceeds 0.30 m. Holding
@@ -921,10 +921,10 @@ private func checkStreetRetreat(_ world: World) {
     let six = BodyVolume(center: [0,0.6,6], bottom: 0.3, top: 0.8, radius: 0.25)
     let line = CombatTrace(bodies: [six], collision: RangeFixture(distance: 6).collision)
     let gun = GunRay(origin: [0,205.0/256,0], yaw: 2048, pitch: 1002)
-    for ticks in [0,240] {
+    for aimTime in [0,8192] {
         var stream = CombatRandom()
-        let hits = stream.fire(weapon: .handgun, ray: gun, ticks: ticks, distance: 6, trace: line)
-        #expect(hits.map { $0.damage } == (ticks == 0 ? [] : [371900]))
+        let hits = stream.fire(weapon: .handgun, ray: gun, aimTime: aimTime, target: ShotTarget(deltaQ12: [0,0,24576]), trace: line)
+        #expect(hits.map { $0.damage } == (aimTime == 0 ? [] : [371900]))
     }
     var careful = RangeFixture(distance: 6)
     careful.scene.key(.aim, down: true)
@@ -1517,7 +1517,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
             #expect(ray.yaw == i * 1024)
             #expect(ray.pitch == (i == 2 ? 1536 : 1024))
             var random = CombatRandom()
-            let hits = random.fire(weapon: weapon, ray: ray, ticks: 0, distance: 1.5, trace: trace)
+            let hits = random.fire(weapon: weapon, ray: ray, aimTime: 0, target: ShotTarget(deltaQ12: [0,0,6144]), trace: trace)
             let first = try #require(hits.first)
             #expect(first.index == (i == 1 ? 1 : 0))
             let expected = weapon == .handgun ? pistol[i] : shotgun[i]
@@ -1539,8 +1539,8 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     }
 
     // A fallen target at 3 m scales 119 by (9 - 0.5)/16 before halving.
-    #expect(CombatRandom.handgunRadius(ticks: 0, distance: 3, fallen: true) == 32)
-    #expect(CombatRandom.handgunRadius(ticks: 0, distance: 2, dark: true) == 144)
+    #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,12288], fallen: true)) == 32)
+    #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192]), dark: true) == 144)
 }
 
 @Test func combatPronePriority() {
@@ -1705,7 +1705,7 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
         #expect(hit.point * 256 == SIMD3<Float>(0,256,-Float(distance)))
         var stream = CombatRandom()
         let hits = stream.fire(weapon: .handgun, ray: GunRay(origin: origin, yaw: 0, pitch: 1024),
-                               ticks: 0, distance: 2, trace: trace)
+                               aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192]), trace: trace)
         switch object {
         case .street:
             #expect(hits.isEmpty)
@@ -4477,4 +4477,61 @@ func combatPALBindings() throws {
     #expect(street.u32(0x1b628) == 0x2442f334) // Y - 3276
     #expect(street.u32(0x1b654) == 0x24020400) // pitch 1024
     #expect(street.u32(0x1b65c) == jal(0x80089cc8))
+}
+
+// ae9ba34 EUR, Player_UpperBodyMainUpdate 3252, 3654 and its nested
+// Player_CombatAnimUpdate 2798/3193, before Player_CombatUpdate. Isolated
+// with an aligned target, bank 4, delta 162, aim from update 1, fire held
+// from 36. Stub the slot search, clear the outgoing request after each tick.
+// Match the actual request key and the Q12 seconds returned by func_8007FD2C.
+@Test func combatAimClock() {
+    var f = RangeFixture(distance: 6, health: 500)
+    f.scene.key(.aim, down: true)
+    let checkpoints = [12:0, 13:0, 14:162, 25:1944, 35:3564, 36:3726, 37:3888,
+                       38:4050, 39:4212, 47:5508, 48:5670, 49:0, 50:162, 51:324, 52:486]
+    for tick in 1...52 {
+        if tick == 36 { f.scene.key(.attack, down: true) }
+        if tick == 38 {
+            f.scene.tick(CombatStep(vCount: 0), player: &f.player, controls: [], running: false, collision: f.collision)
+            #expect(f.scene.aimTime == 3888 && f.scene.status.rounds == 15)
+        }
+        f.scene.tick(CombatStep(vCount: 625), player: &f.player, controls: [], running: false, collision: f.collision)
+        if let value = checkpoints[tick] {
+            #expect(f.scene.aimTime == value, "update \(tick)")
+            #expect(f.scene.status.rounds == (tick < 38 ? 15 : tick < 52 ? 14 : 13))
+        }
+    }
+    var free = RangeFixture(distance: 15)
+    free.scene.key(.aim, down: true)
+    free.advance(100)
+    free.tap(.attack)
+    free.advance(65)
+    #expect(free.scene.aimTime == 0 && free.scene.target == nil)
+}
+
+// Isolated Combat_AttackUpdate 459-554 on the same EUR revision. Use the
+// unjittered radius before Rng_RandQ12, with SquareRoot12 represented by
+// even-exponent normalization and truncated sqrt(m * 262144) for m in 64...255.
+// Range uses all three positions. Each square truncates independently.
+@Test func combatSpreadThresholds() {
+    for (time, radius) in [(0,119), (2048,119), (2049,119), (2082,118), (2268,115),
+                           (2430,112), (2754,107), (3402,96), (4050,85), (4374,80),
+                           (5103,68), (6163,50), (8191,17), (8192,17), (9000,17)] {
+        #expect(CombatRandom.handgunRadius(aimTime: time, target: nil) == radius)
+    }
+    for (x, expected) in [(8255,0), (8256,60), (8257,60), (16511,60), (16512,119), (16513,119)] {
+        #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [x,0,0])) == expected)
+    }
+    let cases: [(SIMD3<Int>, [Int])] = [
+        ([11675,11577,1017], [60,144,58,141]), ([8192,1023,64], [60,144,13,32]),
+        ([8192,1023,0], [0,144,0,32]), ([8192,1024,0], [60,144,13,32]),
+        ([16384,2047,0], [60,144,59,141]), ([16384,2048,0], [119,144,117,141]),
+        ([1295,2590,11], [0,144,0,0]), ([2887,2311,1111], [0,144,0,3])
+    ]
+    for (offset, expected) in cases {
+        for (i, radius) in expected.enumerated() {
+            let victim = ShotTarget(from: .zero, to: SIMD3<Float>(offset) / 4096, fallen: i >= 2)
+            #expect(CombatRandom.handgunRadius(aimTime: 0, target: victim, dark: i & 1 != 0) == radius)
+        }
+    }
 }

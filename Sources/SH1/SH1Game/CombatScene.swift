@@ -62,7 +62,7 @@ package struct CombatScene: Sendable {
     package private(set) var damageFrom: PoseSample?
     package private(set) var damageUpper: PoseSample?
     package var damageBlend: Float { Float(injury.animation?.blend ?? 4096) / 4096 }
-    private var aimTicks = 0.0
+    private(set) var aimTime = 0 // player field_104, Q12 seconds
     private var previousAttackOrigin: SIMD3<Float>?
     private var melee = MeleeSweep()
     package private(set) var dogs: [Groaner]
@@ -162,7 +162,7 @@ package struct CombatScene: Sendable {
         gunFired = false
         reloadSoundPlayed = false
         melee = MeleeSweep()
-        if next != .firing && next != .priming { aimTicks = 0 }
+        if next != .firing && next != .priming { aimTime = 0 }
     }
 
     // The lower controller runs first, before an attack changes the
@@ -207,6 +207,15 @@ package struct CombatScene: Sendable {
     }
 
     private mutating func updateWeapon(_ step: CombatStep) {
+        // The incoming upper state owns this delta. The first shot keeps
+        // accruing through the link and recoil. The final key clears it.
+        if target != nil {
+            switch phase {
+            case .aiming, .priming, .firing: aimTime += step.delta
+            case .switching where switching?.stage == .attack: aimTime += step.control
+            default: break
+            }
+        }
         let start = entered
         entered = false
         strikeOffset = nil
@@ -446,7 +455,7 @@ package struct CombatScene: Sendable {
         lastPlayerPosition = player.position
         lastEnemyPosition = target.map { dogs[$0].position }
         if target != oldTarget {
-            aimTicks = 0
+            aimTime = 0
         }
     }
 
@@ -509,7 +518,6 @@ package struct CombatScene: Sendable {
         // Preserve the actual sample at the last player poll. Intermediate
         // locomotion and presentation ticks must not move the ray origin.
         if switching == nil || entered || step.control > 0 { previousAttackOrigin = hand }
-        if phase == .aiming && target != nil { aimTicks += step.frames }
         if effects.flash != nil { effects.follow(grip.tip) }
         guard !gunFired else { return }
         if phase == .firing {
@@ -527,9 +535,11 @@ package struct CombatScene: Sendable {
             noise = 200
             effects.shoot(at: grip.tip, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
                           shotgun: weapon == .shotgun, random: &random)
-            let distance = target.map { simd_distance(player.position,dogs[$0].position) }
-            let hits = random.fire(weapon: weapon, ray: ray, ticks: Int(aimTicks), distance: distance, trace: trace,
-                                   dark: aimRules.dark, fallen: target.map { trace.flagged.contains($0) } ?? false) {
+            let victim = target.map {
+                ShotTarget(from: player.position, to: dogs[$0].position, fallen: trace.flagged.contains($0))
+            }
+            let hits = random.fire(weapon: weapon, ray: ray, aimTime: aimTime, target: victim, trace: trace,
+                                   dark: aimRules.dark) {
                 index, point, stream in
                 effects.hit(at: point, size: gun.bloodSize, owner: index, anchor: trace.bodies[index]?.center ?? point,
                             camera: listener, surface: collision.bloodSurface, random: &stream)

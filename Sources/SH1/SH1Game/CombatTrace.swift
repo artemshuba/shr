@@ -286,6 +286,19 @@ struct CombatAngles {
     }
 }
 
+/// Math_SquareRootQ12 and SquareRoot12 truncate the input to an even
+/// exponent and a 64...255 mantissa. Tiny range changes can share a bucket.
+enum CombatRoot {
+    private static let table = (64...255).map { Int(sqrt(Double($0) * 262144)) }
+
+    static func q12(_ n: Int) -> Int {
+        guard n > 0 else { return 0 }
+        let shift = (UInt32(n).leadingZeroBitCount & 30) - 24
+        let entry = table[(n << shift) - 64]
+        return entry >> ((shift + 6) >> 1)
+    }
+}
+
 /// Combat_AttackUpdate for blunt strikes and bites. Each sample visits all NPC slots before deciding
 /// whether to stop the sweep. Starting a new clip resets its history.
 struct MeleeSweep: Sendable {
@@ -421,7 +434,7 @@ struct MeleeSweep: Sendable {
                 case .kick: push = [line.vector.x, 0, line.vector.z]
                 default: push = line.start &+ line.vector &- old.origin
                 }
-                let length = Self.root(Self.square(push.x) + Self.square(push.y) + Self.square(push.z))
+                let length = CombatRoot.q12(Self.square(push.x) + Self.square(push.y) + Self.square(push.z))
                 if length >= 64 { push = (push &* (4096 * 4096 / length)) &>> 12 }
                 if attack == .kick || attack == .bite { push = push &>> 2 }
                 return Impact(sample: step, contacts: contacts, impulse: Self.world(push))
@@ -435,15 +448,6 @@ struct MeleeSweep: Sendable {
         SIMD3(Float(p.x), -Float(p.y), -Float(p.z)) / 4096
     }
     private static func square(_ n: Int) -> Int { (n*n) >> 12 }
-
-    // Math_SquareRootQ12 normalizes to a 64...255 mantissa. Generate
-    // the table entry with host sqrt. Exact SDK entries remain unverified.
-    private static func root(_ n: Int) -> Int {
-        guard n > 0 else { return 0 }
-        let shift = (UInt32(n).leadingZeroBitCount & 30) - 24
-        let entry = Int(sqrt(Double(n << shift) * 262144))
-        return entry >> ((shift + 6) >> 1)
-    }
 
     private struct Candidate {
         let index: Int
@@ -534,7 +538,7 @@ struct MeleeSweep: Sendable {
         // clipping pins Y and scales only the remaining coordinates.
         private static func clamp(_ delta: Point, radius: Int, half: Int) -> Point {
             var p = delta
-            let span = root(square(p.x) + square(p.z))
+            let span = CombatRoot.q12(square(p.x) + square(p.z))
             if span > radius { p = (p &* (radius * 4096 / span)) &>> 12 }
             if abs(p.y) > half {
                 let y = p.y.signum() * half
@@ -583,31 +587,50 @@ extension CombatTrace {
     }
 }
 
+/// Player and target positions used by Combat_AttackUpdate before the enemy
+/// slots advance. This is the distance between actors, separate from the ray.
+struct ShotTarget {
+    let squared: Int
+    let fallen: Bool
+
+    init(deltaQ12 d: SIMD3<Int>, fallen: Bool = false) {
+        squared = ((d.x * d.x) >> 12) + ((d.y * d.y) >> 12) + ((d.z * d.z) >> 12)
+        self.fallen = fallen
+    }
+
+    init(from start: SIMD3<Float>, to end: SIMD3<Float>, fallen: Bool) {
+        let a = SIMD3<Int>((start * 4096).rounded(.toNearestOrAwayFromZero))
+        let b = SIMD3<Int>((end * 4096).rounded(.toNearestOrAwayFromZero))
+        self.init(deltaQ12: a &- b, fallen: fallen)
+    }
+}
+
 extension CombatRandom {
-    static func handgunRadius(ticks: Int, distance: Float?, dark: Bool = false, fallen: Bool = false) -> Int {
+    static func handgunRadius(aimTime: Int, target: ShotTarget?, dark: Bool = false) -> Int {
         // field_104 in [0.5, 2] seconds scales the table's 68 by 1.75...0.25.
-        let elapsed = min(8192, max(2048, ticks * 4096 / 120))
+        let elapsed = min(8192, max(2048, aimTime))
         let factor = 7168 + (((elapsed - 2048) * 4096 / 6144 * -6144) >> 12)
         var radius = min(170, (factor * GunAttack.handgun.inaccuracy) >> 12)
         if dark && radius < 170 { radius = (radius + 170) / 2 }
-        guard let distance else { return radius }
-        if fallen {
-            let squared = max(0, Int(distance * distance * 4096) - 2048)
+        guard let target else { return radius }
+        if target.fallen {
+            let squared = max(0, target.squared - 2048)
             if squared < 16 * 4096 { radius = (radius * (squared >> 4)) >> 12 }
         }
         if dark { return radius }
-        if distance <= 2 { return 0 }
-        return distance <= 4 ? radius - radius / 2 : radius
+        let distance = CombatRoot.q12(target.squared)
+        if distance <= 2 * 4096 { return 0 }
+        return distance <= GunAttack.handgun.range * 4096 / 3 ? radius - radius / 2 : radius
     }
 
-    mutating func fire(weapon: Weapon, ray: GunRay, ticks: Int, distance: Float?,
-                       trace: CombatTrace, dark: Bool = false, fallen: Bool = false,
+    mutating func fire(weapon: Weapon, ray: GunRay, aimTime: Int, target: ShotTarget?,
+                       trace: CombatTrace, dark: Bool = false,
                        onImpact: (Int, SIMD3<Float>, inout CombatRandom) -> Void = { _,_,_ in })
         -> [(index: Int, point: SIMD3<Float>, damage: Int)] {
         guard let gun = weapon.gun else { return [] }
         let error: Int
         if gun.pellets == 1 {
-            let spread = Self.handgunRadius(ticks: ticks, distance: distance, dark: dark, fallen: fallen)
+            let spread = Self.handgunRadius(aimTime: aimTime, target: target, dark: dark)
             error = (spread * randomQ12(.spread)) >> 12
         } else {
             error = gun.inaccuracy
