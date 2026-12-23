@@ -41,4 +41,7 @@ package struct EnemyPose: Sendable {
     }
 
     package func joint(_ index: Int) -> SIMD3<Int> { bones[index].offset &<< 4 }
+
+    /// A Q8 point that moves with a joint, in Q12.
+    package func joint(_ index: Int, point: SIMD3<Int>) -> SIMD3<Int> { bones[index].point(point) &<< 4 }
 }

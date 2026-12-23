@@ -99,7 +99,7 @@ struct GasSlash: Sendable {
         checked = min(end, max(start, checked))
         guard time >= start else { return nil }
         let current = min(end, time)
-        let scale = max(0, current - checked) / (count * 4)
+        let scale = max(0, current - checked) / (count * MeleeSweep.steps)
         // Combat_HitApply 1252 compares the previous Q12 cursor
         // directly with whole keys. Keep the original mixed units.
         let inWindow = (attack.window.lowerBound..<attack.window.upperBound).contains(checked)

@@ -76,11 +76,14 @@ struct CombatEnemyGroup: Sendable {
     private func apply(
         _ strike: EnemyStrike, turn: EnemyTurn, harry: inout PlayerInjury, field: inout CombatField
     ) {
-        harry.contact(
-            field.random.damageQ12(strike.attack.damage), from: turn.slot, sound: strike.sound,
-            attack: strike.attack.rawValue)
-        field.bleed(
-            at: strike.point, size: strike.attack.bloodSize, owner: -1, blood: .harry,
-            anchor: turn.player.bloodAnchor, on: turn.collision)
+        for point in strike.points {
+            let damage = strike.damage(random: &field.random)
+            guard damage > 0 else { continue }
+
+            harry.contact(damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue)
+            field.bleed(
+                at: point, size: strike.attack.bloodSize, owner: -1, blood: .harry,
+                anchor: turn.player.bloodAnchor, on: turn.collision)
+        }
     }
 }

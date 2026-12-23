@@ -42,6 +42,9 @@ struct MeleeSweep: Sendable {
         }
     }
 
+    /// Combat_AttackUpdate splits the movement since the last check into this many samples.
+    static let steps = 4
+
     private var previous: Pose?
     private(set) var finished = false
 
@@ -110,6 +113,15 @@ struct MeleeSweep: Sendable {
             trace: trace, shock: shock, stopOnHit: false)
     }
 
+    mutating func slash(
+        _ attack: Attack, origin: SIMD3<Int>, angles: CombatAngles, eye: SIMD3<Float>,
+        target: BodyVolume?, collision: TownCollision
+    ) -> [Impact] {
+        sweep(
+            attack, eye: eye, current: Pose(origin: Self.world(origin), angles: angles),
+            trace: CombatTrace(bodies: [target], collision: collision), shock: attack.shock, stopOnHit: false)
+    }
+
     private mutating func sweep(
         _ attack: Attack, eye: SIMD3<Float>, current: Pose, trace: CombatTrace,
         shock: Int, stopOnHit: Bool
@@ -120,10 +132,10 @@ struct MeleeSweep: Sendable {
         let candidates = Self.visibleTargets(from: eye, trace: trace)
         guard !candidates.isEmpty else { return [] }
         var hits = [Impact]()
-        for step in 1...4 {
+        for step in 1...Self.steps {
             // C division truncates toward zero even for negative coordinates.
-            let origin = ((current.origin &* step) &+ (old.origin &* (4 - step))) / 4
-            let direction = ((current.direction &* step) &+ (old.direction &* (4 - step))) / 4
+            let origin = ((current.origin &* step) &+ (old.origin &* (Self.steps - step))) / Self.steps
+            let direction = ((current.direction &* step) &+ (old.direction &* (Self.steps - step))) / Self.steps
             let line = HitLine(origin: origin, angles: CombatAngles(direction), attack: attack)
             let contacts = line.contacts(candidates)
             if !contacts.isEmpty {
