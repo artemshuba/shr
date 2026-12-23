@@ -22,6 +22,8 @@ public struct CharacterModel: Sendable {
     /// Every packet has the semitransparency bit, so the character only darkens what is behind it.
     /// A model with a few such faces is drawn opaque.
     package let translucent: Bool
+    /// Every packet uses a palette with STP bits, so the fog darkens the model without lightening it.
+    package let masked: Bool
     private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
@@ -46,7 +48,7 @@ public struct CharacterModel: Sendable {
         var slots = [Point?](repeating: nil, count: 256)
         var normalSlots = [(joint: Int, direction: SIMD3<Float>)?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
-        var translucent = true
+        var translucent = true, masked = true
         for item in 0..<count {
             let id = d.u8(sequence + item)
             guard id < count else { throw FormatError("Invalid ILM object order.") }
@@ -84,6 +86,7 @@ public struct CharacterModel: Sendable {
                 let p = packets + i * 20
                 let palette = (d.u16(p + 2) >> 6) & 511
                 translucent = translucent && d.u16(p + 6) & 0x8000 != 0
+                masked = masked && atlas.maskedPalettes.contains(palette)
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
                 for corner in indices {
                     guard var point = slots[d.u8(p + 12 + corner)] else { throw FormatError("Missing ILM vertex.") }
@@ -103,6 +106,7 @@ public struct CharacterModel: Sendable {
         hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
         self.translucent = translucent
+        self.masked = masked
         points = corners
         uvs = coords
         stance =

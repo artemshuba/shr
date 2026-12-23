@@ -168,7 +168,7 @@ struct HitReplay {
     var speed = 3000, height = 0, yaw = 0
     var player: SIMD3<Int> = [0, 0, 9000]
     var facing = 2048
-    var light = StalkerView.Light.day
+    var light = EnemyLight.day
     var noise = 0
     /// Harry aims at it until then.
     var aimed = 0

@@ -49,14 +49,18 @@ enum OpeningFog {
         ].joined(separator: "\n")
     }
 
-    /// - Parameter actor: Whether ``LitStreet`` shades it as a body. The original look ignores this.
+    /// - Parameters:
+    ///   - actor: Whether ``LitStreet`` shades it as a body. The original look ignores this.
+    ///   - masked: Whether the pixels keep the mask bit. Gfx_FogOverlayQuadDraw adds the fog to a character in a
+    ///     packet of its own, which skips such pixels. The distance still darkens them.
     static func material(
-        _ original: TextureMaterial, image: TextureAsset, enabled: Bool, actor: Bool = false
+        _ original: TextureMaterial, image: TextureAsset, enabled: Bool, actor: Bool = false,
+        masked: Bool = false
     ) -> ShaderMaterial {
         ShaderMaterial(
             shaderID: id,
             parameters: ShaderMaterialParameters(
-                [SIMD4(color, enabled ? 1 : 0), SIMD4(tint, original.opacityThreshold)]
+                [SIMD4(masked ? .zero : color, enabled ? 1 : 0), SIMD4(tint, original.opacityThreshold)]
                     + LitStreet.parameters(actor: actor)), textures: [.generated(image, colorEncoding: .linear)],
             fallbackSurface: original.surface,
             fallbackLightingEnabled: false, nonRasterFallback: original, cullMode: original.cullMode)

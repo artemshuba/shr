@@ -15,7 +15,7 @@ import Testing
 /// samples of Harry's path, the fixed-chance rolls and the choice of an
 /// attack run on the PAL poll only. At 25 Hz that edit changes nothing.
 struct StalkerPursuitReplay {
-    var light = StalkerView.Light.day
+    var light = EnemyLight.day
     var spawn = StalkerControl.Spawn.hunting
     var yaw: Int
     /// Harry walks back and forth from here, two seconds each way.
@@ -181,7 +181,7 @@ func combatStalkerPursuit() throws {
 func combatStalkerSenses() throws {
     let assets = try StalkerAssets(TestDisc.library())
     func notices(
-        _ state: StalkerControl.State, _ distance: Int, light: StalkerView.Light = .day, yaw: Int = 0,
+        _ state: StalkerControl.State, _ distance: Int, light: EnemyLight = .day, yaw: Int = 0,
         noise: Int = 0, hidden: Bool = false
     ) -> Bool {
         var stalker = StalkerControl(yaw: yaw, spawn: .hunting, assets: assets)
@@ -197,7 +197,7 @@ func combatStalkerSenses() throws {
     }
 
     // The last distance that is seen ahead, to the side and behind.
-    let sights: [(StalkerControl.State, StalkerView.Light, [Int])] = [
+    let sights: [(StalkerControl.State, EnemyLight, [Int])] = [
         (.chase, .day, [61440, 46080, 30720]), (.wander, .day, [61440, 46080, 30720]),
         (.chase, .lamp, [65536, 49152, 32768]), (.wander, .lamp, [65536, 65536, 65536]),
         (.chase, .dark, [3264, 1984, 1600]), (.wander, .dark, [3264, 1984, 1600]),
@@ -268,7 +268,7 @@ func combatStalkerStrike() throws {
 @Test(.needsDisc)
 func combatStalkerSurrender() throws {
     let assets = try StalkerAssets(TestDisc.library())
-    func surrenders(_ distance: Int, spot: Int = 0, light: StalkerView.Light) -> Bool {
+    func surrenders(_ distance: Int, spot: Int = 0, light: EnemyLight) -> Bool {
         var stalker = StalkerControl(at: [spot, 0], yaw: 0, spawn: .hunting, assets: assets)
         stalker.state = .chase
         let view = StalkerView(
@@ -283,7 +283,7 @@ func combatStalkerSurrender() throws {
 
     // The last distance to Harry that it still follows, and the first
     // distance to the spot that it still walks to.
-    let limits: [(StalkerView.Light, Int, Int)] = [(.day, 122880, 11264), (.lamp, 131072, 12288), (.dark, 6528, 2496)]
+    let limits: [(EnemyLight, Int, Int)] = [(.day, 122880, 11264), (.lamp, 131072, 12288), (.dark, 6528, 2496)]
     for (light, far, near) in limits {
         #expect(!surrenders(far, light: light) && surrenders(far + 64, light: light))
         #expect(surrenders(far + 64, spot: near - 64, light: light) && !surrenders(far + 64, spot: near, light: light))

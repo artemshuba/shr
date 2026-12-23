@@ -64,6 +64,7 @@ struct AirField {
     var yaw = 0, heading = 0, speed = 0, noise = 0
     var aiming = false, aimTime = 0, targeted = false, canAttack = true
     var difficulty = CombatDifficulty.normal
+    var light = EnemyLight.day
     let collision: TownCollision
     let ceilings: AirCeilings
     var others: [ActorCylinder] = []

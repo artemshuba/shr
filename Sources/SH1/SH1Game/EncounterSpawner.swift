@@ -43,6 +43,22 @@ struct EncounterSpawner {
             stalkers(assets.stalker, before: player, random: &random)
         case .mumblers:
             stalkers(assets.mumbler, before: player, random: &random)
+        case .wormheads: wormheads(before: player, assets: assets, random: &random)
+        case .nightFlutter:
+            airScreamer(.hoverBite, species: .nightFlutter, before: player, assets: assets, random: &random)
+        }
+    }
+
+    /// Both maps with Wormheads spawn all of them with step 3, often two at a time.
+    private func wormheads(
+        before player: TownPlayer, assets: CombatAssets, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        let form = GroanerForm(assets, map: .map4S02)
+        return pair(before: player, random: &random) { point, yaw, stream in
+            let spot = CombatSpace.world(point)
+            return Groaner(
+                [spot.x, spot.z], yaw: yaw, collision: collision,
+                stats: GroanerStats(random: &stream, rules: rules, map: form.map), spawn: .patrol, form: form)
         }
     }
 
@@ -66,7 +82,8 @@ struct EncounterSpawner {
     }
 
     private func airScreamer(
-        _ approach: AirAttack, before player: TownPlayer, assets: CombatAssets, random: inout CombatRandom
+        _ approach: AirAttack, species: AirSpecies = .airScreamer, before player: TownPlayer, assets: CombatAssets,
+        random: inout CombatRandom
     ) -> [any CombatEnemy] {
         let field = AirField(player, collision: collision, assets: assets, difficulty: rules.difficulty)
         var point = field.player &+ AirField.offset(approach == .scratch ? Self.far : Self.near, field.yaw)
@@ -74,7 +91,8 @@ struct EncounterSpawner {
         random.actor = 0
         return [
             AirScreamer(
-                approach, at: point, yaw: (field.yaw + 2048) & 4095, field: field, assets: assets, random: &random)
+                approach, species: species, at: point, yaw: (field.yaw + 2048) & 4095, field: field, assets: assets,
+                random: &random)
         ]
     }
 

@@ -115,6 +115,8 @@ Choose **Rompers** for a pair that jumps at Harry and pins him to the ground. Pr
 
 Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his legs. The same keys break him free. **Mumblers** fight the same way, but they are solid and their bodies stay on the street.
 
+Choose **Wormheads** or **Night Flutter** for the dark relatives of the Groaner and the Air Screamer. Wormheads notice Harry from farther away and are as fast as the Groaners later in the game, whatever **Later Town Speed** says. A Night Flutter can take more damage and has other cries. In the fog both stay dark.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

@@ -12,6 +12,9 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case mumblerNotice = 66899, mumblerAttack = 66900, mumblerHurt = 66901, mumblerGrab = 66902
     case airCry = 1376, airPain = 1377, airCall = 1378, airAttack = 1379
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
+    // The Air Screamer's IDs plus 65536. The Night Flutter's VABs hold other samples there.
+    case nightCry = 66912, nightPain = 66913, nightCall = 66914, nightAttack = 66915
+    case nightDeath = 66916, nightHoverWing = 66917, nightGlideWing = 66918, nightTransition = 66919
     case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
@@ -27,15 +30,20 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case central = "SND/MAP201.VAB"
         case sewer = "SND/MAP500.VAB"
         case school = "SND/MAP100.VAB"
+        case night = "SND/MAP402.VAB"
         case nowhere = "SND/MAP702.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
     package var id: Int { rawValue & 0xffff }
 
+    /// What a Night Flutter plays in place of an Air Screamer's cry. Other cues stay as they are.
+    var nocturnal: CombatCue { CombatCue(rawValue: rawValue + 0x10000) ?? self }
+
     var bank: Bank {
         switch rawValue {
         case 66899...66902: .school
+        case 66912...66919: .night
         case 1363...1366: .nowhere
         case ..<1376: .standard
         case 1400...1405: .central
@@ -49,6 +57,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .wound, .bite, .beak, .floor8, .metal: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
+        case .nightCry, .nightPain, .nightCall, .nightAttack: 2
+        case .nightDeath, .nightHoverWing, .nightGlideWing, .nightTransition: 2
         case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath, .jackStep: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: 3
@@ -79,14 +89,14 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab,
             .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab:
             (id - 1362, id - 1314)
-        case .airCry: (0, 48)
-        case .airPain: (1, 49)
-        case .airCall: (2, 50)
-        case .airAttack: (3, 51)
-        case .airDeath: (4, 55)
-        case .airHoverWing: (5, 52)
-        case .airGlideWing: (6, 54)
-        case .airTransition: (7, 53)
+        case .airCry, .nightCry: (0, 48)
+        case .airPain, .nightPain: (1, 49)
+        case .airCall, .nightCall: (2, 50)
+        case .airAttack, .nightAttack: (3, 51)
+        case .airDeath, .nightDeath: (4, 55)
+        case .airHoverWing, .nightHoverWing: (5, 52)
+        case .airGlideWing, .nightGlideWing: (6, 54)
+        case .airTransition, .nightTransition: (7, 53)
         case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath: (rawValue - 1391, rawValue - 1343)
         case .jackStep: (14, 15)
         case .growl: (0, 48)
@@ -236,7 +246,8 @@ package enum HarryReaction: Sendable {
 
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
 package final class CombatAssets: Sendable {
-    package let dog, airScreamer: CharacterModel
+    package let dog, wormhead: CharacterModel
+    package let airScreamer, nightFlutter: CharacterModel
     package let scratcher: ScratcherAssets
     package let creeper: CreeperAssets
     package let romper: RomperAssets
@@ -326,16 +337,25 @@ package final class CombatAssets: Sendable {
     package init(_ library: Library) throws {
         cues = try Self.loadCues(library)
         dog = try library.model("DOG")
+        wormhead = try library.model("DG2")
         airScreamer = try library.model("BIRD")
+        nightFlutter = try library.model("BD2")
         scratcher = try ScratcherAssets(library)
         creeper = try CreeperAssets(library)
         romper = try RomperAssets(library)
         stalker = try StalkerAssets(library)
         mumbler = try StalkerAssets(library, map: .map1S00)
-        guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
-            airScreamer.motion.scale == 2, airScreamer.motion.translations == 1
+        let birds = [airScreamer, nightFlutter]
+        guard
+            birds.allSatisfy({
+                $0.jointCount == 17 && $0.frameCount == 524 && $0.motion.stride == 147 && $0.motion.scale == 2
+                    && $0.motion.translations == 1
+            })
         else {
             throw FormatError("Unexpected BIRD skeleton or animation bank.")
+        }
+        guard wormhead.jointCount == dog.jointCount, wormhead.frameCount == dog.frameCount else {
+            throw FormatError("Unexpected DG2 skeleton or animation bank.")
         }
         hero = try CharacterModel(
             name: "HERO", geometry: library.file("CHARA/HERO.ILM"),

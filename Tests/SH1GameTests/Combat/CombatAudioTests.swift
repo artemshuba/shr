@@ -198,6 +198,12 @@ func combatPCM() throws {
         // PAL SND/MAP100.VAB sector 26179, program 3. MAP101…103, 603 and 604 hold the same samples.
         (.mumblerNotice, 16604, 1302135, 8979), (.mumblerAttack, 6496, 508462, 13340),
         (.mumblerHurt, 6076, 144424, 11897), (.mumblerGrab, 17500, -687613, 10680),
+        // PAL SND/MAP402.VAB sector 27487, program 2. MAP600 holds the same samples. The outdoor bird never asks
+        // for the first one, whose note lies above the highest pitch of the SPU, 0x3fff.
+        (.nightCry, 7252, 30434, 176389), (.nightPain, 7252, 30434, 14707), (.nightCall, 4480, -15922, 11994),
+        (.nightAttack, 7084, -14529, 14255), (.nightDeath, 11004, 188421, 14707),
+        (.nightHoverWing, 3052, -6596, 9270), (.nightGlideWing, 11004, 188421, 23353),
+        (.nightTransition, 5180, -128159, 11671),
     ]
     for (cue, count, sum, rate) in cues {
         let sample = try #require(assets.cues[cue])

@@ -31,10 +31,16 @@ struct PursuitTrace: PursuitProbe {
 
     // func_8006FD90 starts at box.offsetY. Preserve the subtraction
     // of the NPC offset in the original vertical delta, including sign.
-    func sightBlocked(to player: SIMD3<Float>, eyeHeight: Float) -> Bool {
-        let from = origin + SIMD3(0, eyeHeight, 0)
+    // With the flashlight on the ray runs level with the top of Harry's head.
+    func sightBlocked(to player: SIMD3<Float>, eyeHeight: Float, light: EnemyLight = .day) -> Bool {
+        var from = origin + SIMD3(0, eyeHeight, 0)
         var delta = player - origin
         delta.y += 4505.0 / 4096 + eyeHeight
+        if light == .lamp {
+            from.y = player.y + 6553.0 / 4096
+            delta.y = 0
+        }
+
         if case .street = first(from: from, along: delta, outer: false) { return true }
         return false
     }

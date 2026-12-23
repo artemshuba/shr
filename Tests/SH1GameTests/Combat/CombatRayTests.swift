@@ -89,17 +89,18 @@ import Testing
 
 @Test func combatDetectionAndPatrol() {
     // func_8006FD90, MAP2_S00 daylight pair (12288,16384), exponent 2.
+    let senses = GroanerSenses(.map2S00, light: .day)
     for (angle, limit) in [(0, 7), (1024, 4), (-1024, 4), (2048, 3)] {
         for delta in [-1, 0, 1] {
-            let detected = GroanerNavigation.detects(
-                distance: limit * 4096 + delta * 64, relative: angle,
+            let detected = senses.detect(
+                distance: limit * 4096 + delta * 64, turn: angle,
                 noise: 0, wall: false)
             #expect(detected == (delta <= 0))
         }
     }
     // func_80070360. 200 * 2457 >> 12 = 119. Equality is silent.
-    #expect(GroanerNavigation.detects(distance: 118 * 256, relative: 2048, noise: 200, wall: true))
-    #expect(!GroanerNavigation.detects(distance: 119 * 256, relative: 2048, noise: 200, wall: true))
+    #expect(senses.detect(distance: 118 * 256, turn: 2048, noise: 200, wall: true))
+    #expect(!senses.detect(distance: 119 * 256, turn: 2048, noise: 200, wall: true))
     let fixture = RangeFixture(distance: 15)
     var dog = fixture.scene.dogs[0]
     var random = CombatRandom()

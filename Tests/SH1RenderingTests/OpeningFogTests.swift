@@ -411,6 +411,16 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.mumblers])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatWormheadFrame() async throws {
+        try await checkEnemyFrames([.wormheads])
+    }
+
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatNightFlutterFrame() async throws {
+        try await checkEnemyFrames([.nightFlutter])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -420,6 +430,7 @@ func openingSubtitleBitmaps() throws {
             case .rompers: try await fixture.checkRompers()
             case .stalkers: try await fixture.checkStalkers()
             case .mumblers: try await fixture.checkMumblers()
+            case .wormheads: try await fixture.checkWormheads()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -577,6 +588,29 @@ func openingSubtitleBitmaps() throws {
             reset(.stalkers)
             try frameStalker(0)
             #expect(try await shade() > 1000)
+        }
+
+        /// Both slots draw the Wormhead, and the Groaner takes its place after a restart.
+        func checkWormheads() async throws {
+            var masks = [Set<Int>]()
+            for preset in [CombatOpponents.wormheads, .groaners] {
+                reset(preset)
+                for i in [1, 0] {
+                    slot = 3 + i
+                    let enemy = try #require(world.combat?.enemies[i])
+                    let model = preset == .wormheads ? resources.wormhead : resources.dog
+                    #expect(enemy.figure?.model.name == model.name)
+                    pose.position = enemy.position + [0, 0.5, 2]
+                    pose.yaw = 0
+                    pose.pitch = 0
+                    render()
+                    #expect(stage.visibleEnemies == 2)
+                    let mask = try await silhouette()
+                    #expect(mask.count > 200)
+                    masks.append(mask)
+                }
+            }
+            #expect(masks[1].symmetricDifference(masks[3]).count > 50)
         }
 
         private func brightens() async throws -> Bool {
@@ -779,7 +813,8 @@ func openingSubtitleBitmaps() throws {
             let mask = try await silhouette()
             #expect(mask.count > 200)
             #expect(mask.contains { abs(($0 % 320) - 160) < 32 && abs(($0 / 320) - 90) < 70 })
-            let model = resources.airScreamer
+            let model = first.model
+            #expect(model.name == (first.species == .nightFlutter ? "BD2" : "BIRD"))
             let initial = first.pose.positions(model: model)
             #expect(initial.count == model.uvs.count)
             for _ in 0..<18 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }

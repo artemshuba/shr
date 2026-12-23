@@ -176,7 +176,7 @@ func combatCameraAnchors() throws {
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =
             switch opponents {
-            case .groaners: groaner
+            case .groaners, .wormheads: groaner
             case .creepers: creeper
             case .stalkers, .mumblers: stalker
             default: hanging

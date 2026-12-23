@@ -15,7 +15,7 @@ import Testing
 
     // Floating-point rigs: only the order of the same operations differs.
     let tolerance: Float = 2e-5
-    for model in try [disc.model("HERO"), assets.hero, assets.dog] {
+    for model in try [disc.model("HERO"), assets.hero, assets.dog, assets.wormhead] {
         let rig = SkinnedRig(model)
         for frame in stride(from: 0, to: model.frameCount - 1, by: 7) {
             let sample = PoseSample(frame: frame, next: frame + 1, fraction: 0.3)

@@ -2,6 +2,9 @@ import Foundation
 
 /// Map, enemy and weapon VABs. Tone and note from EUR g_Vab_InfoTable.
 package struct MapSound: Sendable {
+    /// The SPU plays a sample at most two octaves above 44.1 kHz.
+    private static let playableRates = 1000...176_400
+
     package let samples: [Int16]
     package let sampleRate: Int
     private let noteOffset: Int
@@ -47,7 +50,7 @@ package struct MapSound: Sendable {
             guard center == 118, shift == 55 else { throw FormatError("Unexpected ambient tone.") }
             sampleRate = (44100 * 156 + 2048) / 4096
         }
-        guard count > 0, count.isMultiple(of: 16), (1000...96000).contains(sampleRate) else {
+        guard count > 0, count.isMultiple(of: 16), Self.playableRates.contains(sampleRate) else {
             throw FormatError("Invalid map sound sample.")
         }
 

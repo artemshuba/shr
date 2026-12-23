@@ -126,7 +126,8 @@ package final class Stage {
             return
         }
 
-        let street = OpeningFog.material(original, image: image, enabled: fogMode != .off, actor: true)
+        let street = OpeningFog.material(
+            original, image: image, enabled: fogMode != .off, actor: true, masked: model.masked)
         street.shaderID = streetShader
         if lightingMode == .enhanced { street.baked = Self.litActor(original) }
         character.install(model.skin, material: street)

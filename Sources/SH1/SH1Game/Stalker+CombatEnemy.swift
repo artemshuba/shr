@@ -62,7 +62,7 @@ private extension StalkerView {
     init(_ turn: EnemyTurn, lead: SIMD2<Int>, grabbed: Bool, harry: PlayerInjury) {
         self.init(
             point: CombatSpace.native(turn.player.position), yaw: GroanerMovement.units(turn.player.yaw), lead: lead,
-            noise: turn.frame.noise, light: .day, alive: !harry.dead, protected: !turn.vulnerable,
+            noise: turn.frame.noise, light: turn.frame.light, alive: !harry.dead, protected: !turn.vulnerable,
             held: harry.held || grabbed, struck: harry.struck, step: turn.step)
     }
 }

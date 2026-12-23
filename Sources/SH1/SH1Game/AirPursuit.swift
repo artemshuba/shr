@@ -26,7 +26,14 @@ extension AirScreamer {
             || surface.height + hull.top * 2 >= field.ceilings.query(positionQ12).height
     }
 
+    /// In the dark nobody glides, except a Night Flutter on Hard.
+    private func glides(in field: AirField) -> Bool {
+        field.light != .dark || (species == .nightFlutter && field.difficulty == .hard)
+    }
+
     func canLaunch(_ field: AirField, random: inout CombatRandom) -> Bool {
+        guard glides(in: field) else { return false }
+
         let ahead = positionQ12 &+ AirField.offset(8192, yaw) &+ [0, 2048, 0]
         return route(field).probe(ahead, save: false, random: &random).clear
     }
@@ -53,7 +60,7 @@ extension AirScreamer {
 
     func glideExit(_ field: AirField) -> Int {
         guard gliding else { return 0 }
-        if movement.stoppedGlide { return 4 }
+        if movement.stoppedGlide || !glides(in: field) { return 4 }
         guard field.landable(positionQ12), onFloor(field) || lowPass(field, distance: 8192) else { return 0 }
         let ahead = positionQ12 &+ AirField.offset(movement.forward, yaw)
         return !field.landable(ahead) || field.floor(ahead) + 4915 > positionQ12.y ? 4 : 2

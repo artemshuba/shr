@@ -12,7 +12,7 @@ struct StalkerSenses {
     let far: Int
 
     /// The first two maps of the school pass `short`. It does not matter in daylight.
-    init(_ light: StalkerView.Light, short: Bool = false) {
+    init(_ light: EnemyLight, short: Bool = false) {
         switch light {
         case .day:
             chasing = EnemySight(base: 30720, reach: 30720, squared: false)

@@ -39,6 +39,25 @@ import Testing
     #expect(simd_reduce_max(simd_abs(away - background)) < rounding)
 }
 
+/// The same packet drawn opaque, 4 m away. Gfx_FogOverlayQuadDraw sets the mask test before it adds the fog
+/// color, so a texture with STP bits only darkens and keeps the values the packet math gives above.
+@Test(.needsMetal)
+@MainActor func maskedBodyTakesNoFogColor() async throws {
+    let wall = try TexelWall()
+    let rounding: Float = 0.25
+    let near = SIMD3<Float>(16.125, 10.375, 4.125), far = SIMD3<Float>(9.25, 5.875, 2.25)
+    for masked in [false, true] {
+        let clear = try await wall.opaque(fog: false, masked: masked)
+        #expect(simd_reduce_max(simd_abs(clear - near)) < rounding, "\(clear)")
+    }
+
+    let dark = try await wall.opaque(fog: true, masked: true)
+    #expect(simd_reduce_max(simd_abs(dark - far)) < rounding, "\(dark)")
+    let pale = try await wall.opaque(fog: true, masked: false)
+    // 105/255 of (108, 100, 116), over eight for five bits.
+    #expect(simd_reduce_max(simd_abs(pale - far - [5.56, 5.15, 5.97])) < 0.6, "\(pale)")
+}
+
 /// Every triangle of CLD2 has to turn counterclockwise towards the side its normals point to.
 /// Otherwise the culling would show the inside of the body.
 @Test(.needsDisc)
@@ -61,6 +80,9 @@ func stalkerFacesLookOutward() throws {
 
 @MainActor private struct TexelWall {
     private static let distance: Float = 4
+    private static let square: [SIMD3<Float>] = [
+        [-9, -9, 0], [9, -9, 0], [9, 9, 0], [9, 9, 0], [-9, 9, 0], [-9, -9, 0],
+    ]
 
     private let output: RenderStage
     private let mesh: CharacterMesh
@@ -69,7 +91,9 @@ func stalkerFacesLookOutward() throws {
     init() throws {
         output = try RenderStage { _ in }
         output.scene.environment.background = .color(Vector3(0.9, 0.9, 0.9))
-        try TranslucentBody.register(on: #require(output.runtime.renderer as? MetalRenderer))
+        let renderer = try #require(output.runtime.renderer as? MetalRenderer)
+        try TranslucentBody.register(on: renderer)
+        try OpeningFog.register(on: renderer)
         mesh = CharacterMesh(parent: output.scene.root)
         output.present(camera: CameraPose(position: [0, 0, Self.distance], yaw: 0, pitch: 0), origin: .zero, fov: 40)
 
@@ -78,11 +102,11 @@ func stalkerFacesLookOutward() throws {
         image = TextureAsset(width: 4, height: 4, bytes: Array(repeating: texel, count: 16).flatMap { $0 })
     }
 
-    /// The middle pixel in five-bit display units.
+    /// The middle pixel in five-bit display units, with the subtracting faces in front of the background.
     func color(layers: Int, fog: Bool = false, fade: Float = 0, reversed: Bool = false) async throws -> SIMD3<Float> {
         mesh.clear()
         if layers > 0 {
-            var square: [SIMD3<Float>] = [[-9, -9, 0], [9, -9, 0], [9, 9, 0], [9, 9, 0], [-9, 9, 0], [-9, -9, 0]]
+            var square = Self.square
             if reversed { square.reverse() }
             let corners = (0..<layers).flatMap { _ in
                 square.map { CharacterSkin.Corner(joint: 0, point: $0, uv: [0.5, 0.5]) }
@@ -93,6 +117,21 @@ func stalkerFacesLookOutward() throws {
             TranslucentBody.setFade(fade, on: mesh.material)
         }
 
+        return try await middle()
+    }
+
+    /// The same for one face under the street's fog.
+    func opaque(fog: Bool, masked: Bool) async throws -> SIMD3<Float> {
+        mesh.clear()
+        let original = TextureMaterial(diffuse: .generated(image), lightingEnabled: false, opacityThreshold: 0.4)
+        let material = OpeningFog.material(original, image: image, enabled: fog, actor: true, masked: masked)
+        let corners = Self.square.map { CharacterSkin.Corner(joint: 0, point: $0, uv: [0.5, 0.5]) }
+        mesh.install(CharacterSkin(jointCount: 1, parts: [.init(corners: corners)]), material: material)
+        mesh.pose([matrix_identity_float4x4])
+        return try await middle()
+    }
+
+    private func middle() async throws -> SIMD3<Float> {
         let side = 32
         let shot = try #require(await output.renderImage(size: CGSize(width: side, height: side), shaderTime: 0))
         let middle = (side * side / 2 + side / 2) * 4

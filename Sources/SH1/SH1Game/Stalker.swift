@@ -120,7 +120,7 @@ struct Stalker: Sendable {
         let trace = PursuitTrace(
             origin: position, collision: scene.collision, actors: scene.others, player: scene.harry)
         let harry = CombatSpace.world(view.point), aim = shape.aim
-        let hidden = { trace.sightBlocked(to: harry, eyeHeight: aim) }
+        let hidden = { trace.sightBlocked(to: harry, eyeHeight: aim, light: view.light) }
 
         switch state.state {
         case .chase, .wander, .swipe:
