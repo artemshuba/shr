@@ -5,23 +5,41 @@ import simd
 /// EUR g_Vab_InfoTable, indexed by SFX id minus 1280.
 package enum CombatCue: Int, Sendable, CaseIterable {
     case concrete = 1311, grass = 1312, floor4 = 1313, stumble = 1314, finish = 1316
-    case collapse = 1318, ground = 1319, breath = 1320, bite = 1327, beak = 1329
+    case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
     case airCry = 1376, airPain = 1377, airCall = 1378, airAttack = 1379
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
+    case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
     case bugBite = 1424, bugHurt = 1425, bugChirp = 1426, bugCall = 1427
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
 
-    var sewer: Bool { (1424...1427).contains(rawValue) || (1578...1584).contains(rawValue) }
+    /// The VAB that the cue's own map loads. The outdoor maps share programs
+    /// 2 and 3, but only MAP2_S02 has JACK's tones (g_AmbienceTaskLoad).
+    enum Bank: String, CaseIterable {
+        case standard = "1ST/BASE.VAB"
+        case outdoor = "SND/MAP200.VAB"
+        case central = "SND/MAP201.VAB"
+        case sewer = "SND/MAP500.VAB"
+    }
+
+    var bank: Bank {
+        switch rawValue {
+        case ..<1376: .standard
+        case 1400...1405: .central
+        case 1424...1427, 1578...1584: .sewer
+        default: .outdoor
+        }
+    }
 
     var program: Int {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal: 0
-        case .collapse, .ground, .breath, .bite, .beak, .floor8, .metal: 1
+        case .collapse, .ground, .breath, .wound, .bite, .beak, .floor8, .metal: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
+        case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath, .jackStep: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash: 0
@@ -43,6 +61,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .collapse: (0, 48)
         case .ground: (1, 49)
         case .breath: (2, 50)
+        case .wound: (9, 57)
         case .bite: (10, 58)
         case .beak: (12, 60)
         case .airCry: (0, 48)
@@ -53,6 +72,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .airHoverWing: (5, 52)
         case .airGlideWing: (6, 54)
         case .airTransition: (7, 53)
+        case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath: (rawValue - 1391, rawValue - 1343)
+        case .jackStep: (14, 15)
         case .growl: (0, 48)
         case .hurt: (3, 51)
         case .chase: (4, 52)
@@ -350,14 +371,13 @@ package final class CombatAssets: Sendable {
     }
 
     private static func loadCues(_ library: Library) throws -> [CombatCue: MapSound] {
-        let ambient = try library.file("SND/MAP200.VAB")
-        let sewer = try library.file("SND/MAP500.VAB")
-        let standard = try library.file("1ST/BASE.VAB")
+        let banks = try Dictionary(
+            uniqueKeysWithValues: CombatCue.Bank.allCases.map { ($0, try library.file($0.rawValue)) })
         return try Dictionary(
             uniqueKeysWithValues: CombatCue.allCases.map { cue in
-                let program = cue.program
-                let bank = cue.sewer ? sewer : (program >= 2 ? ambient : standard)
-                let sound = try MapSound(bank: bank, program: program, toneIndex: cue.tone.index, note: cue.tone.note)
+                guard let bank = banks[cue.bank] else { throw FormatError("Missing sound bank for \(cue).") }
+                let sound = try MapSound(
+                    bank: bank, program: cue.program, toneIndex: cue.tone.index, note: cue.tone.note)
                 return (cue, sound)
             })
     }

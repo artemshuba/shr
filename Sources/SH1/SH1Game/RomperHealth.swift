@@ -41,10 +41,11 @@ struct RomperHealth: Sendable {
     }
 
     /// The second half of sharedFunc_800E6420_2_s02. The hit's direction
-    /// has no effect on JACK.
-    mutating func receive(_ jack: inout RomperControl, player: SIMD2<Int>, difficulty: CombatDifficulty) {
+    /// has no effect on JACK. True when it took health, for his voice.
+    @discardableResult
+    mutating func receive(_ jack: inout RomperControl, player: SIMD2<Int>, difficulty: CombatDifficulty) -> Bool {
         defer { damage = 0 }
-        guard damage > 0 && amount > 0 else { return }
+        guard damage > 0 && amount > 0 else { return false }
 
         let previous = jack.control
         amount = max(0, amount - damage)
@@ -61,6 +62,7 @@ struct RomperHealth: Sendable {
         jack.heading = 4096
         // Another Romper may jump as soon as this one is interrupted.
         if jack.control != previous { jack.locked = false }
+        return true
     }
 
     /// Romper_Control_7. The body only counts as dead once it lies still.

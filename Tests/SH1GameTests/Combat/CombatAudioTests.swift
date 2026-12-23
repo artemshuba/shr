@@ -187,6 +187,11 @@ func combatPCM() throws {
         (.clawHurt, 12404, 60199, 17808), (.clawLanding, 16716, -176791, 16807),
         (.clawSplash, 16268, -574225, 15708), (.clawCall, 52472, 576512, 16441),
         (.clawOverhead, 19852, 554686, 16516),
+        // PAL SND/MAP201.VAB sector 26801, program 2, and BASE.VAB tone 9.
+        // Counts and sums from a separate decoder, rates from PitchTbl.
+        (.wound, 4424, -33346, 11671), (.jackPain, 11872, 143656, 13889), (.jackHold, 23352, 96795, 7364),
+        (.jackDrain, 10864, -343112, 15601), (.jackLeap, 5964, -30805, 11025), (.jackBreath, 10808, -132085, 9830),
+        (.jackStep, 4508, 129610, 11682),
     ]
     for (cue, count, sum, rate) in cues {
         let sample = try #require(assets.cues[cue])

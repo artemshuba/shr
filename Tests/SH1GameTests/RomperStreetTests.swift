@@ -224,15 +224,16 @@ private func snapshot(_ world: World) -> [Int] {
 }
 
 // Regression of the wiring. Shots and swings find the current box, and Harry
-// never locks on a JACK nothing can touch.
+// never locks on a JACK nothing can touch. On Easy he lives through the
+// first two holds, so each weapon gets its hits in.
 @Test(
     .enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil),
     arguments: [Weapon.handgun, .shotgun, .rifle, .hammer])
 func combatRomperWeapons(_ arm: Weapon) throws {
-    var world = try romperPractice()
+    var world = try romperPractice(.easy)
     var baseline: [[Int]]?
     for hz in [120, 30] {
-        world.reset(combatRules: CombatRules(opponents: .rompers))
+        world.reset(combatRules: CombatRules(difficulty: .easy, opponents: .rompers))
         world.combatKey(.select(arm), down: true)
         world.combatKey(.aim, down: true)
         var trace: [[Int]] = [], targets: Set<Int> = [], down = false, spray = false, pool = false
@@ -252,23 +253,26 @@ func combatRomperWeapons(_ arm: Weapon) throws {
         }
         #expect(!targets.isEmpty && spray && pool, "\(arm)")
         #expect(down, "\(arm)")
-        if arm == .shotgun { #expect(world.combat?.status.enemies == 0) }
+        if arm == .rifle { #expect(world.combat?.status.enemies == 0) }
         if let baseline { #expect(trace == baseline, "\(arm)") } else { baseline = trace }
     }
 }
 
 // A kick and a stomp do 1,000 HP to a fallen JACK. Harry steps next to him
-// in the running street scene.
+// in the running street scene, while the other JACK leaves him alone.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil), arguments: [false, true])
 func combatRomperKick(_ hold: Bool) throws {
-    var world = try romperPractice()
+    var world = try romperPractice(.easy)
     world.combatKey(.select(.handgun), down: true)
     world.combatKey(.aim, down: true)
     var fallen: Int?
     for tick in 0..<(120 * 20) where fallen == nil {
         if tick >= 48 { world.combatKey(.attack, down: (tick / 24).isMultiple(of: 2)) }
         world.advance(seconds: 1.0 / 120, controls: [], running: false)
-        fallen = world.combat?.enemies.firstIndex { $0.lowAimPriority && $0.healthQ12 > 100 * 4096 }
+        let scene = try #require(world.combat)
+        guard scene.injury.pin == nil, !scene.enemies.contains(where: \.leaping) else { continue }
+
+        fallen = scene.enemies.firstIndex { $0.lowAimPriority && $0.healthQ12 > 100 * 4096 }
     }
     let slot = try #require(fallen)
 

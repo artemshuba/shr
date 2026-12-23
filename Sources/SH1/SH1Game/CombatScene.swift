@@ -1072,8 +1072,7 @@ package struct CombatScene: Sendable {
 
         guard first else { return false }
 
-        // The drain has a cue of its own, still to be ported (RO-11).
-        if injury.pin == nil { play(.cue(injury.hurtSound), at: player.position, volume: 32) }
+        play(.cue(injury.hurtSound), at: player.position, volume: 32)
         hurtTicks = 30
         return true
     }

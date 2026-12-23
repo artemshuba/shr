@@ -139,11 +139,13 @@ struct CombatEnemyGroup: Sendable {
             enemies[i] = .creeper(actor)
         case .romper(var jack):
             let available = vulnerable && !injury.dead && !enemies.contains(where: \.leaping)
+            let origin = jack.position
             let result = jack.advance(
                 RomperView(frame, difficulty: difficulty, canLeap: available),
                 harry: injury.pin.map { .harry(player.position, pinned: $0.body) } ?? .harry(player.position, box: box),
                 held: injury.held, collision: collision, others: obstacles,
                 targeted: frame.targets(i), random: &random, spill: spill)
+            if let cue = result.cue { sounds.append(frame.sound(.cue(cue), at: origin, volume: 128)) }
             receive(result, from: i, frame: frame, injury: &injury, effects: &effects, random: &random)
             hit = nil
             enemies[i] = .romper(jack)
@@ -173,7 +175,7 @@ struct CombatEnemyGroup: Sendable {
 
         guard let drain = result.drain else { return }
 
-        injury.contact(drain.damage, from: slot, attack: RomperDrain.attack)
+        injury.contact(drain.damage, from: slot, sound: .wound, attack: RomperDrain.attack)
         effects.hit(
             at: CombatSpace.world(drain.point), size: RomperDrain.blood, owner: -1, blood: .romper,
             anchor: frame.player.position + [0, 1.1, 0],
@@ -190,6 +192,12 @@ struct CombatEnemyGroup: Sendable {
                     frame.sound(.cue(cue), at: point, volume: volume, pitch: pitch))
             }
             enemies[i] = .groaner(dog)
+        } else if case .romper(var jack) = enemies[i] {
+            let point = jack.position
+            jack.audio(delta: frame.step.delta, random: &random) { sample, volume, pitch in
+                sounds.append(frame.sound(sample, at: point, volume: volume, pitch: pitch))
+            }
+            enemies[i] = .romper(jack)
         } else if case .scratcher(var actor) = enemies[i] {
             let point = actor.position
             actor.audio(delta: frame.step.delta, player: CombatSpace.native(frame.player.position), random: &random) {

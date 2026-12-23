@@ -9,6 +9,8 @@ package struct Romper: Sendable {
         /// Where the jump caught Harry on this update.
         var contact: SIMD3<Float>?
         var drain: RomperDrain?
+        /// The cry of the jump, from where he was before this update moved him.
+        var cue: CombatCue?
     }
 
     let assets: RomperAssets
@@ -18,7 +20,10 @@ package struct Romper: Sendable {
     private(set) var hull: RomperHull
     private(set) var positionQ12: Vector
     private(set) var health: RomperHealth
+    private(set) var voice = RomperVoice()
     private var sweep = MeleeSweep()
+    private var struck = false
+    private var drained = false
 
     var healthQ12: Int { health.amount }
     /// Other actors, shots and swings can touch him, and he collides with them.
@@ -55,13 +60,16 @@ package struct Romper: Sendable {
             }
             if state.control == .leap { sweep = MeleeSweep() }
         case .leap:
-            result.contact = leap(view, harry: harry, collision: collision, others: others)
+            let grab = state.leap(from: positionQ12, to: view.player, delta: view.step.delta)
+            if grab?.audible == true { result.cue = .jackLeap }
+            result.contact = grab.flatMap { seize($0, view, harry: harry, collision: collision, others: others) }
         case .recoil: state.recoil(delta: view.step.delta, assets: assets)
         case .tumble:
             health.tumble(&state, delta: view.step.delta, assets: assets, difficulty: difficulty, random: &random)
         case .retire: health.retire(&state, at: positionQ12, targeted: targeted, random: &random, spill: spill)
         case .pin:
             result.drain = state.pin(at: positionQ12, holding: held, delta: view.step.delta, random: &random)
+            drained = result.drain != nil
         case .release:
             if view.step.control > 0 { state.release(random: &random) }
         }
@@ -81,6 +89,15 @@ package struct Romper: Sendable {
         health.hit(amount)
     }
 
+    /// Runs after the pose of this update, like the Groaner's.
+    mutating func audio(delta: Int, random: inout CombatRandom, emit: RomperVoice.Emit) {
+        voice.update(
+            delta: delta, clock: state.clock, health: healthQ12, struck: struck, drained: drained,
+            random: &random, emit: emit)
+        struck = false
+        drained = false
+    }
+
     // Damage comes before the control, so the reaction starts on this update.
     private mutating func suffer(_ view: RomperView, collision: TownCollision, random: inout CombatRandom) {
         let player = view.player.point
@@ -88,14 +105,15 @@ package struct Romper: Sendable {
             let floor = collision.streetSurface([positionQ12.x, positionQ12.z])
             health.fall(to: positionQ12.y, floor: floor, random: &random)
         }
-        health.receive(&state, player: [player.x, player.z], difficulty: difficulty)
+        struck = health.receive(&state, player: [player.x, player.z], difficulty: difficulty)
     }
 
-    private mutating func leap(
-        _ view: RomperView, harry: ActorCylinder, collision: TownCollision,
+    /// The catch at keys 5 and 6 of the jump.
+    private mutating func seize(
+        _ grab: RomperGrab, _ view: RomperView, harry: ActorCylinder, collision: TownCollision,
         others: [ActorCylinder]
     ) -> SIMD3<Float>? {
-        guard let grab = state.leap(from: positionQ12, to: view.player, delta: view.step.delta),
+        guard
             let point = grab.contact(
                 &sweep, from: positionQ12, eye: body.center, player: harry.inner,
                 collision: collision)
