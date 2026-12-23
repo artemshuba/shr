@@ -61,6 +61,8 @@ enum LitStreet {
             float facing = dot(normal, sky);
             float visible = directional_shadow_visibility(in.worldPos, shadowTexture, shadowSampler, frame,
                                                           normal, sky, in.position.xy);
+            // Hard shadows have no filter radius. The map still blurs their edge over its texels, so narrow it.
+            if (frame.shadowParameters.y <= 0.0f) visible = smoothstep(0.35f, 0.65f, visible);
             // A surface edge-on to the sky has little of its light to lose, and its depth is least certain.
             float shadow = params.vector2.w * (1.0f - visible) * smoothstep(0.0f, 0.4f, facing);
             float light = mix(params.vector3.x, params.vector3.y, facing * 0.5f + 0.5f) * (1.0f - shadow);

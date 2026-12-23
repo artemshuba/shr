@@ -37,6 +37,9 @@ final class LocationSession {
     private(set) var subtitleImage: CGImage?
     private(set) var fog = FogMode.original
     private(set) var lighting = LightingMode.original
+    var shadows = ShadowStyle.soft {
+        didSet { stage.setShadows(shadows) }
+    }
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {

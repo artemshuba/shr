@@ -44,6 +44,7 @@ package final class Stage {
     }
     private var fogMode = FogMode.original
     private var lightingMode = LightingMode.original
+    private var shadowStyle = ShadowStyle.soft
     private var lights: StreetLights?
     private var hasLitStreet = false
     private var snow: Snowfall?
@@ -87,6 +88,7 @@ package final class Stage {
         let map = world.map
         clearOutdoorFog()
         clearLighting()
+        shadowStyle = .soft
         variants.removeAll()
         mapNode?.removeFromParent()
         harry.clear()
@@ -260,7 +262,7 @@ package final class Stage {
                 hasLitStreet = true
             }
             lights = StreetLights(parent: scene.root)
-            scene.renderSettings.shadow = StreetLights.shadows
+            scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
             lightingMode = .dynamic
         } else {
             clearLighting()
@@ -270,6 +272,15 @@ package final class Stage {
         for mesh in [harry, cherylActor, item] + enemies {
             (mesh.material as? ShaderMaterial)?.shaderID = streetShader
         }
+        runtime.requestRender()
+    }
+
+    /// Changes the shadows of ``LightingMode/dynamic``, now or once it is chosen.
+    package func setShadows(_ style: ShadowStyle) {
+        shadowStyle = style
+        guard lightingMode == .dynamic else { return }
+
+        scene.renderSettings.shadow = StreetLights.shadows(style)
         runtime.requestRender()
     }
 

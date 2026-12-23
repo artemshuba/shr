@@ -2,6 +2,6 @@
 package enum LightingMode: Hashable {
     /// The authored PS1 colors alone.
     case original
-    /// The authored colors with soft shadows, shaded actors and gunfire that lights the street.
+    /// The authored colors with shadows, shaded actors and gunfire that lights the street.
     case dynamic
 }
