@@ -6,13 +6,27 @@ import SH1Assets
 package struct CombatEffects: Sendable {
     package struct Flash: Sendable {
         package var muzzle: SIMD3<Float>
-        package let direction: SIMD3<Float>
+        let yaw, pitch: Int
         package let shotgun: Bool
         package let mirrored: Bool
         let roll: Int
         var elapsed = 0
 
-        package var angle: Float { Float(roll) * .pi / 2048 }
+        // func_80063A50. Rotate each strip in Q12, then truncate the
+        // four corners to Q8 independently before camera projection.
+        package func strip(_ i: Int) -> [SIMD3<Float>] {
+            let angle = roll + i * 4096 / 6
+            let cone = shotgun ? 0x180 : 0x100
+            let x = pitch + ((cone * CombatAngles.sine(angle+1024)) >> 12) - 1024
+            let y = yaw + ((cone * CombatAngles.sine(angle)) >> 12)
+            let matrix = CombatBone.rotation(pitch: x, yaw: y, roll: angle)
+            let length = shotgun ? 0x28f : 0x333
+            let width = shotgun ? 0xcc : 0xa3
+            return (0..<4).map { j in
+                let v = matrix.point([j & 1 == 0 ? -width : width, 0, j < 2 ? length : 0])
+                return muzzle + ((v &>> 4) &<< 4).rendered
+            }
+        }
     }
 
     package struct Sprite: Sendable {
@@ -26,7 +40,6 @@ package struct CombatEffects: Sendable {
         package var point: SIMD3<Float> { position.rendered }
         package var smoke: Bool { anchor == -1 }
         package var column: Int { smoke ? 7 : 2 + (pattern & 7) }
-        package var mirror: Bool { !smoke && (pattern >> 3).nonzeroBitCount & 1 != 0 }
         package var row: Int { smoke ? 5 + size : min(7, sample / 327) }
         package var radius: Float {
             if smoke { return Float((expansion >> 6) + 16) / 256 }
@@ -92,10 +105,10 @@ package struct CombatEffects: Sendable {
         }
     }
 
-    mutating func shoot(at muzzle: SIMD3<Float>, direction: SIMD3<Float>, shotgun: Bool,
+    mutating func shoot(at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, shotgun: Bool,
                         random: inout ShotSpread) {
         guard let slot = freeSlot() else { return }
-        let value = Flash(muzzle: muzzle, direction: direction, shotgun: shotgun,
+        let value = Flash(muzzle: muzzle, yaw: yaw, pitch: pitch, shotgun: shotgun,
                           mirrored: random.rand16() & 1 != 0, roll: random.rand16() & 1023)
         slots[slot] = .flash(value)
         for i in 0..<(shotgun ? 5 : 3) {

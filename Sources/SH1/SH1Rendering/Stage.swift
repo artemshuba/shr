@@ -18,6 +18,7 @@ package final class Stage {
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
     private var combatParticles: CombatParticles?
+    private(set) var hasCombatPalette: Bool?
     private var dogHeight: Float = 0
     private let cherylActor: CharacterMesh
     private var cherylModel: CharacterModel?
@@ -149,7 +150,12 @@ package final class Stage {
             root.addChild(node)
             foliage = (layer, part)
         }
-        combatParticles = combatAssets.map { CombatParticles(parent: root, atlas: $0.effects) }
+        if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
+            hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
+        }
+        combatParticles = combatAssets.map {
+            CombatParticles(parent: root, atlas: $0.effects, programmable: hasCombatPalette == true)
+        }
         snow = map.location == .opening ? Snowfall(parent: root) : nil
         scene.root.addChild(root)
         mapNode = root

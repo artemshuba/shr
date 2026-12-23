@@ -3904,7 +3904,7 @@ private struct BloodFixture {
     var filled = BloodFixture()
     for _ in 0..<66 { filled.hit() }
     #expect(filled.effects.activeCount == 198)
-    filled.effects.shoot(at: .zero, direction: [0,0,-1], shotgun: true, random: &filled.random)
+    filled.effects.shoot(at: .zero, yaw: 0, pitch: 1024, shotgun: true, random: &filled.random)
     filled.hit()
     filled.step()
     #expect(filled.effects.activeCount == 200)
@@ -4009,5 +4009,99 @@ func combatParticleBuffer() throws {
         far.camera.position = mark.point + [Float(80*4096 + offset)/4096,0,2]
         far.hit()
         #expect(far.effects.splats.contains(mark.slot) == (offset <= 0))
+    }
+}
+
+// ae9ba34 EUR env_effects.c 1174–1285 and 1610–1720, native POLY_FT4
+// order. Number the tile's corners as x + 2*y. The tables differ by
+// swapping U and V, even for the same low three orientation bits.
+@Test func combatTileCorners() {
+    func order(_ tile: CombatTile) -> Int {
+        (0..<4).reduce(0) { result,index in
+            let sample = tile.texel(index)
+            return result * 10 + (sample.x & 31) / 31 + 2 * ((sample.y & 31) / 31)
+        }
+    }
+    for (kind, expected) in [(CombatTile.Kind.blood,[213,2031,2301,123,3120,1302,1032,3210]),
+                             (.stain,[123,1032,1302,213,3210,2301,2031,3120])] {
+        for (i,value) in expected.enumerated() {
+            #expect(order(CombatTile(kind: kind, column: 2, row: 3, orientation: i, intensity: 80)) == value)
+        }
+    }
+    #expect(order(CombatTile(kind: .flash, column: 7, row: 4, orientation: 1, intensity: 48)) == 1032)
+}
+
+// ae9ba34 EUR func_8006342C, func_80063A50, func_80064334,
+// func_8005F6B0 and func_80060044. Isolated with a zero muzzle,
+// stationary target, default blood, no wind, clipping or other draws.
+// Seed 1514 per run. Each row is the packet at vCount 625, delta 162.
+@Test func combatParticlePackets() throws {
+    for shotgun in [false,true] {
+        var f = BloodFixture()
+        f.effects.shoot(at: .zero, yaw: 0, pitch: 1024, shotgun: shotgun, random: &f.random)
+        let rows = shotgun
+            ? [[98,0,48],[98,133,89],[98,320,97],[112,469,86],[130,653,73],[147,828,60],
+               [160,965,50],[172,1095,40],[190,1282,27],[205,1434,15],[221,1597,4]]
+            : [[98,0,48],[98,185,105],[98,346,95],[114,515,83],[128,664,72],[142,812,61],
+               [160,999,47],[176,1162,35],[191,1314,24],[207,1476,12]]
+        #expect(f.effects.flash == nil && f.effects.sprites.isEmpty)
+        for t in 1...12 {
+            f.step()
+            if t <= 2 {
+                let flash = try #require(f.effects.flash)
+                #expect(flash.elapsed == t * 162 && flash.roll == 338 && !flash.mirrored)
+                #expect(flash.tile.texel(0) == [224,128] && flash.tile.texel(3) == [255,159])
+                // libkmath.s 404–510, GPL/GPF with 12-bit shifts. Raw
+                // registers at roll 338 for strips 0, 2 and 5, in Q8.
+                let corners: [[SIMD3<Int>]] = shotgun ? [
+                    [[-2,-26,34],[21,-15,33],[-12,-6,0],[11,5,-1]],
+                    [[21,14,33],[-2,25,34],[11,-6,-1],[-12,5,0]],
+                    [[-22,-15,33],[0,-26,34],[-12,5,-1],[11,-6,0]]
+                ] : [
+                    [[0,-22,47],[18,-13,47],[-10,-5,0],[9,4,-1]],
+                    [[18,12,47],[0,21,47],[8,-5,-1],[-9,4,0]],
+                    [[-19,-13,47],[-1,-22,47],[-9,4,-1],[8,-5,0]]
+                ]
+                for (i,expected) in zip([0,2,5], corners) {
+                    let vertices = flash.strip(i).map { ParticlePoint(particle: $0) &>> 4 }
+                    #expect(vertices == expected)
+                }
+            } else {
+                #expect(f.effects.flash == nil)
+            }
+            if t == 1 {
+                #expect(f.effects.sprites.map(\.row) == (shotgun ? [5,6,7,5,6] : [5,6,7]))
+                #expect(f.effects.sprites.map { $0.tile.texel(0).y } ==
+                        (shotgun ? [160,192,224,160,192] : [160,192,224]))
+            }
+            if t <= rows.count {
+                let first = try #require(f.effects.sprites.first)
+                let row = rows[t-1]
+                #expect(first.position == [row[0],118,125])
+                #expect(first.sample == row[1] && first.intensity == row[2])
+                #expect(first.tile.texel(3) == [255,191])
+            } else if t == 11 {
+                #expect(f.effects.sprites.map(\.intensity) == [7,2])
+            } else {
+                #expect(f.effects.sprites.isEmpty)
+            }
+        }
+        #expect(f.effects.activeCount == 0)
+    }
+
+    var f = BloodFixture()
+    f.hit()
+    for t in 1...33 {
+        f.step()
+        if t <= 31 {
+            let first = try #require(f.effects.sprites.first)
+            let age = 134 + (t-1)*162
+            #expect(first.pattern == 12 && first.sample == age && first.position == [83,-4013,227])
+            #expect(first.intensity == max(0,255 - age*16/327))
+            #expect(first.tile.texel(0) == [192,min(7,age/327)*32+31])
+            #expect(first.tile.texel(3) == [223,min(7,age/327)*32])
+        } else {
+            #expect(f.effects.sprites.isEmpty)
+        }
     }
 }

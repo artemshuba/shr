@@ -70,3 +70,128 @@ func openingFootstepAudio() throws {
     #expect(abs(player.duration - Double(clip.samples.count) / Double(clip.sampleRate)) < 0.001)
 }
 #endif
+
+#if canImport(Metal)
+import Metal
+import SH1Game
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatParticleFrame() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let resources = try CombatAssets(disc)
+    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage { _ in }
+    stage.install(world)
+    try #require(stage.hasCombatPalette == true)
+    world.combatKey(.attack, down: true)
+    for _ in 0..<140 {
+        world.advance(seconds: 1.0/120, controls: [], running: false)
+        if world.combat?.effects.flash != nil { break }
+    }
+    let flash = try #require(world.combat?.effects.flash)
+    var pose = world.camera
+    // Keep the muzzle in the viewport regardless of road camera changes.
+    pose.position = flash.muzzle + [0.8,0,0]
+    pose.yaw = -.pi / 2
+    pose.pitch = 0
+    stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                 combat: world.combat)
+    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+    let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
+    func image(_ visible: Bool) async throws -> [UInt8] {
+        effects.isVisible = visible
+        let shot = await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0)
+        return try #require(shot).rgba8Pixels
+    }
+    let active = try await image(true)
+    let base = try await image(false)
+    let repeatFrame = try await image(true)
+    let samples = stride(from: 0, to: base.count, by: 4)
+    let brighter = samples.filter { Int(active[$0]) > Int(base[$0]) + 16 }.count
+    #expect(brighter > 10)
+    #expect(active.elementsEqual(repeatFrame))
+}
+
+// ae9ba34 EUR env_effects.c 1339–1379, 1747–1784, 2438–2469,
+// 2548–2588. PAL BLD.TIM at (240,144), (240,176), (208,9) and (16,16)
+// contains indices 1/0/0/0. RGB555 in CLUT 3/4/0/0 is (22,22,18),
+// (11,11,11), (2,12,12) and (2,12,12). CLUT 2 is (16,16,16).
+// Expected colours use the GPU's floor(texel * shade / 128), saturating
+// separately in ordering-table order. Unmasked destinations, no dither.
+// func_80055A90 at camera Z = 4 m gives a veil of (5,5,6), preset 1.
+// Exact 5-bit display RGB after the sRGB render-target round trip.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatPaletteReadback() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let atlas = try CombatAssets(disc).effects
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let queue = try #require(device.makeCommandQueue())
+    let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    \(CombatPalette.kernel)
+
+    vertex float4 test_vertex(uint i [[vertex_id]]) {
+        return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1);
+    }
+    fragment float4 test_fragment(float4 in [[position]], float4 base [[color(0)]],
+                                  texture2d<float> atlas [[texture(0)]]) {
+        uint2 coords[] = { uint2(240,144), uint2(240,176), uint2(208,9), uint2(16,16) };
+        int intensity[] = {48,48,249,128};
+        int kind = int(in.x) & 3;
+        float3 rgb = combat_composite(atlas, coords[kind], kind, intensity[kind], 4.0f, in.x > 4,
+                                      base.rgb);
+        return float4(rgb,1);
+    }
+    """
+    let library = try device.makeLibrary(source: source, options: nil)
+    let pipeline = MTLRenderPipelineDescriptor()
+    pipeline.vertexFunction = library.makeFunction(name: "test_vertex")
+    pipeline.fragmentFunction = library.makeFunction(name: "test_fragment")
+    pipeline.colorAttachments[0].pixelFormat = .rgba8Unorm_srgb
+    let state = try device.makeRenderPipelineState(descriptor: pipeline)
+    let input = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: atlas.atlasWidth,
+                                                         height: atlas.atlasHeight, mipmapped: false)
+    input.storageMode = .shared
+    let texture = try #require(device.makeTexture(descriptor: input))
+    atlas.rgba.withUnsafeBytes { bytes in
+        texture.replace(region: MTLRegionMake2D(0,0,input.width,input.height), mipmapLevel: 0,
+                        withBytes: bytes.baseAddress!, bytesPerRow: input.width*4)
+    }
+    let output = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: 8,
+                                                          height: 1, mipmapped: false)
+    output.usage = .renderTarget
+    output.storageMode = .shared
+    let target = try #require(device.makeTexture(descriptor: output))
+    func read(_ r: Double, _ g: Double, _ b: Double) throws -> [[Int]] {
+        func linear(_ x: Double) -> Double { pow((x/31+0.055)/1.055, 2.4) }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(linear(r),linear(g),linear(b),1)
+        pass.colorAttachments[0].storeAction = .store
+        let buffer = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(buffer.makeRenderCommandEncoder(descriptor: pass))
+        encoder.setRenderPipelineState(state)
+        encoder.setFragmentTexture(texture, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        try #require(buffer.status == .completed)
+        var bytes = [UInt8](repeating: 0, count: 32)
+        target.getBytes(&bytes, bytesPerRow: 32, from: MTLRegionMake2D(0,0,8,1), mipmapLevel: 0)
+        return stride(from: 0, to: 32, by: 4).map { offset in
+            bytes[offset..<(offset+3)].map { (Int($0)*31 + 127)/255 }
+        }
+    }
+    let dark = try read(3,6,9)
+    let bright = try read(24,27,30)
+    #expect(dark == [[11,14,11],[6,10,13],[0,0,0],[2,0,0],[11,14,11],[10,13,17],[6,5,6],[5,5,6]])
+    #expect(bright == [[31,31,31],[27,31,31],[21,4,7],[23,15,18],[31,31,31],[31,31,31],[27,18,17],[23,20,23]])
+}
+#endif

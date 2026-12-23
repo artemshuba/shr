@@ -3,8 +3,8 @@ import SHCore
 
 /// The simulation reads the Q8 work matrix, before the optional visual idle
 /// fit. Rotation rows are Q12. Coordinates use the disc's down/forward axes.
-struct CombatBone {
-    typealias Vector = SIMD3<Int>
+package struct CombatBone {
+    package typealias Vector = SIMD3<Int>
     var x, y, z: Vector
     var offset = Vector.zero
 
@@ -14,17 +14,20 @@ struct CombatBone {
         Int((4096 * sin(Double(a & 4095) * .pi / 2048)).rounded())
     }
 
-    // Math_RotMatrixZxyNegGte with rotZ = 0. Its two GPL terms shift
+    // libkmath.s Math_RotMatrixZxyNegGte. The two GPL terms shift
     // before averaging, and signed halves here truncate towards zero.
-    static func rotation(pitch: Int, yaw: Int) -> Self {
+    package static func rotation(pitch: Int, yaw: Int, roll: Int = 0) -> Self {
         let sx = sine(-pitch), cx = sine(1024 - pitch)
         let sy = sine(yaw), cy = sine(1024 + yaw)
-        let a = (-sy * (4096 + sx)) >> 12
-        let b = ((sy * sx) >> 12) - sy
-        let c = ((-cy * sx) >> 12) + cy
-        let d = ((cy * sx) >> 12) + cy
+        let sum = -roll - yaw, difference = yaw - roll
+        let cosSum = sine(1024 + sum), cosDifference = sine(1024 + difference)
+        let sinDifference = sine(difference)
+        let a = (sine(sum) * (4096 + sx)) >> 12
+        let b = ((sinDifference * sx) >> 12) - sinDifference
+        let c = ((-cosDifference * sx) >> 12) + cosDifference
+        let d = ((cosSum * sx) >> 12) + cosSum
         return Self(x: [(c + d) / 2, (a - b) / 2, (cx * sy) >> 12],
-                    y: [0, cx, sx],
+                    y: [(cx * sine(roll)) >> 12, (cx * sine(roll+1024)) >> 12, sx],
                     z: [(a + b) / 2, (c - d) / 2, (cx * cy) >> 12])
     }
 
@@ -40,7 +43,7 @@ struct CombatBone {
         (a.x*b.x + a.y*b.y + a.z*b.z) >> 12
     }
 
-    func point(_ v: Vector) -> Vector {
+    package func point(_ v: Vector) -> Vector {
         offset &+ Vector(product(x, v), product(y, v), product(z, v))
     }
 

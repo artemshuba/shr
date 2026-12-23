@@ -513,8 +513,8 @@ package struct CombatScene: Sendable {
             let lock = target.map { AimLock(index: $0, pitch: targetPitch) }
             let ray = trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
             noise = 200
-            let flash = GunRay(origin: origin, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)))
-            effects.shoot(at: grip.tip, direction: flash.direction(), shotgun: weapon == .shotgun, random: &effectsRandom)
+            effects.shoot(at: grip.tip, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
+                          shotgun: weapon == .shotgun, random: &effectsRandom)
             let distance = target.map { simd_distance(player.position,dogs[$0].position) }
             let hits = spread.fire(weapon: weapon, ray: ray, ticks: Int(aimTicks), distance: distance, trace: trace,
                                    dark: aimRules.dark, fallen: target.map { trace.flagged.contains($0) } ?? false)
