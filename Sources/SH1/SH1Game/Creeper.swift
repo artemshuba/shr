@@ -209,7 +209,7 @@ extension Creeper {
         }
         state.alerted = false
         let offset = travel(delta: dt, gravity: time.gravityQ12)
-        let active = healthQ12 < 0 ? [] : [target] + others
+        let active = healthQ12 < 0 ? [] : others + [target]
         integrate(collision.combatMove(cylinder, at: position, offset: offset, actors: active))
         animate(delta: dt)
         return result

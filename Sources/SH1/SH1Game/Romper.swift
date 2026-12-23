@@ -53,10 +53,11 @@ package struct Romper: Sendable {
             turn: .init(joint: hips, yaw: state.twist))
     }
 
-    /// `held` is Harry's side of the grab, `harry` his current cylinder.
+    /// `held` is Harry's side of the grab, `harry` his current cylinder. `others` keeps the slot order
+    /// and `slotsBefore` counts those in front of JACK.
     mutating func advance(
         _ view: RomperView, harry: ActorCylinder, held: Bool, collision: TownCollision,
-        others: [ActorCylinder], targeted: Bool = false, random: inout CombatRandom,
+        others: [ActorCylinder], slotsBefore: Int = 0, targeted: Bool = false, random: inout CombatRandom,
         spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> Result {
         var result = Result()
@@ -73,7 +74,9 @@ package struct Romper: Sendable {
         case .leap:
             let grab = state.leap(from: positionQ12, to: view.player, delta: view.step.delta)
             if grab?.audible == true { result.cue = .jackLeap }
-            result.contact = grab.flatMap { seize($0, view, harry: harry, collision: collision, others: others) }
+            result.contact = grab.flatMap {
+                seize($0, view, harry: harry, collision: collision, others: others, slotsBefore: slotsBefore)
+            }
         case .recoil: state.recoil(delta: view.step.delta, assets: assets)
         case .tumble:
             health.tumble(&state, delta: view.step.delta, assets: assets, difficulty: difficulty, random: &random)
@@ -122,7 +125,7 @@ package struct Romper: Sendable {
     /// The catch at keys 5 and 6 of the jump.
     private mutating func seize(
         _ grab: RomperGrab, _ view: RomperView, harry: ActorCylinder, collision: TownCollision,
-        others: [ActorCylinder]
+        others: [ActorCylinder], slotsBefore: Int
     ) -> SIMD3<Float>? {
         guard
             let point = grab.contact(
@@ -130,8 +133,10 @@ package struct Romper: Sendable {
                 collision: collision)
         else { return nil }
 
-        // Harry stops where the street lets him.
-        let start = view.player.point, obstacles = [cylinder] + others
+        // Harry stops where the street lets him. He meets the enemies in slot order, JACK included.
+        let start = view.player.point
+        var obstacles = others
+        obstacles.insert(cylinder, at: slotsBefore)
         state.catchPlayer(from: positionQ12, player: view.player) { spot in
             let shift = SIMD3(spot.x - start.x, 0, spot.y - start.z)
             let move = collision.combatMove(
@@ -148,7 +153,7 @@ package struct Romper: Sendable {
     ) {
         let delta = view.step.delta
         let offset = state.travel(delta: delta, gravity: view.step.gravityQ12)
-        let actors = solid ? [harry] + others : []
+        let actors = solid ? others + [harry] : []
         let step = collision.combatMove(cylinder, at: position, offset: offset, actors: actors)
         positionQ12 = state.integrate(at: positionQ12, move: step, playerHeight: view.player.point.y, delta: delta)
         hull = RomperHull(state.clock, assets: assets)

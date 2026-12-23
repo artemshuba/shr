@@ -211,7 +211,7 @@ extension AirScreamer {
         let offset = AirField.offset(step, angle) &+ [0, step, 0]
         let body = ActorCylinder(point: cylinder.point, bottom: cylinder.bottom, top: cylinder.top, radius: 0)
         let move = field.collision.combatMove(
-            body, at: position, offset: offset, actors: [field.playerBody] + field.others)
+            body, at: position, offset: offset, actors: field.bodies)
         positionQ12 &+= move.offset
         positionQ12.y = min(positionQ12.y, field.floor(positionQ12))
         return false

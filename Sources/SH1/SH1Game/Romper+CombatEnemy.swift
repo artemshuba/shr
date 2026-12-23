@@ -31,7 +31,7 @@ extension Romper: HoldingEnemy {
         let result = field.act(in: turn.slot, on: turn.collision) { random, spill in
             advance(
                 view, harry: cylinder, held: harry.held, collision: turn.collision, others: turn.obstacles,
-                targeted: turn.targeted, random: &random, spill: spill)
+                slotsBefore: turn.slotsBefore, targeted: turn.targeted, random: &random, spill: spill)
         }
         if let cue = result.cue { field.play(.cue(cue), at: origin, volume: 128) }
         deliver(result, turn: turn, harry: &harry, field: &field)

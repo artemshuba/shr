@@ -432,7 +432,9 @@ extension TownCollision {
     }
 
     /// func_8006A4A8 with the shared NPC collision state of Harry and
-    /// Groaners. The caller supplies other actors in their update order.
+    /// Groaners. The caller supplies the other enemies in slot order, then
+    /// Harry. The first one wins where two push cones touch at one end and
+    /// where two contacts are equally far.
     func sweep(
         _ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
         triggers: Int = 1, player: (position: SIMD3<Int>, yaw: Int)? = nil

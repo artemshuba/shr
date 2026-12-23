@@ -313,7 +313,7 @@ extension HangedScratcher {
             _ = difficulty.removesEnemy(random: &random)
         }
         // State 4 filters lower-priority actors during an airborne drop.
-        let actors = falling ? [] : [target] + others
+        let actors = falling ? [] : others + [target]
         let offset = travel(delta: delta, gravity: time.gravityQ12)
         let result = collision.combatMove(cylinder, at: position, offset: offset, actors: actors)
         landing = integrate(result)
