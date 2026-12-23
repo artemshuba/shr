@@ -44,30 +44,31 @@ func crashSiteMusicFlags() throws {
 
 @Test(.needsDisc)
 func droneMatchesTheOriginalPlayer() throws {
-    let music = try #require(try TestDisc.library().map(.opening).music)
-    var player = SongPlayer(music), playback = Playback()
-    var sums = [[Int]](), first: Int?
-    // Sums of the absolute samples in every two seconds from the eighth.
     let expected = [
         [0, 0], [4_426_707, 5_258_704], [11_853_712, 13_266_217], [27_926_682, 30_418_274],
         [30_431_905, 33_226_393], [36_474_695, 38_806_889],
     ]
-
-    for frame in 0..<20 * Playback.frameRate {
-        if frame >= 8 * Playback.frameRate && frame.isMultiple(of: 2 * Playback.frameRate) { sums.append([0, 0]) }
-        if let mix = playback.next(flags: { _ in [1, 3] }) { player.apply(mix) }
-        for index in 0..<Playback.frameLength {
-            let sample = player.next()
-            if first == nil && (sample.left != 0 || sample.right != 0) { first = frame * Playback.frameLength + index }
-            guard !sums.isEmpty else { continue }
-
-            sums[sums.count - 1][0] += abs(sample.left)
-            sums[sums.count - 1][1] += abs(sample.right)
-        }
-    }
+    let (sums, first) = try songSums(seconds: 20) { _ in [1, 3] }
     #expect(sums == expected)
     // The key goes down at sample 467466.
     #expect(first == 467_576)
+}
+
+// Every layer joins in turn. From second 28 on the song runs out of silent voices and takes
+// fading ones for notes that nobody hears.
+@Test(.needsDisc)
+func allLayersMatchTheOriginalPlayer() throws {
+    let expected = [
+        [0, 0], [4_426_707, 5_258_704], [11_853_712, 13_266_217], [34_107_238, 36_239_580],
+        [60_366_319, 62_687_549], [89_661_772, 93_585_655], [105_744_988, 112_630_397],
+        [118_291_714, 121_314_683], [124_951_577, 121_784_116], [143_019_135, 125_327_288],
+        [178_419_608, 136_037_703],
+    ]
+    let starts = [14.0: 20, 18: 21, 22: 22, 24: 23]
+    let (sums, _) = try songSums(seconds: 30) { time in
+        Set([1, 3] + starts.filter { $0.key <= time }.values)
+    }
+    #expect(sums == expected)
 }
 
 // A separate floating-point evaluation of the whole formula and all ROOM registers of psx-spx,
@@ -176,6 +177,27 @@ func droneStartsAfterTheMovie() throws {
 
     walk.world.reset()
     #expect(walk.world.musicMix == nil)
+}
+
+/// Sums of the absolute samples in every two seconds from the eighth, and the first sample with sound.
+private func songSums(seconds: Int, flags: (Double) -> Set<Int>) throws -> (sums: [[Int]], first: Int?) {
+    let music = try #require(try TestDisc.library().map(.opening).music)
+    var player = SongPlayer(music), playback = Playback()
+    var sums = [[Int]](), first: Int?
+
+    for frame in 0..<seconds * Playback.frameRate {
+        if frame >= 8 * Playback.frameRate && frame.isMultiple(of: 2 * Playback.frameRate) { sums.append([0, 0]) }
+        if let mix = playback.next(flags: flags) { player.apply(mix) }
+        for index in 0..<Playback.frameLength {
+            let sample = player.next()
+            if first == nil && (sample.left != 0 || sample.right != 0) { first = frame * Playback.frameLength + index }
+            guard !sums.isEmpty else { continue }
+
+            sums[sums.count - 1][0] += abs(sample.left)
+            sums[sums.count - 1][1] += abs(sample.right)
+        }
+    }
+    return (sums, first)
 }
 
 /// The frames of the reference run: the movie holds them from the fourth to the tenth second.

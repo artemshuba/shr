@@ -128,9 +128,6 @@ struct MusicSequencer: Sendable {
             notes[index].state = .playing
             notes[index].bend = MusicVoice.unknownBend
             notes[index].updateVolume(channels[channel], bank: music.bank)
-            applyVolume(of: index, to: &voices[index])
-            voices[index].pitch = MusicVoice.pitch(note: note, bend: channels[channel].bend, tone: tone)
-
             voices[index].hasReverb =
                 switch channels[channel].reverb {
                 case .byTone: tone.hasReverb
@@ -139,9 +136,12 @@ struct MusicSequencer: Sendable {
                 }
 
             // A silent note takes the voice but never starts it, so a layer that fades in
-            // is heard from its next note on.
-            guard voices[index].left | voices[index].right != 0 else { continue }
+            // is heard from its next note on. What the voice played before rings out unchanged.
+            let volume = chipVolume(of: index)
+            guard volume.left | volume.right != 0 else { continue }
 
+            (voices[index].left, voices[index].right) = volume
+            voices[index].pitch = MusicVoice.pitch(note: note, bend: channels[channel].bend, tone: tone)
             voices[index].keyOn(
                 music.bank.samples[tone.sample], attackDecay: tone.attackDecay, sustainRelease: tone.sustainRelease)
         }
@@ -182,8 +182,12 @@ struct MusicSequencer: Sendable {
     }
 
     private func applyVolume(of index: Int, to voice: inout SoundVoice) {
-        voice.left = (notes[index].left * volume) >> 7
-        voice.right = (notes[index].right * volume) >> 7
+        (voice.left, voice.right) = chipVolume(of: index)
+    }
+
+    /// The volume of a note after the volume of the sequence.
+    private func chipVolume(of index: Int) -> (left: Int, right: Int) {
+        ((notes[index].left * volume) >> 7, (notes[index].right * volume) >> 7)
     }
 
     /// `midi_vsync`. Released notes follow the volume of the sequence and pitch bends too.
