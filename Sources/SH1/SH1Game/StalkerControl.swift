@@ -1,0 +1,97 @@
+import SH1Assets
+
+/// Mind and legs of one Stalker, without its health, voice and contacts.
+struct StalkerControl: Sendable {
+    /// Native control IDs.
+    enum State: Int, Sendable {
+        case chase = 3, wander, swipe, grab
+    }
+
+    /// Stalker_Init. How a map wants its Stalkers to behave.
+    enum Spawn: Sendable {
+        /// Step 8. Wanders and never attacks until it is hit.
+        case harmless
+        /// Step 7. Strolls around its spot until Harry comes within 2 m.
+        case strolling
+        /// Step 3. Hunts Harry and mostly grabs his legs.
+        case hunting
+        /// Step 11. Hunts Harry and mostly swipes.
+        case swiping
+    }
+
+    /// What it shouts. The voice decides whether anything is heard.
+    enum Cry: Sendable {
+        case notice, attack
+    }
+
+    var state = State.wander
+    var clock: StalkerClock
+    var speed = 0
+    var fallSpeed = 0
+    var yaw: Int
+    /// The way it turns to while wandering or walking around a wall.
+    var heading = 0
+    /// Where it last saw or heard Harry, or its first spot.
+    var target: SIMD2<Int>
+    /// Wandering: how long it has had Harry in sight. Chasing: the age of
+    /// the current way around a wall, zero without one.
+    var wait = 0
+    /// Time since it last saw or heard Harry.
+    var unseen = 0
+
+    /// Flag_0. It may attack.
+    var hostile: Bool
+    /// Flag_2. Three attacks in four are swipes, otherwise one in four.
+    let prefersSwipe: Bool
+    /// Flag_3. A wandering Stalker turns to a new way.
+    var turning = false
+    /// Flag_4. A wandering Stalker turns away from an obstacle.
+    var avoiding = false
+    /// Flag_10. It knows that Harry is there.
+    var aware = false
+    /// Flag_11
+    var strolling: Bool
+    /// Flag_WarpRotation. Off the screen it turns at once and runs twice as
+    /// fast for this update.
+    var snapping = false
+    /// Flag_Falling, from the previous update.
+    var falling = false
+    /// CharaGroupFlag_1 from this Stalker. Others stay out of its attack.
+    var attacking = false
+
+    init(at point: SIMD2<Int> = .zero, yaw: Int, spawn: Spawn, assets: StalkerAssets) {
+        self.yaw = yaw
+        target = point
+        clock = StalkerClock(assets)
+        hostile = spawn == .hunting || spawn == .swiping
+        prefersSwipe = spawn == .swiping
+        strolling = spawn == .strolling
+        // 2.5 s, enough to start the chase on the first lucky roll.
+        if hostile { wait = 10240 }
+    }
+
+    /// sharedFunc_800D67FC. Returns the native Q12 displacement.
+    mutating func travel(delta: Int, gravity: Int) -> SIMD3<Int> {
+        fallSpeed += gravity
+        yaw = GroanerMovement.signed(yaw)
+        let offset = EnemyStride.offset(speed: snapping ? speed * 2 : speed, delta: delta, along: yaw)
+        snapping = false
+        return [offset.x, (delta * fallSpeed) >> 12, offset.y]
+    }
+
+    mutating func integrate(at p: SIMD3<Int>, move: CombatMove) -> SIMD3<Int> {
+        var next = p &+ move.offset
+        if next.y > move.height {
+            next.y = move.height
+            fallSpeed = 0
+        }
+        falling = fallSpeed != 0
+        return next
+    }
+
+    /// Chara_MoveSpeedUpdate
+    mutating func accelerate(to limit: Int, by rate: Int, delta: Int) {
+        let change = (delta * rate) >> 12
+        speed = speed > limit ? max(limit, speed - change) : min(limit, speed + change)
+    }
+}

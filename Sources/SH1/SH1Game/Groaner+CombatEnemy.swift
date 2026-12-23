@@ -8,6 +8,7 @@ extension Groaner: CombatEnemy {
     var cylinder: ActorCylinder { form.cylinder(self) }
     // charaGroupFlags[3] admits just one Groaner until landing or interruption.
     var leaping: Bool { attacking }
+    var cameraAnchor: CameraAnchor { CameraAnchor(lift: 179 * 16) }
 
     var figure: EnemyFigure? {
         form.model.map {

@@ -1,7 +1,7 @@
 import SHCore
 import SH1Assets
 
-/// Digital controls and Player_LowerBodyUpdate for the opening encounter.
+/// Player_LowerBodyUpdate for the opening encounter, with digital or stick input.
 /// Speeds and distances are Q12. One turn is 4096 units, native +Y is down.
 struct PlayerMotor: Sendable {
     typealias Motion = PlayerLocomotion.Motion
@@ -15,6 +15,10 @@ struct PlayerMotor: Sendable {
         var restart = false
         var follow: WeaponTrack?
         var upperKey: Int?
+        /// Custom. See ``ControlAssist/promptGait``.
+        var promptGait = false
+        /// Custom. Sidesteps stay available with a target, where the original switches targets.
+        var strafes = false
         var armed: Bool { phase != .lowered && phase != .lowering }
         var ready: Bool {
             phase == .lowered || phase == .aiming || phase == .reload || phase == .firing
@@ -28,9 +32,13 @@ struct PlayerMotor: Sendable {
         var forward: Bool { up != 0 }
         var chord: Bool { leftTap != 0 && rightTap != 0 }
         var back = false, run = false
-        var turn = 0, side = 0
+        /// Strength and direction of steering, -64...64.
+        var turn = 0
+        var side = 0
+        /// The direction on this poll, without the forward history.
+        private(set) var vertical = 0
 
-        mutating func read(_ controls: Set<Control>, running: Bool, linking: Bool) {
+        mutating func read(_ controls: Set<Control>, turnStrength: Int, running: Bool, linking: Bool) {
             // Forward survives two polls. The quick-turn chord remembers each
             // sidestep edge for six polls. A gait link clears both histories.
             if linking {
@@ -38,7 +46,7 @@ struct PlayerMotor: Sendable {
                 leftTap = 0
                 rightTap = 0
             }
-            let vertical = controls.axis(.forward, .backward)
+            vertical = Int(controls.axis(.forward, .backward))
             up = ((up << 1) & 3) | (vertical > 0 ? 1 : 0)
             back = vertical < 0
             let left = controls.contains(.stepLeft)
@@ -47,7 +55,7 @@ struct PlayerMotor: Sendable {
             rightTap = ((rightTap << 1) & 63) | (right && !rightHeld ? 1 : 0)
             leftHeld = left
             rightHeld = right
-            turn = Int(controls.axis(.right, .left))
+            turn = Int(controls.axis(.right, .left)) * turnStrength
             side = Int(controls.axis(.stepRight, .stepLeft))
             run = running
         }
@@ -61,6 +69,7 @@ struct PlayerMotor: Sendable {
     private static let katanaHoldLungeKey = 587
 
     private var input = Input()
+    private var pace = StickPace()
     private var starting = false
     private var stopping = false
     private var stopOnRight = false
@@ -78,11 +87,14 @@ struct PlayerMotor: Sendable {
     var heading: Int { (yaw + headingOffset) & 4095 }
     private(set) var lift: Int?
     private(set) var skipFirstContact = false
+    private(set) var skipSecondContact = false
 
     mutating func resume(from key: Int) {
         let endurance = legs.exhaustion
         let distance = runDistance
+        let pace = pace
         self = PlayerMotor()
+        self.pace = pace
         runDistance = distance
         legs = PlayerLocomotion(exhaustion: endurance, from: key)
         torso = legs
@@ -128,7 +140,7 @@ struct PlayerMotor: Sendable {
     /// The lower control state changes first. Except for the special
     /// walk/run links, the new animation starts on the next update.
     mutating func update(
-        _ step: CombatStep, controls: Set<Control>, running: Bool, stance: Stance,
+        _ step: CombatStep, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool, stance: Stance,
         position: SIMD3<Float>, facing: Int, grounded: Bool, health: Int,
         contacts: Int, collision: TownCollision
     ) {
@@ -137,7 +149,9 @@ struct PlayerMotor: Sendable {
         yaw = facing & 4095
         lift = nil
         skipFirstContact = false
-        input.read(controls, running: running, linking: legs.changingGait)
+        skipSecondContact = false
+        input.read(controls, turnStrength: stick.turnStrength, running: running, linking: legs.changingGait)
+        pace.stick = stick
         let obstacle = wall.probe(at: position, heading: heading, speed: speed, in: collision)
         if stance.phase.isSwing && stance.weapon != .chainsaw && state != .idle {
             state = .idle
@@ -164,7 +178,7 @@ struct PlayerMotor: Sendable {
 
         case .run:
             advanceRun(
-                key: key, obstacle: obstacle, contacts: contacts, grounded: grounded,
+                stance, key: key, obstacle: obstacle, contacts: contacts, grounded: grounded,
                 accel: accel, brake: brake, dt: dt)
             turnRate = 4
 
@@ -220,7 +234,8 @@ struct PlayerMotor: Sendable {
             headingOffset = 2048
         }
 
-        yaw = (yaw + ((turnRate * input.turn * dt) >> 4)) & 4095
+        // Player_CharaRotate divides by the full strength of 64, then 2520 by 16.
+        yaw = (yaw + ((turnRate * input.turn * dt) >> 10)) & 4095
         starting = state != prior && !legs.changingGait
         if state != prior {
             jumpStarted = false
@@ -230,8 +245,9 @@ struct PlayerMotor: Sendable {
             state == .idle && [.idle, .exhausted, .turnLeft, .turnRight].contains(legs.motion)
             ? legs.motion : state
         legs.advance(
-            from: prior, to: soundMotion, delta: dt, health: health, phase: stance.phase, contactStatus: contactStatus)
-        torso.follow(legs, prior: torsoMotion, delta: dt, health: health)
+            from: prior, to: soundMotion, delta: dt, health: health, phase: stance.phase, pace: pace,
+            contactStatus: contactStatus)
+        torso.follow(legs, prior: torsoMotion, delta: dt, health: health, pace: pace)
         torsoMotion = soundMotion
     }
 
@@ -262,7 +278,7 @@ struct PlayerMotor: Sendable {
                 if !(stance.attacking || stance.phase == .reload) || speed == 0 {
                     state = input.run && !stance.armed ? .jumpBack : .back
                 }
-            } else if input.side != 0 && !stance.locked {
+            } else if input.side != 0 && (!stance.locked || stance.strafes) {
                 let right = input.side > 0
                 let sideWall = wall.probe(
                     at: position, heading: heading + input.side * 1024, speed: speed, in: collision)
@@ -284,7 +300,7 @@ struct PlayerMotor: Sendable {
         // on the first update, before the backward link begins.
         if state == .back { turnRate = -turnRate }
         if stance.phase == .aiming && !stance.locked && input.turn != 0 {
-            let rotation = turnRate * input.turn * dt
+            let rotation = (turnRate * input.turn * dt) >> 6
             let scaled =
                 switch stance.weapon {
                 case .knife: (rotation * 0x465) >> 9
@@ -306,7 +322,9 @@ struct PlayerMotor: Sendable {
         if stopping && !coast {
             reduce(2 * brake)
         } else {
-            approach(forward ? 5734 : 4710, by: key >= 2 ? brake : 0, braking: 2 * brake)
+            pace.latch(forward: forward)
+            approach(pace.speed(in: forward ? .walk : .back), by: key >= 2 ? brake : 0, braking: 2 * brake)
+            pace.unlatch(forward: forward, pressed: forward ? input.vertical > 0 : input.vertical < 0)
         }
         let left = forward ? 10 : 56
         let right = forward ? 21 : 66
@@ -319,6 +337,10 @@ struct PlayerMotor: Sendable {
                 state = .run
                 legs.select(.run, gaitKey: first ? 36 : 26)
                 skipFirstContact = first
+            } else if forward && obstacle == .clear && stance.promptGait && !legs.linking && !legs.changingGait {
+                state = .run
+                legs.select(.run, gaitKey: GaitLink.runKey(fromWalk: key))
+                skipFirstContact = GaitLink.walkStride.contains(key)
             } else if !forward && (second || key == 46 || key == 47) && !coast {
                 state = .jumpBack
             }
@@ -333,15 +355,21 @@ struct PlayerMotor: Sendable {
     }
 
     private mutating func advanceRun(
-        key: Int, obstacle: PlayerWall.Obstacle, contacts: Int, grounded: Bool,
+        _ stance: Stance, key: Int, obstacle: PlayerWall.Obstacle, contacts: Int, grounded: Bool,
         accel: Int, brake: Int, dt: Int
     ) {
         // Map_SpeedZoneTypeGet returns Normal before reading the THR
         // zone table on MAP0_S00, even inside a Fast rectangle.
-        approach(16384, by: speed < 14336 ? accel : dt >> 2, braking: brake)
+        pace.latch(forward: true)
+        approach(pace.runSpeed(key: key), by: speed < 14336 ? accel : dt >> 2, braking: brake)
+        pace.unlatch(forward: true, pressed: input.vertical > 0)
         if grounded && (key == 33 || key == 43) { lift = -5120 }
         if legs.status == Motion.run.activeStatus {
-            if obstacle != .clear && runDistance >= Self.longRunDistance {
+            if stance.promptGait && obstacle == .clear && !input.run && input.forward {
+                state = .walk
+                legs.select(.walk, gaitKey: GaitLink.walkKey(fromRun: key))
+                skipSecondContact = GaitLink.runStride.contains(key)
+            } else if obstacle != .clear && runDistance >= Self.longRunDistance {
                 state = obstacle == .high ? .stumble : (stopOnRight ? .wallRight : .wallLeft)
             } else if obstacle != .clear || !input.run || !input.forward {
                 if obstacle == .clear && !input.forward && contacts >= Self.brakingContacts

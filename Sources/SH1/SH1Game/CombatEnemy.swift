@@ -48,7 +48,6 @@ protocol CombatEnemy: Sendable {
 
 extension CombatEnemy {
     var finishRadius: Int { 3481 }
-    var cameraAnchor: CameraAnchor { CameraAnchor() }
     var collidable: Bool { healthQ12 >= 0 }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }

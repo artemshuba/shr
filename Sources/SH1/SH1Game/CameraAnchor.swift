@@ -1,9 +1,9 @@
-/// The part of a CHARA_FILE_INFOS row that vcMakeFarWatchTgtPos reads.
-///
-/// The defaults are the Groaner's, CameraAnchor_Character with Q8(-0.7).
+/// The part of a CHARA_FILE_INFOS row that vcMakeFarWatchTgtPos reads. The
+/// table keeps the offset in Q8, so every lift is a multiple of 16.
 struct CameraAnchor: Equatable, Sendable {
     /// Q12 metres above the anchor.
-    var lift = 179 * 16
+    var lift: Int
     /// CameraAnchor_Floor. The native Q12 height of the floor below the enemy.
+    /// Nil for CameraAnchor_Character, which follows the enemy itself.
     var floor: Int?
 }

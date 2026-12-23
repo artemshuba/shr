@@ -82,7 +82,16 @@ package struct World: Sendable {
     private let collision: TownCollision
     private var player: TownPlayer
     private var roadCamera: RoadCamera
-    private var mouse = CameraLook()
+    private var manualLook = CameraLook(style: .limited)
+    package var lookStyle: LookStyle {
+        get { manualLook.style }
+        set { if newValue != manualLook.style { manualLook = CameraLook(style: newValue) } }
+    }
+    /// Tilt of -1...1 with +Y up for the limited look. It lasts until changed.
+    package var glance = SIMD2<Float>.zero
+    private var steering = CameraSteering()
+    package var movement = MovementStyle.original
+    package var assist = ControlAssist()
     private var previousStep: (player: TownPlayer, camera: CameraPose)?
 
     /// Present Harry and the camera on the same clock, one simulation tick
@@ -94,7 +103,7 @@ package struct World: Sendable {
         let t = clock.fraction
         let actor = player.interpolated(from: old.player, fraction: t, step: clock.step)
         let view = old.camera.interpolated(to: roadCamera.pose, fraction: t)
-        return (actor, mouse.apply(to: view, player: actor, collision: collision, fraction: t))
+        return (actor, manualLook.apply(to: view, player: actor, collision: collision, fraction: t))
     }
 
     // Keep the entire encounter out of story worlds and off small
@@ -117,6 +126,17 @@ package struct World: Sendable {
 
     package mutating func combatKey(_ key: CombatKey, down: Bool) {
         if controlling { encounter?.scene.key(key, down: down) }
+    }
+
+    /// Asks a modern lock for the next enemy on that side of the screen, 1 for the right.
+    package mutating func switchTarget(toward side: Int) {
+        // Facing the camera, Harry has the screen's right on his left.
+        let facesCamera = cos(player.yaw - roadCamera.pose.yaw) < 0
+        encounter?.scene.switchTarget(to: facesCamera ? -side : side)
+    }
+
+    package mutating func cycleWeapon(by step: Int) {
+        if controlling { encounter?.scene.cycleWeapon(by: step) }
     }
 
     package mutating func setUnlimitedAmmunition(_ enabled: Bool) {
@@ -195,7 +215,7 @@ package struct World: Sendable {
             events.suspendSelection()
             return
         }
-        mouse = CameraLook()
+        manualLook = CameraLook(style: manualLook.style)
     }
 
     package mutating func interact() {
@@ -309,7 +329,8 @@ package struct World: Sendable {
         if returningFromOpening { lens.returnFromOpening() }
         roadCamera = RoadCamera(zones: map.cameraZones)
         previousStep = nil
-        mouse = CameraLook()
+        manualLook = CameraLook(style: manualLook.style)
+        steering = CameraSteering()
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         roadCamera.update(subject, seconds: 0, lens: lens)
         camera = eventCamera ?? roadCamera.pose
@@ -318,9 +339,10 @@ package struct World: Sendable {
     package mutating func look(horizontal: Float, vertical: Float) {
         guard !inCutscene else { return }
         if controlling {
-            guard eventCamera == nil else { return }
-            mouse.drag(horizontal: horizontal, vertical: vertical)
-            camera = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+            guard eventCamera == nil, manualLook.style == .free else { return }
+            manualLook.drag(horizontal: horizontal, vertical: vertical)
+            steering.turnView(by: -horizontal)
+            camera = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
         } else {
             camera.yaw -= horizontal
             camera.pitch = min(1.5, max(-1.5, camera.pitch + vertical))
@@ -337,22 +359,48 @@ package struct World: Sendable {
 
     // Main gameplay updates the road camera before player control and
     // NPCs. Both the view and this tick's spatial cues use that snapshot.
-    private mutating func advanceCombat(raw: Int, dt: Float, controls: Set<Control>, running: Bool) {
+    private mutating func advanceCombat(
+        raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
+    ) {
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
         guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
         let cut = roadCamera.update(subject, seconds: dt, farView: controls.contains(.farView), lens: lens)
         previousStep = (player, cut ? roadCamera.pose : oldView)
-        let ear = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+        let heading = heading(controls: controls, stick: stick, seconds: dt)
+        let ear = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
         encounter?.scene.tick(
-            combatClock.next(raw: raw), player: &player, controls: controls, running: running,
-            collision: collision, camera: ear)
-        mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
+            combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
+            heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        recenterLook(after: subject, from: oldView, seconds: dt)
+    }
+
+    /// Where camera-relative input asks Harry to go, seen from the current shot.
+    private mutating func heading(controls: Set<Control>, stick: PlayerStick, seconds dt: Float) -> MoveHeading? {
+        guard movement == .cameraRelative else { return nil }
+
+        return steering.heading(
+            for: MoveIntent(controls, stick: stick), shot: (eventCamera ?? roadCamera.pose).yaw,
+            look: eventCamera == nil ? manualLook.steeringYaw : 0, seconds: dt)
+    }
+
+    private mutating func recenterLook(after subject: CameraSubject, from oldView: CameraPose, seconds dt: Float) {
+        let moving = subject.speed > 0 || subject.turnRate != 0
+        switch (manualLook.style, movement) {
+        case (.original, _): break
+        case (.limited, _):
+            manualLook.glance(inCutscene ? .zero : glance, wide: roadCamera.isLookingAhead, seconds: dt)
+        case (.free, .original): manualLook.advance(seconds: dt, moving: moving)
+        case (.free, .cameraRelative):
+            manualLook.advance(seconds: dt, moving: moving, swing: (roadCamera.pose.yaw - oldView.yaw).wrapped)
+        }
     }
 
     /// Consume a display interval. Input lock is sampled once per display,
     /// while the scene and its fade advance once per simulation tick.
-    package mutating func advance(seconds: Double, controls: Set<Control>, running: Bool) {
+    package mutating func advance(
+        seconds: Double, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool
+    ) {
         harryFootstepPan = nil
         footstepPan = nil
         voiceCue = nil
@@ -369,28 +417,31 @@ package struct World: Sendable {
                     if revealing && black > 0 { black = max(0, black - 3 * raw) }
                 }
                 if encounter != nil {
-                    advanceCombat(raw: raw, dt: dt, controls: controls, running: running)
+                    advanceCombat(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
                     continue
                 }
-                advanceStory(raw: raw, dt: dt, controls: controls, running: running, locked: locked)
+                advanceStory(
+                    raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
             }
             if opening == nil && eventCamera == nil {
-                camera = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+                camera = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
             }
         } else {
-            moveFreeCamera(delta: delta, controls: controls)
+            moveFreeCamera(delta: delta, controls: stick.steer(controls), strength: stick.strength)
         }
     }
 
     /// Event selection reads the previous pose. A movie or a scripted camera
     /// can own the entire tick, including the frame that releases control.
-    private mutating func advanceStory(raw: Int, dt: Float, controls: Set<Control>, running: Bool, locked: Bool) {
+    private mutating func advanceStory(
+        raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool, locked: Bool
+    ) {
         // vwGetViewPosition still observes the last committed pose
         // when Map_WorldObjectsUpdate runs, including callback exits.
         let lastEye =
             eventCamera
             ?? (spottedCheryl && !events.flags.contains(6)
-                ? mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+                ? manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
                 : roadCamera.pose)
         let before = player
         let scripted = events.beginTick(at: player.groundPosition, yaw: player.yaw) != nil
@@ -417,7 +468,8 @@ package struct World: Sendable {
             advanceFootsteps(scene, raw: raw)
         case nil:
             if !spottedCheryl { cheryl?.advance(raw: raw) }
-            player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
+            movePlayer(
+                dt, controls: locked ? [] : controls, stick: locked ? .neutral : stick, running: running)
             // Event_Update tested the pre-movement pose. The callback
             // sees the actor left by the rest of the selection tick.
             prepareSelection()
@@ -432,6 +484,19 @@ package struct World: Sendable {
         }
 
         followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
+    }
+
+    private mutating func movePlayer(_ dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool) {
+        guard let heading = heading(controls: controls, stick: stick, seconds: dt) else {
+            player.update(
+                dt, controls: stick.steer(controls), stick: stick, running: running, collision: collision)
+            return
+        }
+
+        player.steer(toward: heading.yaw, seconds: dt)
+        player.update(
+            dt, controls: heading.controls(from: controls), stick: heading.stick, running: running,
+            collision: collision)
     }
 
     // MAP0_S00 player control, active run status 7.
@@ -559,11 +624,11 @@ package struct World: Sendable {
         let oldView = roadCamera.pose
         let cut = roadCamera.update(subject, seconds: dt, farView: farView, lens: lens)
         previousStep = (before, cut ? roadCamera.pose : oldView)
-        mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
+        recenterLook(after: subject, from: oldView, seconds: dt)
     }
 
-    private mutating func moveFreeCamera(delta: Double, controls: Set<Control>) {
-        let x = controls.axis(.right, .left), z = controls.axis(.forward, .backward)
+    private mutating func moveFreeCamera(delta: Double, controls: Set<Control>, strength: SIMD2<Float>) {
+        let x = controls.axis(.right, .left) * strength.x, z = controls.axis(.forward, .backward) * strength.y
         let y = controls.axis(.stepRight, .stepLeft)
         let speed: Float = map.location == .cafe ? 1.9 : 6
         let step = speed * Float(min(0.05, delta)) / max(1, sqrt(x * x + y * y + z * z))

@@ -5,6 +5,8 @@ struct WeaponAim: Sendable {
 
     /// The slot of the locked enemy.
     var target: Int?
+    /// The enemy that a modern lock follows, or nil while the original rules apply.
+    var focus: TargetFocus?
     var pitch = level
     /// player field_104, Q12 seconds on the current target.
     var time = 0

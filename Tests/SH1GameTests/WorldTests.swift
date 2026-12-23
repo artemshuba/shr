@@ -28,6 +28,7 @@ import Testing
 func cameraModesAndReset() throws {
     let disc = try TestDisc.library()
     var world = World(map: try disc.map(.town))
+    world.lookStyle = .free
     let spawn = try #require(world.visiblePlayer?.position)
     #expect(abs(world.defaultFOV - 55.959) < 0.001)
     #expect(world.camera.position.x == 15)
@@ -74,6 +75,7 @@ func cafeControlAndCamera() throws {
     #expect(spawn.position == [1.91015625, 0, -270.0625])
     #expect(abs(spawn.yaw + 170 * .pi / 180) < 0.001)
     #expect(spawn.action == .idle)
+    world.lookStyle = .free
     let eye = world.camera.position
     #expect(eye.x == 3.5625 && eye.y == 1.8125)
     let yaw = world.camera.yaw

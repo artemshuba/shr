@@ -283,7 +283,9 @@ private func checkStreetCamera(_ initial: World, map: MapScene) throws {
             center: subject.center, elapsed: clock.tick(), aimedAt: nil,
             count: dogs.count
         ) { i in
-            .init(position: dogs[i].position, health: dogs[i].healthQ12, knockedDown: false)
+            .init(
+                position: dogs[i].position, health: dogs[i].healthQ12, knockedDown: false,
+                anchor: dogs[i].cameraAnchor)
         }
         expected.update(subject, seconds: 1.0 / 120, farView: true)
         world.advance(seconds: 1.0 / 120, controls: [.farView], running: false)

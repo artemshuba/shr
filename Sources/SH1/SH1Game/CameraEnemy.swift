@@ -15,7 +15,7 @@ struct CameraEnemy: Equatable, Sendable {
         var health: Int
         var knockedDown: Bool
         var hidden = false
-        var anchor = CameraAnchor()
+        var anchor: CameraAnchor
     }
 
     struct Tracker: Sendable {

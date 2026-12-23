@@ -6,12 +6,14 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
+private let groanerAnchor = CameraAnchor(lift: 179 * 16)
+
 // ae9ba34 EUR vc_main.c 365–396 and 871–961. Two Groaners in slot
 // order at X 1 and 2. Carry deathTimer across both 0 and -1 health.
 @Test func combatCameraChoice() {
     var actors = [
-        CameraEnemy.Actor(position: [1, 0, 0], health: 1, knockedDown: false),
-        CameraEnemy.Actor(position: [2, 0, 0], health: 1, knockedDown: false),
+        CameraEnemy.Actor(position: [1, 0, 0], health: 1, knockedDown: false, anchor: groanerAnchor),
+        CameraEnemy.Actor(position: [2, 0, 0], health: 1, knockedDown: false, anchor: groanerAnchor),
     ]
     var tracker = CameraEnemy.Tracker()
     func choose(_ elapsed: Int = 0, lock: Int? = nil, frozen: Bool = false) -> Int? {
@@ -104,7 +106,9 @@ func combatCameraRoads() throws {
         health: Int = 1, delta: Int = 164
     ) {
         subject.enemy = tracker.update(center: subject.center, elapsed: delta, aimedAt: nil, count: 1) { _ in
-            .init(position: start + [Float(x) / 4096, 0, 0], health: health, knockedDown: false)
+            .init(
+                position: start + [Float(x) / 4096, 0, 0], health: health, knockedDown: false,
+                anchor: groanerAnchor)
         }
         #expect(subject.enemy?.distance == distance)
         #expect(subject.enemy?.slot == (distance == nil ? nil : 0))
@@ -135,4 +139,67 @@ func combatCameraRoads() throws {
     check(4096, 4096, 2410, -1938, 345, health: 0, delta: 6143)
     check(4096, 4096, 2410, -1938, 345, health: -1, delta: 1)
     check(4096, nil, 40960, -2021, 193, health: -1, delta: 1)
+}
+
+/// vcMakeFarWatchTgtPos of EUR view/vc_main.c, compiled at ae9ba34 with the
+/// CHARA_FILE_INFOS table, for each kind in Combat Test that stands on
+/// CameraAnchor_Character. Harry is at the origin and looks along Z in a wide
+/// zone. combatRomperCamera covers JACK, who uses the floor.
+@Test(.needsDisc)
+func combatCameraAnchors() throws {
+    // Q12 distances around the cut at 6963 and the 10 m look-ahead limit,
+    // with the reach that C returns for each.
+    let distances = [0, 2000, 6960, 6976, 43824, 43840]
+    let reaches: [Float] = [1638, 1638, 4095, 4109, 40957, 40960]
+    // Q12 metres above Harry's floor on level ground, 9000 above it and 1500
+    // below it, where the lower limit takes over at close range.
+    let groaner: [(Float, [Float])] = [
+        (0, [2864, 2864, 2864, 2864, 2864, 2864]), (9000, [11864, 11864, 11864, 11864, 11864, 11864]),
+        (-1500, [2048, 1364, 1364, 1364, 1364, 1364]),
+    ]
+    let hanging: [(Float, [Float])] = [
+        (0, [2448, 2448, 2448, 2448, 2448, 2448]), (9000, [11448, 11448, 11448, 11448, 11448, 11448]),
+        (-1500, [2048, 1048, 948, 948, 948, 948]),
+    ]
+    let creeper: [(Float, [Float])] = [
+        (0, [2048, 2048, 2048, 2048, 2048, 2048]), (9000, [11048, 11048, 11048, 11048, 11048, 11048]),
+        (-1500, [2048, 1048, 548, 548, 548, 548]),
+    ]
+
+    let disc = try TestDisc.library()
+    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
+    let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
+    for opponents in CombatOpponents.allCases where opponents != .rompers {
+        let rows =
+            switch opponents {
+            case .groaners: groaner
+            case .creepers: creeper
+            default: hanging
+            }
+        world.reset(combatRules: CombatRules(difficulty: .normal, opponents: opponents))
+        var scene = try #require(world.combat)
+
+        // The scene hands the camera the height and the row of the real enemy.
+        let player = try #require(world.visiblePlayer)
+        let near = try #require(scene.cameraSubject(player, turnRate: 0, elapsed: 164).enemy)
+        let nearest = scene.enemies[near.slot]
+        #expect(near.height == Int((nearest.position.y * 4096).rounded()))
+        #expect(near.lift == nearest.cameraAnchor.lift)
+
+        for enemy in scene.enemies {
+            #expect(enemy.cameraAnchor.floor == nil)
+            for (height, expected) in rows {
+                for (i, distance) in distances.enumerated() {
+                    var tracker = CameraEnemy.Tracker()
+                    let seen = tracker.update(center: .zero, elapsed: 164, aimedAt: nil, count: 1) { _ in
+                        CameraEnemy.Actor(
+                            position: SIMD3<Float>(Float(distance), height, 0) / 4096, health: 1, knockedDown: false,
+                            anchor: enemy.cameraAnchor)
+                    }
+                    let at = try #require(seen).farWatch(from: harry, size: .wide) * 4096
+                    #expect(at.y == expected[i] && abs(at.z) == reaches[i], "\(opponents) \(height) \(distance)")
+                }
+            }
+        }
+    }
 }

@@ -33,6 +33,7 @@ extension WeaponController {
         isRaising: Bool, trace: CombatTrace, enemies: CombatEnemyGroup
     ) {
         let turn = Int(controls.axis(.right, .left))
+        if redirectTurn(player) { return }
         if action.turn != nil {
             advanceTurn(step, &player, origin: origin, turn: turn, trace: trace, enemies: enemies)
         } else if !isRaising || phase == .priming {
@@ -101,6 +102,18 @@ extension WeaponController {
             weapon: weapon, throughAttack: throughAttack, key: key)
     }
 
+    /// Another flick of the stick, or the death of the target, changes a turn that is under way.
+    private mutating func redirectTurn(_ player: TownPlayer) -> Bool {
+        guard let turn = action.turn, turn.stage == .turning || turn.stage == .locked,
+            let slot = aim.focus?.slot, slot != aim.target
+        else { return false }
+
+        beginTurn(
+            player, reference: Float(turn.aim) * .pi / 2048, throughAttack: turn.throughAttack, key: turn.key)
+        aim.target = slot
+        return true
+    }
+
     private mutating func advanceTurn(
         _ step: CombatStep, _ player: inout TownPlayer, origin: SIMD3<Float>, turn: Int,
         trace: CombatTrace, enemies: CombatEnemyGroup
@@ -111,6 +124,7 @@ extension WeaponController {
             GroanerMovement.units(player.direction(to: body).yaw)
         }
         let wasReady = state.ready, priorKey = state.key
+        if aim.focus != nil { state.face(GroanerMovement.units(player.yaw)) }
         state.step(target: bearing, extra: rules.aim.extraAutoAiming, delta: step.control)
         action.turn = state
         track = state.track
@@ -143,8 +157,9 @@ extension WeaponController {
     private mutating func attackAfterTurn(
         _ player: TownPlayer, origin: SIMD3<Float>, bearing: Int, trace: CombatTrace
     ) {
-        let lock = trace.lock(
-            from: origin, yaw: player.yaw, previous: aim.target, search: rules.aim.attack(weapon))
+        let lock =
+            focusLock(from: origin, trace: trace)
+            ?? trace.lock(from: origin, yaw: player.yaw, previous: aim.target, search: rules.aim.attack(weapon))
         input.trigger.consume()
         if let lock, lock.index != aim.target {
             beginTurn(player, reference: Float(bearing) * .pi / 2048, throughAttack: true)
@@ -164,7 +179,9 @@ extension WeaponController {
         let previous = aim.target
         if let previous, trace.bodies[previous] == nil { aim.target = nil }
 
-        if let search = lockSearch(player, turn: turn, enemies: enemies) {
+        if aim.focus != nil && !weapon.isMelee {
+            followFocus(player, origin: origin, trace: trace)
+        } else if let search = lockSearch(player, turn: turn, enemies: enemies) {
             let reference = aim.target.flatMap { trace.bodies[$0] }.map { player.direction(to: $0).yaw }
             let lock = trace.lock(
                 from: origin, yaw: player.yaw, previous: aim.target, search: search, reference: reference)
@@ -173,6 +190,32 @@ extension WeaponController {
 
         aim.remember(player: player.position, enemy: aim.target.map { enemies[$0].position })
         if aim.target != previous { aim.time = 0 }
+    }
+
+    /// The lock comes from ``TargetFocus``, and the original phases decide when to take it.
+    private mutating func followFocus(_ player: TownPlayer, origin: SIMD3<Float>, trace: CombatTrace) {
+        let lock = focusLock(from: origin, trace: trace)
+        switch phase {
+        case .aiming where lock != nil && lock?.index != aim.target:
+            let reference = aim.target.flatMap { trace.bodies[$0] }.map { player.direction(to: $0).yaw }
+            beginTurn(player, reference: reference, throughAttack: false, key: upper.frame)
+            aim.take(lock)
+        case .priming where action.isEntering && lock != nil:
+            accept(lock, from: rules.aim.attack(weapon), player: player, reference: player.yaw)
+        case .raising where !action.isEntering && aim.target == nil:
+            // The free raise plays another row. The lock follows once the weapon is up.
+            break
+        case .aiming, .raising, .priming:
+            aim.take(lock)
+        default:
+            if lock?.index == aim.target { aim.levelPitch(lock) }
+        }
+    }
+
+    private func focusLock(from origin: SIMD3<Float>, trace: CombatTrace) -> AimLock? {
+        guard let slot = aim.focus?.slot, let body = trace.bodies[slot] else { return nil }
+
+        return AimLock(index: slot, pitch: AimOffset(from: origin, to: body.center).pitch)
     }
 
     /// The search that this phase performs, if any.

@@ -4,21 +4,12 @@ import SH1Assets
 /// obstacle. Speeds added per update and rolls with a fixed chance per
 /// update wait for the PAL poll. Everything else scales with the step.
 extension RomperControl {
-    /// func_8006FD90 on MAP2_S00 in daylight, without the flashlight.
-    private struct Sight {
+    /// MAP2_S00 in daylight, without the flashlight.
+    private enum Sight {
         /// 1.8 m behind JACK and 5.8 m ahead. The cone narrows quadratically.
-        static let calm = Sight(base: 7372, reach: 16384, squared: true)
+        static let calm = EnemySight(base: 7372, reach: 16384, squared: true)
         /// 2.5 m behind and 8.5 m ahead.
-        static let alert = Sight(base: 10240, reach: 24576, squared: false)
-
-        let base, reach: Int
-        let squared: Bool
-
-        func covers(_ player: EnemyBearing) -> Bool {
-            let turn = 4096 - 2 * abs(player.turn)
-            let weight = squared ? (turn * turn) >> 12 : turn
-            return player.distance <= base + ((reach * weight) >> 12)
-        }
+        static let alert = EnemySight(base: 10240, reach: 24576, squared: false)
     }
 
     /// func_80070360. Q12 factors of Harry's noise in each control.
@@ -47,7 +38,9 @@ extension RomperControl {
         if control != previous { wait = 0 }
     }
 
-    private func notices(_ view: RomperView, from p: Vector, sight: Sight, hearing: Int?, hidden: () -> Bool) -> Bool {
+    private func notices(_ view: RomperView, from p: Vector, sight: EnemySight, hearing: Int?, hidden: () -> Bool)
+        -> Bool
+    {
         let player = EnemyBearing(view.player.point &- p, yaw: yaw)
         if let hearing, (hearing * view.noise) >> 12 > player.distance >> 8 { return true }
         return sight.covers(player) && !hidden()
@@ -72,7 +65,7 @@ extension RomperControl {
     // Romper_Control_1. JACK gets up on his own about once in 4096 updates.
     private mutating func crouch(_ view: RomperView, from p: Vector, random: inout CombatRandom, hidden: () -> Bool) {
         let aware = notices(
-            view, from: p, sight: .calm,
+            view, from: p, sight: Sight.calm,
             hearing: view.difficulty == .easy ? nil : Hearing.crouch, hidden: hidden)
         speed = max(0, speed - view.step.delta * 15)
         guard clock.motion == .crouch && clock.active else { return }
@@ -109,7 +102,7 @@ extension RomperControl {
 
         if poll { walkCycle(assets) }
         let aware = notices(
-            view, from: p, sight: .calm,
+            view, from: p, sight: Sight.calm,
             hearing: view.difficulty == .easy ? nil : Hearing.wander, hidden: hidden)
         if aware && clock.motion == .walk && clock.active {
             clock.link(.startRun)
@@ -133,7 +126,7 @@ extension RomperControl {
         if view.step.control > 0 { runCycle(assets) }
 
         if notices(
-            view, from: p, sight: .alert,
+            view, from: p, sight: Sight.alert,
             hearing: view.difficulty == .easy ? nil : Hearing.chase, hidden: hidden)
         {
             // Half a second ahead of Harry.
@@ -240,7 +233,7 @@ extension RomperControl {
         let delta = view.step.delta
         // Only the easy level listens here, unlike every other control.
         if notices(
-            view, from: p, sight: .alert,
+            view, from: p, sight: Sight.alert,
             hearing: view.difficulty == .easy ? Hearing.chase : nil, hidden: hidden)
         {
             target = SIMD2(view.player.point.x, view.player.point.z)

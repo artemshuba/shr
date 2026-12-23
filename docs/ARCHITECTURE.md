@@ -6,7 +6,8 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 
 | Target | Responsibility |
 | --- | --- |
-| SHEngine / SHCore | World clock, playback and blending, timeline, control axes, camera interpolation and collision queries |
+| SHEngine / SHCore | World clock, playback and blending, timeline, control axes, controller state, camera interpolation and collision queries |
+| SHEngine / SHInput | Follow the connected game controller through Apple's GameController framework |
 | SHEngine / SHRendering | Atomic runtime, camera submission, character meshes, layered materials and fog |
 | SH1 / SH1Assets | Read PAL sectors and decode models, animation banks, textures, maps, camera zones and obstacles |
 | SH1 / SH1Game | Harry, scene events, MAP0 camera rules and selection of walkable surfaces |
@@ -14,13 +15,23 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 | SH1TestSupport | The disc gate that the test targets share |
 | SHR | macOS window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
 
-The two SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
+The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
 
 ## Opening renderer
 
 [Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
+
+## Input
+
+The keyboard monitor and [GamepadMonitor](../Packages/SHEngine/Sources/SHInput/GamepadMonitor.swift) both produce a [PlayerAction](../Sources/SH1/SH1Game/PlayerAction.swift). [KeyBindings](../Sources/SHR/Input/KeyBindings.swift) maps keys and [PadLayout](../Sources/SH1/SH1Game/PadLayout.swift) maps buttons in an original and a modern layout. To add an action, add its case and bind it for the keyboard and in both layouts. A button can list several actions, and the first one accepted at that moment runs. Session stores the chosen layout in the user defaults. Session handles pause and passes the rest to LocationSession, which merges the devices with `HeldInputs`.
+
+Presses are events. Movement, run and aim on a controller are also read as levels on every update, so a held direction survives a cutscene or a pause. [PlayerStick](../Sources/SH1/SH1Game/PlayerStick.swift) converts the left stick to the original raw range. It reaches the player beside the digital controls, because its tilt changes speed.
+
+[ControlAssist](../Sources/SH1/SH1Game/ControlAssist.swift) carries what the modern layout changes in the rules themselves, and the original code paths run without it. [TargetFocus](../Sources/SH1/SH1Game/TargetFocus.swift) picks the enemy. WeaponController then takes that lock in its usual phases, with the original raise, switch and shot timing.
+
+Camera-relative movement is a layer above the original controls. [CameraSteering](../Sources/SH1/SH1Game/CameraSteering.swift) turns the direction on screen into a heading. World then rotates Harry toward it and passes plain forward movement to the same player code, so speeds, strides and wall reactions do not change.
 
 ## Combat
 
@@ -42,4 +53,4 @@ The scene, the weapon code, the stage and the app need no changes. An enemy that
 
 ## Tests
 
-Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. The Xcode scheme compiles them into a single bundle, so internal helper names must be unique across targets.
+Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.

@@ -243,7 +243,7 @@ func combatRomperPinPose() throws {
     for (jump, street, dog, jack) in rows {
         for (distance, ahead) in [(2000, 1638), (8000, 5133), (20000, 17133)] {
             for (anchor, expected) in [
-                (CameraAnchor(), dog), (CameraAnchor(lift: 204 * 16, floor: street ? -512 : nil), jack),
+                (CameraAnchor(lift: 179 * 16), dog), (CameraAnchor(lift: 204 * 16, floor: street ? -512 : nil), jack),
             ] {
                 var tracker = CameraEnemy.Tracker()
                 let enemy = tracker.update(center: .zero, elapsed: 164, aimedAt: nil, count: 1) { _ in

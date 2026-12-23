@@ -173,7 +173,7 @@ struct PlayerLocomotion: Sendable {
         linking = true
     }
 
-    private mutating func animate(delta: Int, health: Int) {
+    private mutating func animate(delta: Int, health: Int, pace: StickPace) {
         if var track = weaponTrack {
             track.advance(delta)
             key = track.key
@@ -197,7 +197,9 @@ struct PlayerLocomotion: Sendable {
                 linking = false
             }
         } else {
-            keyRate = motion == .exhausted ? exhaustion.keyRate(health: health) : track.fps * 4096
+            keyRate =
+                motion == .exhausted
+                ? exhaustion.keyRate(health: health) : pace.keyRate(motion, key: key) ?? track.fps * 4096
             time += (keyRate * delta) >> 12
             if motion.loops {
                 let span = track.keys.count * 4096
@@ -212,7 +214,9 @@ struct PlayerLocomotion: Sendable {
     // A turn selects an upper state on this update. Its animation
     // starts one update later. Walk/run links explicitly share the lower
     // clock, including the authored mid-stride destination.
-    mutating func follow(_ lower: Self, prior: Motion, delta: Int, health: Int) {
+    mutating func follow(
+        _ lower: Self, prior: Motion, delta: Int, health: Int, pace: StickPace = StickPace()
+    ) {
         let continuingIdle = motion == .idle && lower.motion == .idle && weaponTrack == nil
         let separate = prior.turning || lower.motion.turning || motion.turning || continuingIdle
         if lower.weaponTrack != nil || lower.changingGait || !separate {
@@ -221,12 +225,12 @@ struct PlayerLocomotion: Sendable {
         }
         exhaustion = lower.exhaustion
         select(prior)
-        animate(delta: delta, health: health)
+        animate(delta: delta, health: health, pace: pace)
     }
 
     mutating func advance(
         from incoming: Motion, to outgoing: Motion, delta: Int, health: Int,
-        phase: WeaponPhase, contactStatus: Int? = nil
+        phase: WeaponPhase, pace: StickPace = StickPace(), contactStatus: Int? = nil
     ) {
         guard delta > 0 else { return }
         let attacking = phase == .reload || phase.isSwing || phase == .firing
@@ -238,6 +242,6 @@ struct PlayerLocomotion: Sendable {
         contact = PlayerFootsteps.Frame(
             motion: outgoing, status: contactStatus ?? status, key: key,
             armed: phase != .lowered)
-        animate(delta: delta, health: health)
+        animate(delta: delta, health: health, pace: pace)
     }
 }
