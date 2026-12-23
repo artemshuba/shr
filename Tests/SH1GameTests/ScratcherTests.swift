@@ -94,3 +94,88 @@ func combatScratcherClock() throws {
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherStrike() throws {
+    // HangedScratcher_Control_4/15 with Combat_AttackPerform recording
+    // arguments, fixed roots and the original playback. Three starting
+    // headings, near and retreating targets, normal PAL and 120 Hz.
+    let tracks = try ScratcherAssets(scratcherDisc()).tracks
+    let expected: [UInt32] = [
+        0x2309a03e,0x6394316e,0x2309a03e,0x6394316e,0xeebea703,0x6ba440b1,
+        0xa7f62190,0x087b1a10,0xdb084f1c,0xfdba11bf,0xc22b9d36,0x1c93e96a
+    ]
+    var index = 0
+    for control in [4,15] {
+        for difficulty in CombatDifficulty.allCases {
+            for hz in [25,120] {
+                var check: UInt32 = 0
+                let overhead = control == 4
+                for (yaw,distance) in [(0,1536),(512,30000),(-512,5400)] {
+                    var random = CombatRandom()
+                    var clock = ScratcherPlayback(overhead ? .overheadIdle : .groundIdle, tracks: tracks)
+                    clock.link(overhead ? .overheadStrike : .groundStrike)
+                    var state = ScratcherControl(control: control, clock: clock, yaw: yaw, locked: true)
+                    let start = SIMD3<Int>(0, overhead ? -14745 : -512, 0)
+                    var first: Int?, last: Int?, release: Int?
+                    for tick in 0..<(hz * 10) {
+                        if state.control != control { break }
+                        let delta = (tick+1)*4096/hz - tick*4096/hz
+                        let request = state.strike(from: start, at: [0,0,distance], delta: delta, random: &random)
+                        if request != nil { first = first ?? tick; last = tick }
+                        if !state.locked && release == nil { release = tick }
+                        let status = state.clock.motion.rawValue * 2 + (state.clock.active ? 1 : 0)
+                        let row: [Int] = [state.control,status,state.clock.time,state.yaw,state.speed,state.timer,
+                                          request?.kind.rawValue ?? 0,request?.aim.yaw ?? 0,request?.aim.pitch ?? 0,
+                                          request?.origin.y ?? 0,state.locked ? 1 : 0,Int(random.seed)]
+                        for v in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
+                        let driver = ScratcherDriver(control: state.control,difficulty: difficulty,speed: state.speed)
+                        state.clock.advance(delta: delta, driver: driver, tracks: tracks)
+                    }
+                    if difficulty == .normal && hz == 25 && yaw == 0 {
+                        #expect(first == (overhead ? 10 : 12))
+                        #expect(last == (overhead ? 12 : 19))
+                        #expect(release == (overhead ? 120 : 37))
+                    }
+                    #expect(!state.locked && state.control == (overhead ? (distance > 24576 ? 3 : 2) : 7))
+                }
+                #expect(check == expected[index], "Control \(control), \(difficulty), \(hz) Hz")
+                index += 1
+            }
+        }
+    }
+}
+
+@Test func combatScratcherContacts() throws {
+    // Original Combat_AttackHitLineUpdate, Combat_MeleeHitCheck and
+    // Combat_HitApply against the default player box. Scan every Q12
+    // distance on the forward axis, including the ground strike's blind spot.
+    let street = try combatStreet()
+    for kind in [ScratcherStrike.Kind.overhead,.ground] {
+        let overhead = kind == .overhead
+        var hits = 0, errors = 0
+        for z in 0..<8192 {
+            let pitch = overhead ? CombatAngles.angle((z >> 6) << 6, 1434) : 1024
+            let strike = ScratcherStrike(kind: kind, origin: [0,overhead ? -5939 : -3276,0],
+                                         aim: CombatAngles(yaw: 0, pitch: pitch), offset: overhead ? 6 : 8)
+            let target = BodyVolume.harry(CombatSpace.world([0,0,z]))
+            var sweep = MeleeSweep()
+            let result = strike.contact(&sweep, eye: [0,1.5,0], player: target, collision: street)
+            let expected = (overhead ? 0...2332 : 696...6266).contains(z)
+            if (result != nil) != expected { errors += 1 }
+            if result != nil { hits += 1 }
+            if z == 1536 {
+                let contact = try #require(result?.contacts.first)
+                let point = CombatSpace.native(contact.point)
+                #expect(point == (overhead ? [0,-5030,971] : [0,-3276,2479]))
+                #expect(result?.impulse == .zero)
+                var random = CombatRandom()
+                let amount = random.damageQ12(kind.attack.damage)
+                #expect(amount == 66048)
+                let repeatHit = strike.contact(&sweep, eye: [0,1.5,0], player: target, collision: street)
+                #expect(sweep.finished && repeatHit == nil)
+            }
+        }
+        #expect(errors == 0 && hits == (overhead ? 2333 : 5571))
+    }
+}

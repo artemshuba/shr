@@ -119,8 +119,8 @@ struct AirStrike: Sendable {
         guard clock.active, clock.motion == kind.motion else { return nil }
         let offset = clock.key - kind.motion.track.keys.lowerBound
         let line = kind.line(pose)
-        let contact = sweep.strike(kind.attack, offset: offset, line: line, eye: eye,
-                                   target: target, collision: collision)
+        let contact = sweep.strike(kind.attack, offset: offset, origin: line.start, angles: line.aim,
+                                   eye: eye, target: target, collision: collision)
         hit = contact != nil
         return contact
     }

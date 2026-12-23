@@ -2463,7 +2463,7 @@ func combatGroanerLeap() throws {
 
 // A 4x1 transparent indexed TIM makes synthetic collision fixtures
 // independent of the player's disc. The map only reads the batch label.
-private func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -> TownCollision {
+func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -> TownCollision {
     var tim = Data(repeating: 0, count: 66)
     tim[0] = 16
     tim[4] = 8

@@ -350,9 +350,9 @@ struct MeleeSweep: Sendable {
                        trace: trace)
     }
 
-    mutating func strike(_ attack: Attack, offset: Int, line: AirAttack.Line, eye: SIMD3<Float>,
-                         target: BodyVolume, collision: TownCollision) -> Impact? {
-        let current = Pose(origin: Self.world(line.start), angles: line.aim)
+    mutating func strike(_ attack: Attack, offset: Int, origin: SIMD3<Int>, angles: CombatAngles,
+                         eye: SIMD3<Float>, target: BodyVolume, collision: TownCollision) -> Impact? {
+        let current = Pose(origin: Self.world(origin), angles: angles)
         return advance(attack, offset: offset, eye: eye, current: current,
                        trace: CombatTrace(bodies: [target], collision: collision))
     }
