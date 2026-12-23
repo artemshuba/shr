@@ -18,6 +18,7 @@ final class LocationSession {
     private let sound: SoundOutput
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
+    private let musicAudio: MusicAudio?
     @ObservationIgnored private var movieFrames = [CGImage]()
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
@@ -85,6 +86,7 @@ final class LocationSession {
             }
             gate.isPaused = isPaused
             sound.isPaused = isPaused
+            musicAudio?.isPaused = isPaused
         }
     }
     var isRunning: Bool { held.contains(.run) || runningOn }
@@ -163,6 +165,7 @@ final class LocationSession {
         sound = SoundOutput(onFailure: onSoundFailure)
         storyAudio = StoryAudio(map: world.map, output: sound)
         combatAudio = CombatAudio(output: sound)
+        musicAudio = MusicAudio(map: world.map, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =
@@ -256,6 +259,7 @@ final class LocationSession {
         if controlling { storyAudio.rewind() }
         storyAudio.stopVoice()
         combatAudio.stop()
+        if controlling { musicAudio?.stop() }
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
@@ -444,6 +448,7 @@ final class LocationSession {
             combatAudio.play(combat, assets: assets)
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
+        musicAudio?.play(world.musicMix)
         render()
     }
 

@@ -25,6 +25,9 @@ package struct World: Sendable {
     private var confirmPrompt = false
     package private(set) var alleySoundPan: Float?
     package private(set) var doorCue: DoorCue?
+    private var storyMusic: StoryMusic?
+    /// The volumes of ``MapScene/music``. Nil while the map has not started it.
+    package var musicMix: MusicMix? { storyMusic?.mix }
     private(set) var events = EventDispatcher([])
     var activeEvent: MapEvent? { events.current }
     package var opening: OpeningScene? {
@@ -181,6 +184,7 @@ package struct World: Sendable {
         }
         encounter?.scene.arms.ammunition.unlimited = unlimited
         openingAmbience = encounter != nil
+        storyMusic = map.music != nil && encounter == nil ? StoryMusic() : nil
         voiceCue = nil
         lastRunKey = nil
         cheryl = nil
@@ -527,6 +531,7 @@ package struct World: Sendable {
         let before = player
         let scripted = events.beginTick(at: player.groundPosition, yaw: player.yaw) != nil
         assert(scripted == (script != nil))
+        if !holdsFrames { storyMusic?.tick(flags: events.flags) }
         let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
         panRunContact(scripted: scripted)
 
@@ -574,6 +579,14 @@ package struct World: Sendable {
         }
 
         followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
+    }
+
+    /// The original plays the movie and loads a room without running its frame loop.
+    private var holdsFrames: Bool {
+        switch script {
+        case .movie, .room: true
+        default: false
+        }
     }
 
     private mutating func movePlayer(_ dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool) {

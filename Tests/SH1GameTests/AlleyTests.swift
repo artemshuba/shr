@@ -171,7 +171,7 @@ private func checkGate(_ walk: inout AlleyWalk) throws {
     #expect(walk.world.cheryl == nil)
 }
 
-private struct AlleyWalk {
+struct AlleyWalk {
     /// Fifty metres at a walk.
     private static let longestLeg = 50 * 120
 

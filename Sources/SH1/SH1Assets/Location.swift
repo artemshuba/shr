@@ -58,6 +58,8 @@ public struct MapScene: Sendable {
     package var rayGrids: [IPDRayGrid] = []
     /// Loose paper for the street. Only the opening has it.
     package var papers: [PaperPicture] = []
+    /// Background music. Only the opening has it, and only with its story.
+    package var music: MapMusic?
     public let foliage: Foliage?
     public let location: Location
     public let batches: [Batch]
@@ -109,6 +111,7 @@ extension Library {
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
             papers: location == .opening ? try PaperPicture.all(in: self) : [],
+            music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
             foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
