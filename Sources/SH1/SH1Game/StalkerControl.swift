@@ -5,8 +5,12 @@ struct StalkerControl: Sendable {
     /// Native control IDs.
     enum State: Int, Sendable {
         case chase = 3, wander, swipe, grab
+        /// Reels from a hit and then stands.
+        case stagger
+        case rise
         /// On the ground after it let go of Harry or fell.
-        case down = 9
+        case down
+        case dead
     }
 
     /// Stalker_Init. How a map wants its Stalkers to behave.
@@ -59,6 +63,12 @@ struct StalkerControl: Sendable {
     var snapping = false
     /// Flag_Falling, from the previous update.
     var falling = false
+    /// Flag_7. It is still so low that a hit sends it back to the ground.
+    var rising = false
+    /// Flag_Moving. The Q12 heading of a push, which replaces its own movement.
+    var slide: Int?
+    /// CharaFlag_Unk2. Harry can finish it with a kick or a stomp.
+    var helpless = false
     /// CharaGroupFlag_1 from this Stalker. Others stay out of its attack.
     var attacking = false
     /// CharaGroupFlag_0 from this Stalker, from the start of a grab until it
@@ -91,7 +101,9 @@ struct StalkerControl: Sendable {
     mutating func travel(delta: Int, gravity: Int) -> SIMD3<Int> {
         fallSpeed += gravity
         yaw = GroanerMovement.signed(yaw)
-        let offset = EnemyStride.offset(speed: snapping ? speed * 2 : speed, delta: delta, along: yaw)
+        let heading = slide ?? yaw
+        brakeSlide(delta: delta)
+        let offset = EnemyStride.offset(speed: snapping ? speed * 2 : speed, delta: delta, along: heading)
         snapping = false
         defer { pull = .zero }
         return [offset.x + pull.x, (delta * fallSpeed) >> 12, offset.y + pull.y]
@@ -111,5 +123,10 @@ struct StalkerControl: Sendable {
     mutating func accelerate(to limit: Int, by rate: Int, delta: Int) {
         let change = (delta * rate) >> 12
         speed = speed > limit ? max(limit, speed - change) : min(limit, speed + change)
+    }
+
+    /// Its own legs have no say while a push moves it.
+    mutating func walk(at limit: Int, by rate: Int, delta: Int) {
+        if slide == nil { accelerate(to: limit, by: rate, delta: delta) }
     }
 }
