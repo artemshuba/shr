@@ -7,7 +7,7 @@ import simd
 /// contain several player and NPC updates.
 package struct CombatSound: Sendable, Equatable {
     package enum Sample: Sendable, Equatable {
-        case attack(Weapon), reload(Weapon), empty(Weapon), impact(Weapon), cue(CombatCue)
+        case attack(Weapon), reload(Weapon), empty(Weapon), impact(Weapon), cue(CombatCue), stop(CombatCue)
 
         var id: Int {
             switch self {
@@ -19,7 +19,7 @@ package struct CombatSound: Sendable, Equatable {
             case .empty(let w): (w.gun?.shotSound ?? 0) + 2
             case .impact(.blaster): 0
             case .impact(let w): w.fuelTones.map { 1293 + $0.impact } ?? 1286
-            case .cue(let cue): cue.rawValue
+            case .cue(let cue), .stop(let cue): cue.rawValue
             }
         }
 
@@ -30,7 +30,7 @@ package struct CombatSound: Sendable, Equatable {
             case 1299, 1312, 1318, 1320: -40
             case 1319, 1332: -60
             case 1330: -80
-            case 1331, 1413: -30
+            case 1331, 1383, 1413: -30
             default: 0
             }
         }

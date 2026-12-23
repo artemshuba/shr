@@ -28,7 +28,7 @@ final class LocationSession {
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
     @ObservationIgnored private var motorAudio: MotorAudio?
-    @ObservationIgnored private var spatialAudio: [AVAudioPlayer] = []
+    @ObservationIgnored private var spatialAudio: [(sample: CombatSound.Sample, player: AVAudioPlayer)] = []
     private(set) var keys = Set<Control>()
     var enhanced: Bool {
         didSet { stage.setEnhancedTextures(enhanced) }
@@ -252,9 +252,15 @@ final class LocationSession {
         world.advance(seconds: seconds, controls: keys, running: running)
         if let combat = world.combat, let assets = world.combatAssets {
             updateMotor(combat, assets: assets)
-            spatialAudio.removeAll { !$0.isPlaying }
+            spatialAudio.removeAll { !$0.player.isPlaying }
             for event in combat.sounds {
+                if case .stop(let cue) = event.sample {
+                    for channel in spatialAudio where channel.sample == .cue(cue) { channel.player.stop() }
+                    spatialAudio.removeAll { $0.sample == .cue(cue) }
+                    continue
+                }
                 let wave: Data? = switch event.sample {
+                case .stop: nil
                 case .cue(let cue): assets.cues[cue]?.wave(fine: event.mix.fine)
                 case .attack(let weapon): assets[weapon].attack
                 case .reload(let weapon): assets[weapon].reload
@@ -267,7 +273,7 @@ final class LocationSession {
                 sound.pan = Float(mix.right - mix.left) / Float(peak)
                 sound.volume = Float(peak) / 127
                 sound.play()
-                spatialAudio.append(sound)
+                spatialAudio.append((event.sample,sound))
             }
         }
         if world.openingAmbience && !wasPlaying { ambience?.play() }

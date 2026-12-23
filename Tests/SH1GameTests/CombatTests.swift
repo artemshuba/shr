@@ -2142,7 +2142,10 @@ func combatPCM() throws {
         (.growl,12208,-147166,10993), (.hurt,9800,148028,10993), (.chase,3108,31017,9421),
         (.leap,11452,-193940,13103), (.step,1792,-338890,16010), (.fall,12012,-368387,11316),
         (.collapse,4844,-947,11671), (.ground,5544,497557,11671), (.breath,14000,-15088,11671),
-        (.bite,2800,22028,11671),
+        (.bite,2800,22028,11671), (.beak,3472,6250,11671),
+        (.airCry,16968,60646,8990), (.airPain,5376,122939,8990), (.airCall,4648,-23736,8990),
+        (.airAttack,7812,24809,8990), (.airDeath,6356,22636,10691), (.airHoverWing,3052,-6596,10691),
+        (.airGlideWing,6356,22636,23353), (.airTransition,7812,24809,22050),
         (.concrete,1540,1983,7989), (.finish,4228,-412597,11639),
         (.grass,3556,258364,9948), (.floor4,5908,-65245,10993), (.stumble,4564,-10261,19068),
         (.floor9,3304,25602,8398), (.stumbleMetal,4508,3929,15127),
@@ -6983,4 +6986,81 @@ func combatAirDeath() throws {
     world.reset()
     #expect(world.combat?.hp == 100 && world.combat?.injury.protection == nil)
     #expect(world.combat?.bird?.control == 10)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirVoice() throws {
+    // EUR sharedFunc_800D2274 and 800D2390 compiled together with the
+    // PAL 524 flags, a flat floor and the event schedule below. Hash order
+    // is cue ID then volume, or just the ID for Sd_SfxStop.
+    var world = try airPractice()
+    let frames = try #require(world.combatAssets?.airFrames)
+    let bank = frames.sounds
+    #expect(bank.map { $0.cue.rawValue } == [1313,1316,1376,1377,1378,1379,1380,1381,1382,1383,1316])
+    #expect(bank.map(\.volume) == [128,128,128,196,128,128,196,128,128,128,196])
+    let runs: [(Int,Int,Int,UInt32,UInt32)] = [
+        (1,0,37,0x13845c09,0x48109800), (2,819,44,0xb2851b88,0x413be200),
+        (7,0,33,0xe0b85849,0x96662000), (0,0,33,0xe0b85849,0x96662000),
+        (12,1200,33,0xe0b85849,0x96662000), (1,510,48,0x7aa1aec8,0xf2e65a00)
+    ]
+    for (material,altitude,count,output,latches) in runs {
+        var voice = AirVoice()
+        var sounds: UInt32 = 0, pending: UInt32 = 0
+        var played = 0, stops = 0
+        for key in 0..<524 {
+            if [21,310,405].contains(key) { voice.attack() }
+            if key == 4 || key == 14 { voice.strike(.standBite) }
+            if key == 39 { voice.strike(.scratch) }
+            if key == 66 || key == 100 || key == 499 { voice.hurt(dead: false) }
+            if key == 495 { voice.hurt(dead: true) }
+            if key == 496 { voice.cry() }
+            voice.emit(bank,health: key < 495 ? 1 : 0) { sample, volume in
+                sounds = sounds &* 31 &+ UInt32(sample.id)
+                if case .stop(let cue) = sample {
+                    #expect(key == 495 && cue == .airCry)
+                    stops += 1
+                } else {
+                    sounds = sounds &* 31 &+ UInt32(volume)
+                    played += 1
+                }
+            }
+            voice.sample(frames[key],altitude: altitude,material: material)
+            pending = pending &* 31 &+ UInt32(voice.pending)
+        }
+        #expect(stops == 1 && played == count)
+        #expect(sounds == output && pending == latches)
+    }
+    // Six metres to the right, camera at Harry, full attenuation factor.
+    // 1383 has -30 trim and no explicit pitch. Vc_StereoBalanceGet saturates at 127.
+    let camera = CameraPose(position: .zero,yaw: 0,pitch: 0)
+    let event = CombatSound(.cue(.airTransition),at: [6,0,0],volume: 128,player: .zero,camera: camera)
+    #expect(event.mix.volume == 128 && event.mix.balance == 127 && event.mix.fine == 0)
+    #expect(event.mix.left == 1 && event.mix.right == 49)
+
+    for preset in [CombatOpponents.ground,.hover,.glide] {
+        world.reset(combatRules: CombatRules(opponents: preset))
+        var previous: SIMD3<Float>?
+        var order: [Int] = []
+        for _ in 0..<200 {
+            let at = world.combat?.bird?.position
+            world.advance(seconds: 1.0/120,controls: [],running: false)
+            guard let s = world.combat else { break }
+            let events = s.sounds
+            for event in events where event.sample == .cue(.airAttack) {
+                #expect(event.position == at && event.gain == 128)
+                order.append(event.sample.id)
+            }
+            if previous != nil {
+                let hurt = preset == .glide ? 1327 : 1329
+                let effect = preset == .glide ? 1316 : 1313
+                let pair = events.filter { $0.sample.id == hurt || $0.sample.id == effect }
+                #expect(pair.map { $0.sample.id } == [hurt,effect])
+                #expect(pair.last?.position == previous)
+                order += pair.map { $0.sample.id }
+                break
+            }
+            if s.injury.pending > 0 { previous = s.bird?.position }
+        }
+        #expect(order == (preset == .glide ? [1379,1327,1316] : [1379,1329,1313]))
+    }
 }

@@ -961,6 +961,11 @@ package struct CombatScene: Sendable {
                 hit = bite.map { (.bite,$0,.bite) }
                 enemies[i] = .groaner(dog)
             case .air(var bird):
+                if bird.healthQ12 >= 0 {
+                    bird.voice.emit(bird.frames.sounds,health: bird.healthQ12) { sample, volume in
+                        play(sample,at: bird.position,volume: volume)
+                    }
+                }
                 var field = AirField(player,collision: collision,assets: bird.assets,difficulty: rules.difficulty)
                 field.others = obstacles
                 field.aiming = tracking

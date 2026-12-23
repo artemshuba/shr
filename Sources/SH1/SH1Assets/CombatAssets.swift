@@ -7,12 +7,15 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case concrete = 1311, grass = 1312, floor4 = 1313, stumble = 1314, finish = 1316
     case collapse = 1318, ground = 1319, breath = 1320, bite = 1327, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
+    case airCry = 1376, airPain = 1377, airCall = 1378, airAttack = 1379
+    case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
     var program: Int {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .bite, .beak, .floor8, .metal: 1
+        case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
         }
     }
@@ -33,6 +36,14 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .breath: (2, 50)
         case .bite: (10, 58)
         case .beak: (12, 60)
+        case .airCry: (0, 48)
+        case .airPain: (1, 49)
+        case .airCall: (2, 50)
+        case .airAttack: (3, 51)
+        case .airDeath: (4, 55)
+        case .airHoverWing: (5, 52)
+        case .airGlideWing: (6, 54)
+        case .airTransition: (7, 53)
         case .growl: (0, 48)
         case .hurt: (3, 51)
         case .chase: (4, 52)
@@ -180,7 +191,7 @@ package final class CombatAssets: Sendable {
         let standard = try library.file("1ST/BASE.VAB")
         cues = try Dictionary(uniqueKeysWithValues: CombatCue.allCases.map { cue in
             let program = cue.program
-            let sound = try MapSound(bank: program == 3 ? ambient : standard,
+            let sound = try MapSound(bank: program >= 2 ? ambient : standard,
                                      program: program, toneIndex: cue.tone.index, note: cue.tone.note)
             return (cue, sound)
         })

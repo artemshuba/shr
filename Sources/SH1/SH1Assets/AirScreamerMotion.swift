@@ -201,12 +201,26 @@ package struct AirFrames: Sendable {
     package struct Drive: Sendable {
         package let speed, acceleration: Int
     }
+    package struct Sound: Sendable {
+        package let cue: CombatCue
+        package let volume: Int
+    }
+    package let sounds: [Sound]
     package let drive: [Drive]
     private let keys: [Key]
     private let next, current: [Preset]
 
     init(_ data: Data) throws {
         try data.check(0, 0x254d8)
+        // sharedData_800CAA98_0_s01.sfxVolumes_CE8. Several
+        // slots share a base-bank sound but request different volumes.
+        sounds = try (0..<11).map { i in
+            let row = 0x2078 + i * 4
+            guard let cue = CombatCue(rawValue: data.u16(row)),
+                  cue.rawValue == [1313,1316,1376,1377,1378,1379,1380,1381,1382,1383,1316][i],
+                  data.u16(row + 2) <= 255 else { throw FormatError("Invalid BIRD sound record.") }
+            return Sound(cue: cue,volume: data.u8(row + 2))
+        }
         glide = (0..<48).map { data.u8(0x254a8 + $0) }
         guard glide.allSatisfy({ (8...10).contains($0) }) else { throw FormatError("Invalid BIRD glide table.") }
         drive = try (0..<39).map { index in
