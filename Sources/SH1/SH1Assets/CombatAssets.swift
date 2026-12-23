@@ -132,7 +132,7 @@ package struct Armament: Sendable {
 
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
 package final class CombatAssets: Sendable {
-    package let dog: CharacterModel
+    package let dog, airScreamer: CharacterModel
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     package let mapBank: Data
@@ -182,6 +182,11 @@ package final class CombatAssets: Sendable {
             return (cue, sound)
         })
         dog = try library.model("DOG")
+        airScreamer = try library.model("BIRD")
+        guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
+              airScreamer.motion.scale == 2, airScreamer.motion.translations == 1 else {
+            throw FormatError("Unexpected BIRD skeleton or animation bank.")
+        }
         hero = try CharacterModel(name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
                                   texture: library.file("CHARA/HERO.TIM"), motion: library.file("ANIM/HB_BASE.ANM"),
                                   texturePath: "CHARA/HERO.TIM", motionPath: "ANIM/HB_BASE.ANM", combatHands: true)
@@ -220,6 +225,7 @@ package final class CombatAssets: Sendable {
             }
         }
         let enemy = try library.file("VIN/MAP2_S00.BIN")
+        try AirScreamerMotion.validate(enemy)
         dogCollision = try GroanerCollision(enemy)
         // EUR Groaner walking row and sharedData_800EEE3C_2_s00 entry 2.
         guard enemy.u32(0x25730) == 11 * 4096 + 2048,

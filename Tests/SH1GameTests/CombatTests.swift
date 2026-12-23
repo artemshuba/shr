@@ -6277,3 +6277,35 @@ func combatMotorAnchors() throws {
         #expect(hands.exhaust * q8 == exhaust)
     }
 }
+
+// SLES-01514, MAP2_S00. The 52 table entries below are offsets from
+// 0x800cb370, independently checked against the PAL function boundaries.
+// The outdoor controller omits the café-only logic in entries 46–51.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirBanks() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let resources = try CombatAssets(disc)
+    let bird = resources.airScreamer
+    #expect(bird.name == "BIRD" && bird.motionPath == "ANIM/BIRD.ANM")
+    #expect(bird.texturePath == "CHARA/REBIRD.TIM" && bird.frameCount == 524 && bird.jointCount == 17)
+    #expect(bird.motion.joints.map(\.parent) == [-1,0,16,16,3,4,16,6,7,1,9,10,1,12,1,14,0])
+    let overlay = try disc.file("VIN/MAP2_S00.BIN")
+    let entries = [
+        0xa178,0xa3d8,0xa5cc,0xa7ec,0xa94c,0xad00,0xb070,0xb444,0xb820,0xbc10,0xbefc,0xc31c,
+        0xc530,0xc754,0xc9e4,0xcda8,0xceac,0xd348,0xd424,0xd7d0,0xdb4c,0xdf14,0xe2f4,0xe6b4,
+        0xea94,0xeda0,0xefc0,0xf230,0xf5dc,0xf6ec,0xfb48,0xfc5c,0xfd90,0xfe94,0x10284,0x10608,
+        0x10a7c,0x10f40,0x112a8,0x11650,0x119e0,0x11bc8,0x11ef4,0x12254,0x12360,0x12794,
+        0x12894,0x1289c,0x128a4,0x128ac,0x128b4,0x128bc
+    ]
+    #expect((0..<52).map { overlay.u32(0x253d8 + $0*4) - 0x800cb370 } == entries)
+    let keys = AirScreamerMotion.allCases.flatMap { $0.track.keys }
+    #expect(Set(keys) == Set(0..<524))
+    try AirScreamerMotion.validate(overlay)
+    for offset in [0x1a0,0x12e8+4,0x1390+32+14,0x1390+32*17+8,0x20e0,0x253d8+12*4,0x128bc] {
+        var changed = overlay
+        changed[offset] ^= 1
+        #expect(throws: FormatError.self) { try AirScreamerMotion.validate(changed) }
+    }
+    #expect(throws: FormatError.self) { try AirScreamerMotion.validate(overlay.prefix(0x254a7)) }
+}
