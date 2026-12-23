@@ -8,13 +8,18 @@ package struct EnemyFigure {
     package let pose: CharacterPose
     package let position: SIMD3<Float>
     package let yaw, height: Float
+    /// How much of a translucent body is gone, from 0 to 1.
+    package let fade: Float
 
-    init(model: CharacterModel, pose: CharacterPose, position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0)
-    {
+    init(
+        model: CharacterModel, pose: CharacterPose, position: SIMD3<Float> = .zero, yaw: Float = 0,
+        height: Float = 0, fade: Float = 0
+    ) {
         self.model = model
         self.pose = pose
         self.position = position
         self.yaw = yaw
         self.height = height
+        self.fade = fade
     }
 }

@@ -7,6 +7,14 @@ struct MapEnvironment {
     let background: Vector3
     let fog: RendererFogSettings
 
+    /// Match the opening background at full opacity. Atomic blends fog in linear RGB over radial distance.
+    static func openingFog(enabled: Bool) -> RendererFogSettings {
+        let rgb = OpeningFog.background
+        func linear(_ value: Float) -> Float { pow((value + 0.055) / 1.055, 2.4) }
+        let color = Vector3(linear(rgb.x), linear(rgb.y), linear(rgb.z))
+        return RendererFogSettings(isEnabled: enabled, color: color, density: 0.125, startDistance: 0.65)
+    }
+
     init(location: Location) {
         switch location {
         case .cafe:
@@ -25,7 +33,7 @@ struct MapEnvironment {
             let rgb = OpeningFog.background
             background = Vector3(rgb.x, rgb.y, rgb.z)
             light = Vector3(1, 1, 1)
-            fog = RendererFogSettings(isEnabled: false)
+            fog = Self.openingFog(enabled: false)
         case .town:
             light = Vector3(1.44, 1.44, 1.44)
             background = Vector3(0.792, 0.802, 0.815)

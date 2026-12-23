@@ -23,7 +23,9 @@ package struct Creeper: Sendable {
     var clock: CreeperPlayback { state.clock }
     var yaw: Int { state.yaw }
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
-    var cylinder: ActorCylinder { ActorCylinder(position: position, yaw: yaw, shape: hull.shape) }
+    var cylinder: ActorCylinder {
+        ActorCylinder(position: position, yaw: yaw, shape: hull.shape, priority: .low)
+    }
     var body: BodyVolume { BodyVolume(position: position, yaw: yaw, shape: hull.shape) }
 
     init(
@@ -209,7 +211,7 @@ extension Creeper {
         }
         state.alerted = false
         let offset = travel(delta: dt, gravity: time.gravityQ12)
-        let active = healthQ12 < 0 ? [] : [target] + others
+        let active = healthQ12 < 0 ? [] : others + [target]
         integrate(collision.combatMove(cylinder, at: position, offset: offset, actors: active))
         animate(delta: dt)
         return result

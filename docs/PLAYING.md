@@ -27,11 +27,17 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 - Hold **F** to look ahead in tracking shots. Drag to look around, as far as **Game → Camera Look** allows. Fixed shots next to the counter and radio keep their authored angles when F is held.
 - **Esc** or **Game → Pause** pauses during gameplay.
 - Switch to **Game → Free Camera** to fly with WASD, Q/E for down/up and drag to turn. Returning to Harry preserves his position.
-- **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and fog. In Harry mode it also returns Harry to the starting point.
-- **Graphics → Lighting** appears in Combat Test and defaults to **Original**. **Dynamic** is a prototype: shadows from the overcast sky, shading on characters and muzzle flashes that light the street. **Graphics → Shadows** then chooses **Soft** (default) or **Hard** edges.
+- **Graphics → Original** (⌘1) and **Enhanced** (⌘2) set every graphics option at once, so the two looks can be compared with one key. The last choice also applies to other locations and later launches. Each option below can still be changed on its own. The checkmark then disappears until all options match a preset again. The Enhanced preset turns on everything the location has: Layered fog, Enhanced lighting with soft shadows and the Overcast Sky, Layered asphalt, Surface Impacts, Leaves and Litter and Enhanced Textures.
+- **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and keeps the graphics options. In Harry mode it also returns Harry to the starting point.
+- **Graphics → Lighting** defaults to **Original**. In Crash site and Combat Test, choose **Enhanced** for Atomic materials, shadows, lighting and distance fog. The basic Fog option then reads **Distance**. Layered adds drifting patches and Off still disables haze. Blood spray fades out smoothly. Combat Test also offers **Dynamic**, which adds shadows, character shading and muzzle flashes to the PS1 look.
+- **Graphics → Shadows** chooses **Soft** (default) or **Hard** edges for Enhanced and Dynamic.
+- **Graphics → Overcast Sky** is off by default and works with Enhanced. The sky brightens above the fog, lights the street and reflects in the road. File → Save Frame does not include the bright sky yet, only its light on the street.
 - **Graphics → Surface Impacts** appears in Combat Test and starts off. Bullets that miss then raise dust and chips from walls and roads, sparks from metal and splinters from trees, and leave marks. Beyond 512 marks, the oldest shrink away. The original shows nothing there.
+- **Graphics → Leaves and Litter** appears in Crash site and Combat Test and starts off. Leaves, both green and withered, and twigs gather under the trees and along the curbs, with dirt in the gutters and a few newspapers and notes from the game's own pictures. The original street is bare.
 - **Graphics → Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
 - **File → Save Frame** (⌘S) saves a 1280 × 800 PNG without overlays.
+
+In the opening, **Graphics → Asphalt** switches the road without moving the camera. **Original** is the default. **Upscaled** keeps the disc colors and layout and adds fine stone detail in world space, like the café surface treatment. **Layered** adds larger areas of wear, cracks and a view-dependent damp sheen. The menu appears on Metal when a local `Art/Street/Local/Asphalt.png` is present next to the game's folder. For a standalone build, that is the folder with `SHR.app`. The image stays outside the app. Each [street material](STREET_MATERIALS.md) with a valid local image gets its own menu. Under **Enhanced** lighting, Upscaled and Layered look as they do in Dynamic. The remaining choice reads **Physical** there and uses the local PBR maps when available.
 
 In **Café 5to2**, toggle **Graphics → Enhanced Textures** without moving the camera. Enhanced is the default. It adds four AI-generated detail textures for floor tiles, wood, upholstery and laminate. The ceiling uses the fine grain from the laminate.
 
@@ -43,6 +49,8 @@ In **Café 5to2**, toggle **Graphics → Enhanced Textures** without moving the 
 - **Relative to Camera** sends Harry where the direction points on screen. A steady direction keeps a straight line while the camera swings behind him, also through a camera cut. A diagonal bends his path. Release the direction or change it to steer by the new view. The left stick then responds from a quarter of its travel.
 
 With a weapon ready, Harry returns to the original controls, so that left and right still switch targets. The target lock of the modern controller layout is the exception. Sidesteps and the quick turn work in both styles. The jump back needs the original style.
+
+The left stick of the modern controller layout goes further. Harry turns faster, the camera swings behind him slowly, so he runs across the screen instead of turning in its middle, and throwing the stick to the other side does not stop him. With a weapon ready and no enemy to aim at, the stick still leads him where it points. Pulling the stick back walks him backward without turning, and with a locked enemy always away from it. At a run he turns around instead. As in the original, the rifle, hammer, katana and rock drill hold him in place while aimed.
 
 ### Camera look
 
@@ -106,6 +114,8 @@ Open **Game → Combat Test** (⌘B in SHR) or enable `--combat` in the macOS sc
 Choose **Hanged Scratcher — Ceiling** or **Ground** in the same menu to start two metres from one sewer enemy. The ceiling preset starts upside down at the original 3.6 m height. Try the handgun to stagger it or the rifle to bring it down. The practice street skips sewer-specific entrances and drop zones. Damage can still force a drop.
 
 Choose **Rompers** for a pair that jumps at Harry and pins him to the ground. Press direction, aim, run or attack keys repeatedly to break free.
+
+Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his legs. The same keys break him free.
 
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 

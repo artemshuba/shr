@@ -14,6 +14,8 @@ package struct StalkerAssets: Sendable {
         ]
         /// The attack argument of both Combat_AttackPerform calls.
         static let grab = 0x9abc, swipe = 0xaf5c
+        /// Harry's animation pairs from status 76 and the table that selects them.
+        static let harryPairs = 0x1beb0, harryRows = 0x1c1c0
     }
 
     private static let shapeCount = 279
@@ -21,6 +23,9 @@ package struct StalkerAssets: Sendable {
     package let model: CharacterModel
     package let tracks: EnemyTracks<StalkerMotion>
     private let shapes: Data
+    /// HB_M7S02, Harry's clips for this map from key 676. The hold ends at
+    /// key 861.
+    package let harryBank: Data
 
     init(_ library: Library) throws {
         model = try library.model("CLD2")
@@ -39,6 +44,10 @@ package struct StalkerAssets: Sendable {
         try Self.validate(map)
         tracks = try EnemyTracks(map, at: Offset.tracks, frames: rig.frames)
         shapes = map.subdata(in: Offset.shapes..<(Offset.shapes + Self.shapeCount * 20))
+
+        try Self.validateHold(map)
+        harryBank = try library.file("ANIM/HB_M7S02.ANM")
+        try harryBank.check(0, (862 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
     }
 
     static func validate(_ map: Data) throws {
@@ -69,6 +78,39 @@ package struct StalkerAssets: Sendable {
         ] {
             guard map.u16(site) == (first + row * 20) & 0xffff else {
                 throw FormatError("Unexpected CLD2 collision table.")
+            }
+        }
+    }
+
+    /// Harry's rows for his death and for player states 14, 15, 21 and 22.
+    static func validateHold(_ map: Data) throws {
+        try map.check(0, Offset.harryRows + 10 * 8)
+        guard map.u32(0x38) == MapEvent.overlayBase + Offset.harryPairs,
+            map.u32(0x3c) == MapEvent.overlayBase + Offset.harryRows
+        else {
+            throw FormatError("Unknown MAP7_S02 player table.")
+        }
+
+        let rows: [(row: Int, logical: Int, keys: ClosedRange<Int>, link: Int, rate: Int, loops: Bool)] = [
+            (1, 202, 678...713, 10, 10, false),
+            (6, 235, 790...807, 8, 18, true), (7, 236, 808...825, 8, 18, true),
+            (8, 245, 826...843, 8, 18, false), (9, 246, 844...861, 8, 18, false),
+        ]
+        for (row, logical, keys, linkRate, rate, loops) in rows {
+            let status = 76 + 2 * row
+            let item = Offset.harryRows + row * 8
+            let link = Offset.harryPairs + row * 32, active = link + 16
+            let successor = loops ? 0xff : status + 1
+            guard map.u8(item) == status, map.u16(item + 2) == logical,
+                map.u16(item + 4) == keys.lowerBound, map.u16(item + 6) == keys.upperBound,
+                map.u32(link) == 0x800446e8, map.u32(link + 4) == status + ((status + 1) << 16),
+                map.u32(link + 8) == linkRate * 4096, map.u16(link + 12) == 65535,
+                map.u16(link + 14) == keys.lowerBound,
+                map.u32(active) == (loops ? 0x8004457c : 0x80044434),
+                map.u32(active + 4) == status + 1 + successor << 16, map.u32(active + 8) == rate * 4096,
+                map.u16(active + 12) == keys.lowerBound, map.u16(active + 14) == keys.upperBound
+            else {
+                throw FormatError("Unexpected leg hold animation pair \(status).")
             }
         }
     }

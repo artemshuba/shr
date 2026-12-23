@@ -300,12 +300,15 @@ private struct PinReplay {
         Self(opening: 368640, drain: (50, 40960), leaves: 80, yaw: 900, captor: -1100, spot: [205, 0]),
         Self(side: .back, press: 1, yaw: -1500, captor: -700, spot: [4096, -4096]),
         Self(press: 4, hit: (110, 20480), yaw: 130, captor: 2000),
+        // Out of reach while the first link of the hold still runs.
+        Self(leaves: 13, yaw: 130, captor: 2000),
+        Self(side: .back, leaves: 14),
     ]
 
     func run(hz: Int) throws -> (ticks: Int, check: UInt32) {
         var injury = PlayerInjury(difficulty: difficulty, location: .town)
         injury.contact(opening, from: 2)
-        injury.grab(from: 2)
+        injury.grab(from: 2, .ground)
         var placement = PlayerPin.Placement(point: [5000, -7000], yaw: yaw)
         let spot = placement.point &+ self.spot
         var point = spot &+ [100, -200]
@@ -375,12 +378,14 @@ private struct PinReplay {
         25: [
             (131, 0x3aa1a6bc), (147, 0x3326e9aa), (101, 0xd2244203), (111, 0x23a2813d), (136, 0x3fb9a94d),
             (131, 0x50256d40), (154, 0xa11557b2), (190, 0xea39afc4), (167, 0x741daf6a), (9, 0x7ad620cf),
-            (117, 0x3a494b0f), (81, 0xde15c302), (102, 0x2231d01d), (110, 0x1446224d),
+            (117, 0x3a494b0f), (81, 0xde15c302), (102, 0x2231d01d), (110, 0x1446224d), (91, 0x850704a5),
+            (89, 0x37b26e7a),
         ],
         120: [
             (615, 0xcc5bb33a), (694, 0x004f55fd), (471, 0xc2aaf0bc), (521, 0x7322177e), (639, 0x84528fd9),
             (618, 0xa9d052aa), (726, 0x3c532074), (911, 0x2beba60c), (801, 0x2fe42ef7), (44, 0xf0531989),
-            (550, 0xf51f055a), (385, 0xff8a0994), (478, 0xb4d8de45), (528, 0x3d862960),
+            (550, 0xf51f055a), (385, 0xff8a0994), (478, 0xb4d8de45), (528, 0x3d862960), (423, 0x55c16fa9),
+            (416, 0xd220fc7e),
         ],
     ]
     for hz in [25, 120] {
@@ -397,7 +402,7 @@ private struct PinReplay {
     // player_control.c 7216–7240 splits the sides at 90 and 270 degrees.
     func grabbed(_ heading: Int) -> PlayerPin.Side? {
         var injury = PlayerInjury(location: .town)
-        injury.grab(from: 0)
+        injury.grab(from: 0, .ground)
         let cue = injury.receive(heading: heading, changingGait: false)
         #expect(!cue && injury.health == 409600 && injury.held)
         return injury.pin?.side
@@ -408,7 +413,7 @@ private struct PinReplay {
     // A walk-to-run link keeps the grab for the next update. A torso
     // reaction drops it, so the Romper finds nobody to hold.
     var injury = PlayerInjury(location: .town)
-    injury.grab(from: 0)
+    injury.grab(from: 0, .ground)
     _ = injury.receive(heading: 2048, changingGait: true)
     #expect(injury.held && injury.pin == nil)
     _ = injury.receive(heading: 2048, changingGait: false)
@@ -416,12 +421,14 @@ private struct PinReplay {
     var hurt = PlayerInjury(location: .town)
     hurt.contact(4096, from: 1)
     _ = hurt.receive(heading: 2048, changingGait: false)
-    hurt.grab(from: 0)
+    hurt.grab(from: 0, .ground)
     _ = hurt.receive(heading: 2048, changingGait: false)
     #expect(!hurt.held && hurt.pin == nil && hurt.reacting)
 
     // Lines 1660–1700. Mashing thresholds in Q12 seconds of input.
-    let limits = CombatDifficulty.allCases.map { [PlayerPin.threshold(.front, $0), PlayerPin.threshold(.back, $0)] }
+    let limits = CombatDifficulty.allCases.map {
+        [PlayerPin.threshold(.ground, .front, $0), PlayerPin.threshold(.ground, .back, $0)]
+    }
     #expect(limits == [[800, 1200], [1600, 2400], [2400, 3600]])
 
     // The cylinder slides along native Z, which the renderer negates.
@@ -490,7 +497,7 @@ func combatRomperHold() throws {
             var injury = PlayerInjury(location: .town)
             var random = CombatRandom()
             jack.catchPlayer(from: p, player: RomperTarget(point: [100, 0, 1400], yaw: placement.yaw)) { $0 }
-            injury.grab(from: 0)
+            injury.grab(from: 0, .ground)
 
             var stages: [PlayerPin.Stage] = []
             var drains = 0, phase = 0, polls = 0

@@ -82,30 +82,27 @@ private struct PursuitReplay {
         var random = CombatRandom(seed: UInt32(1514 + index))
         var stalker = StalkerControl(yaw: yaw, spawn: spawn, assets: assets)
         var foresight = StalkerForesight()
-        var p = SIMD3<Int>.zero, phase = 0, elapsed = 0
+        var p = SIMD3<Int>.zero, phase = 0
         var check: UInt32 = 0
 
         for tick in 0..<(hz * 20) {
             let now = tick * 4096 / hz, dt = ((tick + 1) * 4096) / hz - now
             phase += 25
-            elapsed += dt
             let poll = phase >= hz
             let harry = position(at: now)
-            if poll {
-                phase -= hz
-                foresight.observe([harry.x, harry.z], elapsed: elapsed)
-                elapsed = 0
-            }
+            if poll { phase -= hz }
+            let step = CombatStep(delta: dt, control: poll ? 164 : 0)
+            foresight.follow([harry.x, harry.z], step: step)
 
             let probe = WallProbe(walls: walls, from: [p.x, p.z], player: [harry.x, harry.z])
             let view = StalkerView(
                 point: harry, yaw: facing, lead: foresight.lead, noise: noise, light: light, alive: now < dies,
-                protected: now < guarded, held: now < held, step: CombatStep(delta: dt, control: poll ? 164 : 0))
+                protected: now < guarded, held: now < held, step: step)
             var noticed = 0, attacked = 0
             stalker.pursue(
                 view, from: p, probe: probe, random: &random,
                 hidden: { probe.crosses(probe.player &- probe.from) }, onScreen: { now < shown },
-                cry: { if $0 == .notice { noticed += 1 } else { attacked += 1 } })
+                cry: { cry, _ in if cry == .notice { noticed += 1 } else { attacked += 1 } })
 
             var offset = stalker.travel(delta: dt, gravity: (dt * 40141) >> 12)
             if probe.crosses([offset.x, offset.z]) { offset.z = 0 }
@@ -195,7 +192,7 @@ func combatStalkerSenses() throws {
         let probe = WallProbe(walls: [], from: .zero, player: [0, distance])
         var random = CombatRandom()
         stalker.pursue(
-            view, from: .zero, probe: probe, random: &random, hidden: { hidden }, onScreen: { true }, cry: { _ in })
+            view, from: .zero, probe: probe, random: &random, hidden: { hidden }, onScreen: { true }, cry: { _, _ in })
         return stalker.aware
     }
 
@@ -238,7 +235,7 @@ func combatStalkerStrike() throws {
         let probe = WallProbe(walls: [], from: .zero, player: [0, distance])
         var random = CombatRandom(seed: seed)
         stalker.pursue(
-            view, from: .zero, probe: probe, random: &random, hidden: { false }, onScreen: { true }, cry: { _ in })
+            view, from: .zero, probe: probe, random: &random, hidden: { false }, onScreen: { true }, cry: { _, _ in })
         return stalker
     }
 
@@ -280,7 +277,7 @@ func combatStalkerSurrender() throws {
         let probe = WallProbe(walls: [], from: .zero, player: [0, distance])
         var random = CombatRandom()
         stalker.pursue(
-            view, from: .zero, probe: probe, random: &random, hidden: { true }, onScreen: { true }, cry: { _ in })
+            view, from: .zero, probe: probe, random: &random, hidden: { true }, onScreen: { true }, cry: { _, _ in })
         return stalker.state == .wander
     }
 
@@ -313,7 +310,7 @@ func combatStalkerMemory() throws {
             var random = CombatRandom(seed: seed)
             stalker.pursue(
                 view, from: .zero, probe: probe, random: &random, hidden: { true }, onScreen: { true },
-                cry: { _ in })
+                cry: { _, _ in })
             return stalker.aware
         }
 

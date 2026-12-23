@@ -28,8 +28,9 @@ package struct TownPlayer: Sendable {
         }
     }
 
-    /// Radians per second for ``steer(toward:seconds:)``.
-    private static let steeringRate: Float = 2 * .pi
+    /// Radians per second for ``steer(toward:seconds:rate:)``.
+    static let steeringRate: Float = 2 * .pi
+    static let quickSteeringRate: Float = 3 * .pi
 
     package private(set) var position: SIMD3<Float>
     package private(set) var yaw: Float = 0
@@ -200,7 +201,7 @@ package struct TownPlayer: Sendable {
         return result.offset
     }
 
-    /// A Romper decides where Harry lies. Gravity and walls still apply.
+    /// The hold decides where Harry is and how he turns. Gravity and walls still apply.
     mutating func movePinned(
         _ time: CombatStep, to placement: PlayerPin.Placement, body: PlayerPin.Body,
         actors: [ActorCylinder], collision: TownCollision
@@ -227,14 +228,15 @@ package struct TownPlayer: Sendable {
     }
 
     /// Camera-relative movement turns Harry faster than the original steering does.
-    mutating func steer(toward heading: Float, seconds dt: Float) {
+    mutating func steer(toward heading: MoveHeading, seconds dt: Float, rate: Float = steeringRate) {
         switch action {
         case .idle, .walk, .run, .turnLeft, .turnRight: break
-        case .back, .stepLeft, .stepRight, .runLeft, .runRight, .aboutFace, .wallStop: return
+        case .back: guard heading.backsUp else { return }
+        case .stepLeft, .stepRight, .runLeft, .runRight, .aboutFace, .wallStop: return
         }
 
-        let limit = Self.steeringRate * dt
-        let turn = (heading - yaw).wrapped.clamped(-limit...limit)
+        let limit = rate * dt
+        let turn = (heading.facing - yaw).wrapped.clamped(-limit...limit)
         yaw += turn
         // Turning away from a wall lets him walk again.
         if abs(turn) > limit / 2 { blocked = false }

@@ -21,13 +21,13 @@ extension StalkerControl {
     /// the camera sees the Stalker. Both are asked only when it matters.
     mutating func pursue(
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
-        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry) -> Void
+        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         switch state {
         case .chase: chase(view, from: p, probe: probe, random: &random, hidden: hidden, onScreen: onScreen, cry: cry)
         case .wander: wander(view, from: p, probe: probe, random: &random, hidden: hidden, cry: cry)
         case .swipe: swipe(view, from: p)
-        case .grab: break
+        case .grab, .stagger, .rise, .down, .dead: break
         }
     }
 
@@ -37,7 +37,7 @@ extension StalkerControl {
 
     /// One pass towards what is left of the turn. A remainder within the
     /// threshold stays, the original never snaps to the exact heading.
-    private mutating func steer(rate: Int, threshold: Int, turn: Int) {
+    mutating func steer(rate: Int, threshold: Int, turn: Int) {
         if abs(turn) > threshold { yaw += turn > 0 ? rate : -rate }
     }
 
@@ -57,7 +57,7 @@ extension StalkerControl {
     // Stalker_Control_3
     private mutating func chase(
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
-        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry) -> Void
+        hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let senses = StalkerSenses(view.light)
         let goal = view.spot &+ view.lead
@@ -72,7 +72,7 @@ extension StalkerControl {
             unseen = 0
             if !aware {
                 aware = true
-                cry(.notice)
+                cry(.notice, &random)
             }
         } else if aware {
             forget(view.step.delta, chance: 512, poll: view.step.control > 0, random: &random)
@@ -99,12 +99,12 @@ extension StalkerControl {
     /// Straight at Harry, faster the better it faces him.
     private mutating func approach(
         _ view: StalkerView, from p: Vector, goal: SIMD2<Int>, bearing: EnemyBearing, near: Int,
-        random: inout CombatRandom, cry: (Cry) -> Void
+        random: inout CombatRandom, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let delta = view.step.delta
         var turn = bearing.turn
         wait = 0
-        accelerate(to: (2048 - abs(turn)) * 2, by: Self.walkGain, delta: delta)
+        walk(at: (2048 - abs(turn)) * 2, by: Self.walkGain, delta: delta)
 
         if snapping {
             yaw = CombatAngles.angle(target.x - p.x, target.y - p.z)
@@ -126,11 +126,13 @@ extension StalkerControl {
 
     /// Choose between a swipe, a grab and a step back.
     private mutating func strike(
-        _ view: StalkerView, from p: Vector, distance: Int, turn: Int, random: inout CombatRandom, cry: (Cry) -> Void
+        _ view: StalkerView, from p: Vector, distance: Int, turn: Int, random: inout CombatRandom,
+        cry: (Cry, inout CombatRandom) -> Void
     ) {
-        // No grab while Harry is held or stands 0.3 m higher or lower.
+        // No grab while Harry is held or stands 0.3 m higher or lower. A hit
+        // that interrupted its own hold leaves the mark behind.
         let swipes: Bool
-        if view.held || abs(p.y - view.point.y) > 1228 {
+        if view.held || grabbing || abs(p.y - view.point.y) > 1228 {
             swipes = true
         } else {
             swipes = (random.rand16(.decision) & 3 != 0) == prefersSwipe
@@ -144,7 +146,7 @@ extension StalkerControl {
                 && abs(turn) < 1024 && view.alive
             {
                 beginSwipe()
-                cry(.attack)
+                cry(.attack, &random)
                 return
             }
         } else if open && distance < 4096 && distance > 2048 && abs(turn) < 682 {
@@ -183,6 +185,8 @@ extension StalkerControl {
     private mutating func beginGrab(player: Int) {
         state = .grab
         attacking = true
+        grabbing = true
+        grab = StalkerGrab()
         let facing = abs(GroanerMovement.signed(player - yaw)) > 1024
         clock.link(facing ? .grabFront : .grabBehind)
         clock.origin = clock.playback.frame - 477
@@ -193,7 +197,7 @@ extension StalkerControl {
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom
     ) {
         let delta = view.step.delta
-        accelerate(to: Self.walkSpeed, by: Self.walkGain, delta: delta)
+        walk(at: Self.walkSpeed, by: Self.walkGain, delta: delta)
 
         if wait == 0 {
             let way = SIMD2(target.x - p.x, target.y - p.z)
@@ -218,7 +222,7 @@ extension StalkerControl {
     // Stalker_Control_4
     private mutating func wander(
         _ view: StalkerView, from p: Vector, probe: some PursuitProbe, random: inout CombatRandom,
-        hidden: () -> Bool, cry: (Cry) -> Void
+        hidden: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         let delta = view.step.delta, poll = view.step.control > 0
         let senses = StalkerSenses(view.light)
@@ -227,7 +231,7 @@ extension StalkerControl {
             sees(view, from: p, sight: senses.wandering, hidden: hidden)
             || StalkerSenses.hears(view.noise, at: distance, keenness: 3276)
 
-        accelerate(to: strolling ? Self.strollSpeed : Self.walkSpeed, by: Self.walkGain, delta: delta)
+        walk(at: strolling ? Self.strollSpeed : Self.walkSpeed, by: Self.walkGain, delta: delta)
         roam(delta: delta, poll: poll, from: p, probe: probe, random: &random)
         if strolling {
             stroll(view, from: p, distance: distance, near: senses.near, probe: probe, random: &random)
@@ -240,7 +244,7 @@ extension StalkerControl {
             }
             if !aware {
                 aware = true
-                cry(.notice)
+                cry(.notice, &random)
             }
 
             if poll && attacksNow(far: senses.near >> 1 < distance, random: &random) {
@@ -343,11 +347,11 @@ extension StalkerControl {
                     turn: GroanerMovement.signed(harry.heading - yaw))
             }
             if harry.distance > 3686 {
-                accelerate(to: Self.walkSpeed, by: Self.stepGain, delta: delta)
+                walk(at: Self.walkSpeed, by: Self.stepGain, delta: delta)
             } else if harry.distance < Self.tooClose {
-                accelerate(to: -Self.walkSpeed, by: Self.stepGain, delta: delta)
+                walk(at: -Self.walkSpeed, by: Self.stepGain, delta: delta)
             } else {
-                accelerate(to: 0, by: Self.brake, delta: delta)
+                walk(at: 0, by: Self.brake, delta: delta)
             }
         default: accelerate(to: 0, by: Self.brake, delta: delta)
         }

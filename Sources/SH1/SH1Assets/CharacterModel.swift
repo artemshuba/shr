@@ -10,11 +10,18 @@ public struct CharacterModel: Sendable {
         var normal = SIMD3<Float>.zero
     }
 
+    /// Objects that the enemy's code hides on every update, by model.
+    /// WorldGfx_CharaMeshSwap with StalkerVariantMesh_2 shows 06RHAND2 instead of 06RHAND.
+    private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
+
     public let name, texturePath, motionPath: String
     public let atlas: Atlas
     let motion: Motion
     let points: [Point]
     let hands: [Int: Range<Int>]
+    /// Every packet has the semitransparency bit, so the character only darkens what is behind it.
+    /// A model with a few such faces is drawn opaque.
+    package let translucent: Bool
     private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
@@ -39,9 +46,12 @@ public struct CharacterModel: Sendable {
         var slots = [Point?](repeating: nil, count: 256)
         var normalSlots = [(joint: Int, direction: SIMD3<Float>)?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
+        var translucent = true
         for item in 0..<count {
             let id = d.u8(sequence + item)
             guard id < count else { throw FormatError("Invalid ILM object order.") }
+            if Self.hiddenObjects[name]?.contains(id) == true { continue }
+
             let o = table + id * 16
             let label = String(decoding: d[o..<o + 8].prefix { $0 != 0 }, as: UTF8.self)
             guard let joint = attachment ?? Int(label.prefix(2)), motion.joints.indices.contains(joint) else {
@@ -73,6 +83,7 @@ public struct CharacterModel: Sendable {
             for i in 0..<faces {
                 let p = packets + i * 20
                 let palette = (d.u16(p + 2) >> 6) & 511
+                translucent = translucent && d.u16(p + 6) & 0x8000 != 0
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
                 for corner in indices {
                     guard var point = slots[d.u8(p + 12 + corner)] else { throw FormatError("Missing ILM vertex.") }
@@ -91,6 +102,7 @@ public struct CharacterModel: Sendable {
         }
         hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
+        self.translucent = translucent
         points = corners
         uvs = coords
         stance =
@@ -100,11 +112,13 @@ public struct CharacterModel: Sendable {
 
     /// The mesh for the renderer: the body, then each interchangeable hand on its own.
     package var skin: CharacterSkin {
+        let normals = OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals
         func corners(_ indices: some Sequence<Int>) -> [CharacterSkin.Corner] {
             indices.map {
-                .init(joint: points[$0].joint, point: points[$0].local, normal: points[$0].normal, uv: uvs[$0])
+                .init(joint: points[$0].joint, point: points[$0].local, normal: normals[$0], uv: uvs[$0])
             }
         }
+
         let body = points.indices.filter { index in !hands.values.contains { $0.contains(index) } }
         let variants = hands.sorted { $0.key < $1.key }.map { id, range in
             CharacterSkin.Part(variant: id, corners: corners(range))

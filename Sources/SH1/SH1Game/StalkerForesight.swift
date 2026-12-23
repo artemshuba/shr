@@ -2,7 +2,8 @@
 /// one guess, so it lives outside of them and advances once per update.
 ///
 /// Native code samples Harry on every outer update. The samples here follow
-/// the PAL poll, so a higher rate does not shorten the history.
+/// the PAL poll, so a higher rate does not shorten the history. Between polls
+/// the point keeps its distance to Harry.
 struct StalkerForesight: Sendable {
     private struct Sample {
         var speed = 0, heading = 0
@@ -17,9 +18,19 @@ struct StalkerForesight: Sendable {
     private var samples = [Sample](repeating: Sample(), count: 5)
     private var last = SIMD2<Int>.zero
     private var count = 0
+    /// Q12 time since the last sample.
+    private var elapsed = 0
 
-    /// `elapsed` is the Q12 time since the previous poll.
-    mutating func observe(_ player: SIMD2<Int>, elapsed: Int) {
+    /// Once per update of the encounter, with Harry's native X/Z.
+    mutating func follow(_ player: SIMD2<Int>, step: CombatStep) {
+        elapsed += step.delta
+        guard step.control > 0 else { return }
+
+        observe(player)
+        elapsed = 0
+    }
+
+    private mutating func observe(_ player: SIMD2<Int>) {
         guard elapsed > 0 else { return }
 
         let way = EnemyBearing([player.x - last.x, 0, player.y - last.y], yaw: 0)

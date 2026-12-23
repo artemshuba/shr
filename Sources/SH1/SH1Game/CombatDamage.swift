@@ -42,6 +42,14 @@ struct CombatPlayback: Sendable {
         }
     }
 
+    /// Anim_BlendLinear keeps its weight when a new row interrupts a link.
+    /// Only a finished link starts the next one from zero.
+    mutating func link(to next: Self) {
+        let weight = active ? 0 : blend
+        self = next
+        blend = weight
+    }
+
     /// Follow another actor's clock. The next update clamps to the row.
     mutating func seek(_ time: Int) {
         if active { self.time = time }
@@ -70,20 +78,33 @@ struct PlayerInjury: Sendable {
     private var cueActive = false
     private var pendingAttack = 43
     private(set) var headReaction = false
-    private(set) var footBank = false
+    /// The bank of the current action. Death keeps the one that it blends from.
+    private(set) var bank = HarryReaction.torso
 
     var hp: Int { (max(0, health) + 4095) >> 12 }
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
 
     /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
-    var held: Bool { pin?.holding == true || (attacker != nil && pendingAttack == RomperGrab.attack.rawValue) }
+    var held: Bool { pin?.holding == true || (attacker != nil && PlayerPin.Hold(attack: pendingAttack) != nil) }
+    /// Harry has not answered an attack yet, whatever it was. A hold lasts
+    /// as long as this.
+    var struck: Bool { attacker != nil || pin?.holding == true }
 
-    /// A Romper that lands on Harry. The attack itself does no damage.
-    mutating func grab(from slot: Int) {
+    /// A Romper lands on Harry or a Stalker catches his legs. The attack
+    /// itself does no damage.
+    mutating func grab(from slot: Int, _ hold: PlayerPin.Hold) {
         guard !dead else { return }
         attacker = slot
-        pendingAttack = RomperGrab.attack.rawValue
+        hurtSound = hold.hurtSound
+        pendingAttack = hold.attack.rawValue
+    }
+
+    /// Damage from a hold that is no attack of its own (attack 50). The cue
+    /// stays that of the last attack.
+    mutating func drain(_ damage: Int) {
+        guard damage > 0 && !dead else { return }
+        pending += damage
     }
 
     mutating func contact(_ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43) {
@@ -112,16 +133,17 @@ struct PlayerInjury: Sendable {
     /// Getting up after a pin accepts a new attack like normal control does.
     mutating func receive(heading: Int, changingGait: Bool) -> Bool {
         if let pin, pin.stage != .rising { return receivePinned() }
-        let grabbed = pendingAttack == RomperGrab.attack.rawValue && attacker != nil
-        guard pending != 0 || grabbed, !dead, !changingGait || reacting else { return false }
+        let grab = attacker == nil ? nil : PlayerPin.Hold(attack: pendingAttack)
+        guard pending != 0 || grab != nil, !dead, !changingGait || reacting else { return false }
         let first = !reacting
         let hurt = pending != 0
         spend()
         pin = nil
-        if grabbed && !dead {
+        if let grab, !dead {
             // The torso states ignore a grab and clear attackReceived.
             guard first else { return false }
-            pin = PlayerPin(heading: heading)
+            pin = PlayerPin(grab, heading: heading)
+            bank = grab.bank
             cueActive = hurt
             return hurt
         }
@@ -133,8 +155,8 @@ struct PlayerInjury: Sendable {
             if dead {
                 clip = CombatClip(678...713, 10)
             } else {
-                footBank = pendingAttack == 53
-                if footBank {
+                bank = pendingAttack == 53 ? .feet : .torso
+                if bank == .feet {
                     // player_control.c 7329, 2421. The unsigned cutoff
                     // is Q12_ANGLE(179.95), one unit short of half a turn.
                     clip = CombatClip((heading & 4095) < 2047 ? 816...830 : 801...815, 18)
@@ -148,19 +170,20 @@ struct PlayerInjury: Sendable {
         return first
     }
 
-    /// The pinned branches of Player_ReceiveDamage. One cue covers a pulse,
-    /// and an update without damage arms the next. Only the hold itself
-    /// outlives Harry. It ends with its own timer.
+    /// The grab branches of Player_ReceiveDamage. One cue covers a pulse,
+    /// and an update without damage arms the next. Only the hold on the
+    /// ground outlives Harry. It ends with its own timer.
     private mutating func receivePinned() -> Bool {
-        guard let stage = pin?.stage else { return false }
+        guard let pin else { return false }
         let hurt = pending != 0
         let cue = hurt && !cueActive
-        if hurt { cueActive = true } else if stage == .held { cueActive = false }
+        if hurt { cueActive = true } else if pin.stage == .held { cueActive = false }
         spend()
-        if dead && stage != .held {
-            pin = nil
+        if dead && !pin.outlivesHarry {
+            self.pin = nil
             cueActive = false
-            animation = CombatPlayback(CombatClip(678...713, 10), linkRate: 10)
+            animation = pin.playback
+            animation?.link(to: CombatPlayback(CombatClip(678...713, 10), linkRate: 10))
         }
         return cue
     }
@@ -186,7 +209,11 @@ struct PlayerInjury: Sendable {
         // func_8007FD4C and the end of the release both clear the cue latch.
         if pin.stage != stage && stage != .landing { cueActive = false }
         if outcome.protects && protection == nil { protection = 0 }
-        self.pin = outcome.finished ? nil : pin
+        self.pin = pin
+        if outcome.finished {
+            self.pin = nil
+            bank = .torso
+        }
         return outcome
     }
 
@@ -212,7 +239,7 @@ struct PlayerInjury: Sendable {
             if current.complete {
                 animation = nil
                 headReaction = false
-                footBank = false
+                bank = .torso
                 return nil
             }
         }

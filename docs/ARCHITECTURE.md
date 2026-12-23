@@ -8,16 +8,20 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 | --- | --- |
 | SHEngine / SHCore | World clock, playback and blending, timeline, control axes, controller state, camera interpolation and collision queries |
 | SHEngine / SHInput | Follow the connected game controller through Apple's GameController framework |
-| SHEngine / SHRendering | Atomic runtime, camera submission, character meshes and layered fog |
+| SHEngine / SHRendering | Atomic runtime, camera submission, character meshes, layered materials and fog |
 | SH1 / SH1Assets | Read PAL sectors and decode models, animation banks, textures, maps, camera zones and obstacles |
 | SH1 / SH1Game | Harry, scene events, MAP0 camera rules and selection of walkable surfaces |
-| SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow and optional café details |
+| SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow, [street material assignments](STREET_MATERIALS.md) and optional café details |
 | SH1TestSupport | The disc gate that the test targets share |
 | SHR | macOS window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
 
 The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
+
+## Opening renderer
+
+[Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
 ## Input
 
@@ -27,11 +31,11 @@ Presses are events. Movement, run and aim on a controller are also read as level
 
 [ControlAssist](../Sources/SH1/SH1Game/ControlAssist.swift) carries what the modern layout changes in the rules themselves, and the original code paths run without it. [TargetFocus](../Sources/SH1/SH1Game/TargetFocus.swift) picks the enemy. WeaponController then takes that lock in its usual phases, with the original raise, switch and shot timing.
 
-Camera-relative movement is a layer above the original controls. [CameraSteering](../Sources/SH1/SH1Game/CameraSteering.swift) turns the direction on screen into a heading. World then rotates Harry toward it and passes plain forward movement to the same player code, so speeds, strides and wall reactions do not change.
+Camera-relative movement is a layer above the original controls. [CameraSteering](../Sources/SH1/SH1Game/CameraSteering.swift) turns the direction on screen into a heading. World then rotates Harry toward it and passes plain forward movement to the same player code, so speeds, strides and wall reactions do not change. With `ControlAssist.steersFreely`, [CameraTrail](../Sources/SH1/SH1Game/CameraTrail.swift) gives RoadCamera a facing that follows Harry slowly, and [IntentBridge](../Sources/SH1/SH1Game/IntentBridge.swift) carries a direction over the center of the stick. [Retreat](../Sources/SH1/SH1Game/Retreat.swift) turns a direction toward the camera into backing up. Cutscenes always see the real facing.
 
 ## Combat
 
-[CombatScene](../Sources/SH1/SH1Game/CombatScene.swift) runs one encounter. It owns the update order and Harry's full-body actions: finishing moves, injuries and the struggle under a Romper. The rest belongs to three types:
+[CombatScene](../Sources/SH1/SH1Game/CombatScene.swift) runs one encounter. It owns the update order and Harry's full-body actions: finishing moves, injuries and the struggle in an enemy's hold. The rest belongs to three types:
 
 - [WeaponController](../Sources/SH1/SH1Game/WeaponController.swift) is Harry's armed upper body: buttons, weapon phases, animation rows, aiming and attacks. Entering a phase replaces its [WeaponAction](../Sources/SH1/SH1Game/WeaponAction.swift), so a phase never sees what the previous one latched.
 - [CombatEnemyGroup](../Sources/SH1/SH1Game/CombatEnemyGroup.swift) holds the enemies in stable slots and applies their strikes to Harry in slot order.

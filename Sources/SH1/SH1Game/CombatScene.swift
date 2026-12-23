@@ -6,7 +6,7 @@ import simd
 /// Isolated practice encounter. The story dispatcher has no rows in this mode.
 ///
 /// The scene owns the update order and Harry's full-body actions: finishing moves,
-/// injuries and the struggle under a Romper. ``WeaponController`` owns the armed
+/// injuries and the struggle in a hold. ``WeaponController`` owns the armed
 /// upper body, ``CombatEnemyGroup`` the enemies. Both write to ``CombatField``.
 package struct CombatScene: Sendable {
     /// Radians per second for a body that follows a locked enemy.
@@ -36,6 +36,8 @@ package struct CombatScene: Sendable {
 
     /// Whether a modern lock holds an enemy.
     package var isTargetLocked: Bool { arms.aim.focus?.slot != nil }
+    var isWeaponReady: Bool { arms.phase != .lowered || arms.input.aim }
+    var hasTarget: Bool { isTargetLocked || arms.phase != .lowered && arms.aim.target != nil }
     package var twist: Float { arms.aim.flex.yawAngle }
     package var pitch: Float { arms.aim.flex.pitchAngle }
     package var overlay: PoseSample? { arms.overlay }
@@ -45,7 +47,7 @@ package struct CombatScene: Sendable {
     }
     package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
     package var reacting: Bool { injury.reacting || injury.pin != nil }
-    package var reaction: HarryReaction { injury.pin != nil ? .pinned : injury.footBank ? .feet : .torso }
+    package var reaction: HarryReaction { injury.bank }
     /// The poses that a full-body action blends from.
     package private(set) var actionFrom: PoseSample?
     package private(set) var actionUpper: PoseSample?
@@ -117,7 +119,7 @@ package struct CombatScene: Sendable {
         ) { slot in
             let enemy = group[slot]
             return CameraEnemy.Actor(
-                position: enemy.position, health: enemy.healthQ12, knockedDown: enemy.lowAimPriority,
+                position: enemy.position, health: enemy.healthQ12, knockedDown: enemy.yieldsCamera,
                 anchor: enemy.cameraAnchor)
         }
         return subject
@@ -279,16 +281,24 @@ package struct CombatScene: Sendable {
         let locked =
             isTargetLocked
             ? LockedSteps(controls, stick: stick, heading: heading, facing: player.yaw) : nil
-        let heading = arms.phase == .lowered && !arms.input.aim ? heading : nil
-        if let heading { player.steer(toward: heading.yaw, seconds: Float(step.delta) / 4096) }
-        let input = heading?.controls(from: controls) ?? arms.locomotion(controls, steps: locked?.controls)
+        // Without an enemy, the stick leads Harry as if the weapon were down.
+        let ready = isWeaponReady
+        let leads = assist.steersFreely && !hasTarget && heading?.stick != .neutral
+        let heading = !ready || leads ? heading : nil
+        if let heading, !arms.phase.isSwing {
+            player.steer(
+                toward: heading, seconds: Float(step.delta) / 4096,
+                rate: assist.steersFreely && !ready ? TownPlayer.quickSteeringRate : TownPlayer.steeringRate)
+        }
+        let input = arms.locomotion(controls, steps: heading?.controls(from: controls) ?? locked?.controls)
         var stance = arms.stance(prior: player.locomotion?.weaponTrack)
         stance.promptGait = assist.promptGait
         stance.strafes = locked != nil
         let material = player.floorMaterial, grounded = player.grounded, sample = player.sample
         player.updateCombat(
-            step, controls: input, stick: heading?.stick ?? locked?.stick ?? stick,
-            running: running && !arms.tracking && arms.aim.focus == nil, stance: stance, health: injury.health,
+            step, controls: input, stick: heading?.legStick ?? locked?.stick ?? stick,
+            running: running && !arms.tracking && arms.aim.focus == nil && heading?.backsUp != true, stance: stance,
+            health: injury.health,
             contacts: feet.runStepCount, actors: actors, collision: collision)
         arms.follow(player.motor, sample: sample)
 
@@ -387,7 +397,7 @@ package struct CombatScene: Sendable {
 
     // MARK: - Injury and the hold
 
-    /// Harry's update under a Romper. Weapons and movement wait until he is up.
+    /// Harry's update while an enemy holds him. Weapons and movement wait until he is up.
     private mutating func hold(
         _ step: CombatStep, _ player: inout TownPlayer, pressed: Bool,
         collision: TownCollision
@@ -414,16 +424,17 @@ package struct CombatScene: Sendable {
     }
 
     /// An enemy hit is consumed on the next player update. Only the first
-    /// damage tick starts the hurt cue and resets the noise envelope. Under a
-    /// Romper only the catch interrupts Harry, the drain leaves his pose alone.
+    /// damage tick starts the hurt cue and resets the noise envelope. In a
+    /// hold only the catch interrupts Harry, the drain leaves his pose alone.
     private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
         guard let slot = injury.attacker ?? captor else { return false }
 
-        let from = fullBody ?? player.sample
+        let linking = injury.pin?.playback.active == false
+        let from = linking ? nil : fullBody ?? player.sample
         let heading = group[slot].facing - GroanerMovement.units(player.yaw)
-        let stage = injury.pin?.stage
+        let free = injury.pin == nil || injury.pin?.stage == .rising
         let first = injury.receive(heading: heading, changingGait: player.changingGait)
-        let caught = injury.pin?.stage == .landing && stage != .landing
+        let caught = free && injury.pin.map { $0.stage != .rising } == true
         captor = injury.pin == nil ? nil : caught ? slot : captor ?? slot
 
         if caught || (injury.pin == nil && (first || injury.dead)) {
@@ -440,10 +451,13 @@ package struct CombatScene: Sendable {
         return true
     }
 
-    /// Takes the whole body from the weapon and any finishing move.
-    private mutating func beginAction(from pose: PoseSample) {
-        actionFrom = pose
-        actionUpper = torsoPose
+    /// Takes the whole body from the weapon and any finishing move. Without
+    /// a pose it goes on blending from the previous one.
+    private mutating func beginAction(from pose: PoseSample?) {
+        if let pose {
+            actionFrom = pose
+            actionUpper = torsoPose
+        }
         arms.interrupt()
         finisher = nil
     }

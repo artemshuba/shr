@@ -1,6 +1,6 @@
 /// Practice presets in menu order. ``EncounterSpawner`` places their enemies.
 package enum CombatOpponents: CaseIterable, Sendable {
-    case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers
+    case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers, stalkers
 
     /// The menu item.
     package var title: String {
@@ -13,6 +13,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .scratcherGround: "Hanged Scratcher — Ground"
         case .creepers: "Creepers"
         case .rompers: "Rompers"
+        case .stalkers: "Stalkers"
         }
     }
 
@@ -22,7 +23,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .groaners: "Groaners"
         case .ground, .hover, .glide: "Air Screamer"
         case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
-        case .creepers, .rompers: title
+        case .creepers, .rompers, .stalkers: title
         }
     }
 }

@@ -17,7 +17,7 @@ let package = Package(
             "SHCore", .product(name: "AtomicBase", package: "Atomic"),
             .product(name: "AtomicAnimation", package: "Atomic"),
             .product(name: "AtomicAnimationCore", package: "Atomic")
-        ]),
+        ], resources: [.copy("Shaders")]),
         .testTarget(name: "SHCoreTests", dependencies: ["SHCore"]),
         .testTarget(name: "SHInputTests", dependencies: ["SHCore", "SHInput"]),
         .testTarget(name: "SHRenderingTests", dependencies: [

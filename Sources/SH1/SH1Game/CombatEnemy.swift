@@ -23,6 +23,8 @@ protocol CombatEnemy: Sendable {
     var collidable: Bool { get }
     /// CharaFlag_Unk2, a knocked down enemy. Aim prefers the others.
     var lowAimPriority: Bool { get }
+    /// The camera prefers an enemy that stands. A Stalker keeps it while it lies.
+    var yieldsCamera: Bool { get }
     /// An unaware enemy takes four times the melee damage.
     var hasDetectedPlayer: Bool { get }
     /// charaGroupFlags[3]. One enemy at a time holds it during its attack.
@@ -49,6 +51,7 @@ protocol CombatEnemy: Sendable {
 extension CombatEnemy {
     var finishRadius: Int { 3481 }
     var collidable: Bool { healthQ12 >= 0 }
+    var yieldsCamera: Bool { lowAimPriority }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }
 

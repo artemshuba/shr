@@ -95,6 +95,9 @@ package struct World: Sendable {
     /// Tilt of -1...1 with +Y up for the limited look. It lasts until changed.
     package var glance = SIMD2<Float>.zero
     private var steering = CameraSteering()
+    private var bridge = IntentBridge()
+    private var retreat = Retreat()
+    private var trail = CameraTrail()
     package var movement = MovementStyle.original
     package var assist = ControlAssist()
     private var previousStep: (player: TownPlayer, camera: CameraPose)?
@@ -364,6 +367,9 @@ package struct World: Sendable {
         previousStep = nil
         manualLook = CameraLook(style: manualLook.style)
         steering = CameraSteering()
+        bridge = IntentBridge()
+        retreat = Retreat()
+        trail = CameraTrail()
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         roadCamera.update(subject, seconds: 0, lens: lens)
         camera = eventCamera ?? roadCamera.pose
@@ -409,9 +415,12 @@ package struct World: Sendable {
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
         guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
-        let cut = roadCamera.update(subject, seconds: dt, farView: controls.contains(.farView), lens: lens)
+        let farView = controls.contains(.farView)
+        let pace = trailPace(brisk: farView || encounter?.scene.hasTarget == true)
+        let cut = roadCamera.update(
+            trail.follow(subject, pace: pace, seconds: dt), seconds: dt, farView: farView, lens: lens)
         previousStep = (player, cut ? roadCamera.pose : oldView)
-        let heading = heading(controls: controls, stick: stick, seconds: dt)
+        let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
         let ear = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
         encounter?.scene.tick(
             combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
@@ -419,13 +428,40 @@ package struct World: Sendable {
         recenterLook(after: subject, from: oldView, seconds: dt)
     }
 
+    private func trailPace(brisk: Bool) -> CameraTrail.Pace {
+        guard assist.steersFreely && movement == .cameraRelative else { return .immediate }
+
+        return brisk ? .brisk : .slow
+    }
+
     /// Where camera-relative input asks Harry to go, seen from the current shot.
-    private mutating func heading(controls: Set<Control>, stick: PlayerStick, seconds dt: Float) -> MoveHeading? {
+    private mutating func heading(
+        controls: Set<Control>, stick: PlayerStick, running: Bool, seconds dt: Float
+    ) -> MoveHeading? {
         guard movement == .cameraRelative else { return nil }
 
-        return steering.heading(
-            for: MoveIntent(controls, stick: stick), shot: (eventCamera ?? roadCamera.pose).yaw,
+        var intent = MoveIntent(controls, stick: stick)
+        if assist.steersFreely && !inCutscene {
+            intent = bridge.update(intent, seconds: dt)
+        } else {
+            bridge = IntentBridge()
+        }
+        let heading = steering.heading(
+            for: intent, shot: (eventCamera ?? roadCamera.pose).yaw,
             look: eventCamera == nil ? manualLook.steeringYaw : 0, seconds: dt)
+
+        // A run turns him around, unless a ready weapon rules out running.
+        let walks = !running || encounter?.scene.isWeaponReady == true
+        guard assist.steersFreely && walks, let heading, let intent else {
+            retreat.end()
+            return heading
+        }
+
+        let step = retreat.update(
+            heading, direction: intent.angle, facing: player.yaw,
+            locked: encounter?.scene.isTargetLocked == true)
+        steering.turnView(by: (step.yaw - heading.yaw).wrapped)
+        return step
     }
 
     private mutating func recenterLook(after subject: CameraSubject, from oldView: CameraPose, seconds dt: Float) {
@@ -541,15 +577,17 @@ package struct World: Sendable {
     }
 
     private mutating func movePlayer(_ dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool) {
-        guard let heading = heading(controls: controls, stick: stick, seconds: dt) else {
+        guard let heading = heading(controls: controls, stick: stick, running: running, seconds: dt) else {
             player.update(
                 dt, controls: stick.steer(controls), stick: stick, running: running, collision: collision)
             return
         }
 
-        player.steer(toward: heading.yaw, seconds: dt)
+        player.steer(
+            toward: heading, seconds: dt,
+            rate: assist.steersFreely ? TownPlayer.quickSteeringRate : TownPlayer.steeringRate)
         player.update(
-            dt, controls: heading.controls(from: controls), stick: heading.stick, running: running,
+            dt, controls: heading.controls(from: controls), stick: heading.legStick, running: running,
             collision: collision)
     }
 
@@ -712,7 +750,8 @@ package struct World: Sendable {
         }
         let subject = CameraSubject(player, turnRate: turnRate)
         let oldView = roadCamera.pose
-        let cut = roadCamera.update(subject, seconds: dt, farView: farView, lens: lens)
+        let view = trail.follow(subject, pace: scripted ? .immediate : trailPace(brisk: farView), seconds: dt)
+        let cut = roadCamera.update(view, seconds: dt, farView: farView, lens: lens)
         previousStep = (before, cut ? roadCamera.pose : oldView)
         recenterLook(after: subject, from: oldView, seconds: dt)
     }

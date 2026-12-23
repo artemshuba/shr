@@ -551,3 +551,139 @@ func combatWorldSnapshots() throws {
     for _ in 1...68 { pool.effects.smoke(at: .zero, weapon: .drill, random: &pool.random) }
     #expect(pool.effects.activeCount == 200 && pool.random.draws?.count == 800)
 }
+
+// Every contact bleeds in Combat_HitApply, and a higher rate makes more of
+// them. The counts at 25 Hz are SHR's own on the original's schedule, the
+// contacts themselves are compared with C in combatGasSlash. The original
+// makes no blood on the update after a loop rewinds, hence the wider margin
+// for the running tool.
+@Test func combatGasBlood() throws {
+    let runs: [(weapon: Weapon, hold: Bool, idle: Int, stroke: Int)] = [
+        (.chainsaw, false, 172, 136), (.chainsaw, true, 172, 116), (.drill, false, 152, 60),
+    ]
+    for run in runs {
+        let original = try GasBloodRun(run.weapon, hz: 25, hold: run.hold)
+        #expect(original.idle.contacts == 200)
+        #expect(original.idle.blood == run.idle && original.stroke.blood == run.stroke, "\(run)")
+
+        for hz in [30, 120] {
+            let smooth = try GasBloodRun(run.weapon, hz: hz, hold: run.hold)
+            // Damage still rolls on all four samples of every update.
+            #expect(smooth.idle.contacts == hz * 8)
+            // The links around a short stroke cost it a few updates.
+            #expect(smooth.stroke.contacts * 25 > original.stroke.contacts * hz * 4 / 5)
+            let damage = Double(smooth.stroke.damageQ12) / Double(original.stroke.damageQ12)
+            #expect((0.8...1.2).contains(damage), "\(run) \(hz) \(damage)")
+            #expect((run.idle...200).contains(smooth.idle.blood), "\(run) \(hz) \(smooth.idle)")
+            #expect(abs(smooth.stroke.blood - run.stroke) <= 8, "\(run) \(hz) \(smooth.stroke)")
+        }
+    }
+
+    // One enemy's blood does not hold back another's.
+    let single = try GasBloodRun(.chainsaw, hz: 120)
+    let pair = try GasBloodRun(.chainsaw, hz: 120, blocks: [[0, 0, 1], [0.1, 0, 1]])
+    #expect(pair.stroke.contacts == 2 * single.stroke.contacts)
+    #expect(pair.stroke.blood == 2 * single.stroke.blood)
+}
+
+/// An enemy that takes every cut and stays where it is.
+private struct ChoppingBlock: CombatEnemy {
+    let position: SIMD3<Float>
+    private(set) var takenQ12 = 0
+
+    let blood = BloodSource.scratcher
+    let facing = 0
+    let healthQ12 = 4096
+    let lowAimPriority = false
+    let hasDetectedPlayer = true
+    let leaping = false
+    let cameraAnchor = CameraAnchor(lift: 0)
+    let figure: EnemyFigure? = nil
+    var body: BodyVolume { BodyVolume(center: position + [0, 0.8, 0], bottom: 0, top: 1.6, radius: 0.3) }
+    var cylinder: ActorCylinder { .harry(position) }
+
+    init(_ position: SIMD3<Float>) {
+        self.position = position
+    }
+
+    mutating func take(_ damage: EnemyDamage) {
+        takenQ12 += damage.amountQ12
+    }
+
+    mutating func update(
+        _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
+    ) -> EnemyStrike? {
+        nil
+    }
+}
+
+/// Harry with a gas tool in front of still enemies.
+private struct GasBloodRun {
+    struct Count {
+        var contacts = 0, blood = 0, damageQ12 = 0
+    }
+
+    /// Two seconds of the running tool in the enemies, before the attack.
+    private(set) var idle = Count()
+    /// One attack, from its first update to the return to the aim.
+    private(set) var stroke = Count()
+
+    init(
+        _ weapon: Weapon, hz: Int, blocks: [SIMD3<Float>] = [[0, 0, 1]], hold: Bool = false
+    ) throws {
+        let street = try combatStreet()
+        var player = TownPlayer(collision: street)
+        player.place(at: .zero, facing: .pi, collision: street)
+        var arms = WeaponController(rules: CombatRules())
+        var field = CombatField(random: CombatRandom(recording: true))
+        var enemies = CombatEnemyGroup(blocks.map { ChoppingBlock($0) })
+        var clock = EventClock(hz: hz), polls = EventClock(hz: 25), phase = 0
+        func press(_ key: CombatKey, _ down: Bool = true) {
+            arms.input.set(key, down: down, phase: arms.phase, reacting: false, finishing: false)
+        }
+
+        press(.select(weapon))
+        press(.aim)
+        let attack = hz * 4, release = attack + (hold ? hz / 2 : hz / 25)
+        for tick in 0..<(hz * 6) {
+            if tick == attack { press(.attack) }
+            if tick == release { press(.attack, false) }
+            phase += 25
+            let poll = phase >= hz
+            if poll { phase -= hz }
+            let step = CombatStep(delta: clock.tick(), control: poll ? polls.tick() : 0)
+
+            // An empty pool, so that every call finds room for its particles.
+            field.effects = CombatEffects()
+            let drawn = field.random.draws?.count ?? 0, taken = Self.taken(enemies)
+            if let cut = arms.gasAttack { arms.gas.advance(step.delta, weapon: weapon, attackID: cut.rawValue) }
+            arms.input.trigger.sample(poll: poll, aimedGun: false)
+            arms.update(step, player: &player, field: &field)
+            _ = arms.attack(
+                step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
+                enemies: &enemies, field: &field)
+
+            let draws = (field.random.draws ?? []).dropFirst(drawn)
+            // One damage roll per contact. A blood call makes one particle per
+            // size unit, with seven draws each.
+            let size = arms.gasAttack?.bloodSize ?? 1
+            let count = Count(
+                contacts: draws.count { $0.caller == .damage },
+                blood: draws.count { $0.caller == .blood } / (7 * size), damageQ12: Self.taken(enemies) - taken)
+            if (attack - hz * 2..<attack).contains(tick) { idle.add(count) }
+            if tick >= attack && arms.phase.isSwing { stroke.add(count) }
+        }
+    }
+
+    private static func taken(_ enemies: CombatEnemyGroup) -> Int {
+        enemies.enemies.reduce(0) { $0 + (($1 as? ChoppingBlock)?.takenQ12 ?? 0) }
+    }
+}
+
+extension GasBloodRun.Count {
+    fileprivate mutating func add(_ other: Self) {
+        contacts += other.contacts
+        blood += other.blood
+        damageQ12 += other.damageQ12
+    }
+}

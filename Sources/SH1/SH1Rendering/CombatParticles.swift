@@ -14,6 +14,11 @@ final class CombatParticles {
 
     private let programmable: Bool
 
+    /// Lets the spray of a hit fade out instead of leaving squares of fog, unlike the original.
+    var fadesSmoothly = false {
+        didSet { (light.material as? ShaderMaterial)?.parameters.vector0.x = fadesSmoothly ? 1 : 0 }
+    }
+
     init(parent: Node, atlas: Atlas, programmable: Bool) {
         self.programmable = programmable
         light.castsShadows = false

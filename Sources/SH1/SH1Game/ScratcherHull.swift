@@ -4,6 +4,9 @@ import SH1Assets
 /// through the next animation link. Several motions hold a collision row
 /// for two or three keys while the skeleton keeps moving.
 struct ScratcherHull: Sendable {
+    /// Collision_MoveOffsetDampen lets this enemy slow others more than the rest do. Q12(0.6).
+    private static let slowdown = 2457
+
     var previous: Int
     var shape: EnemyShape
 
@@ -102,7 +105,7 @@ struct ScratcherHull: Sendable {
         }
     }
 
-    func cylinder(at position: SIMD3<Float>, yaw: Int) -> ActorCylinder {
-        ActorCylinder(position: position, yaw: yaw, shape: shape)
+    func cylinder(at position: SIMD3<Float>, yaw: Int, priority: CollisionPriority = .low) -> ActorCylinder {
+        ActorCylinder(position: position, yaw: yaw, shape: shape, priority: priority, slowdown: Self.slowdown)
     }
 }

@@ -23,15 +23,12 @@ extension Romper: HoldingEnemy {
     mutating func update(
         _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
     ) -> EnemyStrike? {
-        let cylinder: ActorCylinder =
-            harry.pin.map { .harry(turn.player.position, pinned: $0.body) }
-            ?? .harry(turn.player.position, box: turn.box)
         let view = RomperView(turn, canLeap: turn.mayLeap && !harry.dead)
         let origin = position
         let result = field.act(in: turn.slot, on: turn.collision) { random, spill in
             advance(
-                view, harry: cylinder, held: harry.held, collision: turn.collision, others: turn.obstacles,
-                targeted: turn.targeted, random: &random, spill: spill)
+                view, harry: turn.harry(harry), held: harry.held, collision: turn.collision, others: turn.obstacles,
+                slotsBefore: turn.slotsBefore, targeted: turn.targeted, random: &random, spill: spill)
         }
         if let cue = result.cue { field.play(.cue(cue), at: origin, volume: 128) }
         deliver(result, turn: turn, harry: &harry, field: &field)
@@ -52,7 +49,7 @@ extension Romper: HoldingEnemy {
         if result.contact != nil {
             // Attack 54 does no damage, but Combat_HitApply still draws for it.
             _ = field.random.damageQ12(RomperGrab.attack.damage)
-            harry.grab(from: turn.slot)
+            harry.grab(from: turn.slot, .ground)
         }
 
         guard let drain = result.drain else { return }

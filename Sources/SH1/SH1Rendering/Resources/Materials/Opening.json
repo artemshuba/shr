@@ -1,0 +1,9 @@
+[
+    {
+        "page": "THR0001F",
+        "palette": 4,
+        "material": "Asphalt",
+        "protectHighlights": [0.20, 0.48],
+        "protectedDiscs": [[208, 16, 13, 16], [208, 48, 13, 16]]
+    }
+]

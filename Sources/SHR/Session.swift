@@ -203,6 +203,7 @@ final class Session {
         game?.lookStyle = lookStyle
         game?.gamepad = gamepad.state
         game?.isPaused = !suspensions.isEmpty
+        do { try game?.restorePreset() } catch { self.error = error.localizedDescription }
     }
 
     private func tick(seconds: Double) {

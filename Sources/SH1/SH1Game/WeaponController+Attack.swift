@@ -37,7 +37,8 @@ extension WeaponController {
                 pitch: aim.pitch, color: rules.blasterColor, trace: trace)
         }
         if let gasAttack {
-            return cut(gasAttack, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
+            return cut(
+                step, gasAttack, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
         }
         if field.effects.flash != nil { field.effects.follow(grip.tip) }
         guard !action.hasFired else { return false }
@@ -173,8 +174,8 @@ extension WeaponController {
     // MARK: - Gas tools
 
     private mutating func cut(
-        _ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer, trace: CombatTrace,
-        enemies: inout CombatEnemyGroup, field: inout CombatField
+        _ step: CombatStep, _ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer,
+        trace: CombatTrace, enemies: inout CombatEnemyGroup, field: inout CombatField
     ) -> Bool {
         guard let track, !track.linking, phase != .raising,
             gas.powered || strikeOffset != nil
@@ -183,6 +184,7 @@ extension WeaponController {
             return false
         }
 
+        if step.control > 0 { slash.bled = 0 }
         var struck = slash.flags
         guard
             let result = slash.advance(
@@ -194,6 +196,7 @@ extension WeaponController {
         // Dispatch in substep then NPC slot order. Effect allocation
         // consumes random draws between hits. Each NPC reads the sum once.
         var totals = DamageTotals(slots: enemies.enemies.count)
+        let bled = slash.bled
         for hit in result.hits {
             for contact in hit.contacts {
                 let slot = contact.index
@@ -207,7 +210,8 @@ extension WeaponController {
                 struck |= 1 << slot
                 let amount = result.roll(aware: enemies[slot].hasDetectedPlayer, random: &field.random)
                 totals.add(amount, impulse: hit.impulse, to: slot)
-                if amount != 0 || result.shock != 0 {
+                if amount != 0 || result.shock != 0, bled & (1 << slot) == 0 {
+                    slash.bled |= 1 << slot
                     field.bleed(
                         at: contact.point, size: attack.bloodSize, owner: slot, blood: enemies[slot].blood,
                         anchor: body.center, on: trace.collision)

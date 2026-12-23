@@ -87,6 +87,10 @@ struct GasSlash: Sendable {
     private(set) var checked = 0
     private(set) var finished = false
     private(set) var flags = 0
+    /// Slots that already bled since the last PAL poll. Every contact of an
+    /// update bleeds, and a higher rate makes more updates for the same damage.
+    /// Blood waits for the next poll, which keeps near the original's amount.
+    var bled = 0
 
     mutating func advance(
         _ attack: MeleeSweep.Attack, powered: Bool, time: Int, player: SIMD3<Float>,
@@ -99,7 +103,7 @@ struct GasSlash: Sendable {
         checked = min(end, max(start, checked))
         guard time >= start else { return nil }
         let current = min(end, time)
-        let scale = max(0, current - checked) / (count * 4)
+        let scale = max(0, current - checked) / (count * MeleeSweep.steps)
         // Combat_HitApply 1252 compares the previous Q12 cursor
         // directly with whole keys. Keep the original mixed units.
         let inWindow = (attack.window.lowerBound..<attack.window.upperBound).contains(checked)

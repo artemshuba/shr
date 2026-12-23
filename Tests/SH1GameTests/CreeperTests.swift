@@ -240,10 +240,10 @@ func combatCreeperFeet() throws {
             var injury = PlayerInjury()
             injury.contact(24768, from: 0, sound: .beak, attack: 53)
             let delayed = injury.receive(heading: heading, changingGait: true)
-            #expect(!delayed && injury.health == 409600 && !injury.footBank)
+            #expect(!delayed && injury.health == 409600 && injury.bank == .torso)
             let accepted = injury.receive(heading: heading, changingGait: false)
             #expect(accepted && injury.hurtSound == .beak && injury.health == 360064)
-            #expect(injury.footBank && !injury.headReaction)
+            #expect(injury.bank == .feet && !injury.headReaction)
             #expect(injury.animation?.clip.keys == start...(start + 14))
             var linked = 0, last = 0
             for i in 1...hz {
@@ -254,7 +254,7 @@ func combatCreeperFeet() throws {
             }
             #expect(linked == (hz == 25 ? 3 : 13))
             #expect(last == (hz == 25 ? 23 : 107))
-            #expect(injury.animation == nil && !injury.footBank)
+            #expect(injury.animation == nil && injury.bank == .torso)
         }
     }
     // A fatal re-hit keeps the previous bank available throughout
@@ -269,7 +269,7 @@ func combatCreeperFeet() throws {
     #expect(life.animation?.key == old)
     life.contact(55 * 4096, from: 0, attack: 53)
     _ = life.receive(heading: 0, changingGait: false)
-    #expect(life.footBank && life.dead && life.animation?.clip.keys == 678...713)
+    #expect(life.bank == .feet && life.dead && life.animation?.clip.keys == 678...713)
 }
 
 // Isolated creeper.c 144–264,586–692,708–852, Chara_MovementUpdate1
@@ -547,6 +547,8 @@ func combatCreeperStreet() throws {
     var world = try streetPair()
     for arm in [Optional<Weapon>.none, .handgun, .shotgun, .rifle, .hammer] {
         var baseline: [[Int]]?
+        // With the hammer the second Creeper walks away and has to come back.
+        let seconds = arm == .hammer ? 16 : 10
         for hz in [120, 30] {
             world.reset(combatRules: CombatRules(opponents: .creepers))
             try #require(world.combat?.status.enemies == 2)
@@ -558,9 +560,9 @@ func combatCreeperStreet() throws {
             var changes = 0, contacts = 0
             var lastHP = 100
             var alert = false, injury = false, spray = false, pool = false, knocked = false
-            for tick in 0..<(hz * 10) {
+            for tick in 0..<(hz * seconds) {
                 if arm != nil && tick == hz * 2 / 5 { world.combatKey(.attack, down: true) }
-                if tick == hz * 8 {
+                if tick == hz * (seconds - 2) {
                     world.combatKey(.attack, down: false)
                     world.combatKey(.aim, down: false)
                 }
@@ -579,7 +581,7 @@ func combatCreeperStreet() throws {
                 if b.state.locked { attackers.insert(1) }
                 if let target = scene.target { targets.insert(target) }
                 alert = alert || (b.state.locked && a.state.alerted)
-                injury = injury || scene.injury.footBank
+                injury = injury || scene.injury.bank == .feet
                 spray = spray || scene.effects.sprites.contains { !$0.smoke && $0.tile.palette == 6 }
                 pool = pool || scene.effects.stains.contains { $0.tile.palette == 6 }
                 knocked = knocked || a.down || b.down

@@ -69,6 +69,8 @@ struct AirField {
     var others: [ActorCylinder] = []
     var box: SIMD2<Int> = .zero
     var playerBody: ActorCylinder { .harry(CombatSpace.world(player), box: box) }
+    /// What the bird collides with, in the order of ``EnemyTurn/obstacles``.
+    var bodies: [ActorCylinder] { others + [playerBody] }
     var lowerLimit: Int { min(-12288, player.y - 8192) }
 
     func ground(_ p: Vector) -> CombatMove { collision.streetSurface([p.x, p.z]) }

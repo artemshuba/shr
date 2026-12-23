@@ -169,7 +169,8 @@ struct CombatRay {
     }
 
     // Collision_HitAlphaGet measures distance to a finite segment.
-    // Tangency is excluded, and starting inside clamps entry to zero.
+    // Tangency is excluded. Starting inside gives zero unless a very
+    // short ray overflows the 16-bit fraction.
     mutating func test(_ body: BodyVolume, index: Int) {
         let center = Self.position(body.center)
         let radius = Self.q8(body.radius)
@@ -184,7 +185,7 @@ struct CombatRay {
         let chord = radius * radius - p.side * p.side
         guard radius > 0, beyond * beyond < chord else { return }
         let entry = p.along - Int(sqrt(Double(chord)))
-        let alpha = max(0, min(4096, entry * 4096 / length))
+        let alpha = HitFraction.along(entry: entry, length: length)
         let distance = (length * alpha) >> 12
         guard distance < nearest else { return }
         var point = sample(alpha)

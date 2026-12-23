@@ -22,7 +22,9 @@ let package = Package(
         .target(name: "SH1Assets", dependencies: [core], path: "Sources/SH1/SH1Assets"),
         .target(name: "SH1Game", dependencies: [core, "SH1Assets"], path: "Sources/SH1/SH1Game"),
         .target(name: "SH1Rendering", dependencies: [core, rendering, "SH1Assets", "SH1Game", atomic],
-                path: "Sources/SH1/SH1Rendering", resources: [.copy("Resources/CafeMaterials.png")]),
+                path: "Sources/SH1/SH1Rendering", resources: [
+                    .copy("Resources/CafeMaterials.png"), .copy("Resources/Materials"), .copy("Resources/Shaders")
+                ]),
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic
         ]),

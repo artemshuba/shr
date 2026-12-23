@@ -165,6 +165,10 @@ func combatCameraAnchors() throws {
         (0, [2048, 2048, 2048, 2048, 2048, 2048]), (9000, [11048, 11048, 11048, 11048, 11048, 11048]),
         (-1500, [2048, 1048, 548, 548, 548, 548]),
     ]
+    let stalker: [(Float, [Float])] = [
+        (0, [3264, 3264, 3264, 3264, 3264, 3264]), (9000, [12264, 12264, 12264, 12264, 12264, 12264]),
+        (-1500, [2048, 1764, 1764, 1764, 1764, 1764]),
+    ]
 
     let disc = try TestDisc.library()
     var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
@@ -174,6 +178,7 @@ func combatCameraAnchors() throws {
             switch opponents {
             case .groaners: groaner
             case .creepers: creeper
+            case .stalkers: stalker
             default: hanging
             }
         world.reset(combatRules: CombatRules(difficulty: .normal, opponents: opponents))

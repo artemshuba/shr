@@ -44,6 +44,7 @@ struct CombatEnemyGroup: Sendable {
     mutating func advance(_ frame: EnemyFrame, harry: inout PlayerInjury, field: inout CombatField) {
         let point = frame.player.groundPosition
         awake = awake || frame.armed || enemies.contains { simd_distance($0.point, point) < Self.wakeDistance }
+        pack.watch(frame.player, step: frame.step)
 
         for slot in enemies.indices {
             field.random.actor = slot
@@ -58,11 +59,11 @@ struct CombatEnemyGroup: Sendable {
 
     private func turn(_ slot: Int, frame: EnemyFrame, harry: PlayerInjury) -> EnemyTurn {
         let vulnerable = harry.protection == nil
+        let others = enemies.indices.filter { $0 != slot && enemies[$0].collidable }
+
         return EnemyTurn(
             frame: frame, slot: slot,
-            obstacles: enemies.indices.compactMap { other in
-                other != slot && enemies[other].collidable ? enemies[other].cylinder : nil
-            },
+            obstacles: others.map { enemies[$0].cylinder }, slotsBefore: others.count { $0 < slot },
             awake: awake, vulnerable: vulnerable,
             mayLeap: vulnerable && !enemies.contains(where: \.leaping))
     }
@@ -76,11 +77,16 @@ struct CombatEnemyGroup: Sendable {
     private func apply(
         _ strike: EnemyStrike, turn: EnemyTurn, harry: inout PlayerInjury, field: inout CombatField
     ) {
-        harry.contact(
-            field.random.damageQ12(strike.attack.damage), from: turn.slot, sound: strike.sound,
-            attack: strike.attack.rawValue)
-        field.bleed(
-            at: strike.point, size: strike.attack.bloodSize, owner: -1, blood: .harry,
-            anchor: turn.player.bloodAnchor, on: turn.collision)
+        for point in strike.points {
+            let damage = strike.damage(random: &field.random)
+            guard damage > 0 else { continue }
+
+            harry.contact(damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue)
+            guard strike.bleeds else { continue }
+
+            field.bleed(
+                at: point, size: strike.attack.bloodSize, owner: -1, blood: .harry,
+                anchor: turn.player.bloodAnchor, on: turn.collision)
+        }
     }
 }

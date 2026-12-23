@@ -10,6 +10,8 @@ import simd
 
 @MainActor @Observable
 final class LocationSession {
+    private static let presetKey = "graphicsPreset"
+
     let stage: Stage
     let map: MapScene
     private let hero: CharacterModel
@@ -26,6 +28,8 @@ final class LocationSession {
     private static let lookDeadZone: Float = 0.2
     /// A longer frame must not swing the camera around.
     private static let longestLook = 0.05
+    /// How long a run outlasts the stick, in seconds. It can cross the center on its way to the other side.
+    private static let runGrace = 0.2
 
     // Only publish changes needed by the menus, input and subtitles.
     @ObservationIgnored private var world: World
@@ -36,7 +40,10 @@ final class LocationSession {
         didSet { gamepadChanged() }
     }
     @ObservationIgnored var padLayout = PadLayout.original {
-        didSet { world.assist.promptGait = padLayout == .modern }
+        didSet {
+            world.assist.promptGait = padLayout == .modern
+            world.assist.steersFreely = false
+        }
     }
     /// The right stick picks another target while a modern lock holds one.
     @ObservationIgnored private var flick = StickFlick()
@@ -44,6 +51,7 @@ final class LocationSession {
         didSet { world.lookStyle = lookStyle }
     }
     var glance: SIMD2<Float> { world.glance }
+    var steersFreely: Bool { world.assist.steersFreely }
     var isTargetLocked: Bool { world.combat?.isTargetLocked == true }
     /// How far the mouse has dragged a limited look, -1...1. It ends with the drag.
     @ObservationIgnored private var dragTilt = SIMD2<Float>.zero
@@ -52,25 +60,19 @@ final class LocationSession {
     }
     /// Set by ``PlayerAction/toggleRun`` while the stick keeps the run going.
     @ObservationIgnored private var runningOn = false
+    /// Seconds since the stick last kept the run going.
+    @ObservationIgnored private var runGap = 0.0
     /// Keeps the free camera updating while a stick is tilted.
     private var usesGamepad = false
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
     private(set) var keys = Set<Control>()
-    var enhanced: Bool {
-        didSet { stage.setEnhancedTextures(enhanced) }
-    }
+    private(set) var graphics = GraphicsSettings()
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
-    private(set) var fog = FogMode.original
-    private(set) var lighting = LightingMode.original
-    private(set) var surfaceImpacts = false
-    var shadows = ShadowStyle.soft {
-        didSet { stage.setShadows(shadows) }
-    }
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {
@@ -86,21 +88,61 @@ final class LocationSession {
         }
     }
     var isRunning: Bool { held.contains(.run) || runningOn }
-    var continuous: Bool { controlling || !keys.isEmpty || usesGamepad || fog == .layered }
+    var continuous: Bool { controlling || !keys.isEmpty || usesGamepad || graphics.fog == .layered }
 
-    func setFog(_ mode: FogMode) throws {
-        try stage.setFog(mode)
-        fog = mode
+    /// The preset that matches every current option, if any.
+    var preset: GraphicsPreset? { GraphicsPreset.allCases.first { stage.settings(for: $0) == graphics } }
+    /// Some locations have no enhancements to choose.
+    var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
+
+    /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
+    func setGraphics(_ settings: GraphicsSettings) throws {
+        if settings.fog != graphics.fog {
+            try stage.setFog(settings.fog)
+            graphics.fog = settings.fog
+        }
+        if settings.lighting != graphics.lighting {
+            try stage.setLighting(settings.lighting)
+            graphics.lighting = settings.lighting
+        }
+        if settings.shadows != graphics.shadows {
+            stage.setShadows(settings.shadows)
+            graphics.shadows = settings.shadows
+        }
+        if settings.overcastSky != graphics.overcastSky {
+            try stage.setOvercastSky(settings.overcastSky)
+            graphics.overcastSky = settings.overcastSky
+        }
+        for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
+            stage.setSurfaceMode(settings[surface: name], for: name)
+            graphics[surface: name] = settings[surface: name]
+        }
+        if settings.surfaceImpacts != graphics.surfaceImpacts {
+            try stage.setSurfaceImpacts(settings.surfaceImpacts, combat: world.combat)
+            graphics.surfaceImpacts = settings.surfaceImpacts
+        }
+        if settings.litter != graphics.litter {
+            try stage.setLitter(settings.litter)
+            graphics.litter = settings.litter
+        }
+        if settings.enhancedTextures != graphics.enhancedTextures {
+            stage.setEnhancedTextures(settings.enhancedTextures)
+            graphics.enhancedTextures = settings.enhancedTextures
+        }
     }
 
-    func setLighting(_ mode: LightingMode) throws {
-        try stage.setLighting(mode)
-        lighting = mode
+    /// Chooses every option at once, here and in the locations and launches to come.
+    func setPreset(_ preset: GraphicsPreset) throws {
+        UserDefaults.standard.set(preset.rawValue, forKey: Self.presetKey)
+        try setGraphics(stage.settings(for: preset))
     }
 
-    func setSurfaceImpacts(_ enabled: Bool) throws {
-        try stage.setSurfaceImpacts(enabled, combat: world.combat)
-        surfaceImpacts = enabled
+    /// Applies the preset chosen last. Without one, a location keeps its own defaults.
+    func restorePreset() throws {
+        guard let name = UserDefaults.standard.string(forKey: Self.presetKey),
+            let preset = GraphicsPreset(rawValue: name)
+        else { return }
+        try setGraphics(stage.settings(for: preset))
     }
 
     private(set) var fov: Float
@@ -123,9 +165,17 @@ final class LocationSession {
         combatAudio = CombatAudio(output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
-        stage.install(world)
-        enhanced = stage.hasEnhancedTextures
-        if enhanced { stage.setEnhancedTextures(true) }
+        let materials =
+            map.location == .opening
+            // The art lives next to the game's folder, not in it.
+            ? SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: "Art/Street/Local") }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+            : nil
+        stage.install(world, materialDirectory: materials)
+        if stage.hasEnhancedTextures {
+            stage.setEnhancedTextures(true)
+            graphics.enhancedTextures = true
+        }
         if world.openingAmbience { storyAudio.playAmbience() }
         prepareMovie()
         render()
@@ -209,7 +259,6 @@ final class LocationSession {
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
-        try? setFog(.original)
         fov = world.defaultFOV
         gate.restart()
         render()
@@ -275,7 +324,9 @@ final class LocationSession {
         guard held.set(action, down: down, from: device) else { return }
 
         switch action {
-        case .move: updateKeys()
+        case .move:
+            updateKeys()
+            if down { steer(with: device) }
         case .run, .pause: break
         case .aim:
             if down { prepareAim(on: device) }
@@ -298,6 +349,11 @@ final class LocationSession {
         if world.assist.tracksTargets { runningOn = false }
     }
 
+    /// The keyboard keeps the original turning speed and camera, whatever the layout.
+    private func steer(with device: InputDevice) {
+        world.assist.steersFreely = padLayout == .modern && device == .gamepad
+    }
+
     private func updateKeys() {
         let moves = held.actions.compactMap { action -> Control? in
             if case .move(let control) = action { control } else { nil }
@@ -308,7 +364,7 @@ final class LocationSession {
 
     private func gamepadChanged() {
         let stick = PlayerStick(tilt: gamepad.leftStick)
-        if !stick.sustainsRun(movement) { runningOn = false }
+        if stick.isEngaged { steer(with: .gamepad) }
 
         let used =
             stick.isEngaged
@@ -324,6 +380,9 @@ final class LocationSession {
     /// a cutscene or a pause moves Harry again without a new press.
     private func readGamepad(seconds: Double) {
         guard !inCutscene else { return }
+
+        runGap = PlayerStick(tilt: gamepad.leftStick).sustainsRun(movement) ? 0 : runGap + seconds
+        if runGap > Self.runGrace { runningOn = false }
 
         let pressed = padLayout.heldActions(in: gamepad)
         for action in padLayout.continuousActions {
