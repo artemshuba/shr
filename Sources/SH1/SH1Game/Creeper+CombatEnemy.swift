@@ -8,6 +8,7 @@ extension Creeper: CombatEnemy {
     var lowAimPriority: Bool { down && healthQ12 > 0 }
     var hasDetectedPlayer: Bool { state.detected }
     var leaping: Bool { state.locked }
+    var cameraAnchor: CameraAnchor { CameraAnchor(lift: 128 * 16) }
     var figure: EnemyFigure? { EnemyFigure(model: assets.model, pose: pose.characterPose) }
 
     mutating func take(_ damage: EnemyDamage) {

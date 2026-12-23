@@ -7,6 +7,7 @@ extension AirScreamer: CombatEnemy {
     var facing: Int { yaw }
     // The outdoor BIRD never reads or writes the shared leap flag.
     var leaping: Bool { false }
+    var cameraAnchor: CameraAnchor { CameraAnchor(lift: 153 * 16) }
     var figure: EnemyFigure? { EnemyFigure(model: assets.airScreamer, pose: pose.characterPose) }
 
     mutating func take(_ damage: EnemyDamage) {

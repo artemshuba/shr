@@ -6,6 +6,7 @@ extension HangedScratcher: CombatEnemy {
     var facing: Int { yaw }
     var hasDetectedPlayer: Bool { true }
     var leaping: Bool { state.locked }
+    var cameraAnchor: CameraAnchor { CameraAnchor(lift: 153 * 16) }
     var figure: EnemyFigure? { EnemyFigure(model: assets.model, pose: pose.characterPose) }
 
     mutating func take(_ damage: EnemyDamage) {
