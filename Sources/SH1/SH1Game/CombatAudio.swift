@@ -19,7 +19,7 @@ package struct CombatSound: Sendable, Equatable {
             case .empty(let w): (w.gun?.shotSound ?? 0) + 2
             case .impact(.blaster): 0
             case .impact(let w): w.fuelTones.map { 1293 + $0.impact } ?? 1286
-            case .cue(let cue), .stop(let cue): cue.rawValue
+            case .cue(let cue), .stop(let cue): cue.id
             }
         }
 
@@ -29,8 +29,8 @@ package struct CombatSound: Sendable, Equatable {
             case 1296, 1300, 1313: -50
             case 1299, 1312, 1318, 1320: -40
             case 1319, 1332: -60
-            case 1330, 1405: -80
-            case 1331, 1383, 1413, 1579, 1580, 1584: -30
+            case 1330, 1405, 1512: -80
+            case 1331, 1383, 1413, 1509, 1516, 1579, 1580, 1584: -30
             case 1578, 1581, 1582: -20
             default: 0
             }
@@ -61,6 +61,7 @@ package struct CombatSound: Sendable, Equatable {
 package struct CombatMix: Equatable, Sendable {
     let volume, balance: Int
     package let left, right, fine: Int
+    package var isAudible: Bool { max(left, right) > 0 }
 
     // Math_Pow2Neg, including the unusual entry at index one.
     static let curve: [Int] = [

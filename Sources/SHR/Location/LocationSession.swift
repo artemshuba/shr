@@ -72,6 +72,7 @@ final class LocationSession {
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
+    private(set) var isFramed = false
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
     /// Set by the host while the game is not in front. The view still redraws the
@@ -111,21 +112,13 @@ final class LocationSession {
             stage.setShadows(settings.shadows)
             graphics.shadows = settings.shadows
         }
-        if settings.overcastSky != graphics.overcastSky {
-            try stage.setOvercastSky(settings.overcastSky)
-            graphics.overcastSky = settings.overcastSky
-        }
         for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
-            stage.setSurfaceMode(settings[surface: name], for: name)
+            stage.setSurfaceLook(settings[surface: name], for: name)
             graphics[surface: name] = settings[surface: name]
         }
-        if settings.surfaceImpacts != graphics.surfaceImpacts {
-            try stage.setSurfaceImpacts(settings.surfaceImpacts, combat: world.combat)
-            graphics.surfaceImpacts = settings.surfaceImpacts
-        }
-        if settings.litter != graphics.litter {
-            try stage.setLitter(settings.litter)
-            graphics.litter = settings.litter
+        for title in stage.modTitles where settings[mod: title] != graphics[mod: title] {
+            try stage.setMod(title, enabled: settings[mod: title])
+            graphics[mod: title] = settings[mod: title]
         }
         if settings.enhancedTextures != graphics.enhancedTextures {
             stage.setEnhancedTextures(settings.enhancedTextures)
@@ -458,10 +451,10 @@ final class LocationSession {
         if combatStatus != status { combatStatus = status }
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
+        if isFramed != world.isFramed { isFramed = world.isFramed }
         let playing = world.inCutscene
         if playing != inCutscene {
             stopMoving()
-            storyAudio.stopSteps()
             inCutscene = playing
         }
         let line = world.subtitle
@@ -473,7 +466,9 @@ final class LocationSession {
         let frame = world.presentation
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
-            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat)
+            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
+            weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops,
+            lighter: world.lighter)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {

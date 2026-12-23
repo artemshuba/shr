@@ -1,34 +1,31 @@
 import Foundation
 
-/// CLD2 in MAP7_S02, the PAL overlay whose enemy group is the Stalker
-/// itself. Mumblers share the code and the animation bank.
+/// The model, motions and collision volumes of a Stalker or a Mumbler, as one
+/// map holds them.
 package struct StalkerAssets: Sendable {
     /// Offsets in MAP7_S02.BIN.
     private enum Offset {
-        static let update = 0x1b4
-        static let tracks = 0x1c2bc
-        static let shapes = 0x1c8bc
         /// Stalker_ControlUpdate calls to Stalker_Control_2 through 13.
         static let controls = [
             0x7d98, 0x7da8, 0x7dc8, 0x7dd8, 0x7de8, 0x7df8, 0x7db8, 0x7e08, 0x7e18, 0x7e28, 0x7e38, 0x7e48,
         ]
-        /// The attack argument of both Combat_AttackPerform calls.
-        static let grab = 0x9abc, swipe = 0xaf5c
         /// Harry's animation pairs from status 76 and the table that selects them.
         static let harryPairs = 0x1beb0, harryRows = 0x1c1c0
     }
 
     private static let shapeCount = 279
 
+    package let map: StalkerMap
     package let model: CharacterModel
     package let tracks: EnemyTracks<StalkerMotion>
     private let shapes: Data
-    /// HB_M7S02, Harry's clips for this map from key 676. The hold ends at
-    /// key 861.
+    /// HB_M7S02, Harry's clips for MAP7_S02 from key 676. The hold ends at
+    /// key 861. The other maps hold the same clips under other keys.
     package let harryBank: Data
 
-    init(_ library: Library) throws {
-        model = try library.model("CLD2")
+    init(_ library: Library, map: StalkerMap = .map7S02) throws {
+        self.map = map
+        model = try library.model(map.species.model)
         let rig = model.motion
         let parents = [-1, 0, 0, 2, 2, 4, 5, 2, 7, 8, 1, 10, 11, 1, 13, 14]
         guard rig.joints.map(\.parent) == parents, rig.frames == 507,
@@ -37,27 +34,34 @@ package struct StalkerAssets: Sendable {
                 joint.rotation == index - 1 && joint.translation == (index < 3 ? 0 : -1)
             })
         else {
-            throw FormatError("Unexpected CLD2 skeleton or animation bank.")
+            throw FormatError("Unexpected \(model.name) skeleton or animation bank.")
         }
 
-        let map = try library.file("VIN/MAP7_S02.BIN")
-        try Self.validate(map)
-        tracks = try EnemyTracks(map, at: Offset.tracks, frames: rig.frames)
-        shapes = map.subdata(in: Offset.shapes..<(Offset.shapes + Self.shapeCount * 20))
+        let overlay = try library.file("VIN/\(map.rawValue).BIN"), offsets = map.offsets
+        try Self.validate(overlay, as: map)
+        tracks = try EnemyTracks(overlay, at: offsets.tracks, frames: rig.frames)
+        shapes = overlay.subdata(in: offsets.shapes..<(offsets.shapes + Self.shapeCount * 20))
 
-        try Self.validateHold(map)
+        let hold = map == .map7S02 ? overlay : try library.file("VIN/MAP7_S02.BIN")
+        try Self.validateHold(hold)
         harryBank = try library.file("ANIM/HB_M7S02.ANM")
         try harryBank.check(0, (862 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
     }
 
-    static func validate(_ map: Data) throws {
-        try map.check(0, Offset.shapes + shapeCount * 20)
-        guard map.u32(Offset.update) == 0x800d21f0,
-            map.u32(Offset.grab) == 0x24050031, map.u32(Offset.swipe) == 0x24050030
+    static func validate(_ overlay: Data, as map: StalkerMap) throws {
+        let offsets = map.offsets
+        try overlay.check(0, offsets.shapes + shapeCount * 20)
+        guard overlay.u32(map.species.updateSlot) == MapEvent.overlayBase + offsets.update,
+            overlay.u32(offsets.grab) == 0x24050031, overlay.u32(offsets.swipe) == 0x24050030
         else {
-            throw FormatError("Unexpected CLD2 update, grab or swipe.")
+            throw FormatError("Unexpected \(map.rawValue) update, grab or swipe.")
         }
 
+        if map == .map7S02 { try validateCalls(overlay) }
+    }
+
+    /// The controls and the collision rows that the code of MAP7_S02 refers to.
+    private static func validateCalls(_ map: Data) throws {
         let targets = [
             0x31dc, 0x31e4, 0x3db4, 0x4520, 0x4930, 0x4fd0, 0x50ec, 0x5454, 0x5858, 0x5a24, 0x5a2c, 0x5be4,
         ]
@@ -68,7 +72,7 @@ package struct StalkerAssets: Sendable {
         }
 
         // Low halves of the addresses that Stalker_CollisionUpdate loads.
-        let first = MapEvent.overlayBase + Offset.shapes
+        let first = MapEvent.overlayBase + StalkerMap.map7S02.offsets.shapes
         for (site, row) in [
             (0xb284, 0), (0xb2b8, 1), (0xb3a8, 10), (0xb444, 17), (0xb548, 24), (0xb584, 40),
             (0xb6ac, 45), (0xb5e0, 56), (0xb634, 67), (0xb778, 80), (0xb2ac, 91), (0xb39c, 92),

@@ -124,15 +124,26 @@ func alleyRoomsConnect() throws {
     ]
     try walk.go(to: toExit)
     #expect(walk.lowest < -0.7)
+    #expect(abs(walk.world.darknessWeight - 0.5) < 0.01 && walk.world.weather == StreetWeather())
     walk.approach([-110, -223])
     walk.use()
     walk.expectRoom([-270, -255.6], flag: 14)
+
+    #expect(walk.world.events.flags.contains(18) && !walk.world.events.flags.contains(15))
+    #expect((0.6...0.75).contains(walk.world.darknessWeight))
 
     // Past the wheelchair to the courtyard where the nightmare will start.
     let depth: [SIMD2<Float>] = [
         [-267, -252], [-267, -246], [-260, -245], [-259.3, -240], [-259.3, -229.3], [-252.2, -229],
     ]
     try walk.go(to: depth + [[-252, -221]])
+    #expect(walk.world.darknessWeight == 1 && walk.world.events.flags.isSuperset(of: [15, 16, 17]))
+    #expect(walk.remarks == ["That's strange,\nit's getting darker.", "......better than nothing,\nI guess."])
+    #expect(walk.strikes == 1 && walk.world.visiblePlayer?.carriesLighter == true)
+    #expect(walk.world.lighter.isBurning && walk.world.lighter.flame != nil && walk.world.lighter.light > 0.85)
+    // The row of the missing nightmare does not hold Harry or the doors.
+    #expect(!walk.world.inCutscene && walk.world.weather.drops > 0)
+    #expect(walk.world.raindrops.count > walk.world.weather.drops * 8 / 10)
     try walk.go(to: depth.reversed() + [[-269.9, -255.4]])
     walk.approach([-270, -257])
     walk.use()
@@ -148,8 +159,41 @@ func alleyRoomsConnect() throws {
     walk.use()
     walk.expectRoom([-270, -255.6], flag: 14)
 
+    #expect(walk.world.visiblePlayer?.carriesLighter == true)
+
     walk.world.reset()
+    #expect(!walk.world.lighter.isBurning && walk.world.visiblePlayer?.carriesLighter != true)
     #expect(walk.world.events.flags.isEmpty && walk.world.doorCue == nil)
+    #expect(walk.world.darknessWeight == 0 && walk.world.weather == StreetWeather())
+}
+
+// Every remark comes from a row of the map's table. Only the light decides whether Harry sees the object.
+@Test(.needsDisc)
+func alleyObjectsAnswer() throws {
+    var walk = AlleyWalk(World(map: try TestDisc.library().map(.opening)))
+    try walk.meetCheryl()
+    try walk.go(to: [[-54, -126], [-62, -110], [-62, -60], [-61, -49], [-57.5, -47]])
+    walk.approach([-56, -47])
+    walk.use()
+    walk.expectRoom([-96.4, -247], flag: 13)
+    #expect(walk.look(at: [-94.1, -246.6], ticks: 160) == "Jesus!\nWhat is that?")
+
+    try walk.go(to: [
+        [-92, -245.5], [-91, -238], [-91, -229.2], [-101, -229.1], [-102.5, -227.2], [-109.5, -227], [-110, -224.7],
+    ])
+    walk.approach([-110, -223])
+    walk.use()
+    walk.expectRoom([-270, -255.6], flag: 14)
+
+    // The lighter burns by the time that he reaches the wheelchair.
+    try walk.go(to: [[-267, -252], [-267, -247], [-266.6, -245.8]])
+    #expect(walk.world.lighter.flame != nil)
+    #expect(walk.look(at: [-268, -245.4], ticks: 110) == "A broken wheelchair?\nWhat's this doing here?")
+
+    try walk.go(to: [[-260, -245]])
+    #expect(walk.look(at: [-258, -244], ticks: 170) == "What's this?")
+    try walk.go(to: [[-259.3, -240], [-259.3, -229.3], [-252.2, -229], [-252, -221], [-251.6, -218]])
+    #expect(walk.look(at: [-249.4, -218], ticks: 170) == "What?\nWhat has happened here?")
 }
 
 // Follow the load tick by tick: the gate sound, the held picture, then the fade.
@@ -177,6 +221,9 @@ struct AlleyWalk {
 
     var world: World
     private(set) var lowest: Float = 0
+    /// What Harry says and strikes in the lighter scene.
+    private(set) var remarks = [String]()
+    private(set) var strikes = 0
 
     init(_ world: World) {
         self.world = world
@@ -210,6 +257,21 @@ struct AlleyWalk {
         wait(3)
     }
 
+    /// Steps up to an object, asks about it and closes the remark again.
+    mutating func look(at object: SIMD2<Float>, ticks: Int = 60) -> String? {
+        approach(object, ticks: ticks)
+        use()
+        let remark = world.subtitle
+        // The bars belong to scenes. A remark comes without them.
+        #expect(world.borderOpacity == 0 && !world.isFramed)
+        guard remark != nil else { return nil }
+
+        world.interact()
+        wait(3)
+        #expect(!world.inCutscene)
+        return remark
+    }
+
     mutating func face(_ point: SIMD2<Float>) {
         for _ in 0..<240 {
             guard let turn = turn(toward: point), abs(turn) > 0.08 else { return }
@@ -222,6 +284,7 @@ struct AlleyWalk {
             face(point)
             var arrived = false
             for _ in 0..<Self.longestLeg {
+                if world.activeEvent?.callback == .darkness { playLighterScene() }
                 if world.inCutscene { world.skipCutscene() }
                 guard let player = world.visiblePlayer, let turn = turn(toward: point) else { break }
                 lowest = min(lowest, player.position.y)
@@ -233,6 +296,23 @@ struct AlleyWalk {
             }
             try #require(arrived, "Stuck before \(point) at \(String(describing: world.visiblePlayer?.position))")
         }
+    }
+
+    /// Watches row 23 to its end and confirms its two remarks.
+    private mutating func playLighterScene() {
+        for _ in 0..<(30 * 120) where world.activeEvent?.callback == .darkness {
+            step([])
+            if let mix = world.lighterCue {
+                strikes += 1
+                #expect(mix.isAudible)
+            }
+            guard let subtitle = world.subtitle else { continue }
+
+            #expect(world.borderOpacity == 1)
+            remarks.append(subtitle)
+            world.interact()
+        }
+        #expect(world.activeEvent == nil)
     }
 
     mutating func expectRoom(_ point: SIMD2<Float>, flag: Int) {

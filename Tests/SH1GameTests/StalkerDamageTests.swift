@@ -10,7 +10,7 @@ import Testing
 /// EUR stalker.c with sharedFunc_800D3308 and controls 7 to 10,
 /// chara/combat.c 104–940 and 1172–1945, chara/anim.c, collision/los.c,
 /// view/vw_calc.c and Savegame_EnemyStateUpdate at ae9ba34, compiled for the
-/// host as MAP7_S02 with the PAL CLD2.ANM, its animation rows and the weapon
+/// host as MAP7_S02 (see MumblerTests for the others) with the PAL CLD2.ANM, its animation rows and the weapon
 /// table. The first Stalker_Update has no time and only initializes, then the
 /// pose is set. Damage is added before the update. Harry stands still and has
 /// no health to lose. Stubs: flat ground without walls, sound and blood, so
@@ -168,7 +168,7 @@ struct HitReplay {
     var speed = 3000, height = 0, yaw = 0
     var player: SIMD3<Int> = [0, 0, 9000]
     var facing = 2048
-    var light = StalkerView.Light.day
+    var light = EnemyLight.day
     var noise = 0
     /// Harry aims at it until then.
     var aimed = 0
@@ -286,9 +286,9 @@ struct HitActor {
         self.replay = replay
         self.assets = assets
         self.collision = collision
-        voice = voiced ? StalkerVoice() : nil
+        voice = voiced ? StalkerVoice(assets.map.species) : nil
         random = CombatRandom(seed: UInt32(seed))
-        health = StalkerHealth(replay.difficulty)
+        health = StalkerHealth(replay.difficulty, map: assets.map)
         p = [0, replay.height, 0]
 
         stalker = StalkerControl(yaw: replay.yaw, spawn: replay.spawn, assets: assets)
@@ -324,6 +324,7 @@ struct HitActor {
         let free = !stalker.caught
         let grip = control(view, targeted: now < replay.aimed, cries: &cries)
         if free && stalker.caught { voice?.request(.grab, random: &random) }
+        let pool = cries >> 4
         var drained = 0
         switch grip {
         case .caught:
@@ -347,7 +348,7 @@ struct HitActor {
         guard voice != nil else { return row(cries: cries) + harm + [Int(random.seed)] }
 
         let sounds = speak(step)
-        return sounds + row(cries: 0) + harm + [Int(random.seed)] + voiceRow
+        return sounds + row(cries: pool) + harm + [Int(random.seed)] + voiceRow
     }
 
     private var voiceRow: [Int] {
@@ -362,7 +363,7 @@ struct HitActor {
             delta: step.delta, unaware: !stalker.aware && stalker.state != .down, random: &random
         ) { sample, volume, _ in
             if case .stop(let cue) = sample {
-                sounds.append(-cue.rawValue)
+                sounds.append(-cue.id)
             } else {
                 sounds += [sample.id, volume, p.x, p.y, p.z]
             }
@@ -377,7 +378,10 @@ struct HitActor {
         case .down:
             health.lie(
                 &stalker, step: view.step, assets: assets, difficulty: replay.difficulty, random: &random)
-        case .dead: health.retire(&stalker, targeted: targeted, delta: view.step.delta)
+        case .dead:
+            if let pool = health.retire(&stalker, targeted: targeted, delta: view.step.delta) {
+                cries |= pool.rawValue << 4
+            }
         case .grab:
             return stalker.hold(
                 view, from: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],

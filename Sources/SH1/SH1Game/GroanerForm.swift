@@ -1,6 +1,6 @@
 import SH1Assets
 
-/// A Groaner's model and hit volumes. Tests replace the disc shapes with fixed ones.
+/// The model, the hit volumes and the map of a Groaner or a Wormhead. Tests replace the disc shapes with fixed ones.
 struct GroanerForm: Sendable {
     /// A fixed upright body for scenes without disc assets.
     static let upright = GroanerForm { dog in
@@ -10,6 +10,7 @@ struct GroanerForm: Sendable {
     /// The standing key whose lowest vertex touches the ground.
     private static let standingKey = 191
 
+    let map: GroanerMap
     let model: CharacterModel?
     /// The model origin above the ground, metres.
     let height: Float
@@ -17,6 +18,7 @@ struct GroanerForm: Sendable {
     let cylinder: @Sendable (Groaner) -> ActorCylinder
 
     init(body: @escaping @Sendable (Groaner) -> BodyVolume) {
+        map = .map2S00
         model = nil
         height = 0
         self.body = body
@@ -26,9 +28,11 @@ struct GroanerForm: Sendable {
         }
     }
 
-    init(_ assets: CombatAssets) {
+    /// Every map holds the same hit volumes, and both models move on the skeleton of the dog.
+    init(_ assets: CombatAssets, map: GroanerMap = .map2S00) {
         let shapes = assets.dogCollision
-        model = assets.dog
+        self.map = map
+        model = map.species == .groaner ? assets.dog : assets.wormhead
         height = -(assets.dog.positions(frame: Self.standingKey).map(\.y).min() ?? 0) / 256
         body = { BodyVolume($0, shapes: shapes) }
         cylinder = { dog in

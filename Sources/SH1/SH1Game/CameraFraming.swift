@@ -19,6 +19,8 @@ enum PALCamera {
 struct EventLens: Sendable {
     private(set) var shade: Double = 0
     private(set) var bottomOffset: Float = 0
+    /// Whether the black bars are there to stay. False as soon as they begin to fade out.
+    private(set) var isFramed = false
 
     // CutsceneActive suppresses the event zoom during OPEN's border exit.
     private var openingShade: Int?
@@ -40,6 +42,7 @@ struct EventLens: Sendable {
     }
 
     mutating func advance(active: Bool, seconds: Double, effective: Int? = nil) {
+        isFramed = active
         // vcSetEvCamRate receives the shade before this tick's update.
         bottomOffset = Float(shade) * 0.5
         if let openingShade, !active {

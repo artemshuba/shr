@@ -13,7 +13,9 @@ import Testing
 /// turns, and drains that add damage while attackReceived is set. At 120 Hz
 /// the fixed amounts per update (turn, input) apply on PAL polls. A path ends
 /// once control returns, with death, or after 12 s.
-private struct LegHoldReplay {
+///
+/// TorsoHoldTests runs the same paths through states 10, 13, 16 and 20.
+struct HoldReplay {
     /// Updates until the end and a checksum of 18 values on each of them.
     typealias Result = (ticks: Int, check: UInt32)
 
@@ -44,34 +46,37 @@ private struct LegHoldReplay {
     ]
     static let gridSize = 480
 
+    var hold = PlayerPin.Hold.legs
     var difficulty = CombatDifficulty.normal
     var press = 0  // one press every so many polls, 0 for none
     var opening = 0  // damage that arrives with the grab
     var drain: (poll: Int, every: Int, damage: Int)?
     var leaves: Int?  // poll that moves the Stalker out of reach
+    /// Attack 49 catches Harry again, with either hold.
     var hit: (poll: Int, damage: Int, attack: Int)?
     var yaw = 0, captor = 0
     var gap: Int  // distance to the Stalker
     var drift = 0  // its turn per poll
 
     /// One of the mixed holds. The same arithmetic picks them in C.
-    static func grid(_ i: Int) -> Self {
+    static func grid(_ i: Int, hold: PlayerPin.Hold = .legs) -> Self {
         let damage = [41779, 57016, 30000, 0][i / 12 % 4]
         let regrab = i % 10 == 2
         let attack = [43, 44, 44, 46, 44, 48][i % 6]
         return Self(
-            difficulty: [.easy, .normal, .hard][i % 3], press: [0, 1, 2, 5][i / 3 % 4],
+            hold: hold, difficulty: [.easy, .normal, .hard][i % 3], press: [0, 1, 2, 5][i / 3 % 4],
             opening: i % 7 == 0 ? 20480 : 0, drain: damage == 0 ? nil : (12 + i % 5, 20 + i % 9, damage),
             leaves: i % 4 == 3 ? 20 + i % 60 : nil,
             hit: i % 5 == 2 ? (3 + i * 7 % 80, regrab ? 0 : 20480, regrab ? 49 : attack) : nil,
-            yaw: (i * 1337 & 4095) - 2048, captor: (i * 2749 & 4095) - 2048, gap: 1400 + i * 37 % 1900,
+            yaw: (i * 1337 & 4095) - 2048, captor: (i * 2749 & 4095) - 2048,
+            gap: 1400 + i * 37 % (hold == .legs ? 1900 : 2800),
             drift: i % 11 - 5)
     }
 
     func run(hz: Int) -> Result {
         var injury = PlayerInjury(difficulty: difficulty, location: .town)
         injury.contact(opening, from: 2)
-        injury.grab(from: 2, .legs)
+        injury.grab(from: 2, hold)
         var placement = PlayerPin.Placement(point: [5000, -7000], yaw: yaw)
         var facing = captor
         var point =
@@ -120,7 +125,7 @@ private struct LegHoldReplay {
 
         if hit.attack == 49 {
             injury.contact(hit.damage, from: 2)
-            injury.grab(from: 2, .legs)
+            injury.grab(from: 2, hold)
         } else {
             let sound: CombatCue = hit.attack == 44 ? .beak : hit.attack == 46 ? .wound : .bite
             injury.contact(hit.damage, from: 2, sound: sound, attack: hit.attack)
@@ -130,10 +135,13 @@ private struct LegHoldReplay {
     private func outputs(
         _ injury: PlayerInjury, last: PlayerPin?, placement: PlayerPin.Placement, sound: Int
     ) -> [Int] {
+        let side = injury.pin?.side == .back ? 1 : 0
+        let states: (held: [Int], released: [Int]) =
+            hold == .legs ? ([14, 15], [21, 22]) : ([10, 13], [16, 20])
         let state =
             switch (injury.pin?.stage, injury.dead) {
-            case (.held, _): 14 + (injury.pin?.side.rawValue ?? 0)
-            case (.released, _): 21 + (injury.pin?.side.rawValue ?? 0)
+            case (.held, _): states.held[side]
+            case (.released, _): states.released[side]
             case (_, true): 8
             default: 0
             }
@@ -151,7 +159,7 @@ private struct LegHoldReplay {
 }
 
 @Test func combatLegHold() throws {
-    let expected: [Int: [LegHoldReplay.Result]] = [
+    let expected: [Int: [HoldReplay.Result]] = [
         25: [
             (65, 0x4e12bc8e), (69, 0x4d9e82e4), (39, 0x5772933e), (44, 0x440e3ace), (68, 0xa3364c08),
             (59, 0xc29c3737), (89, 0xdf48f5e4), (188, 0x3fa0e928), (45, 0xc91d1b81), (73, 0x5db13713),
@@ -169,8 +177,8 @@ private struct LegHoldReplay {
     ]
     for hz in [25, 120] {
         let rows = try #require(expected[hz])
-        #expect(rows.count == LegHoldReplay.cases.count)
-        for (i, q) in LegHoldReplay.cases.enumerated() {
+        #expect(rows.count == HoldReplay.cases.count)
+        for (i, q) in HoldReplay.cases.enumerated() {
             let result = q.run(hz: hz)
             #expect(result == rows[i], "Hold \(i) at \(hz) Hz")
         }
@@ -181,8 +189,8 @@ private struct LegHoldReplay {
 func combatLegHoldGrid(hz: Int, expected: (updates: Int, check: UInt32)) {
     var updates = 0
     var check: UInt32 = 0
-    for i in 0..<LegHoldReplay.gridSize {
-        let result = LegHoldReplay.grid(i).run(hz: hz)
+    for i in 0..<HoldReplay.gridSize {
+        let result = HoldReplay.grid(i).run(hz: hz)
         updates += result.ticks
         check = check &* 31 &+ result.check
     }

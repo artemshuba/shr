@@ -5,10 +5,12 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-private func stalkerPractice(_ difficulty: CombatDifficulty = .normal) throws -> World {
+private func stalkerPractice(
+    _ difficulty: CombatDifficulty = .normal, opponents: CombatOpponents = .stalkers
+) throws -> World {
     let disc = try TestDisc.library()
     var world = try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
-    world.reset(combatRules: CombatRules(difficulty: difficulty, opponents: .stalkers))
+    world.reset(combatRules: CombatRules(difficulty: difficulty, opponents: opponents))
     return world
 }
 
@@ -126,6 +128,45 @@ func combatStalkerWeapons(_ arm: Weapon) throws {
         #expect(world.combat?.status.enemies == 0, "\(arm)")
         #expect(world.combat?.figures.allSatisfy { $0 == nil } == true, "\(arm)")
         if let baseline { #expect(trace == baseline, "\(arm)") } else { baseline = trace }
+    }
+}
+
+// Regression of the wiring. The Mumblers of the preset cry with their own
+// samples and bleed red. Unlike a Stalker's, their bodies stay on the street,
+// each in one pool of three stains.
+@Test(.needsDisc)
+func combatMumblerEncounter() throws {
+    var world = try stalkerPractice(.easy, opponents: .mumblers)
+    var baseline: [[Int]]?
+    for hz in [120, 30] {
+        world.reset(combatRules: CombatRules(difficulty: .easy, opponents: .mumblers))
+        world.combatKey(.select(.shotgun), down: true)
+        world.combatKey(.aim, down: true)
+        var trace: [[Int]] = [], blood: Set<Int> = [], cues: Set<CombatCue> = []
+        var stains: [Int: Set<Int>] = [:], cleared: Int?
+        for tick in 0..<(hz * 24) {
+            if tick >= hz * 2 / 5 { world.combatKey(.attack, down: (tick * 5 / hz).isMultiple(of: 2)) }
+            world.advance(seconds: 1.0 / Double(hz), controls: [], running: false)
+            let scene = try #require(world.combat)
+            blood.formUnion(scene.effects.sprites.filter { !$0.smoke }.map(\.tile.palette))
+            for pool in scene.effects.pools { stains[pool.owner, default: []].insert(pool.slot) }
+            for sound in scene.sounds {
+                if case .cue(let cue) = sound.sample { cues.insert(cue) }
+            }
+            if scene.status.enemies == 0 && cleared == nil { cleared = tick }
+            if (tick + 1).isMultiple(of: hz / 30) { trace.append(snapshot(world)) }
+        }
+
+        // Far longer than the four seconds after which a Stalker is gone.
+        #expect(try #require(cleared) < hz * 16)
+        let scene = try #require(world.combat)
+        #expect(scene.stalkers.count == 2 && scene.stalkers.allSatisfy { $0.healthQ12 <= 0 })
+        #expect(scene.figures.count { $0?.fade == 0 } == 2)
+        #expect(blood == [0])
+        #expect(stains.count == 2 && stains.values.allSatisfy { $0.count == 3 })
+        #expect(cues.contains(.mumblerNotice) && cues.contains(.mumblerHurt))
+        #expect(cues.isDisjoint(with: [.stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab]))
+        if let baseline { #expect(trace == baseline) } else { baseline = trace }
     }
 }
 

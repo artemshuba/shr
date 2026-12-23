@@ -12,7 +12,7 @@ Walk straight ahead from the wreck to hear the distant footsteps. Harry stops, t
 
 Follow Cheryl across the intersection. Both entrance sequences lead to the garage alley. If Harry strays, **Return** acknowledges the reminder and he turns back. **Space** fast-forwards the current scripted movement. After the camera moves behind Harry, run down the alley and turn left at the wall. The [pursuit](../Sources/SH1/SH1Game/CherylPursuit.swift) ends at the gate. Press **Return** in front of it to go through.
 
-Three alley rooms follow. **Return** opens doors, tries locked ones, looks at things and turns message pages. Going back through a door can lead somewhere else, as in the original. The way ends in the courtyard: the growing darkness and the nightmare are still missing.
+Three alley rooms follow. **Return** opens doors, tries locked ones, looks at things and turns message pages. Going back through a door can lead somewhere else, as in the original. It grows dark on the way and starts to rain. In the second room Harry stops, notices the darkness and lights his lighter, which he carries from then on. The way ends in the courtyard: the Grey Children and the nightmare are still missing.
 
 ## Café and Old Silent Hill
 
@@ -31,13 +31,13 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 - **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and keeps the graphics options. In Harry mode it also returns Harry to the starting point.
 - **Graphics → Lighting** defaults to **Original**. In Crash site and Combat Test, choose **Enhanced** for Atomic materials, shadows, lighting and distance fog. The basic Fog option then reads **Distance**. Layered adds drifting patches and Off still disables haze. Blood spray fades out smoothly. Combat Test also offers **Dynamic**, which adds shadows, character shading and muzzle flashes to the PS1 look.
 - **Graphics → Shadows** chooses **Soft** (default) or **Hard** edges for Enhanced and Dynamic.
-- **Graphics → Overcast Sky** is off by default and works with Enhanced. The sky brightens above the fog, lights the street and reflects in the road. File → Save Frame does not include the bright sky yet, only its light on the street.
-- **Graphics → Surface Impacts** appears in Combat Test and starts off. Bullets that miss then raise dust and chips from walls and roads, sparks from metal and splinters from trees, and leave marks. Beyond 512 marks, the oldest shrink away. The original shows nothing there.
-- **Graphics → Leaves and Litter** appears in Crash site and Combat Test and starts off. Leaves, both green and withered, and twigs gather under the trees and along the curbs, with dirt in the gutters and a few newspapers and notes from the game's own pictures. The original street is bare.
+- **Graphics → Overcast Sky** is off by default and works with Enhanced lighting. It comes from a [mod](ARCHITECTURE.md#mods). The sky brightens above the fog, lights the street and reflects in the road. File → Save Frame does not include the bright sky yet, only its light on the street.
+- **Graphics → Surface Impacts** appears in Combat Test and starts off. Bullets that miss then raise dust and chips from walls and roads, sparks from metal and splinters from trees, and leave marks. Beyond 512 marks, the oldest shrink away. The original shows nothing there. This option comes from a [mod](ARCHITECTURE.md#mods).
+- **Graphics → Leaves and Litter** appears in Crash site and Combat Test and starts off. Leaves, both green and withered, and twigs gather under the trees and along the curbs, with dirt in the gutters and a few newspapers and notes from the game's own pictures. The original street is bare. This option comes from a [mod](ARCHITECTURE.md#mods).
 - **Graphics → Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
 - **File → Save Frame** (⌘S) saves a 1280 × 800 PNG without overlays.
 
-In the opening, **Graphics → Asphalt** switches the road without moving the camera. **Original** is the default. **Upscaled** keeps the disc colors and layout and adds fine stone detail in world space, like the café surface treatment. **Layered** adds larger areas of wear, cracks and a view-dependent damp sheen. The menu appears on Metal when a local `Art/Street/Local/Asphalt.png` is present next to the game's folder. For a standalone build, that is the folder with `SHR.app`. The image stays outside the app. Each [street material](STREET_MATERIALS.md) with a valid local image gets its own menu. Under **Enhanced** lighting, Upscaled and Layered look as they do in Dynamic. The remaining choice reads **Physical** there and uses the local PBR maps when available.
+In the opening, **Graphics → Asphalt** switches the road without moving the camera. **Original** is the default and shows the texture of the disc in every lighting mode. **Upscaled** keeps the disc colors and layout and adds fine stone detail in world space, like the café surface treatment. With a local `Asphalt-Upscaled.png`, it shows that sharper picture of the same page. **Layered** adds larger areas of wear, cracks and a view-dependent damp sheen. The menu appears on Metal when a local `Art/Street/Local/Asphalt.png` is present next to the game's folder. For a standalone build, that is the folder with `SHR.app`. The image stays outside the app. Each [street material](STREET_MATERIALS.md) with a valid local image gets its own menu. Under **Enhanced** lighting, Upscaled and Layered look as they do in Dynamic. With the local PBR maps, the menu there also has **Physical**. The other lighting modes show the original texture in its place.
 
 In **Café 5to2**, toggle **Graphics → Enhanced Textures** without moving the camera. Enhanced is the default. It adds four AI-generated detail textures for floor tiles, wood, upholstery and laminate. The ceiling uses the fine grain from the laminate.
 
@@ -115,7 +115,11 @@ Choose **Hanged Scratcher — Ceiling** or **Ground** in the same menu to start 
 
 Choose **Rompers** for a pair that jumps at Harry and pins him to the ground. Press direction, aim, run or attack keys repeatedly to break free.
 
-Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his legs. The same keys break him free.
+Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his legs. The same keys break him free. **Mumblers** fight the same way, but they are solid and their bodies stay on the street.
+
+Choose **Wormheads** or **Night Flutter** for the dark relatives of the Groaner and the Air Screamer. Wormheads notice Harry from farther away and are as fast as the Groaners later in the game, whatever **Later Town Speed** says. A Night Flutter can take more damage and has other cries. In the fog both stay dark.
+
+Choose **Puppet Nurses** for a pair from the hospital. When one has company within four metres, she grabs Harry while the other slashes. Press direction, aim, run or attack keys repeatedly to break free. The **Puppet Doctor** comes alone, hits harder and has nobody to hold Harry for. A fallen puppet stays dangerous until a second hit. It bleeds once Harry aims elsewhere.
 
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 

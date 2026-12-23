@@ -1,6 +1,6 @@
 import SH1Assets
 
-/// Bullets and pellets that reached no enemy, for the optional ``SurfaceImpacts`` of the renderer.
+/// Bullets and pellets that reached no enemy, for optional effects in the street.
 ///
 /// The original does nothing with them, so recording one draws no random number and plays no sound.
 package struct StrayShots: Sendable {

@@ -40,11 +40,62 @@ struct EncounterSpawner {
                 Romper(at: point, yaw: yaw, difficulty: rules.difficulty, assets: assets.romper, random: &stream)
             }
         case .stalkers:
-            // MAP7_S02 spawns all of its fighting Stalkers with step 3.
-            pair(before: player, random: &random) { point, yaw, _ in
-                Stalker(at: point, yaw: yaw, spawn: .hunting, difficulty: rules.difficulty, assets: assets.stalker)
-            }
+            stalkers(assets.stalker, before: player, random: &random)
+        case .mumblers:
+            stalkers(assets.mumbler, before: player, random: &random)
+        case .wormheads: wormheads(before: player, assets: assets, random: &random)
+        case .nightFlutter:
+            airScreamer(.hoverBite, species: .nightFlutter, before: player, assets: assets, random: &random)
+        case .nurses: nurses(assets.nurse, before: player, random: &random)
+        case .doctor: doctor(assets.doctor, before: player)
         }
+    }
+
+    /// Both maps with Wormheads spawn all of them with step 3, often two at a time.
+    private func wormheads(
+        before player: TownPlayer, assets: CombatAssets, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        let form = GroanerForm(assets, map: .map4S02)
+        return pair(before: player, random: &random) { point, yaw, stream in
+            let spot = CombatSpace.world(point)
+            return Groaner(
+                [spot.x, spot.z], yaw: yaw, collision: collision,
+                stats: GroanerStats(random: &stream, rules: rules, map: form.map), spawn: .patrol, form: form)
+        }
+    }
+
+    /// MAP7_S02 spawns all of its fighting Stalkers with step 3, and the school most of its Mumblers.
+    private func stalkers(
+        _ kind: StalkerAssets, before player: TownPlayer, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        pair(before: player, random: &random) { point, yaw, _ in
+            Stalker(at: point, yaw: yaw, spawn: .hunting, difficulty: rules.difficulty, assets: kind)
+        }
+    }
+
+    /// The hospital's Nurses mostly come with steps 1 through 9, which cover every head and every colour. Two of
+    /// them make the first one grab, and different colours show two kinds.
+    private func nurses(
+        _ kind: PuppetAssets, before player: TownPlayer, random: inout CombatRandom
+    ) -> [any CombatEnemy] {
+        let looks = [PuppetLook(head: 0, palette: 0), PuppetLook(head: 1, palette: 1)]
+        return pair(before: player, random: &random) { point, yaw, stream in
+            Puppet(
+                at: point, yaw: yaw, spawn: .wandering, look: looks[stream.actor ?? 0], difficulty: rules.difficulty,
+                assets: kind)
+        }
+    }
+
+    /// The hospital never has more than one Doctor at a time.
+    private func doctor(_ kind: PuppetAssets, before player: TownPlayer) -> [any CombatEnemy] {
+        let yaw = GroanerMovement.units(player.yaw)
+        var point = CombatSpace.native(player.position) &+ AirField.offset(Self.far, yaw)
+        point.y = collision.streetSurface([point.x, point.z]).height
+        return [
+            Puppet(
+                at: point, yaw: (yaw + 2048) & 4095, spawn: .wandering, look: PuppetLook(head: 0, palette: 0),
+                difficulty: rules.difficulty, assets: kind)
+        ]
     }
 
     private func groaners(
@@ -58,7 +109,8 @@ struct EncounterSpawner {
     }
 
     private func airScreamer(
-        _ approach: AirAttack, before player: TownPlayer, assets: CombatAssets, random: inout CombatRandom
+        _ approach: AirAttack, species: AirSpecies = .airScreamer, before player: TownPlayer, assets: CombatAssets,
+        random: inout CombatRandom
     ) -> [any CombatEnemy] {
         let field = AirField(player, collision: collision, assets: assets, difficulty: rules.difficulty)
         var point = field.player &+ AirField.offset(approach == .scratch ? Self.far : Self.near, field.yaw)
@@ -66,7 +118,8 @@ struct EncounterSpawner {
         random.actor = 0
         return [
             AirScreamer(
-                approach, at: point, yaw: (field.yaw + 2048) & 4095, field: field, assets: assets, random: &random)
+                approach, species: species, at: point, yaw: (field.yaw + 2048) & 4095, field: field, assets: assets,
+                random: &random)
         ]
     }
 

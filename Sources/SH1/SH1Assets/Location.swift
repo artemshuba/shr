@@ -56,10 +56,10 @@ public struct MapScene: Sendable {
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     package var rayGrids: [IPDRayGrid] = []
-    /// Loose paper for the street. Only the opening has it.
-    package var papers: [PaperPicture] = []
     /// Background music. Only the opening has it, and only with its story.
     package var music: MapMusic?
+    /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
+    package var disc: Library?
     public let foliage: Foliage?
     public let location: Location
     public let batches: [Batch]
@@ -104,15 +104,15 @@ extension Library {
             ? try OpeningTrack(
                 dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
                 overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
-                baseBank: file("1ST/BASE.VAB")) : nil
+                baseBank: file("1ST/BASE.VAB"), sprites: file("TIM/BG_ETC.TIM"),
+                flame: file("TIM/FLAME.TIM")) : nil
         let cheryl = loadStory && location == .opening ? try model("SRL") : nil
         if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-            papers: location == .opening ? try PaperPicture.all(in: self) : [],
             music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
-            foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
 

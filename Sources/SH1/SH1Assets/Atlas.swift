@@ -6,6 +6,9 @@ public struct Atlas: Sendable {
     public var atlasWidth: Int { width * columns }
     public var atlasHeight: Int { height * ((palettes + columns - 1) / columns) }
     public let rgba: [UInt8]
+    /// The palettes whose every visible color has the STP bit. An opaque packet writes it to the picture as the
+    /// mask bit.
+    let maskedPalettes: Set<Int>
 
     init(_ data: Data) throws {
         try data.check(0, 20)
@@ -27,6 +30,13 @@ public struct Atlas: Sendable {
         palettes = count
         let cols = Int(Double(count).squareRoot().rounded(.up))
         columns = cols
+        maskedPalettes = Set(
+            (0..<count).filter { row in
+                (0..<16).allSatisfy { index in
+                    let color = data.u16(20 + row * 32 + index * 2)
+                    return color == 0 || color & 0x8000 != 0
+                }
+            })
         var pixels = [UInt8](repeating: 0, count: w * h * cols * ((count + cols - 1) / cols) * 4)
         for row in 0..<count {
             let colors = (0..<16).map { index -> UInt32 in

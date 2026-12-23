@@ -140,23 +140,17 @@ struct SHRApp: App {
                         }
                         .pickerStyle(.menu)
                         .disabled(game.graphics.lighting == .original)
-                        Toggle("Overcast Sky", isOn: graphicsBinding(\.overcastSky, in: game))
-                            .disabled(game.graphics.lighting != .enhanced)
                     }
                     ForEach(game.stage.surfaceNames, id: \.self) { name in
                         Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
-                            // Without a detail mode, Enhanced lighting uses the baked maps.
-                            Text(game.graphics.lighting == .enhanced ? "Physical" : "Original")
-                                .tag(LayeredMaterial.Mode.original)
-                            Text("Upscaled").tag(LayeredMaterial.Mode.upscaled)
-                            if game.stage.hasWear(name) { Text("Layered").tag(LayeredMaterial.Mode.layered) }
+                            Text("Original").tag(String?.none)
+                            ForEach(looks(of: name, in: game), id: \.self) { Text($0).tag(Optional($0)) }
                         }.pickerStyle(.menu)
                     }
-                    if game.stage.supportsSurfaceImpacts {
-                        Toggle("Surface Impacts", isOn: graphicsBinding(\.surfaceImpacts, in: game))
-                    }
-                    if game.stage.supportsLitter {
-                        Toggle("Leaves and Litter", isOn: graphicsBinding(\.litter, in: game))
+                    ForEach(game.stage.modTitles, id: \.self) { title in
+                        Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
+                            .disabled(
+                                game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
                     }
                     if game.stage.hasEnhancedTextures {
                         Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
@@ -188,6 +182,15 @@ struct SHRApp: App {
             roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
         }
         return roots
+    }
+
+    /// Leaves out what the current lighting cannot show, unless it is already chosen.
+    private func looks(of surface: String, in game: LocationSession) -> [String] {
+        let stage = game.stage, graphics = game.graphics
+        return stage.looks(of: surface).filter {
+            graphics.lighting == .enhanced || graphics[surface: surface] == $0
+                || !stage.lookNeedsEnhancedLighting($0, of: surface)
+        }
     }
 
     private func graphicsBinding<Value>(

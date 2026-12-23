@@ -31,7 +31,7 @@ extension Groaner: CombatEnemy {
                 collision: turn.collision, random: &random, actors: turn.obstacles, noise: turn.frame.noise,
                 targeted: turn.targeted, cylinder: cylinder,
                 playerCylinder: .harry(turn.player.position, box: turn.box),
-                difficulty: turn.frame.difficulty, spill: spill)
+                difficulty: turn.frame.difficulty, light: turn.frame.light, spill: spill)
         }
         return bite.map { EnemyStrike(attack: .bite, point: $0, sound: .bite) }
     }

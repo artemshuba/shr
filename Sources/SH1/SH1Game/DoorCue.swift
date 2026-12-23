@@ -2,5 +2,5 @@
 package enum DoorCue: Equatable, Sendable {
     /// The gate that leads to another room.
     case opens
-    case isLocked(pan: Float)
+    case isLocked(CombatMix)
 }

@@ -52,6 +52,7 @@ private struct StalkerMarks {
 func combatStalkerAssets() throws {
     let disc = try TestDisc.library()
     let bank = try StalkerAssets(disc)
+    #expect(bank.map == .map7S02 && bank.map.species == .stalker)
     #expect(bank.model.name == "CLD2")
     #expect(bank.model.frameCount == 507 && bank.model.jointCount == 16)
 
@@ -74,7 +75,7 @@ func combatStalkerAssets() throws {
     for offset in [0x1b4, 0x7d98, 0x7db8, 0x7e48, 0x9abc, 0xaf5c, 0xb284, 0xb6ac, 0xb80c] {
         var mutated = map
         mutated[offset] ^= 1
-        #expect(throws: FormatError.self) { try StalkerAssets.validate(mutated) }
+        #expect(throws: FormatError.self) { try StalkerAssets.validate(mutated, as: .map7S02) }
     }
     // The walk loop, its status and keys, and the successor of a grab.
     for offset in [0x1c68c, 0x1c690, 0x1c69a, 0x1c712] {
@@ -101,8 +102,17 @@ func combatStalkerHull() throws {
         0x22009815, 0x82621200, 0x24cb636e, 0xf71610df, 0x374ba1d3, 0x6d406320,
         0x6ee9f0ac, 0x586c163f, 0x1f735145,
     ]
-    var count = 0
-    for (index, motion) in StalkerMotion.allCases.enumerated() {
+    let hulls = nativeHulls(assets)
+    #expect(hulls.count == 43540)
+    for (i, motion) in StalkerMotion.allCases.enumerated() {
+        #expect(hulls.checks[i] == expected[i], "Stalker collision, motion \(motion)")
+    }
+}
+
+/// Every pose of every motion. The checks follow `StalkerMotion.allCases`.
+func nativeHulls(_ assets: StalkerAssets) -> (checks: [UInt32], count: Int) {
+    var checks = [UInt32](), count = 0
+    for motion in StalkerMotion.allCases {
         let track = assets.tracks[motion]
         let marks = StalkerMarks(motion)
         var check: UInt32 = 0
@@ -128,9 +138,9 @@ func combatStalkerHull() throws {
                 }
             }
         }
-        #expect(check == expected[index], "Stalker collision, motion \(motion)")
+        checks.append(check)
     }
-    #expect(count == 43540)
+    return (checks, count)
 }
 
 private func nativeHull(_ hull: StalkerHull, yaw: Int, assets: StalkerAssets) -> [Int] {

@@ -1,5 +1,6 @@
 import Foundation
 import SHCore
+import simd
 
 /// The simulation reads the Q8 work matrix, before the optional visual idle
 /// fit. Rotation rows are Q12. Coordinates use the disc's down/forward axes.
@@ -7,6 +8,11 @@ package struct CombatBone: Sendable {
     package typealias Vector = SIMD3<Int>
     var x, y, z: Vector
     var offset = Vector.zero
+
+    /// The rotation alone, for bones that are floating point.
+    var basis: simd_float3x3 {
+        simd_float3x3(rows: [SIMD3<Float>(x), SIMD3<Float>(y), SIMD3<Float>(z)]) * (1.0 / 4096)
+    }
 
     static func angle(_ radians: Float) -> Int { Int((radians * 2048 / .pi).rounded()) }
 
@@ -50,6 +56,11 @@ package struct CombatBone: Sendable {
     /// MulMatrix with a turn in the joint's own space.
     func spun(yaw: Int) -> Self {
         appending(Self.rotation(pitch: 0, yaw: yaw))
+    }
+
+    /// All nine entries times a Q12 factor. Children inherit it.
+    func scaled(by factor: Int) -> Self {
+        Self(x: (x &* factor) &>> 12, y: (y &* factor) &>> 12, z: (z &* factor) &>> 12, offset: offset)
     }
 
     private func product(_ a: Vector, _ b: Vector) -> Int {

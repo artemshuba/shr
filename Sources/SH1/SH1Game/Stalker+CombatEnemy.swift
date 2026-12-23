@@ -2,10 +2,10 @@ import SHCore
 import SH1Assets
 
 extension Stalker: HoldingEnemy {
-    /// CHARA_FILE_INFOS row 7, -0.8 m in Q8.
+    /// CHARA_FILE_INFOS rows 7 and 9, -0.8 m in Q8.
     private static let cameraLift = 204 * 16
 
-    var blood: BloodSource { .stalker }
+    var blood: BloodSource { assets.map.species == .stalker ? .stalker : .mumbler }
     var facing: Int { state.yaw }
     var collidable: Bool { solid }
     var lowAimPriority: Bool { state.helpless }
@@ -37,7 +37,9 @@ extension Stalker: HoldingEnemy {
         let scene = Surroundings(
             harry: turn.harry(harry), collision: turn.collision, others: turn.obstacles,
             camera: field.listener.camera, targeted: turn.targeted)
-        let result = advance(view, in: scene, random: &field.random)
+        let result = field.act(in: turn.slot, on: turn.collision) { random, spill in
+            advance(view, in: scene, random: &random, spill: spill)
+        }
         pack.mark(turn.slot, grabbing: state.grabbing)
 
         switch result.grip {
@@ -60,7 +62,7 @@ private extension StalkerView {
     init(_ turn: EnemyTurn, lead: SIMD2<Int>, grabbed: Bool, harry: PlayerInjury) {
         self.init(
             point: CombatSpace.native(turn.player.position), yaw: GroanerMovement.units(turn.player.yaw), lead: lead,
-            noise: turn.frame.noise, light: .day, alive: !harry.dead, protected: !turn.vulnerable,
+            noise: turn.frame.noise, light: turn.frame.light, alive: !harry.dead, protected: !turn.vulnerable,
             held: harry.held || grabbed, struck: harry.struck, step: turn.step)
     }
 }

@@ -195,6 +195,22 @@ func combatPCM() throws {
         // PAL SND/MAP702.VAB sector 28385, program 3, which MAP7_S02 loads.
         (.stalkerNotice, 7588, 58118, 4231), (.stalkerAttack, 7448, -65388, 9378), (.stalkerHurt, 6524, -40623, 11230),
         (.stalkerGrab, 7504, -220148, 9518),
+        // PAL SND/MAP100.VAB sector 26179, program 3. MAP101…103, 603 and 604 hold the same samples.
+        (.mumblerNotice, 16604, 1302135, 8979), (.mumblerAttack, 6496, 508462, 13340),
+        (.mumblerHurt, 6076, 144424, 11897), (.mumblerGrab, 17500, -687613, 10680),
+        // PAL SND/MAP402.VAB sector 27487, program 2. MAP600 holds the same samples. The outdoor bird never asks
+        // for the first one, whose note lies above the highest pitch of the SPU, 0x3fff.
+        (.nightCry, 7252, 30434, 176389), (.nightPain, 7252, 30434, 14707), (.nightCall, 4480, -15922, 11994),
+        (.nightAttack, 7084, -14529, 14255), (.nightDeath, 11004, 188421, 14707),
+        (.nightHoverWing, 3052, -6596, 9270), (.nightGlideWing, 11004, 188421, 23353),
+        (.nightTransition, 5180, -128159, 11671),
+        // PAL SND/MAP303.VAB sector 27095, program 3. MAP304 has the same tones.
+        (.nurseTriumph, 9828, -114460, 12780), (.nurseMoan, 15008, 443660, 14352), (.nurseGroan, 11284, 90135, 14352),
+        (.nurseCut, 5768, 4793, 9895), (.nurseBruise, 7448, -265865, 10476), (.nurseShot, 7196, -188252, 10476),
+        (.puppetDrag, 5012, 62709, 10993), (.doctorTriumph, 9828, -114460, 12780),
+        (.doctorMoan, 27412, -270828, 10142), (.doctorGroan, 19740, -539221, 10142),
+        (.doctorCut, 9828, -121249, 14395), (.doctorBruise, 8596, -110514, 16161),
+        (.doctorShot, 9828, -121249, 12123), (.puppetStep, 3108, 122561, 12123),
     ]
     for (cue, count, sum, rate) in cues {
         let sample = try #require(assets.cues[cue])

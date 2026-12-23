@@ -2,28 +2,51 @@ import SHCore
 import SH1Assets
 
 /// Harry held by an enemy: on the ground under a Romper, player states
-/// 37...44, or by the legs in a Stalker's arms, states 14, 15, 21 and 22.
+/// 37...44, by the legs in a Stalker's arms, states 14, 15, 21 and 22, or
+/// around the torso by a puppet, states 10, 13, 16 and 20.
 /// The Romper owns the point where he lies and drives his landing. Harry owns
 /// the struggle, and the enemy lets go once `holding` drops.
 struct PlayerPin: Sendable {
     enum Hold: Sendable {
-        case ground, legs
+        case ground, legs, torso
 
-        /// Only attacks 54 and 49 hold Harry.
+        /// Only attacks 54, 49 and 56 hold Harry.
         init?(attack: Int) {
             switch attack {
             case RomperGrab.attack.rawValue: self = .ground
             case StalkerGrab.attack.rawValue: self = .legs
+            case PuppetGrab.attack.rawValue: self = .torso
             default: return nil
             }
         }
 
-        var attack: MeleeSweep.Attack { self == .ground ? RomperGrab.attack : StalkerGrab.attack }
-        /// From the weapon rows of both attacks.
+        var attack: MeleeSweep.Attack {
+            switch self {
+            case .ground: RomperGrab.attack
+            case .legs: StalkerGrab.attack
+            case .torso: PuppetGrab.attack
+            }
+        }
+
+        /// From the weapon rows of the attacks.
         var hurtSound: CombatCue { self == .ground ? .wound : .beak }
-        var bank: HarryReaction { self == .ground ? .pinned : .legs }
-        /// The farthest distance between the two origins, Q12(0.65) and Q12(0.8).
-        fileprivate var reach: Int { self == .ground ? 2662 : 3276 }
+
+        var bank: HarryReaction {
+            switch self {
+            case .ground: .pinned
+            case .legs: .legs
+            case .torso: .embraced
+            }
+        }
+
+        /// The farthest distance between the two origins, Q12(0.65), Q12(0.8) and Q12(1).
+        fileprivate var reach: Int {
+            switch self {
+            case .ground: 2662
+            case .legs: 3276
+            case .torso: 4096
+            }
+        }
     }
 
     /// Which way Harry faced when he was caught.
@@ -107,7 +130,7 @@ struct PlayerPin: Sendable {
     var outlivesHarry: Bool { hold == .ground && stage == .held }
 
     /// The enemy's yaw relative to Harry's. Within a quarter turn it came
-    /// from behind. The hold of the legs has no landing.
+    /// from behind. Only the hold on the ground has a landing.
     init(_ hold: Hold, heading: Int) {
         self.hold = hold
         side = (1024..<3072).contains(heading & 4095) ? .front : .back
@@ -122,6 +145,7 @@ struct PlayerPin: Sendable {
             switch hold {
             case .ground: front ? 800 : 1200
             case .legs: front ? 700 : 800
+            case .torso: front ? 800 : 1000
             }
         return switch difficulty {
         case .easy: easy
@@ -130,7 +154,7 @@ struct PlayerPin: Sendable {
         }
     }
 
-    /// MAP2_S02 rows 7–14 and MAP7_S02 rows 6–9 of Harry's table.
+    /// MAP2_S02 rows 7–14, MAP7_S02 rows 6–9 and MAP3_S03 rows 6–9 of Harry's table.
     private static func playback(_ hold: Hold, _ stage: Stage, _ side: Side) -> CombatPlayback {
         let front = side == .front
         switch hold {
@@ -147,6 +171,10 @@ struct PlayerPin: Sendable {
             let keys =
                 stage == .held ? (front ? 790...807 : 808...825) : (front ? 826...843 : 844...861)
             return CombatPlayback(CombatClip(keys, 18), linkRate: 8, loops: stage == .held)
+        case .torso:
+            return stage == .held
+                ? CombatPlayback(CombatClip(front ? 790...824 : 825...858, 18), linkRate: 8, loops: true)
+                : CombatPlayback(CombatClip(front ? 859...892 : 893...926, 24), linkRate: 30, loops: false)
         }
     }
 
@@ -182,7 +210,7 @@ struct PlayerPin: Sendable {
             }
         case .released:
             outcome.protects = true
-            if hold == .legs {
+            if hold != .ground {
                 outcome.finished = playback.complete
                 if outcome.finished { return outcome }
             } else {

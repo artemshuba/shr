@@ -163,4 +163,23 @@ public struct Library: Sendable {
             texture: file(texture), motion: file(animation),
             texturePath: texture, motionPath: animation)
     }
+
+    /// Every head and every set of clothes of one kind of puppet.
+    func puppets(_ species: PuppetSpecies) throws -> [PuppetLook: CharacterModel] {
+        let texture = "CHARA/\(species.model).TIM", animation = "ANIM/PRS.ANM"
+        let geometry = try file("CHARA/\(species.model).ILM"), image = try file(texture)
+        let motion = try file(animation)
+
+        var models = [PuppetLook: CharacterModel]()
+        for head in 0..<species.looks.heads {
+            for palette in 0..<species.looks.palettes {
+                let look = PuppetLook(head: head, palette: palette)
+                models[look] = try CharacterModel(
+                    name: look.name(of: species.model), geometry: geometry, texture: image, motion: motion,
+                    texturePath: texture, motionPath: animation, hiding: look.hidden,
+                    paletteOffset: look.paletteOffset)
+            }
+        }
+        return models
+    }
 }

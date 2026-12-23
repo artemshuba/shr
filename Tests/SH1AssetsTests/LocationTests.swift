@@ -204,13 +204,16 @@ private func checkBachmanSign(_ map: MapScene) throws {
 
 @Test func openingRejectsTruncatedTracks() {
     #expect(throws: FormatError.self) {
-        try OpeningTrack(dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data())
+        try OpeningTrack(
+            dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data(),
+            sprites: Data(), flame: Data())
     }
     var header = AssetBytes(count: 44)
     header.write(UInt32(255), at: 24)  // HERO track points beyond the file
     #expect(throws: FormatError.self) {
         try OpeningTrack(
-            dms: header.data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data())
+            dms: header.data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data(),
+            sprites: Data(), flame: Data())
     }
 }
 

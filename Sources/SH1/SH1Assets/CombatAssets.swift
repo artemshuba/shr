@@ -8,14 +8,26 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
     case stalkerNotice = 1363, stalkerAttack = 1364, stalkerHurt = 1365, stalkerGrab = 1366
+    // The Stalker's IDs plus 65536. The school's VABs hold other samples there.
+    case mumblerNotice = 66899, mumblerAttack = 66900, mumblerHurt = 66901, mumblerGrab = 66902
     case airCry = 1376, airPain = 1377, airCall = 1378, airAttack = 1379
     case airDeath = 1380, airHoverWing = 1381, airGlideWing = 1382, airTransition = 1383
+    // The Air Screamer's IDs plus 65536. The Night Flutter's VABs hold other samples there.
+    case nightCry = 66912, nightPain = 66913, nightCall = 66914, nightAttack = 66915
+    case nightDeath = 66916, nightHoverWing = 66917, nightGlideWing = 66918, nightTransition = 66919
     case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
     case bugBite = 1424, bugHurt = 1425, bugChirp = 1426, bugCall = 1427
+    case nurseTriumph = 1506, nurseMoan = 1507, nurseGroan = 1508, nurseCut = 1509, nurseBruise = 1510
+    case nurseShot = 1511, puppetDrag = 1512, puppetStep = 1519
+    case doctorTriumph = 1513, doctorMoan = 1514, doctorGroan = 1515, doctorCut = 1516, doctorBruise = 1517
+    case doctorShot = 1518
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
+
+    /// Harry's steps on the floors of MAP0_S00. All of them come from the standard bank.
+    static let footsteps: [CombatCue] = [.concrete, .grass, .floor4, .metal, .floor8, .floor9]
 
     /// The VAB that the cue's own map loads. The outdoor maps share programs
     /// 2 and 3, but only MAP2_S02 has JACK's tones (g_AmbienceTaskLoad).
@@ -24,14 +36,26 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case outdoor = "SND/MAP200.VAB"
         case central = "SND/MAP201.VAB"
         case sewer = "SND/MAP500.VAB"
+        case school = "SND/MAP100.VAB"
+        case night = "SND/MAP402.VAB"
         case nowhere = "SND/MAP702.VAB"
+        case hospital = "SND/MAP303.VAB"
     }
+
+    /// The SFX ID. Cues from different VABs can share one.
+    package var id: Int { rawValue & 0xffff }
+
+    /// What a Night Flutter plays in place of an Air Screamer's cry. Other cues stay as they are.
+    var nocturnal: CombatCue { CombatCue(rawValue: rawValue + 0x10000) ?? self }
 
     var bank: Bank {
         switch rawValue {
+        case 66899...66902: .school
+        case 66912...66919: .night
         case 1363...1366: .nowhere
         case ..<1376: .standard
         case 1400...1405: .central
+        case 1506...1519: .hospital
         case 1424...1427, 1578...1584: .sewer
         default: .outdoor
         }
@@ -42,9 +66,14 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .wound, .bite, .beak, .floor8, .metal: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
+        case .nightCry, .nightPain, .nightCall, .nightAttack: 2
+        case .nightDeath, .nightHoverWing, .nightGlideWing, .nightTransition: 2
         case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath, .jackStep: 2
         case .growl, .hurt, .chase, .leap, .step, .fall: 3
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: 3
+        case .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab: 3
+        case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot, .puppetDrag, .puppetStep: 3
+        case .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall: 4
@@ -68,15 +97,17 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .wound: (9, 57)
         case .bite: (10, 58)
         case .beak: (12, 60)
-        case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab: (rawValue - 1362, rawValue - 1314)
-        case .airCry: (0, 48)
-        case .airPain: (1, 49)
-        case .airCall: (2, 50)
-        case .airAttack: (3, 51)
-        case .airDeath: (4, 55)
-        case .airHoverWing: (5, 52)
-        case .airGlideWing: (6, 54)
-        case .airTransition: (7, 53)
+        case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab,
+            .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab:
+            (id - 1362, id - 1314)
+        case .airCry, .nightCry: (0, 48)
+        case .airPain, .nightPain: (1, 49)
+        case .airCall, .nightCall: (2, 50)
+        case .airAttack, .nightAttack: (3, 51)
+        case .airDeath, .nightDeath: (4, 55)
+        case .airHoverWing, .nightHoverWing: (5, 52)
+        case .airGlideWing, .nightGlideWing: (6, 54)
+        case .airTransition, .nightTransition: (7, 53)
         case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath: (rawValue - 1391, rawValue - 1343)
         case .jackStep: (14, 15)
         case .growl: (0, 48)
@@ -86,6 +117,10 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .step: (8, 25)
         case .fall: (9, 56)
         case .bugBite, .bugHurt, .bugChirp, .bugCall: (rawValue - 1424, rawValue - 1424 + 48)
+        case .puppetDrag: (6, 35)
+        case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot,
+            .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot, .puppetStep:
+            (id - 1506, id < 1512 ? id - 1458 : id - 1459)
         case .clawStep: (0, 35)
         case .clawGround: (1, 48)
         case .clawHurt: (2, 49)
@@ -94,6 +129,10 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .clawCall: (3, 50)
         case .clawOverhead: (4, 51)
         }
+    }
+
+    func sound(in bank: Data) throws -> MapSound {
+        try MapSound(bank: bank, program: program, toneIndex: tone.index, note: tone.note)
     }
 }
 
@@ -176,19 +215,6 @@ package struct Armament: Sendable {
         return (bone.world(), bone.world(handOffset(reach: reach)))
     }
 
-    package func vertices(
-        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
-        mapBank: Data? = nil
-    ) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
-        guard
-            let pose = skeleton(
-                hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper,
-                weight: weight, pitch: pitch, yaw: yaw, mapBank: mapBank)
-        else { return ([], []) }
-        return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
-    }
-
     /// Harry's pose with the weapon, which hangs on the same joints. `nil` for another rig.
     package func pose(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
@@ -203,7 +229,7 @@ package struct Armament: Sendable {
         }
     }
 
-    private func skeleton(
+    func skeleton(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
         upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?
     ) -> [Transform]? {
@@ -221,16 +247,18 @@ package struct Armament: Sendable {
 /// Harry's reactions and the hold live in different map banks that reuse
 /// the same key numbers.
 package enum HarryReaction: Sendable {
-    case torso, feet, pinned, legs
+    case torso, feet, pinned, legs, embraced
 }
 
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
 package final class CombatAssets: Sendable {
-    package let dog, airScreamer: CharacterModel
+    package let dog, wormhead: CharacterModel
+    package let airScreamer, nightFlutter: CharacterModel
     package let scratcher: ScratcherAssets
     package let creeper: CreeperAssets
     package let romper: RomperAssets
-    package let stalker: StalkerAssets
+    package let stalker, mumbler: StalkerAssets
+    package let nurse, doctor: PuppetAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     /// Only combat damage uses this bank. The opening's independent
@@ -239,7 +267,7 @@ package final class CombatAssets: Sendable {
     private let footBank: Data
 
     // MAP2_S00 uses 801...815 for a head injury, MAP5_S00 for
-    // DamageFeetBack, MAP2_S02 and MAP7_S02 for the two holds. Keep the banks intact
+    // DamageFeetBack, MAP2_S02, MAP7_S02 and MAP3_S03 for the three holds. Keep the banks intact
     // through death blends.
     package func bank(_ reaction: HarryReaction) -> Data {
         switch reaction {
@@ -247,6 +275,7 @@ package final class CombatAssets: Sendable {
         case .feet: footBank
         case .pinned: romper.harryBank
         case .legs: stalker.harryBank
+        case .embraced: nurse.harryBank
         }
     }
     package let airFrames: AirFrames
@@ -292,13 +321,6 @@ package final class CombatAssets: Sendable {
             exhaust: right.world(weapon == .chainsaw ? [2, 20, 57] : [2, 24, 67]))
     }
 
-    package func deathPositions(
-        _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
-        reaction: HarryReaction = .torso
-    ) -> [SIMD3<Float>] {
-        hero.vertices(pose: deathSkeleton(sample, from: from, blend: blend, reaction: reaction))
-    }
-
     package func deathPose(
         _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
         reaction: HarryReaction = .torso
@@ -307,7 +329,7 @@ package final class CombatAssets: Sendable {
             deathSkeleton(sample, from: from, blend: blend, reaction: reaction), variants: hero.visibleHands())
     }
 
-    private func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction)
+    func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction)
         -> [Transform]
     {
         hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction))
@@ -316,15 +338,27 @@ package final class CombatAssets: Sendable {
     package init(_ library: Library) throws {
         cues = try Self.loadCues(library)
         dog = try library.model("DOG")
+        wormhead = try library.model("DG2")
         airScreamer = try library.model("BIRD")
+        nightFlutter = try library.model("BD2")
         scratcher = try ScratcherAssets(library)
         creeper = try CreeperAssets(library)
         romper = try RomperAssets(library)
         stalker = try StalkerAssets(library)
-        guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
-            airScreamer.motion.scale == 2, airScreamer.motion.translations == 1
+        mumbler = try StalkerAssets(library, map: .map1S00)
+        nurse = try PuppetAssets(library, species: .nurse)
+        doctor = try PuppetAssets(library, species: .doctor)
+        let birds = [airScreamer, nightFlutter]
+        guard
+            birds.allSatisfy({
+                $0.jointCount == 17 && $0.frameCount == 524 && $0.motion.stride == 147 && $0.motion.scale == 2
+                    && $0.motion.translations == 1
+            })
         else {
             throw FormatError("Unexpected BIRD skeleton or animation bank.")
+        }
+        guard wormhead.jointCount == dog.jointCount, wormhead.frameCount == dog.frameCount else {
+            throw FormatError("Unexpected DG2 skeleton or animation bank.")
         }
         hero = try CharacterModel(
             name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
@@ -384,9 +418,7 @@ package final class CombatAssets: Sendable {
         return try Dictionary(
             uniqueKeysWithValues: CombatCue.allCases.map { cue in
                 guard let bank = banks[cue.bank] else { throw FormatError("Missing sound bank for \(cue).") }
-                let sound = try MapSound(
-                    bank: bank, program: cue.program, toneIndex: cue.tone.index, note: cue.tone.note)
-                return (cue, sound)
+                return (cue, try cue.sound(in: bank))
             })
     }
 

@@ -8,7 +8,7 @@ extension AirScreamer: CombatEnemy {
     // The outdoor BIRD never reads or writes the shared leap flag.
     var leaping: Bool { false }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: 153 * 16) }
-    var figure: EnemyFigure? { EnemyFigure(model: assets.airScreamer, pose: pose.characterPose) }
+    var figure: EnemyFigure? { EnemyFigure(model: model, pose: pose.characterPose) }
 
     mutating func take(_ damage: EnemyDamage) {
         hit(damage.amountQ12, attack: damage.attack, impulse: damage.impulse)
@@ -20,7 +20,8 @@ extension AirScreamer: CombatEnemy {
         // This kind plays the previous update's sounds before it moves.
         if healthQ12 >= 0 {
             let point = position
-            voice.emit(frames.sounds, health: healthQ12) { sample, volume in
+            voice.emit(species == .airScreamer ? frames.sounds : frames.nightSounds, health: healthQ12) {
+                sample, volume in
                 field.play(sample, at: point, volume: volume)
             }
         }
@@ -43,6 +44,7 @@ extension AirScreamer: CombatEnemy {
         view.canAttack = turn.vulnerable
         view.noise = turn.frame.noise
         view.box = turn.box
+        view.light = turn.frame.light
         return view
     }
 }

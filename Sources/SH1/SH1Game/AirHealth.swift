@@ -11,8 +11,10 @@ struct AirHealth: Sendable {
 
     init(_ raw: Int) { value = raw }
 
-    init(difficulty: CombatDifficulty, random: inout CombatRandom) {
-        value = 380 * 4096 + random.randomQ12(.spawn) * 100
+    /// AirScreamer_Init.
+    init(_ species: AirSpecies = .airScreamer, difficulty: CombatDifficulty, random: inout CombatRandom) {
+        let spread = species == .nightFlutter ? 300 : 100
+        value = 380 * 4096 + random.randomQ12(.spawn) * spread
         if difficulty != .normal { value += random.randomQ12(.spawn) * 100 * difficulty.rawValue }
     }
 

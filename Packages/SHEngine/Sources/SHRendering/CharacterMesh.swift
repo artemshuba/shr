@@ -14,8 +14,8 @@ public final class CharacterMesh {
         let component: MeshComponent
     }
 
-    /// Whether a skin is installed.
-    public var isVisible: Bool { animator != nil }
+    /// Whether there is a character to draw.
+    public var isInstalled: Bool { animator != nil }
     public var material: (any Material)? {
         didSet { parts.forEach { $0.component.material = material } }
     }
@@ -98,10 +98,12 @@ public final class CharacterMesh {
             positions: part.corners.map(\.point), normals: part.corners.map(\.normal), skin: skin)
     }
 
+    /// The second texture coordinate names the joint of each vertex, for shaders that light a body bone by bone.
     private static func template(for part: CharacterSkin.Part) -> Mesh {
         Mesh(
             vertices: part.corners.map {
-                Vertex(position: .zero, color: Vector3(1, 1, 1), uv: Vector2($0.uv.x, $0.uv.y))
+                Vertex(position: .zero, color: Vector3(1, 1, 1), uv: Vector2($0.uv.x, $0.uv.y),
+                    uv1: Vector2(Float($0.joint), 0))
             })
     }
 
