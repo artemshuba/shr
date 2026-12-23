@@ -15,6 +15,10 @@ final class BeamMesh {
     private let starter = MeshComponent(mesh: Mesh(vertices: []))
     private var activeSight = false
     private var activeCord = false
+    /// What the brightness screen adds to the opaque cord.
+    var brightness: Float = 0 {
+        didSet { (starter.material as? ShaderMaterial)?.parameters.vector0.x = max(0, brightness - 4) / 248 }
+    }
 
     init(parent: Node, atlas: BeamAtlas, programmable: Bool) {
         let tex = TextureAsset(width: 16, height: 8, bytes: atlas.rgba)

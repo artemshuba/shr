@@ -12,6 +12,5 @@ struct EnemyFrame {
     let target: Int?
     let finisher: FinisherPlayback?
     let noise: Int
-    /// Combat Test always takes place by day.
     var light = EnemyLight.day
 }

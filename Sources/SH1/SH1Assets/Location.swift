@@ -40,6 +40,8 @@ public struct MapScene: Sendable {
     public struct Sprite: Sendable {
         public let center: SIMD3<Float>
         public let halfWidth, halfHeight: Float
+        /// The point of the tree where the flashlight meets all its sprites, Gfx_BillboardDraw.
+        package let anchor: SIMD3<Float>
     }
 
     public struct Foliage: Sendable {
@@ -225,14 +227,20 @@ private struct MapBuilder {
         ],
     ]
 
+    /// `offsetY` of g_BillboardWorks for the two layouts, up, in 1/256 m.
+    private static let crownAnchors: [Float] = [0, 153]
+
     mutating func canopy(_ tree: MapChunk.Tree) throws {
         guard Self.crowns.indices.contains(tree.kind), sprites.count < 8192 else {
             throw FormatError("Invalid tree sprite group.")
         }
+
+        let anchor = tree.position + [0, Self.crownAnchors[tree.kind] / 256, 0]
         for (height, radius, degrees, w, h) in Self.crowns[tree.kind] {
             let a = degrees * .pi / 180
             let offset = SIMD3(radius * sin(a), h - height, -radius * cos(a)) / 256
-            sprites.append(.init(center: tree.position + offset, halfWidth: w / 256, halfHeight: h / 256))
+            sprites.append(
+                .init(center: tree.position + offset, halfWidth: w / 256, halfHeight: h / 256, anchor: anchor))
         }
     }
 

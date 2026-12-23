@@ -34,12 +34,21 @@ package enum BlasterColor: Int, CaseIterable, Sendable {
     case red, yellow, green
 }
 
+/// The two light environments of Combat Test.
+package enum TimeOfDay: CaseIterable, Sendable {
+    /// WORLD_ENV_PRESETS[1], as in the opening. The flashlight is not allowed.
+    case day
+    /// WORLD_ENV_PRESETS[6] and [3], which the dark street maps use without and with the flashlight.
+    case night
+}
+
 /// Settings used when creating the practice encounter. The later town option
 /// supplies event 134 to Groaner_Init without advancing the story save.
 package struct CombatRules: Equatable, Sendable {
     package var difficulty: CombatDifficulty = .normal
     package var opponents: CombatOpponents = .groaners
     package var laterTown = false
+    package var time: TimeOfDay = .day
     package var blasterColor: BlasterColor = .red
     var aim = AimRules()
     package var extraAutoAiming: Bool {

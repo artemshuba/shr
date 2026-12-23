@@ -20,6 +20,15 @@ final class CombatParticles {
         didSet { (light.material as? ShaderMaterial)?.parameters.vector0.x = fadesSmoothly ? 1 : 0 }
     }
 
+    /// Draws the effects as in a dark map, without fog. `nil` for the day.
+    func setNight(_ environment: LightEnvironment?) {
+        guard let material = light.material as? ShaderMaterial else { return }
+
+        let floor = (NightStreet.brightness - 4) / 8
+        material.parameters.vector0.y = environment == nil ? 0 : floor
+        material.parameters.vector1 = environment.map { SIMD4(SIMD3<Float>($0.tint &>> 5), 0) } ?? .zero
+    }
+
     init(parent: Node, atlas: Atlas, programmable: Bool) {
         self.programmable = programmable
         light.castsShadows = false

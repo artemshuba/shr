@@ -12,7 +12,7 @@ import Testing
 // Stubbed: the ray, which hits no character, and the launch probe, both with a given answer, a flat floor of
 // type 1 and no ceilings.
 
-private struct Checksum {
+struct Checksum {
     private(set) var value: UInt32 = 0
 
     mutating func mix(_ number: Int) { value = value &* 31 &+ UInt32(truncatingIfNeeded: number) }

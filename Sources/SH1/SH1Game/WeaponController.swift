@@ -372,7 +372,7 @@ struct WeaponController: Sendable {
         enter(next)
     }
 
-    private mutating func play(_ row: WeaponTrack.Row, delta: Int, restart: Bool = false) {
+    mutating func play(_ row: WeaponTrack.Row, delta: Int, restart: Bool = false) {
         if track?.row != row || restart {
             track = WeaponTrack(row, weapon: weapon, key: upper.frame, alpha: track?.alpha ?? 0)
         }

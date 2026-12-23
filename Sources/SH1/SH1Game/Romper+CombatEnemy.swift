@@ -70,6 +70,7 @@ private extension RomperView {
                 point: point, yaw: GroanerMovement.units(player.yaw),
                 heading: GroanerMovement.units(player.travelHeading), speed: GroanerMovement.q(player.speed),
                 floor: turn.collision.streetSurface([point.x, point.z]).height),
-            noise: turn.frame.noise, difficulty: turn.frame.difficulty, canLeap: canLeap, step: turn.step)
+            noise: turn.frame.noise, difficulty: turn.frame.difficulty, canLeap: canLeap, step: turn.step,
+            light: turn.frame.light)
     }
 }

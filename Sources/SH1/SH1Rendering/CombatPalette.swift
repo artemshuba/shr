@@ -86,6 +86,23 @@ enum CombatPalette {
             return combat_decode(float3(min(dst, int3(31))) / 31.0f);
         }
 
+        // The same packets after preset 3, 6 or 8. No fog color is left to add, so there is no veil, and the blood takes
+        // a plain grey instead of the tint. `floor` is the brightness screen, which comes last.
+        inline float3 combat_night(texture2d<float> atlas, uint2 uv, int kind, int intensity, int3 tint, int floor,
+                                   float3 background) {
+            float4 texel = atlas.read(uv);
+            if (texel.a == 0.0f) discard_fragment();
+            int3 dst = int3(round(combat_encode(background) * 31.0f));
+            if (kind == 0) {
+                dst += combat_modulate(texel, int3(96,96,64));
+            } else if (kind == 1) {
+                dst += combat_modulate(texel, (tint * intensity) >> 7);
+            } else {
+                dst = max(int3(floor), dst - combat_modulate(texel, int3(intensity)));
+            }
+            return combat_decode(float3(min(dst, int3(31))) / 31.0f);
+        }
+
         // Not in the original. Kind 2 without the rounding, and with a veil that goes before the blood does. The
         // packets above keep the whole veil to the last tick, which leaves pale squares, or lilac ones up close.
         inline float3 combat_fading_blood(texture2d<float> atlas, uint2 uv, int intensity,
@@ -138,11 +155,13 @@ enum CombatPalette {
         // Particle_BeamDraw sets FT4 without the semitransparency bit.
         fragment float4 starter_cord_surface(ShaderMaterialVertex in [[stage_in]],
                                              constant ShaderMaterialFrame& frame [[buffer(1)]],
+                                             constant ShaderMaterialParameters& params [[buffer(5)]],
                                              texture2d<float> atlas [[texture(18)]]) {
             uint2 uv = uint2(clamp(floor(in.uv * float2(16,8)), float2(0), float2(15,7)));
             float4 texel = atlas.read(uv);
             if (texel.a == 0.0f) discard_fragment();
             float3 rgb = beam_composite(texel, in.color.rgb, false, float3(0));
+            if (params.vector0.x > 0.0f) rgb = combat_decode(saturate(combat_encode(rgb) + params.vector0.x));
             return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
         }
 
@@ -156,6 +175,11 @@ enum CombatPalette {
             int intensity = int(round(in.color.y * 255.0f));
             float3 target = combat_display(previous.rgb, frame);
             bool fog = in.color.z > 0.5f;
+            int night = int(params.vector0.y);
+            if (night > 0) {
+                float3 rgb = combat_night(atlas, uv, kind, intensity, int3(params.vector1.xyz), night, target);
+                return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
+            }
             float3 rgb = kind == 2 && params.vector0.x > 0.5f
                 ? combat_fading_blood(atlas, uv, intensity, depth, fog, target)
                 : combat_composite(atlas, uv, kind, intensity, depth, fog, target);

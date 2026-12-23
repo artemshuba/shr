@@ -77,7 +77,8 @@ enum TranslucentBody {
 
     /// - Parameter fade: How much of the body is gone, from 0 to 1.
     @MainActor static func setFade(_ fade: Float, on material: (any Material)?) {
-        guard let shader = material as? ShaderMaterial, shader.shaderID == id,
+        guard let shader = material as? ShaderMaterial,
+            [id, NightStreet.Surface.translucentBody.rawValue].contains(shader.shaderID),
             shader.parameters.vector0.x != 1 - fade
         else { return }
 

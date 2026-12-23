@@ -146,6 +146,10 @@ package struct World: Sendable {
         encounter?.scene.arms.ammunition.unlimited = enabled
     }
 
+    package mutating func toggleFlashlight() {
+        if controlling { encounter?.scene.toggleFlashlight() }
+    }
+
     package mutating func stopCombatInput() { encounter?.scene.stop() }
 
     package init(map: MapScene, combatAssets: CombatAssets? = nil) {
@@ -169,7 +173,8 @@ package struct World: Sendable {
         alleySoundPan = nil
         pursuit = CherylPursuit()
         let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
-        let settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
+        var settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
+        settings.aim.dark = false
         encounter = combatAssets.map {
             Encounter(CombatScene(collision: collision, rig: CombatRig($0), rules: settings, player: player))
         }

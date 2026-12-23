@@ -11,8 +11,12 @@ final class Snowfall {
         let start: SIMD3<Float>
         let speed, phase: Float
     }
+    /// snowColor of preset 1.
+    static let dayColor = SIMD3(48, 48, 48)
+
     private let flakes: [Flake]
     private let part: MeshComponent
+    private var color = Snowfall.dayColor
 
     init(parent: Node) {
         var seed: UInt32 = 1514
@@ -43,12 +47,27 @@ final class Snowfall {
                 }))
         part.castsShadows = false
         let texture = TextureAsset(width: 16, height: 16, bytes: rgba)
-        part.material = TextureMaterial(
+        let material = TextureMaterial(
             diffuse: .generated(texture), lightingEnabled: false,
             blendMode: .additive, cullMode: .none)
+        material.usesVertexColor = true
+        part.material = material
         let node = Node(name: "Snow")
         node.addComponent(part)
         parent.addChild(node)
+    }
+
+    /// - Parameter color: In 1/128 of the texture, as in the packets.
+    func setColor(_ color: SIMD3<Int>) {
+        guard color != self.color else { return }
+
+        self.color = color
+        let day = Self.dayColor
+        let tint = Vector3(
+            Float(color.x) / Float(day.x), Float(color.y) / Float(day.y), Float(color.z) / Float(day.z))
+        part.mesh.mutateVertices { vertices in
+            for index in vertices.indices { vertices[index].color = tint }
+        }
     }
 
     func update(view: CameraView, fov: Float, time: Float) {

@@ -279,6 +279,7 @@ package final class CombatAssets: Sendable {
     package let dogCollision: GroanerCollision
     package let effects: Atlas
     package let beamAtlas: BeamAtlas
+    package let lensFlare: LensFlareAtlas
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
@@ -393,7 +394,9 @@ package final class CombatAssets: Sendable {
         else {
             throw FormatError("Unknown MAP2_S00 Groaner walk or sight table.")
         }
-        beamAtlas = try BeamAtlas(library.file("TIM/BG_ETC.TIM"))
+        let sprites = try library.file("TIM/BG_ETC.TIM")
+        beamAtlas = try BeamAtlas(sprites)
+        lensFlare = try LensFlareAtlas(Atlas(sprites))
         effects = try Atlas(library.file("TIM/BLD.TIM"))
         guard effects.width == 256, effects.height == 256, effects.palettes == 16 else {
             throw FormatError("Unexpected BLD effects atlas.")

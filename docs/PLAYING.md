@@ -77,7 +77,7 @@ Connect an Xbox, PlayStation or other controller that macOS supports, before or 
 | View / RS click | Create / R3 | Next / previous weapon in Combat Test |
 | LS click | L3 | Reload in Combat Test |
 
-B and Y stay free for the flashlight and the map.
+B, or Circle, switches the flashlight in Combat Test at night, as in the original. Y stays free for the map.
 
 **Modern** aims and attacks with the triggers and leaves the right thumb on the camera while running.
 
@@ -99,7 +99,7 @@ Holding LT locks on to an enemy within 10 m, on any side of Harry. He turns to i
 
 With this layout Harry also changes between walking and running at once. The original waits for the right moment of the stride, up to half a second.
 
-Y, View and D-pad up and down stay free for the flashlight, the map and items.
+Y, or Triangle, switches the flashlight in Combat Test at night. View and D-pad up and down stay free for the map and items.
 
 In both layouts the right stick, weapon switching and reload buttons are additions. The original dead zone covers half of the stick's travel. Vibration is not supported yet.
 
@@ -119,7 +119,7 @@ Choose **Wormheads** or **Night Flutter** for the dark relatives of the Groaner 
 
 Choose **Puppet Nurses** for a pair from the hospital. When one has company within four metres, she grabs Harry while the other slashes. Press direction, aim, run or attack keys repeatedly to break free. The **Puppet Doctor** comes alone, hits harder and has nobody to hold Harry for. A fallen puppet stays dangerous until a second hit. It bleeds once Harry aims elsewhere.
 
-Choose **Larval Stalkers** for a pair of small shadows from the school. They are harmless, and nothing can hit them. Stand still and they come closer. Run at them and they flee with a cry, stumble and at last fade away.
+Choose **Larval Stalkers** for a pair of small shadows from the school. They are harmless, and nothing can hit them. Stand still and they come closer. Run at them and they flee with a cry, stumble and at last fade away. The original only shows them in the dark, so try them at night.
 
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
@@ -135,6 +135,7 @@ Choose **Creepers** to face a pair three metres ahead. Watch them take turns att
 - A fallen enemy can still be alive. Stand close, release **Z** and tap **Space** to kick or hold it to stomp. A bite can interrupt Harry’s attack. The opening map doubles incoming damage.
 - Raising a gun tops up the magazine. When it empties while aiming, the next attack starts a reload. **R** also starts it manually. A bite before the transfer cancels the reload without spending reserve rounds.
 - **Game → Restart Combat** restarts with **Easy**, **Normal** (default) or **Hard**. Difficulty changes Groaner health, speed and the delay before another jump. The crash site doubles incoming damage on all three. **Later Town Speed** simulates event 134 on Easy and Normal. **Extra Auto Aiming** defaults to on. **⌘R** keeps these choices during practice.
+- **Game → Restart Combat → Time** switches between **Day** (default) and **Night**. At night the street is as dark as the game's dark street maps, and Harry carries his flashlight. **L** turns it on and off. With the light off, most enemies notice him from closer by, and he only finds a target within 3 m instead of 10. A shot lights the street for a moment. Night always uses the original look. The graphics options return with the day. **⌘R** keeps the time.
 - **Game → Unlimited Reserve Ammo** is on by default. Switch it off for one spare magazine per gun (15 handgun rounds, 6 shotgun shells or 6 rifle rounds). The HUD shows loaded rounds and reserve. An empty trigger clicks. **⌘R** resets health, ammo and enemies while preserving this setting. Free Camera suspends combat.
 
 Groaners check sight and noise, steer around obstacles and can slow to a walk after losing Harry. A light hit can leave a jumping Groaner able to bite. Harry and the dogs can slide along walls or pin each other against them. Combat movement uses the disc’s collision surfaces, including slopes and curbs. On the crash-site map running tops out at 4 m/s. Hold **Shift + S** to jump back with the weapon lowered. After a long run Harry can stumble into a tall wall or brake at a low one. Footsteps change with the surface under Harry and affect how easily Groaners hear him. After sustained running or below 30 HP, Harry catches his breath when idle. The HUD shows health, loaded rounds, remaining enemies and hit feedback. The [combat parity register](SH1_COMBAT_PARITY.md) lists open differences by priority. The [audit](SH1_PORT_AUDIT.md#combat-test) records the source evidence.

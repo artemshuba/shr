@@ -152,7 +152,7 @@ extension Creeper {
     }
 
     mutating func advance(
-        _ time: CombatStep, player: Vector, box: SIMD2<Int>, noise: Int,
+        _ time: CombatStep, player: Vector, box: SIMD2<Int>, noise: Int, light: EnemyLight = .day,
         canAttack: Bool, targeted: Bool, collision: TownCollision, others: [ActorCylinder],
         pending: inout Int, random: inout CombatRandom, spill: BloodLayout.Emit
     ) -> Result {
@@ -166,8 +166,9 @@ extension Creeper {
             let p = positionQ12
             let bearing = EnemyBearing(player &- p, yaw: yaw)
             let aware = state.detects(
-                bearing, noise: noise,
-                wall: trace.sightBlocked(to: CombatSpace.world(player), eyeHeight: hull.shape.aim))
+                bearing, noise: noise, light: light,
+                wall: trace.sightBlocked(
+                    to: CombatSpace.world(player), eyeHeight: hull.shape.aim, light: light))
             if state.mode == .idle {
                 result.cue = state.idle(
                     aware: aware, delta: dt, random: &random, pending: &pending,

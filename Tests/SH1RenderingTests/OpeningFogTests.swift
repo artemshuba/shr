@@ -146,6 +146,11 @@ func openingSubtitleBitmaps() throws {
                 int intensity[] = {48,48,249,128,249,128,160,160};
                 int kinds[] = {0,1,2,3,2,3,3,3};
                 int which = (int(in.x) & 3) + ((int(in.x) & 8) >> 1);
+                // The second row is the night, with the tint of preset 3.
+                if (in.y > 1) {
+                    return float4(combat_night(atlas, coords[which], kinds[which], intensity[which],
+                                               int3(121,128,138), 3, base.rgb), 1);
+                }
                 float3 rgb = combat_composite(atlas, coords[which], kinds[which], intensity[which], 4.0f,
                                               (int(in.x) & 4) != 0, base.rgb);
                 return float4(rgb,1);
@@ -170,11 +175,11 @@ func openingSubtitleBitmaps() throws {
         }
         let output = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm_srgb, width: 16,
-            height: 1, mipmapped: false)
+            height: 2, mipmapped: false)
         output.usage = .renderTarget
         output.storageMode = .shared
         let target = try #require(device.makeTexture(descriptor: output))
-        func read(_ r: Double, _ g: Double, _ b: Double) throws -> [[Int]] {
+        func read(_ r: Double, _ g: Double, _ b: Double, row: Int = 0) throws -> [[Int]] {
             func linear(_ x: Double) -> Double { pow((x / 31 + 0.055) / 1.055, 2.4) }
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = target
@@ -191,7 +196,7 @@ func openingSubtitleBitmaps() throws {
             buffer.waitUntilCompleted()
             try #require(buffer.status == .completed)
             var bytes = [UInt8](repeating: 0, count: 64)
-            target.getBytes(&bytes, bytesPerRow: 64, from: MTLRegionMake2D(0, 0, 16, 1), mipmapLevel: 0)
+            target.getBytes(&bytes, bytesPerRow: 64, from: MTLRegionMake2D(0, row, 16, 1), mipmapLevel: 0)
             return stride(from: 0, to: 64, by: 4).map { offset in
                 bytes[offset..<(offset + 3)].map { (Int($0) * 31 + 127) / 255 }
             }
@@ -218,6 +223,10 @@ func openingSubtitleBitmaps() throws {
                 [10, 12, 0], [17, 19, 0], [15, 17, 0], [22, 12, 14],
                 [21, 22, 6], [20, 23, 11], [19, 22, 6], [23, 19, 21],
             ])
+        // Without a veil: the flash in (96,96,64), the smoke in the tint, and blood and stain in plain grey, which stop
+        // at the brightness screen.
+        #expect(try read(3, 6, 9, row: 1).prefix(4) == [[19, 22, 18], [6, 10, 13], [3, 3, 3], [3, 3, 3]])
+        #expect(try read(24, 27, 30, row: 1).prefix(4) == [[31, 31, 31], [27, 31, 31], [21, 4, 7], [22, 15, 18]])
     }
 #endif
 

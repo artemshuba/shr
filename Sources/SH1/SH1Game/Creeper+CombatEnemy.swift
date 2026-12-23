@@ -22,7 +22,7 @@ extension Creeper: CombatEnemy {
         let result = field.act(in: turn.slot, on: turn.collision) { random, spill in
             advance(
                 turn.step, player: CombatSpace.native(turn.player.position), box: turn.box,
-                noise: turn.frame.noise, canAttack: turn.mayLeap, targeted: turn.targeted,
+                noise: turn.frame.noise, light: turn.frame.light, canAttack: turn.mayLeap, targeted: turn.targeted,
                 collision: turn.collision, others: turn.obstacles, pending: &pack.pendingReplies,
                 random: &random, spill: spill)
         }

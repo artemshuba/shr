@@ -8,6 +8,8 @@ package struct CombatStatus: Equatable, Sendable {
     package let unlimited: Bool
     package let hp, enemies: Int
     package let reloading, hit, hurt: Bool
+    /// Whether the flashlight is on, or nil by day.
+    package let flashlight: Bool?
 
     package var isOver: Bool { hp == 0 || enemies == 0 }
 }

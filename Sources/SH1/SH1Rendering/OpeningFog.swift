@@ -10,10 +10,10 @@ enum OpeningFog {
     // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
     // then the light-mode-none path applies the 1.1 world intensity.
     static let tint = SIMD3<Float>(133, 140, 151) / 128
+    /// WorldEnvRender_FogDistanceSet, the fog at every sixteenth of its distance.
+    static let knots = [0, 0, 38, 76, 94, 112, 133, 153, 176, 189, 209, 220, 230, 240, 245, 250, 255]
     static let ramp: [UInt8] = {
-        // WorldEnvRender_FogDistanceSet. Both knots in the first interval
-        // are zero, so its special half-step interpolation also yields zero.
-        let knots = [0, 0, 38, 76, 94, 112, 133, 153, 176, 189, 209, 220, 230, 240, 245, 250, 255]
+        // Both knots in the first interval are zero, so its special half-step interpolation also yields zero.
         let step = (16 << 13) / Int(13.5 * 256)
         return (0..<128).map { index in
             let q = index * step
@@ -48,7 +48,7 @@ enum OpeningFog {
         ].joined(separator: "\n")
     }
 
-    private static func shader(_ name: String) throws -> String {
+    static func shader(_ name: String) throws -> String {
         guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
         else { throw CocoaError(.fileNoSuchFile) }
 

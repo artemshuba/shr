@@ -64,6 +64,13 @@ struct SHRApp: App {
                             Text("Hard").tag(CombatDifficulty.hard)
                         }
                         .pickerStyle(.inline)
+                        if game.stage.supportsNight {
+                            Picker("Time", selection: game.restartOption(\.time, in: status.rules)) {
+                                Text("Day").tag(TimeOfDay.day)
+                                Text("Night").tag(TimeOfDay.night)
+                            }
+                            .pickerStyle(.inline)
+                        }
                         Divider()
                         Picker("Hyper Blaster", selection: game.restartOption(\.blasterColor, in: status.rules)) {
                             Text("Red").tag(BlasterColor.red)
@@ -118,43 +125,46 @@ struct SHRApp: App {
             }
             CommandMenu("Graphics") {
                 if let game = session.game {
-                    if game.hasPresets {
-                        Toggle("Original", isOn: presetBinding(.original, in: game)).keyboardShortcut("1")
-                        Toggle("Enhanced", isOn: presetBinding(.enhanced, in: game)).keyboardShortcut("2")
-                        Divider()
-                    }
-                    Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
-                        Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
-                        if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
-                        Text("Off").tag(FogMode.off)
-                    }.pickerStyle(.menu)
-                    if game.stage.supportsEnhancedLighting {
-                        Picker("Lighting", selection: graphicsBinding(\.lighting, in: game)) {
-                            Text("Original").tag(LightingMode.original)
-                            if game.stage.supportsDynamicLighting { Text("Dynamic").tag(LightingMode.dynamic) }
-                            Text("Enhanced").tag(LightingMode.enhanced)
-                        }.pickerStyle(.menu)
-                        Picker("Shadows", selection: graphicsBinding(\.shadows, in: game)) {
-                            Text("Soft").tag(ShadowStyle.soft)
-                            Text("Hard").tag(ShadowStyle.hard)
+                    Group {
+                        if game.hasPresets {
+                            Toggle("Original", isOn: presetBinding(.original, in: game)).keyboardShortcut("1")
+                            Toggle("Enhanced", isOn: presetBinding(.enhanced, in: game)).keyboardShortcut("2")
+                            Divider()
                         }
-                        .pickerStyle(.menu)
-                        .disabled(game.graphics.lighting == .original)
-                    }
-                    ForEach(game.stage.surfaceNames, id: \.self) { name in
-                        Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
-                            Text("Original").tag(String?.none)
-                            ForEach(looks(of: name, in: game), id: \.self) { Text($0).tag(Optional($0)) }
+                        Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
+                            Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
+                            if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
+                            Text("Off").tag(FogMode.off)
                         }.pickerStyle(.menu)
+                        if game.stage.supportsEnhancedLighting {
+                            Picker("Lighting", selection: graphicsBinding(\.lighting, in: game)) {
+                                Text("Original").tag(LightingMode.original)
+                                if game.stage.supportsDynamicLighting { Text("Dynamic").tag(LightingMode.dynamic) }
+                                Text("Enhanced").tag(LightingMode.enhanced)
+                            }.pickerStyle(.menu)
+                            Picker("Shadows", selection: graphicsBinding(\.shadows, in: game)) {
+                                Text("Soft").tag(ShadowStyle.soft)
+                                Text("Hard").tag(ShadowStyle.hard)
+                            }
+                            .pickerStyle(.menu)
+                            .disabled(game.graphics.lighting == .original)
+                        }
+                        ForEach(game.stage.surfaceNames, id: \.self) { name in
+                            Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
+                                Text("Original").tag(String?.none)
+                                ForEach(looks(of: name, in: game), id: \.self) { Text($0).tag(Optional($0)) }
+                            }.pickerStyle(.menu)
+                        }
+                        ForEach(game.stage.modTitles, id: \.self) { title in
+                            Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
+                                .disabled(
+                                    game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
+                        }
+                        if game.stage.hasEnhancedTextures {
+                            Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
+                        }
                     }
-                    ForEach(game.stage.modTitles, id: \.self) { title in
-                        Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
-                            .disabled(
-                                game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
-                    }
-                    if game.stage.hasEnhancedTextures {
-                        Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
-                    }
+                    .disabled(!game.canChangeGraphics)
                     Menu("Field of View") {
                         Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
                         Button("Narrower") { game.adjustFOV(by: -5) }.disabled(game.fov <= 35)
