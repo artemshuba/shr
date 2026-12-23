@@ -78,8 +78,8 @@ struct EventDispatcher: Sendable {
 
     // Event_Update consumes a flag-only row in place. An exclusive match
     // stays latched until the player leaves or another row wins the scan.
-    private mutating func scan(at point: SIMD2<Float>, yaw: Float, action: Bool) {
-        guard let row = next(at: point, yaw: yaw, action: action) else {
+    private mutating func scan(at point: SIMD2<Float>, yaw: Float, action: Bool, worldLit: Bool = true) {
+        guard let row = next(at: point, yaw: yaw, action: action, worldLit: worldLit) else {
             previousRow = nil
             return
         }
@@ -112,8 +112,10 @@ struct EventDispatcher: Sendable {
         if id != 0 { flags.insert(id) }
     }
 
-    /// Selection never executes its target in the same tick. The opening area
-    /// is lit and the current player has no combat or incapacitated states.
+    /// Selection never executes its target in the same tick. The current player
+    /// has no combat or incapacitated states.
+    ///
+    /// - Parameter worldLit: WorldEnv_IsWorldLit. Without light the button finds little more than doors.
     mutating func beginTick(
         at position: SIMD2<Float>, yaw: Float,
         playerBusy: Bool = false, worldLit: Bool = true
@@ -121,11 +123,12 @@ struct EventDispatcher: Sendable {
         defer { actionPending = false }
         switch state {
         case .gameplay:
-            scan(at: position, yaw: yaw, action: actionPending && !playerBusy && worldLit)
+            scan(at: position, yaw: yaw, action: actionPending && !playerBusy, worldLit: worldLit)
             return nil
         case let .selected(row), let .running(row):
-            if case .callback = row.target, row.transitionFlags != 0 {
-                setFlag(row.completeFlag)
+            switch row.target {
+            case .callback where row.transitionFlags != 0, .room: setFlag(row.completeFlag)
+            default: break
             }
             state = .running(row)
             return row
@@ -138,10 +141,20 @@ struct EventDispatcher: Sendable {
     /// sets its flag only after playback finishes or an accepted movie skip.
     mutating func returnToGameplay(at position: SIMD2<Float>, yaw: Float) {
         guard case let .running(row) = state else { return }
-        if case .movie = row.target { setFlag(row.completeFlag) }
+        switch row.target {
+        case .movie, .message: setFlag(row.completeFlag)
+        default: break
+        }
         state = .gameplay
         // Event_Update(true) uses the final actor pose and disables buttons.
         scan(at: position, yaw: yaw, action: false)
+    }
+
+    /// A loaded room starts with an ordinary gameplay tick, without the rescan above.
+    mutating func enterRoom() {
+        guard case .running = state else { return }
+        state = .gameplay
+        previousRow = nil
     }
 
     /// Keep the first unsupported row available for inspection while allowing
@@ -150,14 +163,14 @@ struct EventDispatcher: Sendable {
         if case let .selected(row) = state { state = .unavailable(row) }
     }
 
-    func next(at position: SIMD2<Float>, yaw: Float, action: Bool) -> MapEvent? {
+    func next(at position: SIMD2<Float>, yaw: Float, action: Bool, worldLit: Bool = true) -> MapEvent? {
         entries.first { event in
             guard !flags.contains(event.completeFlag),
                 event.requiredFlag == 0 || flags.contains(event.requiredFlag)
             else { return false }
             switch event.trigger {
             case .tick: return true
-            case _ where event.activation == .button && !action: return false
+            case _ where event.activation == .button && !(action && (worldLit || event.worksInDark)): return false
             case let .box(center, radii):
                 let delta = position - center
                 return abs(delta.x) <= radii.x && abs(delta.y) <= radii.y

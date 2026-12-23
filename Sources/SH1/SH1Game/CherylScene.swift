@@ -27,6 +27,7 @@ package struct OpeningCheryl: Sendable {
     package private(set) var blend = PoseBlend()
     private var motion = Motion.idle
     private var cursor = PlaybackCursor(frame: 0)
+    var isRunning: Bool { motion == .run }
     package var sample: PoseSample { cursor.sample(range: motion.range, smooth: true, loopBlend: true) }
 
     init(collision: TownCollision) {

@@ -21,8 +21,14 @@ enum StreetAir {
                 library: library))
     }
 
+    static func material() -> ShaderMaterial {
+        ShaderMaterial(
+            shaderID: id, parameters: ShaderMaterialParameters(StreetAtmosphere.airParameters(under: nil)),
+            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+    }
+
     /// The layer, to be attached to the camera.
-    static func node() -> Node {
+    static func node(_ material: ShaderMaterial) -> Node {
         let corners: [Vector2] = [
             Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1),
         ]
@@ -31,9 +37,7 @@ enum StreetAir {
                 vertices: corners.map {
                     Vertex(position: Vector3($0.x, $0.y, -Self.distance), color: Vector3(1, 1, 1), uv: $0)
                 }))
-        part.material = ShaderMaterial(
-            shaderID: Self.id, parameters: ShaderMaterialParameters(StreetAtmosphere.airParameters),
-            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+        part.material = material
         part.castsShadows = false
         let node = Node(name: "Street air")
         node.addComponent(part)

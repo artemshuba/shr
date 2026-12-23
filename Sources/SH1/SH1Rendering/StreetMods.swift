@@ -35,6 +35,7 @@ import SH1Assets
     private var withShaders = Set<String>()
 
     var materials: [ShaderMaterial] { additions.values.flatMap(\.materials) }
+    var fogMaterials: [ShaderMaterial] { additions.values.flatMap(\.fogMaterials) }
     /// The sky of the mods that are on.
     var sky: StreetSky? { titles.lazy.filter(shown.contains).compactMap { additions[$0]?.sky }.first }
 

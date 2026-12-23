@@ -488,8 +488,7 @@ private extension CombatScene {
 }
 
 private func sewerPractice() throws -> World {
-    let disc = try TestDisc.library()
-    return try World(map: disc.map(.opening, loadStory: false), combatAssets: CombatAssets(disc))
+    return try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: TestDisc.combatAssets())
 }
 
 @Test(.needsDisc)

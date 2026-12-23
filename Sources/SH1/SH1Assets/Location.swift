@@ -13,6 +13,8 @@ public enum Location: String, Sendable, CaseIterable {
             [
                 "FE01", "FE02", "FE03", "FF02", "FF03", "FF04", "FF05",
                 "0002", "0003", "0004", "0005",
+                // The alley behind the gate, stored as three separate rooms.
+                "FD05", "FD06", "FB05", "F905", "F906",
             ].map { "THR" + $0 }
         case .cafe: ["THR0006", "THRFF06"]
         case .town: ["FF", "00", "01"].flatMap { x in ["00", "01", "02"].map { "THR" + x + $0 } }
@@ -56,6 +58,8 @@ public struct MapScene: Sendable {
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     package var rayGrids: [IPDRayGrid] = []
+    /// Background music. Only the opening has it, and only with its story.
+    package var music: MapMusic?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -102,12 +106,14 @@ extension Library {
             ? try OpeningTrack(
                 dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
                 overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
-                baseBank: file("1ST/BASE.VAB")) : nil
+                baseBank: file("1ST/BASE.VAB"), sprites: file("TIM/BG_ETC.TIM"),
+                flame: file("TIM/FLAME.TIM")) : nil
         let cheryl = loadStory && location == .opening ? try model("SRL") : nil
         if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
+            music: loadStory && location == .opening ? try MapMusic.crashSite(in: self) : nil,
             disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }

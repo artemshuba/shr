@@ -36,9 +36,12 @@ enum StreetAtmosphere {
     private static let cubeSize = 64
 
     /// What `StreetAir.metal` reads. Its sky repeats ``radiance(toward:)``.
-    static var airParameters: [SIMD4<Float>] {
+    /// - Parameter dimming: `nil` for the light of the street.
+    static func airParameters(under dimming: StreetDimming?) -> [SIMD4<Float>] {
         [
-            SIMD4(haze, fogDensity), SIMD4(zenith, fogStart), SIMD4(sunSide.x, sunBias, sunSide.y, 0),
+            SIMD4(haze * (dimming?.haze ?? .one), fogDensity),
+            SIMD4(zenith * (dimming?.surfaces ?? .one), fogStart),
+            SIMD4(sunSide.x, sunBias, sunSide.y, 0),
             SIMD4(skyBand.lowerBound, skyBand.upperBound, 0, 0),
         ]
     }
@@ -62,9 +65,11 @@ enum StreetAtmosphere {
         let color = Vector3(haze.x, haze.y, haze.z)
         let fog = RendererFogSettings(
             isEnabled: true, color: color, density: fogDensity, startDistance: fogStart, maxOpacity: 1)
+        let air = StreetAir.material()
         return StreetSky(
             light: try skyTexture(device: device), background: color, fog: fog, sunLight: sunLight,
-            screen: StreetAir.node())
+            screen: StreetAir.node(air),
+            dim: { air.parameters = ShaderMaterialParameters(airParameters(under: $0)) })
     }
 
     /// The linear light that comes from `direction`, which is a unit vector.

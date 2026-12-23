@@ -1,0 +1,195 @@
+import Foundation
+import SH1TestSupport
+import SHCore
+import Testing
+import simd
+@testable import SH1Assets
+@testable import SH1Game
+
+private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
+
+// Particle_Spawn and Particle_MovementUpdate. A flake starts at 6 m with speed 100 and gains one unit per picture on
+// average, so 2 × (100 + n) summed over n reaches 24576 after 86 pictures. The draws move that by a few.
+@Test func snowflakesTakeThreeSecondsToFall() {
+    var field = SnowField()
+    let weather = StreetWeather()
+    field.step(weather, camera: still) { _ in 0 }
+    #expect(field.flakes.isEmpty)
+    field.step(weather, camera: still) { _ in 0 }
+    #expect(field.flakes.count == SnowField.spawnLimit)
+    #expect(field.flakes.allSatisfy { $0.point.y == 6 && $0.brightness == 1 })
+
+    // The first flakes keep the front of the buffer.
+    var landings = [Int](repeating: 0, count: SnowField.spawnLimit)
+    for picture in 1...110 {
+        for (index, flake) in field.flakes.prefix(landings.count).enumerated()
+        where flake.brightness < 1 && landings[index] == 0 {
+            landings[index] = picture
+        }
+        field.step(weather, camera: still) { _ in 0 }
+    }
+    #expect(landings.allSatisfy { (76...98).contains($0) })
+    let mean = Double(landings.reduce(0, +)) / Double(landings.count)
+    #expect(abs(mean - 87) < 4)
+}
+
+/// Independent C runs of Particle_Spawn, Particle_MovementUpdate, sharedFunc_800CFFF8_0_s00 and the loop of
+/// WeatherParticle_Update at ae9ba34f, MAP0_S00: seed 1514, delta time 136, header byte 0x1b of 2, no wind. The reach,
+/// the count and the spawn limit are SHR's: 10 m, 1200 and 12. The floor is at 0 and at 0.75 m below it beyond X 1.
+/// Each row has X, Z, Y and the state step in the original's Q12 units, where 1 is the air.
+@Test func snowflakesMatchTheOriginal() {
+    let checkpoints: [(picture: Int, count: Int, flakes: [SIMD4<Int>])] = [
+        (
+            60, 732,
+            [
+                [2008, 22128, -9272, 1],
+                [12000, 25931, -9296, 1],
+                [12287, 30259, -9124, 1],
+                [2668, 33041, -9064, 1],
+            ]
+        ),
+        (
+            90, 1092,
+            [
+                [-1980, 17356, -200, 1],
+                [7228, 30999, 724, 1],
+                [17355, 23087, 508, 1],
+                [-3452, 30941, 0, 6],
+            ]
+        ),
+        (
+            190, 1167,
+            [
+                [-15802, 12350, -5996, 1],
+                [-29386, 17104, -9292, 1],
+                [-6384, 16068, -8032, 1],
+                [-2112, -670, -6140, 1],
+            ]
+        ),
+    ]
+    var field = SnowField(), pictures = 0
+    for checkpoint in checkpoints {
+        // The field shows the last picture but one.
+        while pictures < checkpoint.picture + 2 {
+            field.step(StreetWeather(), camera: still) { $0.x > 1 ? -0.75 : 0 }
+            pictures += 1
+        }
+
+        let flakes = field.flakes
+        #expect(flakes.count == checkpoint.count)
+        for (flake, expected) in zip(flakes, checkpoint.flakes) {
+            let point = flake.point * 4096
+            #expect(
+                SIMD3(point.x, -point.z, -point.y) == SIMD3(Float(expected.x), Float(expected.y), Float(expected.z)))
+            #expect(flake.brightness == (expected.w == 1 ? 1 : 1 - Float(expected.w) / 32))
+        }
+    }
+}
+
+// sharedFunc_800CFFF8_0_s00 and the color of Particle_SnowDraw: steps 2 to 30 of 32.
+@Test func snowflakesRestOnTheGroundAndFade() {
+    // A curb of 15 cm beside the road.
+    func ground(_ place: SIMD2<Float>) -> Float { place.x > 0 ? 0.15 : 0 }
+    var field = SnowField()
+    let weather = StreetWeather()
+    for _ in 0..<150 { field.step(weather, camera: still, floor: ground) }
+
+    let flakes = field.flakes, resting = flakes.filter { $0.brightness < 1 }
+    #expect(flakes.count > 1100 && flakes.count <= StreetWeather.particleCount * SnowField.density)
+    // 29 of about 116 pictures.
+    #expect(resting.count > flakes.count / 6 && resting.count < flakes.count / 3)
+    #expect(resting.allSatisfy { abs($0.point.y - ground([$0.point.x, $0.point.z])) < 0.001 })
+    #expect(resting.contains { $0.point.x > 0 } && resting.contains { $0.point.x < 0 })
+    #expect(flakes.allSatisfy { $0.point.y >= ground([$0.point.x, $0.point.z]) - 0.001 || $0.brightness == 1 })
+    #expect(Set(resting.map { Int(($0.brightness * 32).rounded()) }) == Set(2...30))
+
+    // One flake stays in its place until it is gone.
+    guard let first = resting.first(where: { $0.brightness * 32 == 30 }) else {
+        Issue.record("No flake has just landed.")
+        return
+    }
+    for step in 3...31 {
+        field.step(weather, camera: still, floor: ground)
+        let same = field.flakes.first { $0.point == first.point }
+        #expect(same?.brightness == (step < 31 ? 1 - Float(step) / 32 : nil))
+    }
+}
+
+// Flakes stay in the world while the camera moves. A cut scatters those that are out of reach.
+@Test func snowfallFollowsTheCamera() {
+    let weather = StreetWeather()
+    var field = SnowField(), camera = still
+    for _ in 0..<150 { field.step(weather, camera: camera) { _ in 0 } }
+    let resting = Set(field.flakes.filter { (0.5..<0.9).contains($0.brightness) }.map(\.point))
+    camera.position.x += 0.1
+    for _ in 0..<2 { field.step(weather, camera: camera) { _ in 0 } }
+    let kept = resting.intersection(field.flakes.map(\.point))
+    #expect(!resting.isEmpty && kept.count > resting.count * 9 / 10)
+
+    camera.position = [100, 2, 50]
+    for _ in 0..<2 { field.step(weather, camera: camera) { _ in 0 } }
+    #expect(field.flakes.count > 600)
+    #expect(
+        field.flakes.allSatisfy {
+            abs($0.point.x - 100) + abs($0.point.z - 47) <= Float(SnowField.reach) + 0.001
+        })
+}
+
+// WeatherParticle_SnowInit fills the air before the first picture. Afterwards the picture rate does not matter.
+@Test func snowfallIsThereFromTheStart() {
+    func field(hz: Int) -> SnowField {
+        var field = SnowField()
+        for _ in 0..<hz { field.advance(seconds: 1 / Double(hz), weather: StreetWeather(), camera: still) { _ in 0 } }
+        return field
+    }
+
+    var first = SnowField()
+    first.advance(seconds: 0.001, weather: StreetWeather(), camera: still) { _ in 0 }
+    #expect(first.flakes.count > 1100 && first.flakes.contains { $0.brightness < 1 })
+
+    let slow = field(hz: 32).flakes, fast = field(hz: 128).flakes
+    #expect(slow == fast)
+
+    // Between two pictures a flake moves on by part of the way.
+    var later = first
+    later.advance(seconds: 0.016, weather: StreetWeather(), camera: still) { _ in 0 }
+    let pairs = zip(first.flakes, later.flakes).filter { $0.brightness == 1 && $1.brightness == 1 }
+    #expect(pairs.count > 500 && pairs.allSatisfy { $1.point.y < $0.point.y && $0.point.y - $1.point.y < 0.06 })
+}
+
+// The change to rain takes the flakes from the end of the buffer.
+@Test func snowThinsOutAsTheRainStarts() {
+    var weather = StreetWeather(), field = SnowField()
+    for _ in 0..<150 { field.step(weather, camera: still) { _ in 0 } }
+    weather.startRain()
+    weather.advance(raw: 34954)
+    #expect(weather.flakes == 86)
+    for _ in 0..<150 { field.step(weather, camera: still) { _ in 0 } }
+    #expect(field.flakes.count <= 86 * SnowField.density && field.flakes.count > 80 * SnowField.density)
+
+    weather.advance(raw: 34954)
+    for _ in 0..<2 { field.step(weather, camera: still) { _ in 0 } }
+    #expect(weather.flakes == 0 && field.flakes.isEmpty)
+}
+
+/// On the opening street the flakes lie on the road and the sidewalks. The other locations have none.
+@Test(.needsDisc)
+func snowLiesOnTheStreet() throws {
+    let map = try TestDisc.map(.opening, loadStory: false)
+    var world = World(map: map, combatAssets: try TestDisc.combatAssets())
+    #expect(world.snowflakes.isEmpty)
+    world.advance(seconds: 1.0 / 60, controls: [], running: false)
+
+    let collision = TownCollision(map: map)
+    let resting = world.snowflakes.filter { $0.brightness < 0.93 }
+    #expect(resting.count > 150)
+    #expect(
+        resting.allSatisfy { flake in
+            guard let ground = collision.ground([flake.point.x, flake.point.z]) else { return true }
+            return abs(flake.point.y - ground) < 0.001
+        })
+
+    var town = World(map: try TestDisc.map(.town, loadStory: false))
+    town.advance(seconds: 1.0 / 60, controls: [], running: false)
+    #expect(town.snowflakes.isEmpty)
+}

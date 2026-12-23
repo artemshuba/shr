@@ -9,7 +9,7 @@ import Testing
 @Test(.needsDisc)
 func combatBanks() throws {
     let disc = try TestDisc.library()
-    let assets = try CombatAssets(disc)
+    let assets = try TestDisc.combatAssets()
     let hero = assets.hero
     #expect(assets.cues.count == CombatCue.allCases.count)
     #expect(assets.cues.values.allSatisfy { !$0.samples.isEmpty })

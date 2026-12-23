@@ -4,24 +4,29 @@ import Metal
 /// MAP0_S00 uses WORLD_ENV_PRESETS[1]. The GTE indexes fog by camera Z,
 /// in Q8 metres, before the result is written into the display framebuffer.
 enum OpeningFog {
-    static let color = SIMD3<Float>(108, 100, 116)
-    // Mean of the 4x4 PS1 dither pattern after truncation to RGB555.
-    static let background = (color - 4) / 248
-    // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
-    // then the light-mode-none path applies the 1.1 world intensity.
-    static let tint = SIMD3<Float>(133, 140, 151) / 128
+    static let color = OpeningLight.street.fog
+    static let background = OpeningLight.street.background
+    static let tint = OpeningLight.street.tint
     /// WorldEnvRender_FogDistanceSet, the fog at every sixteenth of its distance.
     static let knots = [0, 0, 38, 76, 94, 112, 133, 153, 176, 189, 209, 220, 230, 240, 245, 250, 255]
     static let ramp: [UInt8] = {
         // Both knots in the first interval are zero, so its special half-step interpolation also yields zero.
-        let step = (16 << 13) / Int(13.5 * 256)
+        let step = rampStep(distance: EnvironmentPreset.street.distance)
         return (0..<128).map { index in
-            let q = index * step
+            let q = index * Int(step)
             if q >= 4096 { return 255 }
             let i = q >> 8, t = q & 255
             return UInt8((knots[i] * (256 - t) + knots[i + 1] * t) >> 8)
         }
     }()
+
+    /// How far each eighth of a metre moves along the Q12 ramp when the fog closes at `distance`, in Q12 metres.
+    /// Past 16 m the PS1 doubles the depth of a table entry, so its step counts for half as much.
+    static func rampStep(distance: Int) -> Float {
+        let distance = distance >> 4
+        let shift = Int.bitWidth - (distance - 1).leadingZeroBitCount
+        return Float((16 << (shift + 1)) / distance) * 4096 / Float(1 << shift)
+    }
 
     static let id = "shr.map0_s00"
     @MainActor static func register(on renderer: MetalRenderer, shaders: SurfaceShaders) throws {
@@ -30,7 +35,8 @@ enum OpeningFog {
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(
-                shaderID: id, fragmentFunctionName: "opening_surface", library: library))
+                shaderID: id, fragmentFunctionName: "opening_surface",
+                vertexFunctionName: "opening_vertex", library: library))
     }
 
     /// Atomic supplies the ABI at runtime. Both lighting paths use the same material

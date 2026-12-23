@@ -69,12 +69,10 @@ final class CombatAudio {
     }
 
     private func play(_ event: CombatSound, wave: Data) {
-        let mix = event.mix, peak = max(mix.left, mix.right)
         let name = String(describing: event.sample)
-        guard peak > 0, let player = output.player(for: wave, named: name) else { return }
+        guard event.mix.isAudible, let player = output.player(for: wave, named: name) else { return }
 
-        player.pan = Float(mix.right - mix.left) / Float(peak)
-        player.volume = Float(peak) / 127
+        player.apply(event.mix)
         output.play(player, named: name)
         channels.append((event.sample, player))
     }

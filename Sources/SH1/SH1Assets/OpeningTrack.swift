@@ -18,14 +18,28 @@ public struct OpeningTrack: Sendable {
     package let keys: [Key]
     package let messages: [Message]
     package let events: [MapEvent]
-    package let footstep, concrete, ambience, alley: MapSound
+    package let footstep, ambience, alley, lockedDoor, lighter, darkness, rain: MapSound
+    /// Harry's footsteps by the floor under him.
+    package let steps: [CombatCue: MapSound]
+    package let darknessPath: DarknessPath
+    package let rainSprites: RainSprites
+    package let flame: FlameSprite
+    /// Untimed pages by the message index that starts them.
+    private let notes: [Int: [String]]
     package let redirectText: String
     package let subtitleFont: Atlas
     let animation: Data
     static let firstMapFrame = 676
     package static let searchFrames = 926...972
+    /// Harry takes out the lighter and holds it up. HARRY_M0S00_ANIM_INFOS[31].
+    package static let lighterFrames = 973...993
+    /// The two remarks of MapEven_CutsceneAlleyGetsDarker.
+    package static let darkerMessage = 26, lighterMessage = 31
 
-    init(dms d: Data, animation: Data, overlay: Data, font: Data, bank: Data, baseBank: Data) throws {
+    init(
+        dms d: Data, animation: Data, overlay: Data, font: Data, bank: Data, baseBank: Data, sprites: Data,
+        flame: Data
+    ) throws {
         try d.check(0, 44)
         let segment = d.u32(8), hero = d.u32(24), camera = 28
         try d.check(segment, 4)
@@ -66,7 +80,7 @@ public struct OpeningTrack: Sendable {
                 yaw: Float(d.i16(a + 8)) * .pi / 2048, projection: Float(d.i16(c + 14)))
         }
         // HB_M0S00 is a headerless continuation of HERO's 156-byte keys.
-        try animation.check(0, (Self.searchFrames.upperBound - Self.firstMapFrame + 1) * HeroAnimation.keySize)
+        try animation.check(0, (Self.lighterFrames.upperBound - Self.firstMapFrame + 1) * HeroAnimation.keySize)
         self.animation = animation
         subtitleFont = try Atlas(font)
         guard subtitleFont.width == 256, subtitleFont.height == 96, subtitleFont.palettes == 1 else {
@@ -78,10 +92,40 @@ public struct OpeningTrack: Sendable {
         let prompt = try Message.raw(25, in: overlay)
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
         redirectText = String(prompt.dropLast(3))
+        notes = try Self.notes(for: events, in: overlay)
         alley = try MapSound(bank: bank, cue: .alley)
-        concrete = try MapSound(bank: baseBank, cue: .concrete)
+        lockedDoor = try MapSound(bank: bank, cue: .lockedDoor)
+        lighter = try MapSound(bank: bank, cue: .lighter)
+        steps = try Dictionary(
+            uniqueKeysWithValues: CombatCue.footsteps.map { ($0, try $0.sound(in: baseBank)) })
         footstep = try MapSound(bank: bank, cue: .footstep)
         ambience = try MapSound(bank: bank, cue: .ambience)
+        darkness = try MapSound(bank: bank, cue: .darkness)
+        rain = try MapSound(bank: bank, cue: .rain)
+        darknessPath = try DarknessPath(overlay: overlay)
+        rainSprites = try RainSprites(sprites)
+        self.flame = try FlameSprite(flame)
+    }
+}
+
+extension OpeningTrack {
+    /// Slot 14 shows this message itself, without a ReadMessage row of its own.
+    package static let deadEndMessage = 27
+
+    /// Whether HB_M0S00 holds this key of the story.
+    static func isScripted(_ frame: Int) -> Bool { searchFrames.contains(frame) || lighterFrames.contains(frame) }
+
+    package func pages(from message: Int) -> [String] { notes[message] ?? [] }
+
+    private static func notes(for events: [MapEvent], in overlay: Data) throws -> [Int: [String]] {
+        var notes = [Int: [String]]()
+        for id in [deadEndMessage, darkerMessage, lighterMessage] {
+            notes[id] = try Message.pages(from: id, in: overlay)
+        }
+        for case .message(let id) in events.map(\.target) where notes[id] == nil {
+            notes[id] = try Message.pages(from: id, in: overlay)
+        }
+        return notes
     }
 }
 
@@ -106,6 +150,21 @@ extension OpeningTrack {
                 throw FormatError("Invalid map message.")
             }
             return text
+        }
+
+        /// Untimed pages from an index through the one that ends with {E}.
+        static func pages(from id: Int, in overlay: Data) throws -> [String] {
+            let longestGroup = 4
+            var pages = [String]()
+            for index in id..<id + longestGroup {
+                var text = try raw(index, in: overlay).replacingOccurrences(of: "\t", with: "")
+                let isLast = text.hasSuffix("{E}")
+                if isLast { text.removeLast(3) }
+                guard !text.contains("{") else { throw FormatError("Unsupported control code in message \(index).") }
+                pages.append(text)
+                if isLast { return pages }
+            }
+            throw FormatError("Unterminated message \(id).")
         }
 
         static func decodeOpening(_ overlay: Data) throws -> [Message] {

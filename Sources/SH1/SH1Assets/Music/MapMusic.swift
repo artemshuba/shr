@@ -1,0 +1,44 @@
+import Foundation
+
+/// The song of a map and how its channels group into layers.
+///
+/// A layer is a set of channels that the map fades in and out together while the whole
+/// song keeps playing. EUR bodyprog/sound/song_control.c and sd_call.c.
+package struct MapMusic: Sendable {
+    /// Channels that a layer can own. `Sd_MidiChannelsVolumeSet` never reaches the last one.
+    package static let channelCount = 15
+    /// `g_Sd_SongLayerChannels[2]` in SLES-01514 BODYPROG.BIN, the layer of each channel.
+    /// Channels of layer 0 keep the volume that the song gives them.
+    private static let crashSiteLayers = [0, 2, 2, 2, 0, 4, 3, 6, 6, 5, 6, 1, 1, 1, 0]
+    /// `g_Sd_ReverbDepths[0]`, set by load task 170 for the ambience of MAP0_S00.
+    private static let crashSiteReverb = 20
+
+    package let score: MusicScore
+    package let bank: MusicBank
+    package let channelLayers: [Int]
+    /// The volume of the reverb, up to 127.
+    package let reverbDepth: Int
+
+    /// Every channel and program of the score must fit the bank.
+    package init(score: MusicScore, bank: MusicBank, channelLayers: [Int], reverbDepth: Int) throws {
+        guard channelLayers.count == Self.channelCount else { throw FormatError("Invalid music layers.") }
+
+        for case .program(let program) in score.tracks.joined().map(\.action) {
+            guard bank.programs.indices.contains(program) else { throw FormatError("Missing music program.") }
+        }
+        self.score = score
+        self.bank = bank
+        self.channelLayers = channelLayers
+        self.reverbDepth = reverbDepth
+    }
+}
+
+extension MapMusic {
+    /// MAP0_S00 asks for `BgmCmd_Track3`: `g_BgmTaskLoad` 33 loads B.KDT with B.VAB, and
+    /// `g_BgmChannelSetTask` 0x302 starts it with the layers of row 2.
+    static func crashSite(in library: Library) throws -> MapMusic {
+        try MapMusic(
+            score: MusicScore(library.file("SND/B.KDT")), bank: MusicBank(library.file("SND/B.VAB")),
+            channelLayers: crashSiteLayers, reverbDepth: crashSiteReverb)
+    }
+}

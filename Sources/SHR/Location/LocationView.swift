@@ -18,17 +18,11 @@ struct LocationView: View {
         SceneView(runtime: runtime, renderingMode: active ? .continuous : .onDemand)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
-                if session.borderOpacity > 0 {
-                    VStack(spacing: 0) {
-                        Color.black.opacity(session.borderOpacity).frame(height: 46)
-                        Color.clear.overlay(alignment: .bottom) {
-                            if let line = session.subtitle {
-                                subtitle(line)
-                            }
-                        }
-                        Color.black.opacity(session.borderOpacity).frame(height: 46)
-                    }.allowsHitTesting(false)
-                }
+                StoryOverlay(
+                    subtitle: session.subtitle, image: session.subtitleImage,
+                    borderOpacity: session.borderOpacity, isFramed: session.isFramed
+                )
+                .allowsHitTesting(false)
             }
             .overlay { Color.black.opacity(session.blackOpacity).allowsHitTesting(false) }
             .overlay {
@@ -85,29 +79,6 @@ struct LocationView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
                 session.stopMoving()
             }
-    }
-
-    private func subtitle(_ line: String) -> some View {
-        GeometryReader { proxy in
-            // PAL cutscene rows run from -96 to +97. The last line spans +76..<+92.
-            let unit = min(proxy.size.height / 193, proxy.size.width / 320)
-            Group {
-                if let bitmap = session.subtitleImage {
-                    Image(decorative: bitmap, scale: 1)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: CGFloat(bitmap.width) * unit, height: CGFloat(bitmap.height) * unit)
-                        .accessibilityLabel(line)
-                } else {
-                    Text(line).font(.system(size: 12 * unit, design: .serif))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.white)
-                }
-            }
-            .shadow(color: .black.opacity(0.85), radius: unit / 2, y: unit / 2)
-            .padding(.bottom, 5 * unit)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        }
     }
 
     // Track physical key pairs before SwiftUI dispatch. A release must still

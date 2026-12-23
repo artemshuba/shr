@@ -62,8 +62,8 @@ import simd
 /// Harry's own body covers the flashlight from behind, and a wall covers it from anywhere.
 @Test(.needsDisc)
 func lampOcclusionByBodiesAndWalls() throws {
-    let disc = try TestDisc.library(), resources = try CombatAssets(disc)
-    let map = try disc.map(.opening, loadStory: false)
+    let resources = try TestDisc.combatAssets()
+    let map = try TestDisc.map(.opening, loadStory: false)
     var world = World(map: map, combatAssets: resources)
     world.reset(combatRules: CombatRules())
     for _ in 0..<60 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }

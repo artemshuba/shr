@@ -9,7 +9,7 @@ import Testing
 @Test(.needsDisc)
 func openingPlayback() throws {
     let disc = try TestDisc.library()
-    let map = try disc.map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     try checkOpeningTrack(track, disc: disc)
     var world = World(map: map)
@@ -24,7 +24,7 @@ func openingPlayback() throws {
     // resetting the event clock. Only the skip paths play on copies.
     for _ in 0..<2160 {
         if world.opening == nil { break }
-        #expect(world.cheryl == nil && world.harryFootstepPan == nil)
+        #expect(world.cheryl == nil && world.footsteps.isEmpty)
         world.advance(seconds: 1 / 120, controls: [], running: false)
     }
     #expect(world.borderOpacity == 1 && world.cheryl?.sample.frame == 0)
@@ -155,8 +155,8 @@ private func checkOpeningContacts(_ map: MapScene, reference: World) {
         var contacts = [Int]()
         for display in 1...(hz * 3) {
             replay.advance(seconds: 1 / Double(hz), controls: [], running: false)
-            if let pan = replay.harryFootstepPan {
-                #expect((-1...1).contains(pan))
+            for step in replay.footsteps {
+                #expect(step.walker == .harry(.concrete) && step.mix.isAudible)
                 contacts.append(display)
             }
         }
@@ -170,21 +170,20 @@ private func checkOpeningContacts(_ map: MapScene, reference: World) {
     }
     var interrupted = World(map: map)
     for _ in 0..<33 { interrupted.advance(seconds: 1 / 120, controls: [], running: false) }
-    #expect(interrupted.visiblePlayer?.sample.frame == 6 && interrupted.harryFootstepPan == nil)
+    #expect(interrupted.visiblePlayer?.sample.frame == 6 && interrupted.footsteps.isEmpty)
     interrupted.skipCutscene()
     interrupted.advance(seconds: 1 / 120, controls: [], running: false)
-    #expect(interrupted.harryFootstepPan == nil && !interrupted.inCutscene)
+    #expect(interrupted.footsteps.isEmpty && !interrupted.inCutscene)
     interrupted.reset()
     for _ in 0..<34 { interrupted.advance(seconds: 1 / 120, controls: [], running: false) }
-    #expect(interrupted.harryFootstepPan != nil)
+    #expect(!interrupted.footsteps.isEmpty)
     interrupted.advance(seconds: 1 / 240, controls: [], running: false)
-    #expect(interrupted.harryFootstepPan == nil)
+    #expect(interrupted.footsteps.isEmpty)
 }
 
 @Test(.needsDisc)
 func openingChaseCamera() throws {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening))
+    var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     let eye = world.camera
     #expect(abs(world.defaultFOV - 55.959) < 0.001)
@@ -218,7 +217,7 @@ func openingChaseCamera() throws {
 
 @Test(.needsDisc)
 func openingEventsAndRoutes() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     let events = checkOpeningTriggers(track)
@@ -317,7 +316,7 @@ private func checkCenterRoute(_ world: inout World, track: OpeningTrack) throws 
             #expect(resting.speed == 0)
             #expect(resting.position.z > pos.z && resting.position.z < pos.z + 0.6)
         }
-        if let pan = world.footstepPan { heard = (-1...1).contains(pan) }
+        if world.footsteps.contains(where: { $0.walker == .cheryl && $0.mix.isAudible }) { heard = true }
         if let page = world.subtitle, pages.last != page {
             pages.append(page)
             spoke = true
@@ -367,7 +366,7 @@ private func checkRouteExit(_ finished: World) throws {
 // delta so both the 1.5 s gate and 2.5 s tween midpoint land on exact ticks.
 @Test(.needsDisc)
 func cherylCameraAndWait() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     var actor = TownPlayer(collision: collision, opening: track)
@@ -404,7 +403,7 @@ func cherylCameraAndWait() throws {
 /// Tick 1 starts the run. Coordinates are in metres with PS1 Z negated.
 @Test(.needsDisc)
 func footstepsSteering() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
     typealias Check = (tick: Int, point: SIMD2<Float>, body: Float, head: Float)
@@ -540,11 +539,23 @@ func footstepsSteering() throws {
         let committed = events.beginTick(at: [2, 2], yaw: 0)
         #expect(committed?.row == 0 && events.flags == [2])
     }
+
+    // The first locked door is callback 0, which Event_Update lets through.
+    @Test(arguments: [
+        (MapEvent.Target.message(35), false), (.message(1), true), (.callback(.lockedDoor), true),
+        (.callback(.east), false),
+    ])
+    func darknessHidesRemarks(target: MapEvent.Target, works: Bool) {
+        var events = EventDispatcher([row(0, target, flag: 0, button: true)])
+        events.requestAction()
+        _ = events.beginTick(at: .zero, yaw: 0, worldLit: false)
+        #expect((events.current != nil) == works)
+    }
 }
 
 @Test(.needsDisc)
 func openingDispatchBoundaries() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     var world = World(map: map)
     let step = 1.0 / 120
     #expect(world.activeEvent?.row == 0 && world.events.flags.isEmpty)
@@ -676,7 +687,7 @@ func openingDispatchBoundaries() throws {
 
 @Test(.needsDisc)
 func pursuitToGate() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     var world = World(map: map)
     world.finishForExploration()
     for _ in 0..<480 {
@@ -711,7 +722,15 @@ func pursuitToGate() throws {
             #expect(!skipped.inCutscene && skipped.events.flags.isSuperset(of: [7, 8]))
             #expect(!skipped.events.flags.contains(9) && skipped.cheryl != nil)
         }
-        if world.alleySoundPan != nil { sound += 1 }
+        if let cue = world.alleyCue {
+            sound += 1
+            // Half volume at a trim of -20, and half of that again for every 4 m past 6 m. A far camera takes a little
+            // more.
+            let distance = simd_distance(try #require(world.visiblePlayer).position, [-57, 1, -47])
+            let level = 107 * 128 / 255 * pow(2, (6 - distance) / 4)
+            let heard = Float(max(cue.left, cue.right))
+            #expect(heard < level + 2 && heard > level * 0.7, "\(heard) of \(level) at \(distance) m")
+        }
         if let child = world.cheryl {
             if world.events.flags.contains(7) && !world.events.flags.contains(9) && child.position.z > -100 {
                 alleyRun = true
@@ -730,17 +749,17 @@ func pursuitToGate() throws {
     #expect(try #require(world.visiblePlayer).position.x > -59)
     #expect(world.camera.position == [-60.55, 0.51, -47.63])
     world.reset()
-    #expect(world.events.flags.isEmpty && world.cheryl == nil && world.alleySoundPan == nil)
+    #expect(world.events.flags.isEmpty && world.cheryl == nil && world.alleyCue == nil)
 }
 
 // PAL MAP0_S00, rows 7–14, points 10–17. Event_CollideObbCheck uses a
 // four-metre unsigned depth, even for the 180 degree strip at Z=90.
 @Test(.needsDisc)
 func pursuitTriggersAndPaths() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
-    let rows = track.events.dropFirst(7)
+    let rows = track.events[7..<15]
     #expect(
         rows.map(\.target) == [
             .setFlag, .callback(.redirectSouth), .callback(.redirectEast),

@@ -11,8 +11,7 @@ private struct Street {
     var player: TownPlayer { get throws { try #require(world.visiblePlayer) } }
 
     init(free: Bool) throws {
-        let disc = try TestDisc.library()
-        world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
+        world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
         world.movement = .cameraRelative
         world.assist.promptGait = free
         world.assist.steersFreely = free
@@ -60,8 +59,7 @@ func freeSteeringRunsAcrossTheScreen(side: Float) throws {
 }
 
 @Test(.needsDisc) func stickLeadsAReadyWeaponWithoutATarget() throws {
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false), assets = try CombatAssets(disc)
+    let map = try TestDisc.map(.opening, loadStory: false), assets = try TestDisc.combatAssets()
     let start = try #require(World(map: map, combatAssets: assets).visiblePlayer)
     let collision = TownCollision(map: map)
 
@@ -115,7 +113,7 @@ func pullingBackWalksHarryBackward(tilt: SIMD2<Float>) throws {
 }
 
 @Test(.needsDisc) func storyStreetAlsoBacksUp() throws {
-    var world = World(map: try TestDisc.library().map(.town))
+    var world = World(map: try TestDisc.map(.town))
     world.movement = .cameraRelative
     world.assist.steersFreely = true
     for tilt in [SIMD2<Float>(0, 1), [0, -1]] {

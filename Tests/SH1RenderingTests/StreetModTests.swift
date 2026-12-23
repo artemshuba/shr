@@ -66,9 +66,8 @@ private struct PaintMod: StreetMod {
 /// A layer covers the street under the original and the dynamic lighting and goes away without a trace.
 @Test(.needsDisc, .needsMetal)
 @MainActor func aSurfaceLayerCoversTheStreet() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     let stage = try Stage(mods: [PaintMod()]) { _ in }
     stage.install(world)
     try stage.setFog(.off)
@@ -118,9 +117,8 @@ private struct SkyMod: StreetMod {
 /// The sky of a mod replaces the fog of Enhanced and nothing else. With two, the one listed first wins.
 @Test(.needsDisc, .needsMetal)
 @MainActor func aModSkyBelongsToEnhanced() throws {
-    let disc = try TestDisc.library()
     let stage = try Stage(mods: [SkyMod(title: "Thin", density: 0.5), SkyMod(title: "Thick", density: 2)]) { _ in }
-    stage.install(World(map: try disc.map(.opening, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.opening, loadStory: false)))
     var fog: RendererFogSettings { stage.output.scene.renderSettings.fog }
     var screens: [String] { stage.output.camera.children.map(\.name).filter { ["Thin", "Thick"].contains($0) } }
     let original = fog
@@ -159,9 +157,8 @@ private struct FrameMod: StreetMod {
 /// An update runs once per frame, only while its option is on, and a location without combat does not offer the option.
 @Test(.needsDisc, .needsMetal)
 @MainActor func aModFollowsTheCombat() throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     let log = FrameMod.Log()
     let stage = try Stage(mods: [FrameMod(log: log), PaintMod()]) { _ in }
     func render() {
@@ -238,9 +235,8 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
 /// The original texture is always a choice, in every lighting mode, and it is the one of a game without mods.
 @Test(.needsDisc, .needsMetal)
 @MainActor func aSurfaceKeepsItsOriginalLook() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     let stage = try Stage(mods: [LookMod()]) { _ in }, bare = try Stage { _ in }
     for stage in [stage, bare] { stage.install(world) }
     func pixels(_ stage: Stage) async throws -> [UInt8] {
@@ -274,6 +270,6 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
         #expect(try await matches(pixels(stage), original))
     }
 
-    stage.install(World(map: try disc.map(.town, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
     #expect(stage.surfaceNames.isEmpty)
 }

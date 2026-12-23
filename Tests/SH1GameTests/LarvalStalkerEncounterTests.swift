@@ -8,8 +8,8 @@ import Testing
 // Regressions of the wiring in the street, not evidence of fidelity.
 
 private func practice() throws -> World {
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
+    var world = World(
+        map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
     world.reset(combatRules: CombatRules(difficulty: .normal, opponents: .larvalStalkers))
     return world
 }

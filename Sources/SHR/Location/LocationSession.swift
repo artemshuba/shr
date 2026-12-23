@@ -18,6 +18,7 @@ final class LocationSession {
     private let sound: SoundOutput
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
+    private let musicAudio: MusicAudio?
     @ObservationIgnored private var movieFrames = [CGImage]()
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
@@ -73,6 +74,7 @@ final class LocationSession {
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
+    private(set) var isFramed = false
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
     /// Set by the host while the game is not in front. The view still redraws the
@@ -87,6 +89,7 @@ final class LocationSession {
             }
             gate.isPaused = isPaused
             sound.isPaused = isPaused
+            musicAudio?.isPaused = isPaused
         }
     }
     var isRunning: Bool { held.contains(.run) || runningOn }
@@ -159,6 +162,7 @@ final class LocationSession {
         sound = SoundOutput(onFailure: onSoundFailure)
         storyAudio = StoryAudio(map: world.map, output: sound)
         combatAudio = CombatAudio(output: sound)
+        musicAudio = MusicAudio(map: world.map, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =
@@ -252,6 +256,7 @@ final class LocationSession {
         if controlling { storyAudio.rewind() }
         storyAudio.stopVoice()
         combatAudio.stop()
+        if controlling { musicAudio?.stop() }
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
         prepareNight()
@@ -462,6 +467,7 @@ final class LocationSession {
             combatAudio.play(combat, assets: assets)
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
+        musicAudio?.play(world.musicMix)
         render()
     }
 
@@ -471,10 +477,10 @@ final class LocationSession {
         if combatStatus != status { combatStatus = status }
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
+        if isFramed != world.isFramed { isFramed = world.isFramed }
         let playing = world.inCutscene
         if playing != inCutscene {
             stopMoving()
-            storyAudio.stopSteps()
             inCutscene = playing
         }
         let line = world.subtitle
@@ -486,7 +492,9 @@ final class LocationSession {
         let frame = world.presentation
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
-            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat)
+            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
+            weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
+            lighter: world.lighter)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {

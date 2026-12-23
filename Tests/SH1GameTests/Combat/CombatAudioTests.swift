@@ -160,7 +160,7 @@ import Testing
 // through the first end flag. Counts, totals and rates, no bank data.
 @Test(.needsDisc)
 func combatPCM() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     func check(_ wave: Data, _ count: Int, _ sum: Int, _ rate: Int) {
         #expect(wave.count == 44 + count * 2)
         #expect(Int(wave.u32(24)) == rate && Int(wave.u32(28)) == rate * 2)

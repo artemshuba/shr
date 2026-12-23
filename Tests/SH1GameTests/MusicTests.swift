@@ -1,0 +1,246 @@
+import Foundation
+import SH1TestSupport
+import SHCore
+import Testing
+@testable import SH1Assets
+@testable import SH1Game
+
+// The reference values come from the original C at decompilation revision ae9ba34, built for the
+// host: libsd/smf_io.c, smf_mid.c, smf_snd.c and smf_main.c, `Bgm_LayersUpdate`,
+// `Map_RoomBgmInit` and `Sd_MidiChannelsVolumeSet`, with a separate model of the sound chip.
+// Frames last 1764 samples at 25 Hz. A frame updates the layers before the timer of that sample.
+
+@Test func crashSiteCues() {
+    #expect(MusicCue.crashSite(flags: [1, 2]) == MusicCue(layers: [], fadeSpeed: 409))
+    #expect(MusicCue.crashSite(flags: [1, 3, 4, 8, 13]) == MusicCue(layers: [1], fadeSpeed: 409))
+    #expect(MusicCue.crashSite(flags: [3, 20, 21, 22]) == MusicCue(layers: [1, 2, 3, 5], fadeSpeed: 409))
+    #expect(MusicCue.crashSite(flags: [3, 23]) == MusicCue(layers: [], fadeSpeed: 1228))
+    #expect(MusicCue.crashSite(flags: [3, 20, 23, 24]).layers == [1, 2, 4, 6])
+}
+
+@Test(.needsDisc)
+func crashSiteMusicFlags() throws {
+    let overlay = try TestDisc.library().file("VIN/MAP0_S00.BIN")
+    #expect((0..<8).map { overlay.i16(0x15d04 + 2 * $0) } == [0, 3, 20, 22, 23, 21, 24, 0])
+    for (layer, flag) in MusicCue.crashSiteFlags { #expect(overlay.i16(0x15d04 + 2 * layer) == flag) }
+}
+
+@Test func layersFadeLikeTheOriginal() {
+    var slow = Playback(), quick = Playback()
+    let slowFade = slow.mixes(seconds: 32) { $0 < 20 ? [1, 3] : [1] }
+    let quickFade = quick.mixes(seconds: 24) { $0 < 20 ? [1, 3] : [1, 3, 23] }
+
+    #expect(slowFade[0] == nil && slowFade[1]?.sequence == 39)
+    #expect([3, 4, 5, 13, 40, 80, 99, 251].map { slowFade[$0]?.sequence } == [39, 38, 37, 29, 10, 23, 29, 29])
+    #expect(slowFade[100..<250].allSatisfy { $0 == slowFade[99] })
+    let rise = [249: 0, 251: 1, 252: 2, 253: 3, 300: 50, 377: 127, 499: 127]
+    for (frame, level) in rise { #expect(slowFade[frame]?.layers[1] == level, "Frame \(frame)") }
+    let slowFall = [500: 126, 502: 125, 600: 76, 700: 27, 744: 5, 751: 1, 753: 0]
+    for (frame, level) in slowFall { #expect(slowFade[frame]?.layers[1] == level, "Frame \(frame)") }
+    let quickFall = [500: 125, 501: 123, 502: 122, 550: 49, 582: 1, 583: 0]
+    for (frame, level) in quickFall { #expect(quickFade[frame]?.layers[1] == level, "Frame \(frame)") }
+    #expect(slowFade.last??.sequence == 39 && slowFade.last??.layers[2...] == [0, 0, 0, 0, 0, 0])
+}
+
+@Test(.needsDisc)
+func droneMatchesTheOriginalPlayer() throws {
+    let expected = [
+        [0, 0], [4_426_707, 5_258_704], [11_853_712, 13_266_217], [27_926_682, 30_418_274],
+        [30_431_905, 33_226_393], [36_474_695, 38_806_889],
+    ]
+    let (sums, first) = try songSums(seconds: 20) { _ in [1, 3] }
+    #expect(sums == expected)
+    // The key goes down at sample 467466.
+    #expect(first == 467_576)
+}
+
+// Every layer joins in turn. From second 28 on the song runs out of silent voices and takes
+// fading ones for notes that nobody hears.
+@Test(.needsDisc)
+func allLayersMatchTheOriginalPlayer() throws {
+    let expected = [
+        [0, 0], [4_426_707, 5_258_704], [11_853_712, 13_266_217], [34_107_238, 36_239_580],
+        [60_366_319, 62_687_549], [89_661_772, 93_585_655], [105_744_988, 112_630_397],
+        [118_291_714, 121_314_683], [124_951_577, 121_784_116], [143_019_135, 125_327_288],
+        [178_419_608, 136_037_703],
+    ]
+    let starts = [14.0: 20, 18: 21, 22: 22, 24: 23]
+    let (sums, _) = try songSums(seconds: 30) { time in
+        Set([1, 3] + starts.filter { $0.key <= time }.values)
+    }
+    #expect(sums == expected)
+}
+
+// A separate floating-point evaluation of the whole formula and all ROOM registers of psx-spx,
+// with the stages that `RoomReverb` leaves out.
+@Test func roomReverbFollowsTheFormula() {
+    let windowLength = 200, burst = 1000..<1100
+    let leftSums = [-73756, 0, 0, 8, -65926, 178, 0, 28066, 15544, -707, 82426, -27717, -2699, 3251, 74747, -40431]
+    let rightSums = [
+        0, 13027, 60729, 0, -56752, 59106, 16804, 25451, -29590, -86275, 45337, 31245, -38904, -4310,
+        -2858, -52496,
+    ]
+    var reverb = RoomReverb(depth: 20)
+    let output = (0..<6000).map { index in
+        let level = burst.contains(index) ? 16_000 : 0
+        return reverb.next(left: level, right: -level)
+    }
+
+    // Nothing comes back for 42 milliseconds. The limits allow for one unit of rounding a sample.
+    #expect(output[..<2800].allSatisfy { $0 == (0, 0) })
+    for (index, expected) in zip(leftSums, rightSums).enumerated() {
+        let window = output[(2800 + index * windowLength)...].prefix(windowLength)
+        let left = window.reduce(0) { $0 + $1.left }, right = window.reduce(0) { $0 + $1.right }
+        #expect(abs(left - expected.0) < windowLength && abs(right - expected.1) < windowLength, "Window \(index)")
+    }
+}
+
+@Test(arguments: [
+    (MusicEvent.Reverb.byTone, false, false), (.byTone, true, true), (.off, true, false), (.on, false, true),
+])
+func channelsChooseTheReverb(reverb: MusicEvent.Reverb, tone: Bool, isHeard: Bool) throws {
+    let part = [
+        MusicEvent(wait: 0, action: .reverb(reverb)), MusicEvent(wait: 0, action: .noteOn(note: 60, velocity: 127)),
+        MusicEvent(wait: 5, action: .noteOff(note: 60)),
+    ]
+    var player = SongPlayer(try .tone(tracks: [part], hasReverb: tone, reverbDepth: 127))
+    player.apply(MusicMix(layers: [0, 0], sequence: 127))
+    // The note lasts for less than 1200 samples, and its first echo takes 1840.
+    let samples = (0..<6000).map { _ in player.next().left }
+    #expect(samples[..<1200].contains { $0 != 0 })
+    #expect(samples[1800...].contains { $0 != 0 } == isHeard)
+}
+
+@Test func mutedLayerWaitsForItsNextNote() throws {
+    // One step for each interrupt. The note sounds for five of every twenty steps.
+    let conductor = [
+        MusicEvent(wait: 0, action: .tempo(256)), MusicEvent(wait: 0, action: .loopStart),
+        MusicEvent(wait: 20, action: .loopEnd),
+    ]
+    let part = [
+        MusicEvent(wait: 0, action: .channel(1)), MusicEvent(wait: 2, action: .noteOn(note: 60, velocity: 127)),
+        MusicEvent(wait: 5, action: .noteOff(note: 60)),
+    ]
+    var player = SongPlayer(try .tone(tracks: [conductor, part]))
+    let interrupt = Double(7328 * 8) / 768
+
+    func onsets(interrupts: Int) -> [Int] {
+        var silence = 1000
+        return (0..<Int(Double(interrupts) * interrupt)).filter { _ in
+            let isSilent = player.next().left == 0
+            defer { silence = isSilent ? silence + 1 : 0 }
+            return !isSilent && silence > 100
+        }
+    }
+    player.apply(MusicMix(layers: [0, 0], sequence: 127))
+    #expect(onsets(interrupts: 25).isEmpty)
+
+    // The layer comes in during a note, which stays silent.
+    player.apply(MusicMix(layers: [0, 127], sequence: 127))
+    let heard = onsets(interrupts: 80)
+    #expect(heard.count == 4 && heard[0] > Int(10 * interrupt))
+    for (earlier, later) in zip(heard, heard.dropFirst()) {
+        #expect(abs(Double(later - earlier) - 20 * interrupt) < 2)
+    }
+
+    player.apply(MusicMix(layers: [0, 127], sequence: 0))
+    _ = onsets(interrupts: 12)
+    #expect(onsets(interrupts: 80).isEmpty)
+}
+
+@Test(.needsDisc)
+func droneStartsAfterTheMovie() throws {
+    var walk = AlleyWalk(World(map: try TestDisc.map(.opening)))
+    #expect(walk.world.musicMix == nil)
+    walk.wait(120)
+    #expect(walk.world.musicMix?.layers[1] == 0)
+
+    walk.world.finishForExploration()
+    walk.face([-4, -140])
+    // A skip of the approach would take the movie with it.
+    for _ in 0..<6000 where walk.world.movieFrame == nil {
+        walk.world.advance(seconds: 1 / 120, controls: [.forward], running: false)
+    }
+    try #require(walk.world.movieFrame != nil && !walk.world.events.flags.contains(3))
+    let held = try #require(walk.world.musicMix)
+    #expect(held.layers[1] == 0)
+    walk.wait(600)
+    #expect(walk.world.movieFrame != nil && walk.world.musicMix == held)
+
+    walk.world.skipCutscene()
+    try #require(walk.world.events.flags.contains(3))
+    // Half of the fade of five seconds, then the rest. Cutscenes do not hold it.
+    walk.wait(300)
+    #expect((55...70).contains(try #require(walk.world.musicMix).layers[1]))
+    walk.wait(320)
+    #expect(walk.world.musicMix == MusicMix(layers: [0, 127, 0, 0, 0, 0, 0, 0], sequence: 39))
+
+    walk.world.reset()
+    #expect(walk.world.musicMix == nil)
+}
+
+/// Sums of the absolute samples in every two seconds from the eighth, and the first sample with sound.
+private func songSums(seconds: Int, flags: (Double) -> Set<Int>) throws -> (sums: [[Int]], first: Int?) {
+    let music = try #require(try TestDisc.map(.opening).music)
+    var player = SongPlayer(music), playback = Playback()
+    var sums = [[Int]](), first: Int?
+
+    for frame in 0..<seconds * Playback.frameRate {
+        if frame >= 8 * Playback.frameRate && frame.isMultiple(of: 2 * Playback.frameRate) { sums.append([0, 0]) }
+        if let mix = playback.next(flags: flags) { player.apply(mix) }
+        for index in 0..<Playback.frameLength {
+            let sample = player.next()
+            if first == nil && (sample.left != 0 || sample.right != 0) { first = frame * Playback.frameLength + index }
+            guard !sums.isEmpty else { continue }
+
+            sums[sums.count - 1][0] += abs(sample.left)
+            sums[sums.count - 1][1] += abs(sample.right)
+        }
+    }
+    return (sums, first)
+}
+
+/// The frames of the reference run: the movie holds them from the fourth to the tenth second.
+private struct Playback {
+    static let frameRate = 25
+    static let frameLength = 1764
+    private static let movie = 4 * frameRate..<10 * frameRate
+
+    private var layers = MusicLayers()
+    private var clock = EventClock(hz: frameRate)
+    private var frame = 0
+
+    /// `flags` receives the time in seconds. Flag 3 waits for the end of the movie.
+    mutating func next(flags: (Double) -> Set<Int>) -> MusicMix? {
+        defer { frame += 1 }
+        let raw = clock.tick()
+        guard !Self.movie.contains(frame) else { return layers.mix }
+
+        let set = flags(Double(frame) / Double(Self.frameRate))
+        layers.update(.crashSite(flags: frame < Self.movie.lowerBound ? [1] : set), raw: raw)
+        return layers.mix
+    }
+
+    mutating func mixes(seconds: Int, flags: (Double) -> Set<Int>) -> [MusicMix?] {
+        (0..<seconds * Self.frameRate).map { _ in next(flags: flags) }
+    }
+}
+
+private extension MapMusic {
+    /// One program with a constant tone. Channel 1 belongs to layer 1.
+    static func tone(
+        tracks: [[MusicEvent]], hasReverb: Bool = false, reverbDepth: Int = 0
+    ) throws -> MapMusic {
+        // Both envelope registers rise and fall at their fastest.
+        let tone = MusicTone(
+            notes: 0...127, center: 60, shift: 0, volume: 127, pan: 64, hasReverb: hasReverb, bendDown: 0, bendUp: 0,
+            attackDecay: 0x000f, sustainRelease: 0, sample: 0)
+        let block: [UInt8] = [0, 7] + [UInt8](repeating: 0x11, count: 14)
+        let bank = MusicBank(
+            volume: 127, pan: 64, programs: [MusicProgram(volume: 127, pan: 64, tones: [tone])],
+            samples: [try VoiceSample(Data(block))])
+        let layers = (0..<channelCount).map { $0 == 1 ? 1 : 0 }
+        return try MapMusic(
+            score: MusicScore(tracks: tracks), bank: bank, channelLayers: layers, reverbDepth: reverbDepth)
+    }
+}

@@ -106,12 +106,14 @@ public final class CharacterMesh {
             tangents: tangents ? part.corners.map { SIMD4(tangent(to: $0.normal), 1) } : [], skin: skin)
     }
 
+    /// The second texture coordinate names the joint of each vertex, for shaders that light a body bone by bone.
     private static func template(for part: CharacterSkin.Part, jointOrigins: Bool) -> Mesh {
         Mesh(
             vertices: part.corners.map { corner in
                 let color = jointOrigins ? offset(of: corner) : SIMD3(repeating: 1)
                 return Vertex(
-                    position: .zero, color: Vector3(color.x, color.y, color.z), uv: Vector2(corner.uv.x, corner.uv.y))
+                    position: .zero, color: Vector3(color.x, color.y, color.z), uv: Vector2(corner.uv.x, corner.uv.y),
+                    uv1: Vector2(Float(corner.joint), 0))
             })
     }
 

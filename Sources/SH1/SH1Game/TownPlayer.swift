@@ -45,6 +45,8 @@ package struct TownPlayer: Sendable {
     package var previous: PoseSample? { locomotion == nil ? transition.previous : nil }
     package var blend: Float { transition.weight }
     private var scripted: PoseSample?
+    /// Whether the right arm holds up the lighter over every animation.
+    package private(set) var carriesLighter = false
     private var cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
     /// Keys per second of the current stride when the stick sets it.
     private var strideRate: Double?
@@ -91,6 +93,23 @@ package struct TownPlayer: Sendable {
         yaw = key.yaw
         scripted = sample
         transition = PoseBlend(from: from, weight: blend)
+    }
+
+    /// A cutscene poses Harry where he stands.
+    mutating func hold(_ sample: PoseSample, blend: PoseBlend) {
+        speed = 0
+        scripted = sample
+        transition = blend
+    }
+
+    /// Player_ControlUnfreeze(true) after the lighter scene. The pose changes at once.
+    mutating func carryLighter() {
+        carriesLighter = true
+        action = .idle
+        elapsed = 0
+        cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
+        transition = PoseBlend()
+        scripted = nil
     }
 
     package var sample: PoseSample {
@@ -401,8 +420,37 @@ extension TownPlayer {
     }
 }
 
+extension TownPlayer.Action {
+    /// The original motion whose keys this action plays.
+    fileprivate var motion: PlayerLocomotion.Motion {
+        switch self {
+        case .idle: .idle
+        case .walk: .walk
+        case .run: .run
+        case .back: .back
+        case .stepLeft: .stepLeft
+        case .stepRight: .stepRight
+        case .runLeft: .runLeft
+        case .runRight: .runRight
+        case .turnLeft: .turnLeft
+        case .turnRight: .turnRight
+        case .aboutFace: .quickRight
+        case .wallStop: .wallRight
+        }
+    }
+}
+
 extension TownPlayer {
     var groundPosition: SIMD2<Float> { [position.x, position.z] }
+
+    /// Where the story's stride stands, for its footsteps. A pose that still blends in
+    /// counts as the link before the animation, which has no contacts.
+    func footing(scripted: Bool) -> PlayerFootsteps.Frame {
+        let motion = action.motion
+        return PlayerFootsteps.Frame(
+            motion: motion, status: transition.weight < 1 ? motion.linkStatus : motion.activeStatus,
+            key: cursor.frame, scripted: scripted)
+    }
 
     /// Scripted movement follows authored waypoints, sampling the same ground and
     /// animation loops as normal movement, without wall stops or input steering.

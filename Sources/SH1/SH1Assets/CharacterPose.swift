@@ -28,7 +28,7 @@ private extension CombatBone {
 
     var matrix: simd_float4x4 {
         .metres(
-            columns: simd_float3x3(rows: [SIMD3<Float>(x), SIMD3<Float>(y), SIMD3<Float>(z)]) * (1.0 / 4096),
+            columns: basis,
             offset: SIMD3<Float>(offset) - Self.meanRounding)
     }
 }

@@ -19,6 +19,7 @@ import SH1Assets
     ///
     /// `opening_fog` returns the original fog between 0 and 1, and `opening_linear` turns a mix of two colors of the
     /// original into linear light. Both suit a ``material(shader:)``, whose `vector0` holds the fog color in `xyz`.
+    /// In the dark, `opening_linear` also needs the lift of the picture from `vector3.y` as its third argument.
     package static func shaderSource(_ code: String) throws -> String {
         try OpeningFog.source(header: ShaderMaterialSourceSupport.shaderMaterialHeader(), code: code)
     }
@@ -32,7 +33,7 @@ import SH1Assets
     }
 
     /// A transparent, unlit material with a shader of the mod. It takes the fog of the street once it is listed in
-    /// ``StreetAddition/fogMaterials``.
+    /// ``StreetAddition/fogMaterials``. The fog owns `vector0` and `vector3`.
     /// - Parameter id: From ``StreetMod/registerShaders(on:)``.
     package func material(shader id: String) -> ShaderMaterial {
         ShaderMaterial(

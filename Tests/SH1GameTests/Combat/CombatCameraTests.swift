@@ -60,7 +60,7 @@ private let groanerAnchor = CameraAnchor(lift: 179 * 16)
 // atan2, sine and integer square root. Test both sides of 2 and 4 m.
 @Test(.needsDisc)
 func combatCameraRoads() throws {
-    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let zones = map.cameraZones
     #expect(zones.filter(\.requiresEnemy).map(\.id) == [76, 77])
     #expect(zones.filter(\.excludesEnemy).map(\.id) == [1, 73, 74, 75])
@@ -175,8 +175,7 @@ func combatCameraAnchors() throws {
         (-1500, [2180, 2180, 2180, 2180, 2180, 2180]),
     ]
 
-    let disc = try TestDisc.library()
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: try CombatAssets(disc))
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =

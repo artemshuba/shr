@@ -264,10 +264,9 @@ private func checkMeleeGrips(_ assets: CombatAssets) throws {
 
 @Test(.needsDisc)
 func combatStreetMelee() throws {
-    let library = try TestDisc.library()
-    let assets = try CombatAssets(library)
+    let assets = try TestDisc.combatAssets()
     try checkMeleeGrips(assets)
-    var world = try World(map: library.map(.opening, loadStory: false), combatAssets: assets)
+    var world = try World(map: TestDisc.map(.opening, loadStory: false), combatAssets: assets)
     for (weapon, swing, impact) in [
         (Weapon.knife, 1293, 1297), (.hammer, 1294, 1296),
         (.axe, 1295, 1296), (.katana, 1298, 1297),

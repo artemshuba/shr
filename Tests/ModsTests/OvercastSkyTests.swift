@@ -11,9 +11,8 @@ import Testing
 /// The overcast sky is a live-frame effect of Enhanced and leaves no trace once it is off.
 @Test(.needsDisc, .needsMetal)
 @MainActor func overcastSkyBrightensAboveTheFog() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let map = try disc.map(.opening, loadStory: false)
+    let resources = try TestDisc.combatAssets()
+    let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
     let title = OvercastSky().title
     let stage = try Stage(mods: [OvercastSky()]) { _ in }, bare = try Stage { _ in }

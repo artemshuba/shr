@@ -203,7 +203,7 @@ private struct PinnedKey {
 /// so Harry is drawn 2.6 cm lower under a JACK at the exact height.
 @Test(.needsDisc)
 func combatRomperPinPose() throws {
-    let assets = try CombatAssets(TestDisc.library())
+    let assets = try TestDisc.combatAssets()
     let origin = SIMD3<Float>(12000, 0, 7000) / 4096, yaw = Float(1300) * .pi / 2048
     let turn = simd_float3x3(rows: [[cos(yaw), 0, -sin(yaw)], [0, 1, 0], [sin(yaw), 0, cos(yaw)]])
     let lift = SIMD3<Float>(0, HeroStance.originHeight, 0)

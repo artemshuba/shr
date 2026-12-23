@@ -22,9 +22,8 @@ import Testing
 
 @Test(.needsDisc)
 func originalMaps() throws {
-    let library = try TestDisc.library()
     for location in Location.allCases {
-        let map = try library.map(location)
+        let map = try TestDisc.map(location)
         try #require(map.cameraZones.count == 99)
         let street = map.cameraZones[26]
         #expect(street.rail.low == [-8, -211] && street.rail.high == [16, 18])
@@ -40,7 +39,7 @@ func originalMaps() throws {
         #expect(abs(pitch - 22 * .pi / 128) < 0.0001)
         let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) =
             switch location {
-            case .opening: (11, 415, 18, 828, 43528, "THRB502H")
+            case .opening: (16, 592, 25, 852, 57302, "THRB502H")
             case .cafe: (2, 84, 7, 48, 4384, "THRCF1")
             case .town: (9, 378, 15, 495, 37260, "THR1201F")
             }
@@ -204,13 +203,16 @@ private func checkBachmanSign(_ map: MapScene) throws {
 
 @Test func openingRejectsTruncatedTracks() {
     #expect(throws: FormatError.self) {
-        try OpeningTrack(dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data())
+        try OpeningTrack(
+            dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data(),
+            sprites: Data(), flame: Data())
     }
     var header = AssetBytes(count: 44)
     header.write(UInt32(255), at: 24)  // HERO track points beyond the file
     #expect(throws: FormatError.self) {
         try OpeningTrack(
-            dms: header.data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data())
+            dms: header.data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data(),
+            sprites: Data(), flame: Data())
     }
 }
 
@@ -236,7 +238,7 @@ private func checkBachmanSign(_ map: MapScene) throws {
 
 @Test(.needsDisc)
 func openingMedia() throws {
-    let map = try TestDisc.library().map(.opening)
+    let map = try TestDisc.map(.opening)
     let media = try #require(map.media)
     #expect(media.frames.count == 119)
     #expect(media.voices.map(\.count) == [55, 28, 27].map { 44 + $0 * 2016 * 4 })

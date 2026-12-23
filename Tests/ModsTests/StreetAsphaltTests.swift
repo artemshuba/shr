@@ -97,9 +97,8 @@ private func tonePage() throws -> Atlas {
     let directory = try materialFixture()
     defer { try? FileManager.default.removeItem(at: directory) }
     try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
-    let disc = try TestDisc.library()
-    let assets = try CombatAssets(disc)
-    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: assets)
+    let assets = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: assets)
     let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: assets.hero)
     stage.install(world, materialDirectory: directory)
@@ -128,7 +127,7 @@ private func tonePage() throws -> Atlas {
 /// The road keeps its paint and covers without the colored dither. The other palettes do not change.
 @Test(.needsDisc)
 func roadTintDropsTheDither() throws {
-    let map = try TestDisc.library().map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let atlas = try #require(map.batches.first { $0.texture == "THR0001F" }).atlas
     let palette = 4
     let calm = StreetTint.calm(
@@ -186,17 +185,18 @@ func roadTintDropsTheDither() throws {
     try table.write(to: directory.appending(path: "Opening.json"), atomically: true, encoding: .utf8)
     try stone.write(to: directory.appending(path: "Stone.json"), atomically: true, encoding: .utf8)
 
-    let disc = try TestDisc.library()
-    let map = try disc.map(.opening, loadStory: false)
+    let map = try TestDisc.map(.opening, loadStory: false)
     let page = try #require(map.batches.first { $0.texture == "THR0001F" })
     let groups = StreetSurfaces(StreetMaterials(directory: directory).surfaces).groups(page.corners, batch: page)
-    // PAL packets from all eleven sectors. The other four palettes share one draw.
+    // PAL packets from the eleven street sectors and the alley. The other four palettes share one draw.
     #expect(groups.count == 3)
     #expect(groups.first { $0.0?.name == "Stone" }?.1.count == 2614 * 3)
-    #expect(groups.first { $0.0?.name == "Asphalt" }?.1.count == 11198 * 3)
+    let asphalt = try #require(groups.first { $0.0?.name == "Asphalt" }).1
+    let alley = asphalt.filter { $0.position.x < -80 && $0.position.z < -200 }
+    #expect(asphalt.count - alley.count == 11198 * 3 && alley.count == 502 * 3)
     #expect(groups.reduce(0) { $0 + $1.1.count } == page.corners.count)
 
-    let assets = try CombatAssets(disc)
+    let assets = try TestDisc.combatAssets()
     let world = World(map: map, combatAssets: assets)
     let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: assets.hero)
@@ -216,9 +216,8 @@ func roadTintDropsTheDither() throws {
 
 @Test(.needsDisc, .needsMetal)
 @MainActor func asphaltSwitchesWithStreetLighting() async throws {
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let map = try disc.map(.opening, loadStory: false)
+    let resources = try TestDisc.combatAssets()
+    let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
     let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)
@@ -267,9 +266,8 @@ func roadTintDropsTheDither() throws {
     for channel in ["Color", "Normal", "Height", "ORM"] {
         try writeSheet(directory.appending(path: "Asphalt-\(channel).png"), width: 64)
     }
-    let disc = try TestDisc.library()
-    let resources = try CombatAssets(disc)
-    let map = try disc.map(.opening, loadStory: false)
+    let resources = try TestDisc.combatAssets()
+    let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
     let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)

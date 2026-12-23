@@ -14,8 +14,13 @@ struct CherylPursuit: Sendable {
     private var streetSpeed = 0
     private var alleySpeed = 0
     private(set) var camera: CameraPose?
-    private(set) var contact: Float?
-    private(set) var exitSound: Float?
+    /// Where Cheryl's foot landed on this tick.
+    private(set) var contact: SIMD3<Float>?
+    /// Cheryl has just left through the gap at the end of the alley.
+    private(set) var vanished = false
+
+    /// Harry has left the street, and flag 13 keeps the pursuit from framing him again.
+    mutating func releaseCamera() { camera = nil }
 
     static func speed(_ previous: Int, projected: Int, bonus: Int, raw: Int) -> Int {
         let base = 7372  // Q12(1.8)
@@ -65,7 +70,7 @@ struct CherylPursuit: Sendable {
         collision: TownCollision
     ) {
         contact = nil
-        exitSound = nil
+        vanished = false
         camera = nil
         guard events.flags.contains(4), !events.flags.contains(13) else { return }
         if events.flags.contains(8) { camera = Self.alleyView(player.groundPosition, yaw: player.yaw) }
@@ -129,7 +134,7 @@ struct CherylPursuit: Sendable {
 
         events.setFlag(11)
         child = nil
-        exitSound = chase.pan([-57, -47])
+        vanished = true
     }
 
     private mutating func follow(
@@ -137,7 +142,7 @@ struct CherylPursuit: Sendable {
     ) {
         let moved = child?.follow(
             to: target, heading: heading, speed: speed, raw: chase.raw, collision: chase.collision)
-        if moved?.step == true { contact = chase.pan(chase.point) }
+        if moved?.step == true { contact = child?.position }
     }
 }
 
@@ -166,8 +171,6 @@ extension CherylPursuit {
             point = child.map { SIMD2($0.position.x, $0.position.z) } ?? [1 / 4096, -1 / 4096]
             ahead = CherylPursuit.distance(point - player.groundPosition + [0, 2])
         }
-
-        func pan(_ point: SIMD2<Float>) -> Float { sin((point - ear).yaw - eye.yaw) }
 
         func sees(_ actor: OpeningCheryl) -> Bool {
             CherylPursuit.visible(actor.position, from: eye, projection: projection)

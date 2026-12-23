@@ -32,7 +32,7 @@ public struct CharacterModel: Sendable {
 
     init(
         name: String, geometry d: Data, texture: Data, motion bytes: Data,
-        texturePath: String, motionPath: String, attachment: Int? = nil, combatHands: Bool = false,
+        texturePath: String, motionPath: String, attachment: Int? = nil,
         hiding hidden: Set<Int> = [], paletteOffset: Int = 0
     ) throws {
         self.name = name
@@ -80,8 +80,6 @@ public struct CharacterModel: Sendable {
             for (i, direction) in normals.enumerated() {
                 normalSlots[normalBase + i] = (joint, direction)
             }
-            // Alternate weapon grips are mutually exclusive with the relaxed hands.
-            if name == "HERO", !combatHands, (17...22).contains(id), id != 17 && id != 19 { continue }
             let first = corners.count
             for i in 0..<faces {
                 let p = packets + i * 20
@@ -102,7 +100,8 @@ public struct CharacterModel: Sendable {
                     coords.append(try atlas.uv(d.u8(uv), d.u8(uv + 1), palette))
                 }
             }
-            if combatHands && (17...22).contains(id) { variants[id] = first..<corners.count }
+            // Only two of Harry's six hands show at a time, see `visibleHands`.
+            if name == "HERO", (17...22).contains(id) { variants[id] = first..<corners.count }
         }
         hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
@@ -136,22 +135,30 @@ public struct CharacterModel: Sendable {
     }
 
     /// The pose ``positions(sample:from:blend:stabilizeIdle:opening:headYaw:)`` measures.
+    ///
+    /// - Parameters:
+    ///   - running: Closes both hands.
+    ///   - raisesLighter: Turns the right arm and closes its hand.
     package func pose(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0
+        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0, running: Bool = false,
+        raisesLighter: Bool = false
     ) -> CharacterPose {
         CharacterPose(
             skeleton(
                 sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
-                opening: opening, headYaw: headYaw), variants: visibleHands())
+                opening: opening, headYaw: headYaw, raisesLighter: raisesLighter),
+            variants: visibleHands(running: running, raisesLighter: raisesLighter))
     }
 
-    /// The two hands shown with `weapon`. Player_AnimUpdate Switch0/Switch1, WorldGfx_CharaMeshSwap.
-    func visibleHands(weapon: Weapon? = nil, running: Bool = false) -> Set<Int> {
+    /// The two hands shown with `weapon`. Player_AnimUpdate Switch0/Switch1, WorldGfx_HarryMeshSwap.
+    ///
+    /// One command sets both. Without a weapon it closes both fists for a run, and the right one for the lighter.
+    func visibleHands(weapon: Weapon? = nil, running: Bool = false, raisesLighter: Bool = false) -> Set<Int> {
         let left = running ? 18 : 17
         let right =
             switch weapon {
-            case nil: 19
+            case nil: running || raisesLighter ? 20 : 19
             case .pipe, .knife, .axe, .hammer, .katana, .chainsaw, .drill: 20
             case .handgun, .shotgun, .blaster: 21
             case .rifle: 22
@@ -176,12 +183,12 @@ public struct CharacterModel: Sendable {
     func skeleton(
         sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
         opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
-        mapBank: Data? = nil
+        mapBank: Data? = nil, raisesLighter: Bool = false
     ) -> [Transform] {
         var pose = motion.pose(
             sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
             opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
-            mapBank: mapBank)
+            mapBank: mapBank, raisesLighter: raisesLighter)
         if stabilizeIdle {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
         }

@@ -5,21 +5,20 @@ import SH1Assets
 struct PlayerFootsteps: Sendable {
     typealias Motion = PlayerLocomotion.Motion
 
-    fileprivate static let runKeys = (first: 31, second: 41)
-
-    static func isRunContact(_ key: Int) -> Bool {
-        key == runKeys.first || key == runKeys.second
-    }
-
     struct Frame: Sendable {
         let motion: Motion
         let status, key: Int
         var armed = false
+        /// A map callback moves Harry through func_B8, which has its own rules for the closing step.
+        var scripted = false
 
         // Stopping checks the incoming animation status even after the motor
         // has selected a new motion. Only the exhausted link counts here.
+        // A callback plays the step while Harry still blends into the stance.
         var endsMovement: Bool {
-            status == Motion.idle.activeStatus || status == Motion.exhausted.linkStatus
+            if scripted { return status == Motion.idle.linkStatus }
+
+            return status == Motion.idle.activeStatus || status == Motion.exhausted.linkStatus
                 || status == WeaponTrack.readyStatus
         }
     }
@@ -63,6 +62,14 @@ struct PlayerFootsteps: Sendable {
         }
     }
 
+    /// The pitches of a walking and a running step from Player_FootstepSfxGet.
+    static func pitches(on material: Int, random: inout CombatRandom) -> (low: Int, high: Int) {
+        let narrow = material == 5 || sound(on: material) == .metal
+        let low = random.rand16(.footsteps) % (narrow ? 8 : 32) - (narrow ? 4 : 16)
+        let high = random.rand16(.footsteps) % (narrow ? 16 : 64) + (narrow ? 56 : 32)
+        return (low, high)
+    }
+
     // Player_FootstepSfxPlay checks keyframe1 first and returns as soon
     // as it fires. The other latch can survive that update, even on wrap.
     private mutating func crossed(_ key: Int, _ a: Int, _ b: Int) -> Bool {
@@ -85,7 +92,11 @@ struct PlayerFootsteps: Sendable {
         let motion = frame.motion
         if frame.armed && (motion == .stepLeft || motion == .stepRight) { return nil }
         if motion.stationary, let step = settle(frame, cue: cue, low: low, high: high) { return step }
-        if let moves = motion.moves { moving = moves }
+        if frame.scripted && motion.turning {
+            moving = false
+        } else if let moves = motion.moves {
+            moving = moves
+        }
 
         if motion == .jumpBack {
             if frame.key < 243 { first = false }
@@ -106,7 +117,7 @@ struct PlayerFootsteps: Sendable {
     private mutating func settle(_ frame: Frame, cue: CombatCue, low: Int, high: Int) -> Request? {
         if moving && frame.endsMovement {
             moving = false
-            return Request(cue, 24, low, low + 16)
+            return Request(cue, frame.scripted ? 64 : 24, low, low + 16)
         }
 
         guard frame.key == 246, !first else { return nil }
@@ -138,10 +149,8 @@ struct PlayerFootsteps: Sendable {
         if previous != frame.motion { runStepCount = 0 }
         previous = frame.motion
         let cue = Self.sound(on: material)
-        let narrow = material == 5 || cue == .metal
         // Both pitches are drawn even when this key produces no sound.
-        let low = random.rand16(.footsteps) % (narrow ? 8 : 32) - (narrow ? 4 : 16)
-        let high = random.rand16(.footsteps) % (narrow ? 16 : 64) + (narrow ? 56 : 32)
+        let (low, high) = Self.pitches(on: material, random: &random)
         var requests = [Request]()
         if let step = contact(frame, grounded: grounded, cue: cue, low: low, high: high) { requests.append(step) }
         if let hit = upper(frame, wall: wall) { requests.append(hit) }
@@ -187,8 +196,7 @@ extension PlayerLocomotion.Motion {
         case .turnRight: Contacts(first: 204, second: 200)
         case .back: Contacts(first: 52, second: 63)
         case .walk: Contacts(first: 18, second: 6)
-        case .run:
-            Contacts(first: PlayerFootsteps.runKeys.first, second: PlayerFootsteps.runKeys.second, loud: true)
+        case .run: Contacts(first: 31, second: 41, loud: true)
         case .stepLeft: Contacts(first: 93, second: 83)
         case .stepRight: Contacts(first: 118, second: 108)
         case .runRight: Contacts(first: 145, second: 139, loud: true)

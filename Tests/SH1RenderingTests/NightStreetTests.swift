@@ -64,8 +64,8 @@ import simd
 /// The street by night, back by day, and the Larval Stalkers in each light.
 @Test(.needsDisc, .needsMetal)
 @MainActor func nightOnTheStreet() async throws {
-    let disc = try TestDisc.library(), resources = try CombatAssets(disc)
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let resources = try TestDisc.combatAssets()
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     let stage = try Stage { _ in }
     stage.install(world)
     #expect(stage.supportsNight)

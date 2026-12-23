@@ -1,34 +1,35 @@
 import AtomicBase
 import Foundation
+import SH1Game
 import SHCore
 import simd
 
-/// Camera-facing flakes in a repeating world-space volume. One additive
+/// The flakes of ``SnowField`` as camera-facing sprites. One additive
 /// mesh lets the street, car and Harry occlude snow behind them.
 @MainActor
 final class Snowfall {
-    private struct Flake {
-        let start: SIMD3<Float>
-        let speed, phase: Float
-    }
-    /// snowColor of preset 1.
-    static let dayColor = SIMD3(48, 48, 48)
+    /// Preset 1's snow color, which is painted into the sprite.
+    private static let streetStrength = Float(EnvironmentPreset.street.snow)
+    /// Sprites closer than 1 m have no place in the ordering table.
+    private static let nearest: Float = 1
+    private static let gamma: Float = 2.2
 
-    private let flakes: [Flake]
-    private let part: MeshComponent
-    private var color = Snowfall.dayColor
+    private let part = MeshComponent(mesh: Mesh(vertices: []))
+    private let material: TextureMaterial
 
     init(parent: Node) {
-        var seed: UInt32 = 1514
-        func unit() -> Float {
-            seed = seed &* 1664525 &+ 1013904223
-            return Float(seed >> 8) / 16777216
-        }
-        flakes = (0..<1200).map { _ in
-            Flake(
-                start: [20 * unit(), 8 * unit(), 20 * unit()], speed: 0.62 + 0.58 * unit(),
-                phase: unit() * 2 * .pi)
-        }
+        material = TextureMaterial(
+            diffuse: .generated(Self.sprite()), lightingEnabled: false, usesVertexColor: true,
+            blendMode: .additive, cullMode: .none)
+        material.colorEncoding = .linear
+        part.material = material
+        part.castsShadows = false
+        let node = Node(name: "Snow")
+        node.addComponent(part)
+        parent.addChild(node)
+    }
+
+    private static func sprite() -> TextureAsset {
         var rgba = [UInt8]()
         for y in 0..<16 {
             for x in 0..<16 {
@@ -39,65 +40,41 @@ final class Snowfall {
                 rgba += [96, 96, 96, UInt8(255 * coverage)]
             }
         }
-        let uv: [SIMD2<Float>] = [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]
-        part = MeshComponent(
-            mesh: Mesh(
-                vertices: (0..<flakes.count * 6).map { i in
-                    Vertex(position: .zero, color: Vector3(1, 1, 1), uv: Vector2(uv[i % 6].x, uv[i % 6].y))
-                }))
-        part.castsShadows = false
-        let texture = TextureAsset(width: 16, height: 16, bytes: rgba)
-        let material = TextureMaterial(
-            diffuse: .generated(texture), lightingEnabled: false,
-            blendMode: .additive, cullMode: .none)
-        material.usesVertexColor = true
-        part.material = material
-        let node = Node(name: "Snow")
-        node.addComponent(part)
-        parent.addChild(node)
+        return TextureAsset(width: 16, height: 16, bytes: rgba)
     }
 
-    /// - Parameter color: In 1/128 of the texture, as in the packets.
-    func setColor(_ color: SIMD3<Int>) {
-        guard color != self.color else { return }
-
-        self.color = color
-        let day = Self.dayColor
-        let tint = Vector3(
-            Float(color.x) / Float(day.x), Float(color.y) / Float(day.y), Float(color.z) / Float(day.z))
-        part.mesh.mutateVertices { vertices in
-            for index in vertices.indices { vertices[index].color = tint }
-        }
-    }
-
-    func update(view: CameraView, fov: Float, time: Float) {
-        let eye = view.eye, right = view.right, up = view.up, forward = view.forward
+    /// - Parameters:
+    ///   - view: In the scene.
+    ///   - origin: The renderer's origin on the map, where the flakes are.
+    ///   - color: The color of the flakes, where the street has 48.
+    func update(_ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>) {
+        let right = view.right, up = view.up, forward = view.forward
         let halfPixel = tan(fov * .pi / 360) / 255
-        let extent = SIMD3<Float>(20, 8, 20)
-        let center = SIMD3(eye.x, max(4, eye.y), eye.z)
-        part.mesh.mutateVertices { vertices in
-            for (i, flake) in flakes.enumerated() {
-                let phase = flake.phase + time * flake.speed
-                let pos = flake.start + SIMD3(0.25 * time + 0.18 * sin(phase), -time * flake.speed, 0.2 * cos(phase))
-                let local = pos - center
-                let p = pos - floor(local / extent + 0.5) * extent
-                let distance = simd_distance(p, eye)
-                let fade = min(1, max(0, distance - 0.4), max(0, (10 - distance) * 0.5), max(0, p.y * 3))
-                // 4, 3 or 1 screen pixels according to the ordering-table
-                // depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep the size stable during lens cuts.
-                let depth = max(0, simd_dot(p - eye, forward))
-                let pixels: Float = depth < 2 ? 4 : (depth < 8 ? 3 : 1)
-                let radius = depth > 1 ? depth * halfPixel * pixels * fade : 0
-                let x = right * radius, y = up * radius
-                let a = p - x + y, b = p + x + y, c = p - x - y, d = p + x - y
-                let k = i * 6
-                vertices[k].position = Vector3(a.x, a.y, a.z)
-                vertices[k + 1].position = Vector3(b.x, b.y, b.z)
-                vertices[k + 2].position = Vector3(c.x, c.y, c.z)
-                vertices[k + 3].position = vertices[k + 2].position
-                vertices[k + 4].position = vertices[k + 1].position
-                vertices[k + 5].position = Vector3(d.x, d.y, d.z)
+        var vertices = [Vertex]()
+        vertices.reserveCapacity(flakes.count * 6)
+        for flake in flakes {
+            let point = flake.point - origin
+            let depth = simd_dot(point - view.eye, forward)
+            guard depth > Self.nearest else { continue }
+
+            // 4, 3 or 1 screen pixels according to the ordering-table
+            // depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep the size stable during lens cuts.
+            let pixels: Float = depth < 2 ? 4 : (depth < 8 ? 3 : 1)
+            let radius = depth * halfPixel * pixels
+            let x = right * radius, y = up * radius
+            // The flake stands on its point, so that the ground does not cover half of it.
+            let middle = point + y
+            let shade = flake.brightness * color / Self.streetStrength
+            let tint = Vector3(pow(shade.x, Self.gamma), pow(shade.y, Self.gamma), pow(shade.z, Self.gamma))
+            let corners = [middle - x + y, middle + x + y, middle - x - y, middle + x - y]
+            for corner in [0, 1, 2, 2, 1, 3] {
+                let place = corners[corner]
+                vertices.append(
+                    Vertex(
+                        position: Vector3(place.x, place.y, place.z), color: tint,
+                        uv: Vector2(Float(corner % 2), Float(corner / 2))))
             }
         }
+        part.mesh.mutateVertices { $0 = vertices }
     }
 }
