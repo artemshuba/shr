@@ -937,28 +937,34 @@ private func checkStreetRetreat(_ world: World) {
     #expect(pair.lock(from: [0,0.5,9], yaw: 0, previous: nil, search: AimRules().raise)?.index == nil)
 }
 
+private let particleCamera = CameraPose(position: .zero, yaw: 0, pitch: 0)
+private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, material: 1) }
+
 @Test func combatFloorBlood() {
     // func_800611C0 (ae9ba34), Q12 age 408 per tile, radius capped at size << 5.
-    var mark = CombatEffects.Stain(point: .zero, pattern: 8, size: 12, age: 407.0/4096)
-    #expect(mark.column == 0 && mark.row == 0)
-    mark.age = 408.0/4096
-    #expect(mark.row == 1 && mark.radius == 96.0/4096)
-    mark.age = 409.0/4096
-    #expect(mark.row == 1)
-    mark.age = 1632.0/4096
-    #expect(mark.radius == 384.0/4096)
-    mark.age = 3264.0/4096
-    #expect(mark.row == 7 && mark.radius == 384.0/4096)
+    func mark(_ age: Int) -> CombatEffects.Stain {
+        CombatEffects.Stain(slot: 0, position: .zero, pattern: 8, size: 12, time: age)
+    }
+    #expect(mark(407).column == 0 && mark(407).row == 0)
+    #expect(mark(408).row == 1 && mark(408).radius == 96.0/4096)
+    #expect(mark(409).row == 1)
+    #expect(mark(1632).radius == 384.0/4096)
+    #expect(mark(3264).row == 7 && mark(3264).radius == 384.0/4096)
 
     let impact = SIMD3<Float>(0,1,0)
-    var flat = CombatEffects()
-    flat.hit(at: impact, size: 2, owner: 0, anchor: impact, ground: { _ in 0 })
-    var edge = flat
+    var flat = CombatEffects(), random = ShotSpread()
+    flat.hit(at: impact, size: 2, owner: 0, anchor: impact, camera: particleCamera,
+             surface: pavement, random: &random)
+    var edge = flat, edgeRandom = random
     #expect(flat.stains.isEmpty)
     var taps = 0
-    for _ in 0..<240 {
-        flat.advance(ground: { _ in 0 }, center: { _ in impact })
-        edge.advance(ground: { _ in taps += 1; return taps == 4 ? Float(-0.21) : 0 }, center: { _ in impact })
+    for _ in 0..<50 {
+        let step = CombatStep(vCount: 625)
+        flat.advance(step, camera: particleCamera, surface: pavement, random: &random) { _ in impact }
+        edge.advance(step, camera: particleCamera, surface: { _ in
+            taps += 1
+            return BloodSurface(height: taps == 4 ? 820 : 0, material: 1)
+        }, random: &edgeRandom) { _ in impact }
     }
     #expect(taps == 4 && edge.stains.isEmpty)
     #expect(flat.sprites.isEmpty && flat.stains.count == 1)
@@ -3839,5 +3845,169 @@ func combatWeaponGrip() throws {
                 }
             }
         }
+    }
+}
+
+// ae9ba34 EUR env_effects.c Particle_FreeSlotGet, func_8005F6B0,
+// func_8005E89C, func_80060044 through the lifetime test, and func_800611C0.
+// Isolated C, main/rng.c seed 1514, vCount 625 (162/1589), stationary NPC,
+// default colour, flat IPD material 1. Projection and clipping bypassed.
+// No snow or other callers consume the stream. Coordinates are PS1 Q12.
+private struct BloodFixture {
+    var effects = CombatEffects()
+    var random = ShotSpread()
+    var camera = particleCamera
+    static let step = CombatStep(vCount: 625)
+
+    mutating func hit(_ x: Int = 0, _ z: Int = 0, surface: (SIMD2<Int>) -> BloodSurface = pavement) {
+        effects.hit(at: [Float(x),1,-Float(z)], size: 2, owner: 0, anchor: .zero, camera: camera,
+                    surface: surface, random: &random)
+    }
+
+    mutating func step(_ ticks: Int = 1, rain: Bool = false,
+                       surface: (SIMD2<Int>) -> BloodSurface = pavement) {
+        for _ in 0..<ticks {
+            effects.advance(Self.step, camera: camera, rain: rain, surface: surface, random: &random) { _ in .zero }
+        }
+    }
+}
+
+@Test func combatBloodSurfaceEdges() throws {
+    for material in [0,1,6,7,8,11,12] {
+        let rejected = [0,7,12].contains(material)
+        var f = BloodFixture()
+        f.hit { _ in BloodSurface(height: 0, material: material) }
+        #expect(f.effects.activeCount == (rejected ? 2 : 3))
+        #expect(f.effects.splats[0] == (rejected ? -1 : 2))
+        f.step(38)
+        #expect(f.effects.stains.count == (rejected ? 0 : 1))
+    }
+    for difference in [818,819,820] {
+        var f = BloodFixture()
+        f.hit { _ in BloodSurface(height: -4096-difference, material: 1) }
+        #expect(f.effects.splats[0] == (difference <= 819 ? 2 : -1))
+        for probe in 0..<4 {
+            var edge = BloodFixture(), taps = [SIMD2<Int>]()
+            edge.hit()
+            edge.step(11)
+            #expect(edge.effects.stains.isEmpty && edge.effects.splats[0] == 2)
+            edge.step { point in
+                taps.append(point)
+                return BloodSurface(height: taps.count == probe+1 ? difference : 0, material: 1)
+            }
+            #expect(taps == [[-416,-345],[-1248,-345],[-832,71],[-832,-761]])
+            #expect(edge.effects.stains.isEmpty && edge.effects.splats[0] == (difference <= 819 ? 2 : -1))
+            edge.step()
+            #expect(edge.effects.stains.count == (difference <= 819 ? 1 : 0))
+        }
+    }
+    var filled = BloodFixture()
+    for _ in 0..<66 { filled.hit() }
+    #expect(filled.effects.activeCount == 198)
+    filled.effects.shoot(at: .zero, direction: [0,0,-1], shotgun: true, random: &filled.random)
+    filled.hit()
+    filled.step()
+    #expect(filled.effects.activeCount == 200)
+    #expect(filled.effects.flash?.shotgun == true)
+    #expect(filled.effects.sprites.filter(\.smoke).count == 1)
+    #expect(filled.effects.sprites.count == 133)
+}
+
+@Test func combatStainWeather() throws {
+    var f = BloodFixture()
+    f.hit()
+    f.step(12)
+    #expect(f.effects.stains.isEmpty)
+    var tick = 12
+    func sample(_ target: Int, _ age: Int, _ intensity: Int, _ radius: Int, wet: Bool = false) throws {
+        f.step(target-tick, rain: wet)
+        tick = target
+        let mark = try #require(f.effects.stains.first)
+        #expect(mark.slot == 2 && mark.position == [-832,0,-345] && mark.pattern == 2 && mark.size == 13)
+        #expect(mark.time == age && mark.intensity == intensity && mark.radius * 4096 == Float(radius))
+        #expect(mark.phase == (target < 32 ? .growing : .settled))
+    }
+    try sample(13,241,249,20)
+    try sample(14,403,237,61)
+    try sample(16,727,211,144)
+    try sample(20,1375,160,309)
+    try sample(31,3157,128,416)
+    try sample(32,3264,128,416)
+    var dry = f
+    try sample(33,3426,128,416,wet: true)
+    try sample(41,4722,128,416,wet: true)
+    try sample(42,4884,127,416,wet: true)
+    try sample(43,5046,127,416,wet: true)
+    try sample(980,156840,33,416,wet: true)
+    try sample(981,157002,32,416,wet: true)
+    try sample(982,157164,32,416,wet: true)
+    try sample(1277,204800,32,416,wet: true)
+    try sample(1281,204800,32,416)
+    dry.step(1249)
+    #expect(dry.effects.stains.first?.time == 3264 && dry.effects.stains.first?.intensity == 128)
+}
+
+@Test func combatStainReplacement() throws {
+    var f = BloodFixture()
+    f.hit()
+    f.step(38)
+    for i in 1..<150 {
+        f.hit(i%17-8, i%11-5)
+        f.step(38)
+    }
+    #expect(f.effects.stains.count == 150 && f.effects.splats[0] == 88)
+    #expect(f.effects.splats.allSatisfy { $0 >= 0 })
+    var reversed = f
+    reversed.camera.yaw = .pi
+    reversed.hit()
+    reversed.step()
+    let alternate = try #require(reversed.effects.stains.first { $0.phase == .retiring })
+    #expect(alternate.slot == 85 && alternate.position == [-32670,0,13308])
+
+    f.hit()
+    #expect(f.effects.splats[0] == 100 && !f.effects.splats.contains(157))
+    #expect(f.effects.activeCount == 153)
+    for t in 1...22 {
+        f.step()
+        let old = f.effects.stains.first { $0.slot == 157 }
+        if t < 21 {
+            let mark = try #require(old)
+            #expect(mark.phase == .retiring && mark.row == 7 && mark.radius * 4096 == 544)
+            #expect(mark.position == [33146,0,-11487] && mark.time == t * 162)
+            #expect(mark.intensity == 128 - (t-1) * 162 * 8 / 204)
+        } else {
+            #expect(old == nil && f.effects.stains.count == 150)
+        }
+    }
+}
+
+// MAP0_S00.header, game_boot/load_screen.c and Particle_EnvironmentSet.
+// The PAL header has a four-byte displacement after the first pointers.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatParticleBuffer() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let map = try Library(url: URL(fileURLWithPath: path)).file("VIN/MAP0_S00.BIN")
+    try map.check(0, 0x60)
+    #expect(map.u16(0x1a) == 0x0201) // environment 2, snow enabled, rain disabled
+    #expect(map.u16(0x54) == 200 && map.u16(0x5c) == 150)
+    #expect(map.u32(0x58) - map.u32(0x50) == map.u16(0x54) * 20)
+}
+
+@Test func combatStainDistanceLimits() throws {
+    var f = BloodFixture()
+    f.hit()
+    f.step(38)
+    let mark = try #require(f.effects.stains.first)
+    for offset in [-1,0,1] {
+        var seen = f
+        seen.camera.position = mark.point + [Float(20*4096 + offset)/4096,0,0]
+        seen.step()
+        #expect(seen.effects.stains.isEmpty == (offset > 0))
+        #expect(seen.effects.splats[0] == mark.slot)
+        // The retirement test uses the focus 2 m ahead, not the eye.
+        var far = f
+        far.camera.position = mark.point + [Float(80*4096 + offset)/4096,0,2]
+        far.hit()
+        #expect(far.effects.splats.contains(mark.slot) == (offset <= 0))
     }
 }

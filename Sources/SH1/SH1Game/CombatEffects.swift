@@ -1,157 +1,291 @@
-import Foundation
+import SHCore
 import SH1Assets
-import simd
 
-/// Particle families 15/16, 20/21 and 1/2 from env_effects.c. World coordinates
-/// are independent of the renderer's local origin and the display refresh rate.
+/// MAP0_S00 +0x54 / +0x5C. A shared, rotating particle array and a
+/// separate ordered list of splats that can claim replacement slots.
 package struct CombatEffects: Sendable {
     package struct Flash: Sendable {
         package var muzzle: SIMD3<Float>
         package let direction: SIMD3<Float>
         package let shotgun: Bool
-        package let angle: Float
         package let mirrored: Bool
-        var ticks = 0
+        let roll: Int
+        var elapsed = 0
+
+        package var angle: Float { Float(roll) * .pi / 2048 }
     }
 
     package struct Sprite: Sendable {
-        package var point: SIMD3<Float>
-        package let column, size: Int
-        package let mirror: Bool
-        package var age: Float
-        let owner: Int?
-        var anchor: SIMD3<Float>
-        let speed: Float
-        package var smoke: Bool { column == 7 }
-        package var row: Int { smoke ? 5 + size : min(7, Int(age * 4096 / 327)) }
+        var position: ParticlePoint
+        let pattern, size, anchor: Int
+        var elapsed: Int
+        var travel = 0
+        var sample = 0
+        var expansion = 0
+
+        package var point: SIMD3<Float> { position.rendered }
+        package var smoke: Bool { anchor == -1 }
+        package var column: Int { smoke ? 7 : 2 + (pattern & 7) }
+        package var mirror: Bool { !smoke && (pattern >> 3).nonzeroBitCount & 1 != 0 }
+        package var row: Int { smoke ? 5 + size : min(7, sample / 327) }
         package var radius: Float {
-            if smoke { return (age * 64 + 16) / 256 }
-            return (Float(size * (column < 5 ? 4 : 3)) + age * 8192 / 327) / 256
+            if smoke { return Float((expansion >> 6) + 16) / 256 }
+            return Float(size * (pattern < 3 ? 4 : 3) + sample * 2 / 327) / 256
         }
-        package var opacity: Float {
-            if smoke { return max(0, min(128, age < 0.05 ? 48 + age * 1280 : 120 - age * 300)) / 128 }
-            return max(0, 1 - age * 65536 / (327 * 255))
+        package var intensity: Int {
+            if smoke {
+                return sample < 204 ? min(128, 48 + sample * 512 / 1638) : max(0, 120 - sample * 120 / 1638)
+            }
+            return max(0, 255 - sample * 16 / 327)
         }
+        package var opacity: Float { Float(intensity) / (smoke ? 128 : 255) }
     }
 
-    // env_effects.c func_8005F6B0 / func_800611C0. Type 2 is invisible
-    // while airborne. It then spreads across the floor in eight TIM frames.
-    package struct Stain: Sendable, Equatable {
-        package var point: SIMD3<Float>
-        package let pattern: Int
-        let size: Int
-        var age: Float
-        package var column: Int { pattern & 8 == 0 ? 1 : 0 }
-        package var row: Int { min(7, Int(age * 4096) / 408) }
-        package var radius: Float {
-            Float(min(size * 32, Int(age * 4096) * size * 16 / 816)) / 4096
-        }
+    private enum Particle: Sendable {
+        case empty, flash(Flash), sprite(Sprite), drop(Drop), stain(Stain)
     }
 
-    private struct Drop: Sendable {
-        var point: SIMD3<Float>
-        var velocity: Float
-        let floor: Float
-        let pattern, size, owner: Int
-        var anchor: SIMD3<Float>
+    private struct Anchor: Sendable {
+        var flags = 0
+        var owner = 0
+        var point = ParticlePoint.zero
+        var shift = ParticlePoint.zero
     }
 
-    private var drops: [Drop] = []
-    private var dropRandom = ShotSpread()
-    private var dropClock = 0
-    package private(set) var stains: [Stain] = []
-    private var random = ShotSpread()
+    private var slots = Array(repeating: Particle.empty, count: 200)
+    private var cursor = 0
+    private var anchors = Array(repeating: Anchor(), count: 24)
+    private(set) var splats = Array(repeating: -1, count: 150)
+    private(set) var activeCount = 0
+
+    // Packets for the most recent simulation tick. A landing or final
+    // smoke packet can outlive a slot or enter the list one tick later.
     package private(set) var flash: Flash?
     package private(set) var sprites: [Sprite] = []
+    package private(set) var stains: [Stain] = []
 
-    mutating func advance(ground: (SIMD2<Float>) -> Float?, center: (Int) -> SIMD3<Float>) {
-        for i in stains.indices where stains[i].age < 3264.0/4096 {
-            stains[i].age = min(3264.0/4096, stains[i].age + 1.0/120)
+    private mutating func freeSlot() -> Int? {
+        guard activeCount < slots.count else { return nil }
+        for _ in slots.indices {
+            if cursor == slots.count { cursor = 0 }
+            let slot = cursor
+            cursor += 1
+            if case .empty = slots[slot] {
+                activeCount += 1
+                return slot
+            }
         }
-        // The original adds velocity directly to position each update.
-        // Sample that recurrence at nominal PAL cadence, independent of display FPS.
-        dropClock += 25
-        if dropClock >= 120 {
-            dropClock -= 120
-            for i in drops.indices.reversed() {
-                var drop = drops[i]
-                let limit = SIMD3<Float>(repeating: 0.05)
-                let shift = simd_clamp(center(drop.owner) - drop.anchor, -limit, [limit.x,0.05/16,limit.z])
-                drop.anchor += shift
-                drop.point += shift
-                drop.velocity = max(-2, drop.velocity - 9.8/25/4)
-                drop.point.y += drop.velocity
-                if drop.point.y >= drop.floor {
-                    drops[i] = drop
+        return nil
+    }
+
+    private mutating func release(_ i: Int) {
+        slots[i] = .empty
+        activeCount -= 1
+    }
+
+    mutating func follow(_ point: SIMD3<Float>) {
+        guard flash != nil else { return }
+        for i in slots.indices {
+            guard case .flash(var value) = slots[i] else { continue }
+            value.muzzle = point
+            slots[i] = .flash(value)
+        }
+    }
+
+    mutating func shoot(at muzzle: SIMD3<Float>, direction: SIMD3<Float>, shotgun: Bool,
+                        random: inout ShotSpread) {
+        guard let slot = freeSlot() else { return }
+        let value = Flash(muzzle: muzzle, direction: direction, shotgun: shotgun,
+                          mirrored: random.rand16() & 1 != 0, roll: random.rand16() & 1023)
+        slots[slot] = .flash(value)
+        for i in 0..<(shotgun ? 5 : 3) {
+            guard let slot = freeSlot() else { return }
+            let p = ParticlePoint(particle: muzzle) &+ ParticlePoint(random.rand16() % 256 - 128,
+                                                                    random.rand16() % 256 - 128,
+                                                                    random.rand16() % 256 - 128)
+            let tile = i < 3 ? i : random.rand16() % 3
+            slots[slot] = .sprite(Sprite(position: p, pattern: random.rand16() & 4095, size: tile,
+                                         anchor: -1, elapsed: 0))
+        }
+    }
+
+    // func_8005F6B0 first scores every entry, including ones behind
+    // the camera. Empty entries outrank settled marks. Keep the exact
+    // partial selection order because it also orders future random draws.
+    private mutating func select(_ count: Int, from focus: SIMD2<Int>, random: inout ShotSpread) -> Int {
+        var scores = [Int](repeating: 0, count: splats.count)
+        for j in splats.indices {
+            let slot = splats[j]
+            guard slot >= 0 else {
+                scores[j] = .max
+                continue
+            }
+            guard case .stain(let mark) = slots[slot], mark.phase == .settled else { continue }
+            let distance = mark.distance(from: focus)
+            if distance > 80 * 4096 {
+                release(slot)
+                splats[j] = -1
+                scores[j] = .max
+            } else {
+                scores[j] = distance + (random.rand16() & 16383)
+            }
+        }
+        for j in 0..<count where scores[j] != .max {
+            for k in (j+1)..<scores.count where scores[k] > scores[j] {
+                scores.swapAt(j,k)
+                splats.swapAt(j,k)
+                if scores[j] == .max { break }
+            }
+            if scores[j] == 0 { return j }
+        }
+        return count
+    }
+
+    mutating func hit(at point: SIMD3<Float>, size: Int, owner: Int, anchor: SIMD3<Float>, camera: CameraPose,
+                      surface: (SIMD2<Int>) -> BloodSurface, random: inout ShotSpread) {
+        // The three weapon tables, finishers and Groaner use sizes 2–4.
+        let count = size == 4 ? 1 + (random.rand16() & 3) : size == 3 ? 1 + (random.rand16() & 1) : 1
+        let source = ParticlePoint(particle: point)
+        let index = anchors.firstIndex { $0.flags == 0 } ?? 24
+        if index < 24 { anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor)) }
+        for _ in 0..<min(3,size) {
+            guard let slot = freeSlot() else { return }
+            let p = source &+ ParticlePoint(random.rand16() % 512 - 255, random.rand16() % 512 - 255,
+                                            random.rand16() % 512 - 255)
+            let pattern = random.rand16() & 1 != 0
+                ? random.rand16() % 3 + (random.rand16() & 7) * 8
+                : 3 + (random.rand16() & 1) + (random.rand16() & 1) * 8
+            slots[slot] = .sprite(Sprite(position: p, pattern: pattern, size: 6 * size, anchor: index,
+                                         elapsed: random.rand16() & 255))
+        }
+
+        let accepted = select(count, from: View(camera).focus, random: &random)
+        var added = false
+        for j in 0..<accepted {
+            let old = splats[j]
+            if old >= 0, case .stain(var mark) = slots[old] {
+                mark.retire()
+                slots[old] = .stain(mark)
+                splats[j] = -1
+            }
+            guard let slot = freeSlot() else { return }
+            var p = source &+ ParticlePoint(random.rand16() % 2048 - 1023, random.rand16() % 4096 - 2047,
+                                            random.rand16() % 2048 - 1023)
+            let floor = surface([p.x,p.z])
+            guard floor.acceptsBlood, floor.height >= source.y - 819 else {
+                release(slot)
+                continue
+            }
+            p.y = min(p.y, floor.height)
+            slots[slot] = .drop(Drop(position: p, velocity: -(random.rand16() & 2048), floor: floor.height,
+                                     pattern: random.rand16() & 15, size: 6 + (random.rand16() & 15), anchor: index))
+            splats[j] = slot
+            added = true
+        }
+        if added && index < 24 { anchors[index].flags |= 2 }
+    }
+
+    private mutating func updateAnchors(delta: Int, center: (Int) -> SIMD3<Float>) {
+        let speed = (delta * 5120) >> 12
+        for i in anchors.indices {
+            if anchors[i].flags == 0 {
+                anchors[i].shift = .zero
+                continue
+            }
+            let d = ParticlePoint(particle: center(anchors[i].owner)) &- anchors[i].point
+            let shift = ParticlePoint(min(speed, max(-speed, d.x)), min(speed, max((-speed) >> 4, d.y)),
+                                      min(speed, max(-speed, d.z)))
+            anchors[i].shift = shift
+            anchors[i].point &+= shift
+        }
+    }
+
+    private func movement(_ anchor: Int) -> ParticlePoint {
+        anchor == 24 ? .zero : anchors[anchor].shift
+    }
+
+    // Game_NpcUpdate precedes func_8005E89C. Iterate by particle slot,
+    // including slots allocated by this tick's attacks.
+    mutating func advance(_ step: CombatStep, camera: CameraPose, rain: Bool = false,
+                          surface: (SIMD2<Int>) -> BloodSurface, random: inout ShotSpread,
+                          center: (Int) -> SIMD3<Float>) {
+        guard step.delta > 0 else { return }
+        flash = nil
+        sprites.removeAll(keepingCapacity: true)
+        stains.removeAll(keepingCapacity: true)
+        guard activeCount > 0 else { return }
+        let eye = View(camera).eye
+        updateAnchors(delta: step.delta, center: center)
+        for i in slots.indices {
+            switch slots[i] {
+            case .empty: break
+            case .drop(var drop):
+                drop.position &+= movement(drop.anchor)
+                guard step.control > 0 else {
+                    slots[i] = .drop(drop)
                     continue
                 }
-                drops.remove(at: i)
-                let x = drop.point.x, z = drop.point.z, r = Float(drop.size) / 128
-                let taps: [SIMD2<Float>] = [[x+r,z],[x-r,z],[x,z+r],[x,z-r]]
-                guard taps.allSatisfy({ (ground($0) ?? -.infinity) >= drop.floor - 0.2 }) else { continue }
-                stains.append(Stain(point: [x,drop.floor,z], pattern: drop.pattern, size: drop.size,
-                                    age: Float(dropRandom.rand16() & 255) / 4096))
+                let gravity = step.control == step.delta ? step.gravityQ12 : (step.control * 40141) >> 12
+                guard drop.landed(gravity: gravity) else {
+                    slots[i] = .drop(drop)
+                    continue
+                }
+                if drop.anchor < 24 { anchors[drop.anchor].flags &= ~2 }
+                if drop.supported(surface) {
+                    slots[i] = .stain(Stain(slot: i, position: drop.position, pattern: drop.pattern,
+                                            size: drop.size, time: random.rand16() & 255))
+                } else {
+                    release(i)
+                }
+            case .stain(var mark):
+                switch mark.advance(delta: step.delta, rain: rain, eye: eye) {
+                case .draw:
+                    stains.append(mark)
+                    slots[i] = .stain(mark)
+                case .hidden: slots[i] = .stain(mark)
+                case .remove: release(i)
+                }
+            case .flash(var value):
+                if value.elapsed > 204 {
+                    release(i)
+                } else {
+                    value.elapsed += step.delta
+                    flash = value
+                    slots[i] = .flash(value)
+                }
+            case .sprite(var sprite) where sprite.smoke:
+                let duration = (step.delta * (3276 + random.rand16() % 1638)) >> 12
+                sprite.sample = sprite.elapsed
+                sprite.expansion = sprite.travel
+                sprite.elapsed += duration
+                sprite.travel += duration
+                // The last packet is drawn even when the update clears the slot.
+                sprites.append(sprite)
+                if sprite.elapsed > 1638 {
+                    release(i)
+                } else {
+                    if sprite.expansion > 204 {
+                        let amount = (duration * 409) >> 12
+                        sprite.position.x += (amount * CombatAngles.sine(sprite.pattern)) >> 12
+                        sprite.position.z += (amount * CombatAngles.sine(sprite.pattern+1024)) >> 12
+                    }
+                    slots[i] = .sprite(sprite)
+                }
+            case .sprite(var sprite):
+                sprite.sample = sprite.elapsed
+                sprite.elapsed += step.delta
+                guard sprite.elapsed < 5233 else {
+                    if sprite.anchor < 24 { anchors[sprite.anchor].flags &= ~1 }
+                    release(i)
+                    continue
+                }
+                sprite.position &+= movement(sprite.anchor)
+                sprites.append(sprite)
+                slots[i] = .sprite(sprite)
             }
         }
-        if let age = flash?.ticks {
-            if age + 1 >= 6 { flash = nil } else { flash?.ticks += 1 }
-        }
-        for i in sprites.indices {
-            sprites[i].age += sprites[i].speed / 120
-            if sprites[i].smoke {
-                if sprites[i].age > 0.05 { sprites[i].point.y += 0.1 / 120 }
-            } else if let owner = sprites[i].owner {
-                // env_effects.c D_800C42E8, converting from positive-down Y.
-                let d = center(owner) - sprites[i].anchor
-                let speed: Float = 1.25 / 120
-                let shift = simd_clamp(d, SIMD3(repeating: -speed), [speed, speed / 16, speed])
-                sprites[i].anchor += shift
-                sprites[i].point += shift
-            }
-        }
-        sprites.removeAll { $0.age >= ($0.smoke ? 0.4 : 5233.0/4096) }
-    }
-
-    mutating func follow(_ point: SIMD3<Float>) { flash?.muzzle = point }
-
-    private mutating func jitter(_ amplitude: Float) -> SIMD3<Float> {
-        let v = SIMD3<Float>(Float(random.randomQ12()), Float(random.randomQ12()), Float(random.randomQ12()))
-        return (v / 2048 - 1) * amplitude
-    }
-
-    mutating func shoot(at muzzle: SIMD3<Float>, direction: SIMD3<Float>, shotgun: Bool) {
-        flash = Flash(muzzle: muzzle, direction: direction, shotgun: shotgun,
-                      angle: Float(random.randomQ12() & 1023) * .pi / 2048, mirrored: random.randomQ12() & 1 == 1)
-        for i in 0..<(shotgun ? 5 : 3) {
-            let point = muzzle + jitter(128.0/4096)
-            let tile = i < 3 ? i : random.randomQ12() % 3
-            sprites.append(Sprite(point: point, column: 7, size: tile, mirror: false, age: 0, owner: nil, anchor: .zero,
-                                  speed: 0.8 + Float(random.randomQ12()) * 0.4 / 4096))
-        }
-    }
-
-    mutating func hit(at point: SIMD3<Float>, size: Int, owner: Int, anchor: SIMD3<Float>,
-                      ground: (SIMD2<Float>) -> Float?) {
-        for _ in 0..<min(3,size) {
-            let p = point + jitter(256.0/4096)
-            let tile = random.randomQ12() & 1 == 0 ? 2 + random.randomQ12() % 3 : 5 + random.randomQ12() % 2
-            sprites.append(Sprite(point: p, column: tile, size: 6 * size, mirror: random.randomQ12() & 1 == 1,
-                                  age: Float(random.randomQ12() & 255) / 4096, owner: owner, anchor: anchor, speed: 1))
-        }
-        // MAP0_S00 header +0x5C. Replace only fully settled marks.
-        let count = size == 4 ? 1 + (dropRandom.rand16() & 3) : size == 3 ? 1 + (dropRandom.rand16() & 1) : 1
-        for _ in 0..<count {
-            let x = point.x + Float((dropRandom.rand16() & 2047) - 1023) / 4096
-            let y = point.y - Float((dropRandom.rand16() & 4095) - 2047) / 4096
-            let z = point.z + Float((dropRandom.rand16() & 2047) - 1023) / 4096
-            guard let floor = ground([x,z]), floor <= point.y + 0.2 else { continue }
-            if drops.count + stains.count >= 150 {
-                guard let i = stains.firstIndex(where: { $0.age >= 3264.0/4096 }) else { break }
-                stains.remove(at: i)
-            }
-            drops.append(Drop(point: [x,max(y,floor),z], velocity: Float(dropRandom.rand16() & 2048) / 4096,
-                              floor: floor, pattern: dropRandom.rand16() & 15, size: 6 + (dropRandom.rand16() & 15),
-                              owner: owner, anchor: anchor))
+        for j in splats.indices where splats[j] >= 0 {
+            if case .empty = slots[splats[j]] { splats[j] = -1 }
         }
     }
 }

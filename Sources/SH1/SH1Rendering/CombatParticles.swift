@@ -87,7 +87,7 @@ final class CombatParticles {
             guard delta <= 20 else { continue }
             let fade = fog ? max(0, min(1, (12 - simd_distance(point, eye)) / 9)) : 1
             guard fade > 0 else { continue }
-            let r = stain.radius * sqrt(fade)
+            let r = stain.radius * sqrt(fade * Float(stain.intensity) / 128)
             let x = V(r,0,0), z = V(0,0,r)
             let swap = stain.pattern & 2 != 0
             let axis = swap ? -x : z
