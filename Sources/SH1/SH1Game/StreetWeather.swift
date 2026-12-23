@@ -14,11 +14,7 @@ package struct StreetWeather: Equatable, Sendable {
     private static let splashSteps = (27_000, 135_000)
     /// The level of sound 1360 follows the number of drops in these steps.
     private static let soundStep = 15
-    private static let fullVolume = 127
-
-    /// SPU attack rate 0x48 with an exponential rise: three quarters of the level, then the rest four times slower.
-    private static let attack = (rise: 10.2, rest: 13.6)
-    private static let attackKnee = 0.75
+    private static let quietest = 254
 
     package private(set) var drops = 0
     package private(set) var flakes = particleCount
@@ -30,26 +26,14 @@ package struct StreetWeather: Equatable, Sendable {
     private var remainder = 0
     private var dropSum = 0
     private var soundCount = 0
-    private var soundFrames = 0
 
     /// The share of the next picture that has passed.
     var pictureFraction: Float { Float(remainder) / 4096 }
-    /// The volume of the looping rain, up to 1.
-    package var rainVolume: Float {
-        guard soundCount > 0 else { return 0 }
-
-        // Sfx_WithFalloffAndPitchPlay without distance, then Sd_SfxAttributesUpdate at the table volume of 127.
-        let attenuation = 254 - soundCount / 4
-        let level = Self.fullVolume - Self.fullVolume * attenuation / 255
-        return Float(level) / Float(Self.fullVolume) * envelope
-    }
-
-    private var envelope: Float {
-        let time = Double(soundFrames) / Double(Self.framesPerSecond)
-        let rise = min(1, time / Self.attack.rise) * Self.attackKnee
-        let rest = min(1, max(0, time - Self.attack.rise) / Self.attack.rest) * (1 - Self.attackKnee)
-        return Float(rise + rest)
-    }
+    /// The Q8 attenuation of the looping rain, or nil while it is silent.
+    ///
+    /// The first picture starts sound 1360 at full volume, and its envelope rises from silence.
+    /// Each later one calls Sfx_WithFalloffAndPitchPlay, whose falloff of zero adds no distance.
+    package private(set) var rainAttenuation: Int?
 
     package init() {}
 
@@ -89,7 +73,10 @@ package struct StreetWeather: Equatable, Sendable {
 
     /// Particle_SoundUpdate reads the counts of the last picture.
     private mutating func updateSound() {
-        if soundCount > 0 { soundFrames += 1 }
+        let level = soundCount / 4
         if drops - soundCount > Self.soundStep { soundCount += Self.soundStep }
+        guard soundCount > 0 else { return }
+
+        rainAttenuation = rainAttenuation == nil ? 0 : Self.quietest - level
     }
 }

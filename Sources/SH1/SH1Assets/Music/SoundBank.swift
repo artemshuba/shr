@@ -1,10 +1,10 @@
 import Foundation
 
-/// The instruments of a song, a VAB with every program and sample.
+/// The instruments of a song or a set of effects, a VAB with every program and sample.
 ///
-/// ``MapSound`` reads single effects from the same format. EUR libsd/smf_io.c `key_on`
+/// ``MapSound`` reads the single effects of combat from the same format. EUR libsd/smf_io.c `key_on`
 /// finds the tones of a program after those of every earlier program that has any.
-package struct MusicBank: Sendable {
+package struct SoundBank: Sendable {
     private enum Header {
         static let size = 32
         static let magic = Data("pBAV".utf8)
@@ -46,11 +46,11 @@ package struct MusicBank: Sendable {
     private static let sizeUnit = 8
 
     package let volume, pan: Int
-    package let programs: [MusicProgram]
+    package let programs: [SoundProgram]
     package let samples: [VoiceSample]
 }
 
-extension MusicBank {
+extension SoundBank {
     package init(_ data: Data) throws {
         try data.check(0, Self.toneTable)
         guard data.starts(with: Header.magic) else { throw FormatError("Not a VAB sound bank.") }
@@ -71,7 +71,7 @@ extension MusicBank {
             guard tones <= Tone.slots, tones == 0 || slot < count else { throw FormatError("Invalid VAB program.") }
 
             defer { slot += tones == 0 ? 0 : 1 }
-            return MusicProgram(
+            return SoundProgram(
                 volume: data.u8(entry + Program.volume), pan: data.u8(entry + Program.pan),
                 tones: try (0..<tones).compactMap { tone in
                     let offset = Self.toneTable + (slot * Tone.slots + tone) * Tone.size
@@ -82,14 +82,14 @@ extension MusicBank {
     }
 
     /// Nil for a tone without a sample, which `key_on` skips.
-    private static func tone(in data: Data, at offset: Int, loader: inout SampleLoader) throws -> MusicTone? {
+    private static func tone(in data: Data, at offset: Int, loader: inout SampleLoader) throws -> SoundTone? {
         let number = data.u16(offset + Tone.sample)
         guard number != 0 else { return nil }
 
         let lowest = data.u8(offset + Tone.lowestNote), highest = data.u8(offset + Tone.highestNote)
         guard number < sampleSlots, lowest <= highest else { throw FormatError("Invalid VAB tone.") }
 
-        return MusicTone(
+        return SoundTone(
             notes: lowest...highest,
             center: data.u8(offset + Tone.center), shift: data.u8(offset + Tone.shift),
             volume: data.u8(offset + Tone.volume), pan: data.u8(offset + Tone.pan),
@@ -101,7 +101,7 @@ extension MusicBank {
     }
 }
 
-private extension MusicBank {
+private extension SoundBank {
     /// Reads each used sample once.
     struct SampleLoader {
         let data: Data

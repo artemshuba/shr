@@ -71,6 +71,52 @@ func allLayersMatchTheOriginalPlayer() throws {
     #expect(sums == expected)
 }
 
+// The same song with 118 effects in 30 seconds, which SdVoKeyOn and SdUtKeyOn of the original started
+// from MAP000.VAB and BASE.VAB. SdVoKeyOff stops the ambience as the wheel starts. Steps with and without reverb end and take over voices of the song.
+@Test(.needsDisc)
+func effectsMatchTheOriginalPlayer() throws {
+    let expected = [
+        [166_476_750, 169_845_279],
+        [155_602_955, 146_263_092],
+        [239_830_313, 234_163_519],
+        [147_467_390, 145_950_556],
+        [121_880_421, 128_026_002],
+        [252_358_371, 256_804_307],
+        [285_753_400, 290_212_312],
+        [369_589_570, 363_180_938],
+        [355_045_903, 359_666_138],
+        [370_301_744, 361_839_930],
+        [364_042_243, 343_876_967],
+    ]
+    var script = EffectScript(sounds: try #require(try TestDisc.map(.opening).opening).sounds)
+    let (sums, _) = try songSums(seconds: 30, flags: EffectScript.flags) { chip, frame in
+        script.play(frame, on: &chip)
+    }
+    #expect(sums == expected)
+}
+
+// Sd_SfxWithPitchPlay and Note2Pitch at pitches -16, 0, 1 and 15, evaluated apart from SHR.
+@Test(.needsDisc)
+func effectPitches() throws {
+    let sounds = try #require(try TestDisc.map(.opening).opening).sounds
+    let concrete = try #require(sounds.steps[.concrete])
+    for (fine, pitch) in [(47, 758), (127, 786), (5, 744), (75, 768)] {
+        #expect(MusicVoice.pitch(fine: concrete.note * 128 + fine, tone: concrete.tone) == pitch)
+    }
+    for (cue, pitch) in [(StorySounds.Cue.ambience, 156), (.darkness, 567), (.rain, 787)] {
+        let effect = try #require(sounds[cue])
+        #expect(MusicVoice.pitch(fine: effect.note * 128, tone: effect.tone) == pitch)
+    }
+}
+
+@Test func busyChipDropsAnEffect() throws {
+    var chip = SoundChip(try .tone(tracks: [[]]))
+    let effect = try MapMusic.tone(tracks: [[]]).bank.effect(program: 0, note: 60)
+    #expect((0..<24).map { _ in chip.play(effect, left: 127, right: 127) } == Array(0..<24))
+    // A voice that has just started is silent, but its key is down.
+    #expect(chip.play(effect, left: 127, right: 127) == nil)
+}
+
 // A separate floating-point evaluation of the whole formula and all ROOM registers of psx-spx,
 // with the stages that `RoomReverb` leaves out.
 @Test func roomReverbFollowsTheFormula() {
@@ -103,7 +149,7 @@ func channelsChooseTheReverb(reverb: MusicEvent.Reverb, tone: Bool, isHeard: Boo
         MusicEvent(wait: 0, action: .reverb(reverb)), MusicEvent(wait: 0, action: .noteOn(note: 60, velocity: 127)),
         MusicEvent(wait: 5, action: .noteOff(note: 60)),
     ]
-    var player = SongPlayer(try .tone(tracks: [part], hasReverb: tone, reverbDepth: 127))
+    var player = SoundChip(try .tone(tracks: [part], hasReverb: tone, reverbDepth: 127))
     player.apply(MusicMix(layers: [0, 0], sequence: 127))
     // The note lasts for less than 1200 samples, and its first echo takes 1840.
     let samples = (0..<6000).map { _ in player.next().left }
@@ -121,7 +167,7 @@ func channelsChooseTheReverb(reverb: MusicEvent.Reverb, tone: Bool, isHeard: Boo
         MusicEvent(wait: 0, action: .channel(1)), MusicEvent(wait: 2, action: .noteOn(note: 60, velocity: 127)),
         MusicEvent(wait: 5, action: .noteOff(note: 60)),
     ]
-    var player = SongPlayer(try .tone(tracks: [conductor, part]))
+    var player = SoundChip(try .tone(tracks: [conductor, part]))
     let interrupt = Double(7328 * 8) / 768
 
     func onsets(interrupts: Int) -> [Int] {
@@ -180,14 +226,17 @@ func droneStartsAfterTheMovie() throws {
 }
 
 /// Sums of the absolute samples in every two seconds from the eighth, and the first sample with sound.
-private func songSums(seconds: Int, flags: (Double) -> Set<Int>) throws -> (sums: [[Int]], first: Int?) {
+private func songSums(
+    seconds: Int, flags: (Double) -> Set<Int>, effects: (inout SoundChip, Int) -> Void = { _, _ in }
+) throws -> (sums: [[Int]], first: Int?) {
     let music = try #require(try TestDisc.map(.opening).music)
-    var player = SongPlayer(music), playback = Playback()
+    var player = SoundChip(music), playback = Playback()
     var sums = [[Int]](), first: Int?
 
     for frame in 0..<seconds * Playback.frameRate {
         if frame >= 8 * Playback.frameRate && frame.isMultiple(of: 2 * Playback.frameRate) { sums.append([0, 0]) }
         if let mix = playback.next(flags: flags) { player.apply(mix) }
+        effects(&player, frame)
         for index in 0..<Playback.frameLength {
             let sample = player.next()
             if first == nil && (sample.left != 0 || sample.right != 0) { first = frame * Playback.frameLength + index }
@@ -226,18 +275,70 @@ private struct Playback {
     }
 }
 
+/// The effects of the reference run.
+private struct EffectScript {
+    let sounds: StorySounds
+    private var ambience, wheel, rain: Int?
+
+    init(sounds: StorySounds) {
+        self.sounds = sounds
+    }
+
+    static func flags(at time: Double) -> Set<Int> {
+        let starts = [14.0: 20, 18: 21, 22: 22, 24: 23, 30: 24]
+        return Set([1, 3] + starts.filter { $0.key <= time }.values)
+    }
+
+    mutating func play(_ frame: Int, on chip: inout SoundChip) {
+        let single: [Int: (StorySounds.Cue, Int, Int)] = [
+            0: (.ambience, 47, 47), 300: (.alley, 107, 107), 350: (.lockedDoor, 60, 30), 400: (.lighter, 50, 70),
+            450: (.darkness, 40, 40), 550: (.darkness, 50, 50),
+        ]
+        if let (cue, left, right) = single[frame], let effect = sounds[cue] {
+            let voice = chip.play(effect, left: left, right: right)
+            if cue == .ambience { ambience = voice }
+        }
+        if frame == 600, let ambience, let effect = sounds[.wheel] {
+            chip.release(voice: ambience)
+            wheel = chip.play(effect, left: 127, right: 127)
+        }
+        if let wheel {
+            let level = 20 + (frame - 600) % 12
+            chip.setVolume(ofVoice: wheel, left: level, right: level / 2)
+        }
+        if frame == 500, let effect = sounds[.rain] {
+            rain = chip.play(effect, left: 127, right: 127)
+        } else if let rain {
+            let level = min(72, (frame - 500) / 4)
+            chip.setVolume(ofVoice: rain, left: level, right: level * 3 / 4)
+        }
+        if frame >= 250 { step(frame, on: &chip) }
+    }
+
+    private func step(_ frame: Int, on chip: inout SoundChip) {
+        if frame.isMultiple(of: 10), let effect = sounds.steps[.concrete] {
+            chip.play(effect, left: 20 + frame % 60, right: 90 - frame % 60, fine: frame * 37 % 128)
+        }
+        if frame % 25 == 5, let effect = sounds.steps[.grass] { chip.play(effect, left: 60, right: 60) }
+        if frame % 25 == 9, let effect = sounds.steps[.floor8] {
+            chip.play(effect, left: 60, right: 60, fine: 127)
+        }
+        if frame % 25 == 13, let effect = sounds[.footstep] { chip.play(effect, left: 70, right: 50) }
+    }
+}
+
 private extension MapMusic {
     /// One program with a constant tone. Channel 1 belongs to layer 1.
     static func tone(
         tracks: [[MusicEvent]], hasReverb: Bool = false, reverbDepth: Int = 0
     ) throws -> MapMusic {
         // Both envelope registers rise and fall at their fastest.
-        let tone = MusicTone(
+        let tone = SoundTone(
             notes: 0...127, center: 60, shift: 0, volume: 127, pan: 64, hasReverb: hasReverb, bendDown: 0, bendUp: 0,
             attackDecay: 0x000f, sustainRelease: 0, sample: 0)
         let block: [UInt8] = [0, 7] + [UInt8](repeating: 0x11, count: 14)
-        let bank = MusicBank(
-            volume: 127, pan: 64, programs: [MusicProgram(volume: 127, pan: 64, tones: [tone])],
+        let bank = SoundBank(
+            volume: 127, pan: 64, programs: [SoundProgram(volume: 127, pan: 64, tones: [tone])],
             samples: [try VoiceSample(Data(block))])
         let layers = (0..<channelCount).map { $0 == 1 ? 1 : 0 }
         return try MapMusic(

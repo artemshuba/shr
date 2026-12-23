@@ -70,6 +70,8 @@ package struct World: Sendable {
     private var darkness = Darkness()
     package private(set) var darknessCue: Darkness.Cue?
     package private(set) var weather = StreetWeather()
+    /// The looping rain, which sounds from where Harry stands.
+    package private(set) var rainMix: CombatMix?
     private var rain = RainField()
     /// `nil` where it never snows.
     private var snow: SnowField?
@@ -217,6 +219,7 @@ package struct World: Sendable {
         darkness = Darkness()
         darknessCue = nil
         weather = StreetWeather()
+        rainMix = nil
         rain = RainField()
         snow = map.location == .opening ? SnowField() : nil
         lighter = Lighter()
@@ -514,6 +517,9 @@ package struct World: Sendable {
         let eye = eye, height = player.position.y
         weather.advance(raw: pace == .frozen ? 0 : raw) { weather in
             rain.step(weather, camera: eye) { collision.ground($0) ?? height }
+        }
+        rainMix = weather.rainAttenuation.map {
+            CombatMix(attenuation: $0, balance: CombatMix.pan(player.position, eye))
         }
     }
 

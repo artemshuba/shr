@@ -2,7 +2,7 @@
 package struct MusicEvent: Sendable, Equatable {
     /// How a channel sends its notes to the reverb.
     package enum Reverb: Sendable {
-        /// Each tone decides with ``MusicTone/hasReverb``.
+        /// Each tone decides with ``SoundTone/hasReverb``.
         case byTone
         case off
         case on

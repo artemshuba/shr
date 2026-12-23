@@ -21,8 +21,8 @@ struct MusicVoice: Sendable {
     var channel = 0
     var note = 0
     var velocity = 0
-    var program: MusicProgram?
-    var tone: MusicTone?
+    var program: SoundProgram?
+    var tone: SoundTone?
     /// The bend that the pitch of the voice includes.
     var bend = unknownBend
     /// Before the volume of the sequence.
@@ -30,7 +30,7 @@ struct MusicVoice: Sendable {
     private(set) var right = 0
 
     /// `volume_calc`. Every step rounds down.
-    mutating func updateVolume(_ channel: MusicChannel, bank: MusicBank) {
+    mutating func updateVolume(_ channel: MusicChannel, bank: SoundBank) {
         guard let program, let tone else { return }
 
         // `midi_master_vol_538` stays at 127.
@@ -52,7 +52,7 @@ struct MusicVoice: Sendable {
 
 extension MusicVoice {
     /// `pitch_bend_calc` and `Note2Pitch`. The table `PitchTbl` holds the same rounded powers.
-    static func pitch(note: Int, bend: Int, tone: MusicTone) -> Int {
+    static func pitch(note: Int, bend: Int, tone: SoundTone) -> Int {
         var fine = note << 7
         if bend < center {
             fine -= tone.bendDown * 2 * (center - bend)
@@ -60,6 +60,11 @@ extension MusicVoice {
             fine += tone.bendUp * 2 * (bend - center + 1)
         }
 
+        return pitch(fine: fine, tone: tone)
+    }
+
+    /// `fine` is the note in 1/128 semitones.
+    static func pitch(fine: Int, tone: SoundTone) -> Int {
         let offset = fine - (tone.center << 7) + tone.shift
         let octave = Int((Double(offset) / Double(unitsPerOctave)).rounded(.down))
         let base = pitches[offset - octave * unitsPerOctave]

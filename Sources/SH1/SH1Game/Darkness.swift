@@ -12,7 +12,7 @@ package struct Darkness: Sendable {
         case frozen
     }
 
-    /// Both start sound 1359 over.
+    /// Both start sound 1359. The first siren plays on under the second.
     package enum Cue: Sendable { case begins, deepens }
 
     private enum Flag {

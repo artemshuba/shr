@@ -65,8 +65,5 @@ struct WheelchairTests {
         // A flat ring around its axle, which is Z.
         #expect(corners.allSatisfy { simd_length(SIMD2($0.position.x, $0.position.y)) < 0.4 })
         #expect(corners.allSatisfy { abs($0.position.z) < 0.1 })
-
-        let track = try #require(map.opening)
-        #expect(track.wheel.gain > 0 && !track.wheel.samples.isEmpty)
     }
 }

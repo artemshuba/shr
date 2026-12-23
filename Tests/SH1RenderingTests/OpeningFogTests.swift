@@ -36,39 +36,13 @@ func openingSubtitleBitmaps() throws {
     import AVFAudio
 
     @Test(.needsDisc)
-    func openingFootstepAudio() throws {
-        let map = try TestDisc.map(.opening)
-        let track = try #require(map.opening)
-        let media = try #require(map.media)
-        let gate = try AVAudioPlayer(data: track.alley.wave)
-        #expect(gate.duration > 0 && gate.numberOfChannels == 1)
-        #expect(track.alley.samples.contains { $0 != 0 })
+    func openingVoiceClips() throws {
+        let media = try #require(try TestDisc.map(.opening).media)
         for (wave, sectors) in zip(media.voices, [55, 28, 27]) {
             let voice = try AVAudioPlayer(data: wave)
             #expect(voice.numberOfChannels == 2)
             #expect(abs(voice.duration - Double(sectors * 2016) / 37800) < 0.001)
         }
-        let loop = track.ambience
-        #expect(loop.samples.count == (992 - 3) * 28)
-        #expect(loop.sampleRate == 1680)
-        let ambience = try AVAudioPlayer(data: loop.wave)
-        #expect(abs(ambience.duration - 989 * 28 / 1680.0) < 0.001)
-        // BASE.VAB tone 7 uses sample 5 with an end flag on block 54.
-        // Sd_SfxWithPitchPlay and PitchTbl (EUR ae9ba34f), rounded Hz.
-        let concrete = try #require(track.steps[.concrete])
-        #expect(concrete.samples.count == 55 * 28)
-        #expect(concrete.samples.contains { $0 > 1000 })
-        // The fractions of pitches -16, 0, 1 and 15.
-        for (fine, hz) in [(47, 8161), (127, 8463), (5, 8010), (75, 8269)] {
-            let voice = try AVAudioPlayer(data: concrete.wave(fine: fine))
-            #expect(abs(voice.duration - 1540.0 / Double(hz)) < 0.001)
-        }
-        let clip = track.footstep
-        #expect(clip.samples.count == 92 * 28)
-        #expect(clip.samples.contains { $0 > 1000 })
-        let player = try AVAudioPlayer(data: clip.wave)
-        #expect(player.numberOfChannels == 1)
-        #expect(abs(player.duration - Double(clip.samples.count) / Double(clip.sampleRate)) < 0.001)
     }
 #endif
 

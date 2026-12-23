@@ -80,7 +80,7 @@ func darknessFallsInTheCourtyard() throws {
 @Test func snowTurnsIntoRain() {
     var weather = StreetWeather()
     weather.advance(raw: 40960)
-    #expect(weather == StreetWeather() && weather.rainVolume == 0)
+    #expect(weather == StreetWeather() && weather.rainAttenuation == nil)
 
     weather.startRain()
     weather.advance(raw: 0)
@@ -94,8 +94,18 @@ func darknessFallsInTheCourtyard() throws {
     weather.advance(raw: 40960)
     #expect(weather.splashShift == 5)
     weather.advance(raw: 40960)
-    // 285 of 300 drops count: 127 - 127 × 183 / 255.
-    #expect(abs(weather.rainVolume - 36.0 / 127) < 0.0001)
+    // 285 of 300 drops count: 254 - 285 / 4, then 127 - 127 × 183 / 255.
+    #expect(weather.rainAttenuation == 183 && CombatMix(attenuation: 183).left == 36)
+}
+
+// Particle_SoundUpdate starts the loop at full volume and sets its level from the next picture on.
+@Test func rainStartsAtFullVolume() {
+    var weather = StreetWeather(), levels = [Int]()
+    weather.startRain()
+    weather.advance(raw: 35_000) { weather in
+        if let level = weather.rainAttenuation, level != levels.last { levels.append(level) }
+    }
+    #expect(levels.prefix(4) == [0, 251, 247, 243])
 }
 
 // Particle_Spawn, Particle_MovementUpdate and sharedFunc_800CFFF8_0_s00.

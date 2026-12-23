@@ -18,7 +18,6 @@ final class LocationSession {
     private let sound: SoundOutput
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
-    private let musicAudio: MusicAudio?
     @ObservationIgnored private var movieFrames = [CGImage]()
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
@@ -89,7 +88,7 @@ final class LocationSession {
             }
             gate.isPaused = isPaused
             sound.isPaused = isPaused
-            musicAudio?.isPaused = isPaused
+            storyAudio.isPaused = isPaused
         }
     }
     var isRunning: Bool { held.contains(.run) || runningOn }
@@ -162,7 +161,6 @@ final class LocationSession {
         sound = SoundOutput(onFailure: onSoundFailure)
         storyAudio = StoryAudio(map: world.map, output: sound)
         combatAudio = CombatAudio(output: sound)
-        musicAudio = MusicAudio(map: world.map, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =
@@ -231,7 +229,6 @@ final class LocationSession {
         if let frame = world.movieFrame {
             if displayedFrame == nil {
                 displayedFrame = -1  // A cold start may still be preparing the clip.
-                storyAudio.pauseForMovie()
             }
             if movieFrames.indices.contains(frame), displayedFrame != frame {
                 movieImage = movieFrames[frame]
@@ -241,7 +238,6 @@ final class LocationSession {
             movieImage = nil
             displayedFrame = nil
             discardMovie()
-            if world.openingAmbience { storyAudio.playAmbience() }
         }
     }
 
@@ -253,10 +249,9 @@ final class LocationSession {
 
     func reset(combatRules: CombatRules? = nil) {
         stopMoving()
-        if controlling { storyAudio.rewind() }
+        if controlling { storyAudio.stop() }
         storyAudio.stopVoice()
         combatAudio.stop()
-        if controlling { musicAudio?.stop() }
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
         prepareNight()
@@ -467,7 +462,6 @@ final class LocationSession {
             combatAudio.play(combat, assets: assets)
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
-        musicAudio?.play(world.musicMix)
         render()
     }
 

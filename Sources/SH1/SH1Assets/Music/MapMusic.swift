@@ -14,13 +14,13 @@ package struct MapMusic: Sendable {
     private static let crashSiteReverb = 20
 
     package let score: MusicScore
-    package let bank: MusicBank
+    package let bank: SoundBank
     package let channelLayers: [Int]
     /// The volume of the reverb, up to 127.
     package let reverbDepth: Int
 
     /// Every channel and program of the score must fit the bank.
-    package init(score: MusicScore, bank: MusicBank, channelLayers: [Int], reverbDepth: Int) throws {
+    package init(score: MusicScore, bank: SoundBank, channelLayers: [Int], reverbDepth: Int) throws {
         guard channelLayers.count == Self.channelCount else { throw FormatError("Invalid music layers.") }
 
         for case .program(let program) in score.tracks.joined().map(\.action) {
@@ -38,7 +38,7 @@ extension MapMusic {
     /// `g_BgmChannelSetTask` 0x302 starts it with the layers of row 2.
     static func crashSite(in library: Library) throws -> MapMusic {
         try MapMusic(
-            score: MusicScore(library.file("SND/B.KDT")), bank: MusicBank(library.file("SND/B.VAB")),
+            score: MusicScore(library.file("SND/B.KDT")), bank: SoundBank(library.file("SND/B.VAB")),
             channelLayers: crashSiteLayers, reverbDepth: crashSiteReverb)
     }
 }
