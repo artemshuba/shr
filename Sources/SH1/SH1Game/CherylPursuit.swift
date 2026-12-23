@@ -17,6 +17,9 @@ struct CherylPursuit: Sendable {
     private(set) var contact: Float?
     private(set) var exitSound: Float?
 
+    /// Harry has left the street, and flag 13 keeps the pursuit from framing him again.
+    mutating func releaseCamera() { camera = nil }
+
     static func speed(_ previous: Int, projected: Int, bonus: Int, raw: Int) -> Int {
         let base = 7372  // Q12(1.8)
         if projected > base { return projected + bonus }

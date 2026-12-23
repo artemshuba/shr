@@ -40,7 +40,7 @@ func originalMaps() throws {
         #expect(abs(pitch - 22 * .pi / 128) < 0.0001)
         let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) =
             switch location {
-            case .opening: (11, 415, 18, 828, 43528, "THRB502H")
+            case .opening: (16, 592, 25, 852, 57302, "THRB502H")
             case .cafe: (2, 84, 7, 48, 4384, "THRCF1")
             case .town: (9, 378, 15, 495, 37260, "THR1201F")
             }

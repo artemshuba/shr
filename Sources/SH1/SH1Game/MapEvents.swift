@@ -124,8 +124,9 @@ struct EventDispatcher: Sendable {
             scan(at: position, yaw: yaw, action: actionPending && !playerBusy && worldLit)
             return nil
         case let .selected(row), let .running(row):
-            if case .callback = row.target, row.transitionFlags != 0 {
-                setFlag(row.completeFlag)
+            switch row.target {
+            case .callback where row.transitionFlags != 0, .room: setFlag(row.completeFlag)
+            default: break
             }
             state = .running(row)
             return row
@@ -138,10 +139,20 @@ struct EventDispatcher: Sendable {
     /// sets its flag only after playback finishes or an accepted movie skip.
     mutating func returnToGameplay(at position: SIMD2<Float>, yaw: Float) {
         guard case let .running(row) = state else { return }
-        if case .movie = row.target { setFlag(row.completeFlag) }
+        switch row.target {
+        case .movie, .message: setFlag(row.completeFlag)
+        default: break
+        }
         state = .gameplay
         // Event_Update(true) uses the final actor pose and disables buttons.
         scan(at: position, yaw: yaw, action: false)
+    }
+
+    /// A loaded room starts with an ordinary gameplay tick, without the rescan above.
+    mutating func enterRoom() {
+        guard case .running = state else { return }
+        state = .gameplay
+        previousRow = nil
     }
 
     /// Keep the first unsupported row available for inspection while allowing

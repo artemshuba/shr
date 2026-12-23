@@ -13,6 +13,8 @@ public enum Location: String, Sendable, CaseIterable {
             [
                 "FE01", "FE02", "FE03", "FF02", "FF03", "FF04", "FF05",
                 "0002", "0003", "0004", "0005",
+                // The alley behind the gate, stored as three separate rooms.
+                "FD05", "FD06", "FB05", "F905", "F906",
             ].map { "THR" + $0 }
         case .cafe: ["THR0006", "THRFF06"]
         case .town: ["FF", "00", "01"].flatMap { x in ["00", "01", "02"].map { "THR" + x + $0 } }

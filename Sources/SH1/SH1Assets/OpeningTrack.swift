@@ -18,7 +18,9 @@ public struct OpeningTrack: Sendable {
     package let keys: [Key]
     package let messages: [Message]
     package let events: [MapEvent]
-    package let footstep, concrete, ambience, alley: MapSound
+    package let footstep, concrete, ambience, alley, lockedDoor: MapSound
+    /// Untimed pages by the message index that starts them.
+    private let notes: [Int: [String]]
     package let redirectText: String
     package let subtitleFont: Atlas
     let animation: Data
@@ -78,10 +80,27 @@ public struct OpeningTrack: Sendable {
         let prompt = try Message.raw(25, in: overlay)
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
         redirectText = String(prompt.dropLast(3))
+        notes = try Self.notes(for: events, in: overlay)
         alley = try MapSound(bank: bank, cue: .alley)
+        lockedDoor = try MapSound(bank: bank, cue: .lockedDoor)
         concrete = try MapSound(bank: baseBank, cue: .concrete)
         footstep = try MapSound(bank: bank, cue: .footstep)
         ambience = try MapSound(bank: bank, cue: .ambience)
+    }
+}
+
+extension OpeningTrack {
+    /// Slot 14 shows this message itself, without a ReadMessage row of its own.
+    package static let deadEndMessage = 27
+
+    package func pages(from message: Int) -> [String] { notes[message] ?? [] }
+
+    private static func notes(for events: [MapEvent], in overlay: Data) throws -> [Int: [String]] {
+        var notes = [deadEndMessage: try Message.pages(from: deadEndMessage, in: overlay)]
+        for case .message(let id) in events.map(\.target) where notes[id] == nil {
+            notes[id] = try Message.pages(from: id, in: overlay)
+        }
+        return notes
     }
 }
 
@@ -106,6 +125,21 @@ extension OpeningTrack {
                 throw FormatError("Invalid map message.")
             }
             return text
+        }
+
+        /// Untimed pages from an index through the one that ends with {E}.
+        static func pages(from id: Int, in overlay: Data) throws -> [String] {
+            let longestGroup = 4
+            var pages = [String]()
+            for index in id..<id + longestGroup {
+                var text = try raw(index, in: overlay).replacingOccurrences(of: "\t", with: "")
+                let isLast = text.hasSuffix("{E}")
+                if isLast { text.removeLast(3) }
+                guard !text.contains("{") else { throw FormatError("Unsupported control code in message \(index).") }
+                pages.append(text)
+                if isLast { return pages }
+            }
+            throw FormatError("Unterminated message \(id).")
         }
 
         static func decodeOpening(_ overlay: Data) throws -> [Message] {

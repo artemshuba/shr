@@ -6,7 +6,7 @@ package struct MapSound: Sendable {
     package let sampleRate: Int
     private let noteOffset: Int
 
-    enum Cue: Int { case footstep = 2, alley = 3, concrete = 7, ambience = 13 }
+    enum Cue: Int { case footstep = 2, alley = 3, lockedDoor = 4, concrete = 7, ambience = 13 }
 
     init(bank: Data, cue: Cue) throws {
         try self.init(bank: bank, toneIndex: cue.rawValue, note: 0, cue: cue)
@@ -38,8 +38,9 @@ package struct MapSound: Sendable {
         case nil:
             sampleRate = Self.rate(noteOffset)
         case .footstep, .alley:  // g_Vab_InfoTable[73,74], 1353 and 1354.
-            let semitones = (cue == .footstep ? 5.0 : 51.0) - Double(center) + Double(shift) / 128
-            sampleRate = Int((44100 * pow(2, semitones / 12)).rounded())
+            sampleRate = Self.mapRate(note: cue == .footstep ? 5 : 51, center: center, shift: shift)
+        case .lockedDoor:  // g_Vab_InfoTable[75], 1355.
+            sampleRate = Self.mapRate(note: 52, center: center, shift: shift)
         case .concrete:  // 1311, BASE.VAB program 0, tone 7, note 5.
             guard center == 35, shift == 57 else { throw FormatError("Unexpected concrete footstep tone.") }
             sampleRate = Self.concreteRate(fine: 0)
@@ -97,6 +98,11 @@ extension MapSound {
         precondition((-16...15).contains(pitch))
         let fine = pitch > 0 ? pitch * 5 : 127 + pitch * 5
         return wave(rate: Self.concreteRate(fine: fine))
+    }
+
+    private static func mapRate(note: Double, center: Int, shift: Int) -> Int {
+        let semitones = note - Double(center) + Double(shift) / 128
+        return Int((44100 * pow(2, semitones / 12)).rounded())
     }
 
     private static func concreteRate(fine: Int) -> Int {

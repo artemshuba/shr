@@ -740,7 +740,7 @@ func pursuitTriggersAndPaths() throws {
     let map = try TestDisc.library().map(.opening)
     let track = try #require(map.opening)
     let collision = TownCollision(map: map)
-    let rows = track.events.dropFirst(7)
+    let rows = track.events[7..<15]
     #expect(
         rows.map(\.target) == [
             .setFlag, .callback(.redirectSouth), .callback(.redirectEast),

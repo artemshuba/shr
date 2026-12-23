@@ -4,13 +4,15 @@ What to try in each scene and how to control it. The [README](../README.md) cove
 
 ## Crash site
 
-SHR opens at **Crash site**, immediately after the wake-up movie. The opening lasts about 20 seconds. During the walk and dialogue, **Space** returns control at Harry’s current position. Loading and the final one-second wait ignore skip. **Game → Restart Scene** (⌘R) in Harry mode replays the scene. The eleven street sectors include the wreck behind Harry and the garage alley. Switch to **Game → Free Camera** to end the sequence and explore.
+SHR opens at **Crash site**, immediately after the wake-up movie. The opening lasts about 20 seconds. During the walk and dialogue, **Space** returns control at Harry’s current position. Loading and the final one-second wait ignore skip. **Game → Restart Scene** (⌘R) in Harry mode replays the scene. The street includes the wreck behind Harry and the garage alley. Switch to **Game → Free Camera** to end the sequence and explore.
 
 Walk straight ahead from the wreck to hear the distant footsteps. Harry stops, turns, speaks and runs toward the intersection. **Return** activates the alternate facing trigger at map point 5. Restarting the scene in Harry mode resets the flags.
 
 **Space** during the movie skips just the video. During the scripted approach or sighting it fast-forwards to the end of the encounter.
 
-Follow Cheryl across the intersection. Both entrance sequences lead to the garage alley. If Harry strays, **Return** acknowledges the reminder and he turns back. **Space** fast-forwards the current scripted movement. After the camera moves behind Harry, run down the alley and turn left at the wall. The [pursuit](../Sources/SH1/SH1Game/CherylPursuit.swift) currently ends at the gate. The room transition through it is still pending.
+Follow Cheryl across the intersection. Both entrance sequences lead to the garage alley. If Harry strays, **Return** acknowledges the reminder and he turns back. **Space** fast-forwards the current scripted movement. After the camera moves behind Harry, run down the alley and turn left at the wall. The [pursuit](../Sources/SH1/SH1Game/CherylPursuit.swift) ends at the gate. Press **Return** in front of it to go through.
+
+Three alley rooms follow. **Return** opens doors, tries locked ones, looks at things and turns message pages. Going back through a door can lead somewhere else, as in the original. The way ends in the courtyard: the growing darkness and the nightmare are still missing.
 
 ## Café and Old Silent Hill
 

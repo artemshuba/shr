@@ -8,8 +8,13 @@ final class StoryAudio {
     private let output: SoundOutput
     private let concrete: MapSound?
     private let voices: [Data]
-    private let ambience, alley, cherylStep: AVAudioPlayer?
+    private let ambience, alley, lockedDoor, cherylStep: AVAudioPlayer?
     private var harryStep, voice: AVAudioPlayer?
+
+    /// Q8(0.5) at the source, before the distance.
+    private static let spatialVolume: Float = 0.5
+    /// SD_Call plays without attenuation or position, at the table volume of 127 - 20.
+    private static let gateVolume: Float = 107 / 127
 
     init(map: MapScene, output: SoundOutput) {
         self.output = output
@@ -17,6 +22,7 @@ final class StoryAudio {
         voices = map.media?.voices ?? []
         ambience = map.opening.flatMap { output.player(for: $0.ambience.wave, named: "ambience") }
         alley = map.opening.flatMap { output.player(for: $0.alley.wave, named: "alley") }
+        lockedDoor = map.opening.flatMap { output.player(for: $0.lockedDoor.wave, named: "locked door") }
         cherylStep = map.opening.flatMap { output.player(for: $0.footstep.wave, named: "Cheryl’s footstep") }
 
         // Sd_SfxPlay at default SE volume, entry -20, Q8 attenuation 144.
@@ -37,7 +43,12 @@ final class StoryAudio {
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if let cue = world.voiceCue { speak(cue) }
         if let pan = world.harryFootstepPan { stepHarry(pan: pan) }
-        if let pan = world.alleySoundPan { playAlley(pan: pan) }
+        if let pan = world.alleySoundPan { play(alley, named: "alley", pan: pan, volume: Self.spatialVolume) }
+        switch world.doorCue {
+        case .opens: play(alley, named: "gate", pan: 0, volume: Self.gateVolume)
+        case .isLocked(let pan): play(lockedDoor, named: "locked door", pan: pan, volume: Self.spatialVolume)
+        case nil: break
+        }
         if let pan = world.footstepPan { stepCheryl(pan: pan) }
     }
 
@@ -60,6 +71,7 @@ final class StoryAudio {
     func rewind() {
         output.stop(harryStep)
         output.stop(alley)
+        output.stop(lockedDoor)
         output.stop(ambience)
         ambience?.currentTime = 0
     }
@@ -85,11 +97,11 @@ final class StoryAudio {
         output.play(harryStep, named: name)
     }
 
-    private func playAlley(pan: Float) {
-        alley?.pan = pan
-        alley?.volume = 0.5
-        alley?.currentTime = 0
-        output.play(alley, named: "alley")
+    private func play(_ player: AVAudioPlayer?, named name: String, pan: Float, volume: Float) {
+        player?.pan = pan
+        player?.volume = volume
+        player?.currentTime = 0
+        output.play(player, named: name)
     }
 
     private func stepCheryl(pan: Float) {

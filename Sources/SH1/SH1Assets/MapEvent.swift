@@ -5,11 +5,19 @@ package struct MapEvent: Sendable {
     package enum Callback: Int, Sendable {
         case wake = 2, west, center, east, spotted
         case redirectSouth, redirectEast, redirectWest, redirectDiagonal, alley, sideAlley
+        case darkness, deadEnd, nightmare, collapse
+        case lockedDoor = 0
     }
     package enum Target: Equatable, Sendable {
         case callback(Callback)
         case movie(Int)
         case setFlag
+        /// Moves Harry to another room of the same map.
+        case room(RoomEntry)
+        /// Shows untimed pages from this message on.
+        case message(Int)
+        /// Loads another map. Parameter is one of its own points.
+        case map(Int, point: Int)
     }
     package enum Activation: Int, Sendable {
         case automatic = 0, exclusive = 1, button = 2
@@ -33,15 +41,17 @@ package struct MapEvent: Sendable {
 
     static let overlayBase = 0x800cb370
 
+    /// Rows up to the terminator, the whole MAP0_S00 table.
+    private static let rowCount = 71
+    private static let rowSize = 12
+
     static func decodeCrashSite(_ data: Data) throws -> [Self] {
         try data.check(0x20, 12)
         let points = data.u32(0x20) - overlayBase
         let events = data.u32(0x28) - overlayBase
-        // Through both alley entrances. Row 15 loads the next room.
-        let rowCount = 15
-        try data.check(events, rowCount * 12)
+        try data.check(events, rowCount * rowSize)
         return try (0..<rowCount).map { index in
-            let p = events + index * 12, behavior = data.u32(p + 8)
+            let p = events + index * rowSize, behavior = data.u32(p + 8)
             guard let activation = Activation(rawValue: data.u8(p + 4) >> 4) else {
                 throw FormatError("Unsupported crash site activation.")
             }
@@ -49,6 +59,11 @@ package struct MapEvent: Sendable {
             let parameter = behavior >> 5 & 0xff
             switch behavior & 31 {
             case 11: target = .setFlag
+            case 5: target = .map(behavior >> 25, point: parameter)
+            case 6:
+                let entry = try RoomEntry(data, point: points + parameter * 12, sound: behavior >> 19 & 31)
+                target = .room(entry)
+            case 7: target = .message(parameter)
             case 4:
                 target = .movie(parameter)
             case 10:

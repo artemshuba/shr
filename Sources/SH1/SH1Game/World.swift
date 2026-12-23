@@ -14,6 +14,9 @@ package struct World: Sendable {
         case movie(ticks: Int)
         case spotted(CherylScene)
         case pursuit(PursuitScene)
+        case message(MessageScene)
+        case lockedDoor(LockedDoorScene)
+        case room(RoomChange)
     }
 
     private static let hz = 120
@@ -21,6 +24,7 @@ package struct World: Sendable {
     private var pursuit = CherylPursuit()
     private var confirmPrompt = false
     package private(set) var alleySoundPan: Float?
+    package private(set) var doorCue: DoorCue?
     private(set) var events = EventDispatcher([])
     var activeEvent: MapEvent? { events.current }
     package var opening: OpeningScene? {
@@ -61,7 +65,8 @@ package struct World: Sendable {
         case let .footsteps(scene): scene.subtitle
         case let .spotted(scene): scene.subtitle
         case let .pursuit(scene): scene.subtitle
-        case .movie, nil: nil
+        case let .message(scene): scene.subtitle
+        case .movie, .lockedDoor, .room, nil: nil
         }
     }
     // The 100 ms display delta cap permits at most one walking contact.
@@ -164,6 +169,7 @@ package struct World: Sendable {
         skipRequested = false
         confirmPrompt = false
         alleySoundPan = nil
+        doorCue = nil
         pursuit = CherylPursuit()
         let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
         let settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
@@ -203,6 +209,12 @@ package struct World: Sendable {
             if let callback = row.callback {
                 script = .pursuit(PursuitScene(callback, prompt: track.redirectText))
             }
+        case .callback(.deadEnd):
+            script = .message(MessageScene(track.pages(from: OpeningTrack.deadEndMessage), stopsFirst: true))
+            return
+        case .callback(.lockedDoor):
+            script = .lockedDoor(LockedDoorScene())
+            return
         case let .callback(callback):
             guard let scene = FootstepsScene(callback: callback, track: track, player: player) else {
                 events.suspendSelection()
@@ -211,7 +223,13 @@ package struct World: Sendable {
             script = .footsteps(scene)
         case .movie(16) where map.media != nil:
             script = .movie(ticks: 0)
-        case .movie, .setFlag:
+        case .room(let entry):
+            script = .room(RoomChange(entry))
+            return
+        case .message(let id):
+            script = .message(MessageScene(track.pages(from: id)))
+            return
+        case .movie, .setFlag, .map:
             events.suspendSelection()
             return
         }
@@ -220,10 +238,18 @@ package struct World: Sendable {
 
     package mutating func interact() {
         guard controlling else { return }
-        if case let .pursuit(scene) = script, scene.subtitle != nil {
+        if awaitsConfirmation {
             confirmPrompt = true
         } else {
             events.requestAction()
+        }
+    }
+
+    private var awaitsConfirmation: Bool {
+        switch script {
+        case .pursuit(let scene): scene.subtitle != nil
+        case .message(let scene): scene.subtitle != nil
+        default: false
         }
     }
 
@@ -239,6 +265,10 @@ package struct World: Sendable {
     package mutating func skipCutscene() {
         if opening != nil {
             skipRequested = true
+            return
+        }
+        if case .message = script {
+            confirmPrompt = awaitsConfirmation
             return
         }
         if movieFrame != nil {
@@ -262,7 +292,10 @@ package struct World: Sendable {
         while let active = script {
             _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
             switch active {
-            case .opening, .movie: break
+            case .opening, .movie, .message, .lockedDoor: break
+            case .room(let change):
+                enter(change.entry)
+                continue
             case .pursuit(var scene):
                 var timer = EventClock(hz: Self.hz)
                 var completed = false
@@ -349,6 +382,17 @@ package struct World: Sendable {
         }
     }
 
+    /// Game_PlayerMapPositionSet and GameBoot_NpcInit. Nobody follows Harry through the door.
+    private mutating func enter(_ entry: RoomEntry) {
+        script = nil
+        cheryl = nil
+        lastRunKey = nil
+        pursuit.releaseCamera()
+        player.place(at: entry.position, facing: entry.yaw, collision: collision)
+        events.enterRoom()
+        startFollowing()
+    }
+
     private mutating func updatePursuit(raw: Int, eye: CameraPose) {
         pursuit.update(
             raw: raw, player: player, child: &cheryl, events: &events,
@@ -405,6 +449,7 @@ package struct World: Sendable {
         footstepPan = nil
         voiceCue = nil
         alleySoundPan = nil
+        doorCue = nil
         encounter?.scene.clearSounds()
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
@@ -466,6 +511,15 @@ package struct World: Sendable {
             advancePursuit(scene, raw: raw)
         case .footsteps(let scene):
             advanceFootsteps(scene, raw: raw)
+        case .message(let scene):
+            cinematic = false
+            advanceMessage(scene, raw: raw)
+        case .lockedDoor(let scene):
+            cinematic = false
+            advanceLockedDoor(scene, raw: raw)
+        case .room(let change):
+            advanceRoom(change, raw: raw)
+            return
         case nil:
             if !spottedCheryl { cheryl?.advance(raw: raw) }
             movePlayer(
@@ -561,6 +615,42 @@ package struct World: Sendable {
             child: &cheryl, events: &events, collision: collision)
         confirmPrompt = false
         if done { completeEvent() } else { script = .pursuit(scene) }
+    }
+
+    private mutating func advanceMessage(_ incoming: MessageScene, raw: Int) {
+        var scene = incoming
+        let done = scene.tick(raw: raw, confirm: confirmPrompt, player: &player, collision: collision)
+        confirmPrompt = false
+        if done { completeEvent() } else { script = .message(scene) }
+    }
+
+    private mutating func advanceLockedDoor(_ incoming: LockedDoorScene, raw: Int) {
+        var scene = incoming
+        let done = scene.tick(raw: raw, player: &player, collision: collision)
+        if scene.rattles, case let .facing(center, _, _) = activeEvent?.trigger {
+            let door = SIMD3(center.x, player.position.y, center.y)
+            doorCue = .isLocked(pan: pan(to: door, from: eventCamera ?? roadCamera.pose))
+        }
+
+        if done { completeEvent() } else { script = .lockedDoor(scene) }
+    }
+
+    /// Hold the last picture until the other room is ready, then fade in from black.
+    private mutating func advanceRoom(_ incoming: RoomChange, raw: Int) {
+        var change = incoming
+        if change.isStarting {
+            doorCue = .opens
+            previousStep = nil
+        }
+
+        revealing = change.tick(raw: raw)
+        if revealing {
+            black = 4095
+            enter(change.entry)
+        } else {
+            black = change.shade
+            script = .room(change)
+        }
     }
 
     private mutating func advanceFootsteps(_ incoming: FootstepsScene, raw: Int) {

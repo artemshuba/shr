@@ -10,6 +10,11 @@ struct TownCollision: Sendable {
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
 
+    /// The corner that separates THRFD05, FD06, FB05, F905 and F906 from the streets.
+    private static let alley = SIMD2<Float>(-80, -200)
+    /// The same clearance as ``CollisionGrid/move(_:_:)``.
+    private static let bodyRadius: Float = 0.25
+
     init(map: MapScene) {
         location = map.location
         barriers = map.barriers
@@ -41,7 +46,20 @@ struct TownCollision: Sendable {
         }
     }
 
-    func ground(_ point: SIMD2<Float>) -> Float? { grid.ground(point) }
+    func ground(_ point: SIMD2<Float>) -> Float? {
+        isAlley(point) ? alleyGround(point) : grid.ground(point)
+    }
+
+    /// The rooms behind the gate have steps and no road texture to recognize the ground by.
+    /// They follow the authored collision surfaces instead, as Combat Test does.
+    private func isAlley(_ point: SIMD2<Float>) -> Bool {
+        location == .opening && point.x < Self.alley.x && point.y < Self.alley.y
+    }
+
+    private func alleyGround(_ point: SIMD2<Float>) -> Float? {
+        let surface = streetSurface(SIMD2(GroanerMovement.q(point.x), GroanerMovement.q(-point.y)))
+        return surface.material == 0 ? nil : -GroanerMovement.metres(surface.height)
+    }
 
     // Player_ControlFreeze clears the inner radius. If the floor sample is
     // missing, the map keeps the last floor height and still applies X/Z.
@@ -49,7 +67,12 @@ struct TownCollision: Sendable {
         grid.resolveWalls(from, delta, radius: 0)
     }
 
-    func move(_ from: SIMD2<Float>, _ delta: SIMD2<Float>) -> SIMD2<Float> { grid.move(from, delta) }
+    func move(_ from: SIMD2<Float>, _ delta: SIMD2<Float>) -> SIMD2<Float> {
+        guard isAlley(from) else { return grid.move(from, delta) }
+
+        let next = grid.resolveWalls(from, delta, radius: Self.bodyRadius)
+        return ground(next) == nil ? from : next
+    }
 
     /// Trace against wall segments and round posts without the camera's safety margin.
     func obstructed(from origin: SIMD3<Float>, to end: SIMD3<Float>) -> Bool {
