@@ -6405,3 +6405,124 @@ func combatAirPoses() throws {
         #expect(pose[AirScreamerPoint.body[8]] == [0,y,-832])
     }
 }
+
+@Test func combatAirStrikeClock() {
+    // EUR MAP2_S00 controls 12, 25 and 40, movement writers stubbed,
+    // DamageTake returning None. AI samples before the bones at dt 163.
+    // Rng_TestProbability drew 2047 and 2048 on either side of the branch.
+    let rows = [
+        [5,20,6,11,10,10,11,10],
+        [5,26,6,24,23,23,24,23],
+        [11,32,12,39,39,39,42,42]
+    ]
+    for (i, kind) in AirAttack.allCases.enumerated() {
+        let row = rows[i]
+        for connected in [false, true] {
+            for alternate in [false, true] {
+                for seed: UInt32 in [1541,681] {
+                    var random = CombatRandom(seed: seed, recording: true)
+                    var mode = alternate ? (kind == .scratch ? 5 : 3) : 1
+                    var clock = AirPlayback(kind.approach)
+                    var step = 0, first = -1, exit = -1, next = -1
+                    for tick in 0...40 {
+                        let outcome = kind.prepare(&clock, step: &step, hit: first >= 0 && connected)
+                        if outcome != .stay {
+                            exit = tick
+                            next = kind.resume(outcome, mode: &mode, random: &random)
+                            break
+                        }
+                        clock.advance(delta: 163, driver: .init(control: kind.control))
+                        if first == -1, clock.motion == kind.motion, clock.active,
+                           clock.key >= kind.motion.track.keys.lowerBound + kind.attack.window.lowerBound {
+                            first = tick
+                        }
+                    }
+                    #expect(first == row[0] && exit == row[connected ? 2 : 1])
+                    if !connected {
+                        #expect(next == row[alternate ? 5 : (seed == 1541 ? 3 : 4)])
+                    } else {
+                        #expect(next == row[alternate ? (seed == 1541 ? 6 : 7) : 3])
+                    }
+                    let draws = kind != .scratch && connected == alternate ? 1 : 0
+                    #expect(random.draws?.count == draws)
+                    #expect(mode == (alternate ? (kind == .scratch ? (connected ? 1 : 5) : 2) : 1))
+                }
+            }
+        }
+        var wrong = AirPlayback(.takeOff)
+        var step = 0
+        #expect(kind.prepare(&wrong, step: &step, hit: false) == .stay)
+        #expect(step == 1 && wrong.motion == .takeOff)
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirContacts() throws {
+    // PAL body points and func_80080478 from the same independent pose
+    // calculation as combatAirPoses. Combat_AttackHitLineUpdate, MeleeHitCheck
+    // and HitApply with clear sight, host atan2, flat floor, seed 1514.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let model = try Library(url: URL(fileURLWithPath: path)).model("BIRD")
+    let street = try combatStreet()
+    let poses: [(Int, Int, Int, Int, SIMD3<Int>)] = [
+        (2,1588,0,0,.zero), (17,2048,450,318,[5111,-3612,-121]), (39,325,3133,-411,[-879,-6441,208])
+    ]
+    let vectors: [(SIMD3<Int>, SIMD3<Int>, Int, Int)] = [
+        ([16,-5040,3184],[-16,-4880,4016],-25,900),
+        ([6336,-4432,1648],[6816,-4016,2176],481,679),
+        ([-1408,-6592,296],[-1840,-5728,408],-859,309)
+    ]
+    let hits: [(Int, Int, Int, Int, SIMD3<Int>, Int)] = [
+        (2,1588,0,4100,[-20,-4866,4087],90816),
+        (20,0,-672,3376,[-67,-5170,3619],74304),
+        (36,0,-4096,2176,[255,-4808,2325],41280)
+    ]
+    for (i, kind) in AirAttack.allCases.enumerated() {
+        let (key, alpha, yaw, bend, base) = poses[i]
+        let pose = AirPose(model: model, sample: .init(frame: key, next: key+1, fraction: Float(alpha)/4096),
+                           position: base, yaw: yaw, bend: bend)
+        let line = kind.line(pose)
+        let (start, end, heading, pitch) = vectors[i]
+        #expect(line.start == start && line.end == end)
+        #expect(line.aim.yaw == heading && line.aim.pitch == pitch)
+        let (frame, frac, height, z, point, damage) = hits[i]
+        let target = BodyVolume.harry([0,0,-Float(z)/4096])
+        let eye = SIMD3<Float>(0,1.5,0)
+        let clock = AirPlayback(kind.motion, key: frame, fraction: frac)
+        let real = AirPose(model: model, sample: clock.sample, position: [0,height,0], yaw: 0)
+        var strike = AirStrike()
+        let result = strike.update(kind, clock: clock, pose: real, eye: eye, target: target, collision: street)
+        let hit = try #require(result)
+        #expect(hit.sample == 1 && hit.mask == 1 && hit.impulse == .zero)
+        #expect(hit.contacts.first?.point == SIMD3<Float>(point) * SIMD3<Float>(1,-1,-1) / 4096)
+        var random = CombatRandom()
+        #expect(random.damageQ12(kind.attack.damage) == damage)
+        #expect(strike.finished && strike.hit)
+        #expect(strike.update(kind, clock: clock, pose: real, eye: eye, target: target, collision: street) == nil)
+        #expect(strike.finished && !strike.hit)
+
+        if kind == .hoverBite {
+            // Key 22 still overlaps Harry geometrically, one key past the window.
+            let lateClock = AirPlayback(.hoverBite, key: 22)
+            let latePose = AirPose(model: model, sample: lateClock.sample, position: [0,-672,0], yaw: 0)
+            var late = AirStrike()
+            #expect(late.update(kind, clock: lateClock, pose: latePose, eye: eye,
+                                target: target, collision: street) == nil)
+        }
+        // Keep contact geometry constant and vary only the gate.
+        let window = kind.attack.window, first = kind.motion.track.keys.lowerBound
+        for offset in [window.lowerBound-1,window.lowerBound,window.upperBound-1,window.upperBound,window.upperBound+1] {
+            var gate = AirStrike()
+            let clock = AirPlayback(kind.motion, key: first + offset)
+            let impact = gate.update(kind, clock: clock, pose: real, eye: eye, target: target, collision: street)
+            #expect((impact != nil) == window.contains(offset))
+        }
+        var miss = AirStrike()
+        for offset in window {
+            let clock = AirPlayback(kind.motion, key: first + offset)
+            #expect(miss.update(kind, clock: clock, pose: real, eye: eye,
+                                target: .harry([4,0,0]), collision: street) == nil)
+            #expect(miss.finished == (offset == window.upperBound))
+        }
+    }
+}

@@ -350,6 +350,13 @@ struct MeleeSweep: Sendable {
                        trace: trace)
     }
 
+    mutating func strike(_ attack: Attack, offset: Int, line: AirAttack.Line, eye: SIMD3<Float>,
+                         target: BodyVolume, collision: TownCollision) -> Impact? {
+        let current = Pose(origin: Self.world(line.start), angles: line.aim)
+        return advance(attack, offset: offset, eye: eye, current: current,
+                       trace: CombatTrace(bodies: [target], collision: collision))
+    }
+
     mutating func bite(key: Int, mouth: SIMD3<Float>, yaw: Int, eye: SIMD3<Float>, player: SIMD3<Float>,
                        collision: TownCollision, volume: BodyVolume? = nil) -> Impact? {
         guard (222...223).contains(key) else { return nil }
