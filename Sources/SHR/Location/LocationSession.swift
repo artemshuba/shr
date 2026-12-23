@@ -28,6 +28,8 @@ final class LocationSession {
     private static let lookDeadZone: Float = 0.2
     /// A longer frame must not swing the camera around.
     private static let longestLook = 0.05
+    /// How long a run outlasts the stick, in seconds. It can cross the center on its way to the other side.
+    private static let runGrace = 0.2
 
     // Only publish changes needed by the menus, input and subtitles.
     @ObservationIgnored private var world: World
@@ -38,7 +40,10 @@ final class LocationSession {
         didSet { gamepadChanged() }
     }
     @ObservationIgnored var padLayout = PadLayout.original {
-        didSet { world.assist.promptGait = padLayout == .modern }
+        didSet {
+            world.assist.promptGait = padLayout == .modern
+            world.assist.steersFreely = false
+        }
     }
     /// The right stick picks another target while a modern lock holds one.
     @ObservationIgnored private var flick = StickFlick()
@@ -46,6 +51,7 @@ final class LocationSession {
         didSet { world.lookStyle = lookStyle }
     }
     var glance: SIMD2<Float> { world.glance }
+    var steersFreely: Bool { world.assist.steersFreely }
     var isTargetLocked: Bool { world.combat?.isTargetLocked == true }
     /// How far the mouse has dragged a limited look, -1...1. It ends with the drag.
     @ObservationIgnored private var dragTilt = SIMD2<Float>.zero
@@ -54,6 +60,8 @@ final class LocationSession {
     }
     /// Set by ``PlayerAction/toggleRun`` while the stick keeps the run going.
     @ObservationIgnored private var runningOn = false
+    /// Seconds since the stick last kept the run going.
+    @ObservationIgnored private var runGap = 0.0
     /// Keeps the free camera updating while a stick is tilted.
     private var usesGamepad = false
     private(set) var controlling: Bool
@@ -316,7 +324,9 @@ final class LocationSession {
         guard held.set(action, down: down, from: device) else { return }
 
         switch action {
-        case .move: updateKeys()
+        case .move:
+            updateKeys()
+            if down { steer(with: device) }
         case .run, .pause: break
         case .aim:
             if down { prepareAim(on: device) }
@@ -339,6 +349,11 @@ final class LocationSession {
         if world.assist.tracksTargets { runningOn = false }
     }
 
+    /// The keyboard keeps the original turning speed and camera, whatever the layout.
+    private func steer(with device: InputDevice) {
+        world.assist.steersFreely = padLayout == .modern && device == .gamepad
+    }
+
     private func updateKeys() {
         let moves = held.actions.compactMap { action -> Control? in
             if case .move(let control) = action { control } else { nil }
@@ -349,7 +364,7 @@ final class LocationSession {
 
     private func gamepadChanged() {
         let stick = PlayerStick(tilt: gamepad.leftStick)
-        if !stick.sustainsRun(movement) { runningOn = false }
+        if stick.isEngaged { steer(with: .gamepad) }
 
         let used =
             stick.isEngaged
@@ -365,6 +380,9 @@ final class LocationSession {
     /// a cutscene or a pause moves Harry again without a new press.
     private func readGamepad(seconds: Double) {
         guard !inCutscene else { return }
+
+        runGap = PlayerStick(tilt: gamepad.leftStick).sustainsRun(movement) ? 0 : runGap + seconds
+        if runGap > Self.runGrace { runningOn = false }
 
         let pressed = padLayout.heldActions(in: gamepad)
         for action in padLayout.continuousActions {

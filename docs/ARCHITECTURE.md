@@ -31,7 +31,7 @@ Presses are events. Movement, run and aim on a controller are also read as level
 
 [ControlAssist](../Sources/SH1/SH1Game/ControlAssist.swift) carries what the modern layout changes in the rules themselves, and the original code paths run without it. [TargetFocus](../Sources/SH1/SH1Game/TargetFocus.swift) picks the enemy. WeaponController then takes that lock in its usual phases, with the original raise, switch and shot timing.
 
-Camera-relative movement is a layer above the original controls. [CameraSteering](../Sources/SH1/SH1Game/CameraSteering.swift) turns the direction on screen into a heading. World then rotates Harry toward it and passes plain forward movement to the same player code, so speeds, strides and wall reactions do not change.
+Camera-relative movement is a layer above the original controls. [CameraSteering](../Sources/SH1/SH1Game/CameraSteering.swift) turns the direction on screen into a heading. World then rotates Harry toward it and passes plain forward movement to the same player code, so speeds, strides and wall reactions do not change. With `ControlAssist.steersFreely`, [CameraTrail](../Sources/SH1/SH1Game/CameraTrail.swift) gives RoadCamera a facing that follows Harry slowly, and [IntentBridge](../Sources/SH1/SH1Game/IntentBridge.swift) carries a direction over the center of the stick. [Retreat](../Sources/SH1/SH1Game/Retreat.swift) turns a direction toward the camera into backing up. Cutscenes always see the real facing.
 
 ## Combat
 

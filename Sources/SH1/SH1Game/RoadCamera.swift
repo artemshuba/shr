@@ -26,6 +26,22 @@ struct CameraSubject: Sendable {
         facing = .forward(yaw)
         travel = .forward(heading)
     }
+
+    private init(_ subject: Self, yaw: Float, turnRate: Float) {
+        center = subject.center
+        floor = subject.floor
+        self.yaw = yaw
+        speed = subject.speed
+        self.turnRate = turnRate
+        facing = .forward(yaw)
+        travel = subject.travel
+        enemy = subject.enemy
+    }
+
+    /// The same step for a camera that has not caught up with Harry's turn. Roads still follow his travel.
+    func seen(facing yaw: Float, turnRate: Float) -> Self {
+        Self(self, yaw: yaw, turnRate: turnRate)
+    }
 }
 
 extension SIMD2 where Scalar == Float {

@@ -36,6 +36,8 @@ package struct CombatScene: Sendable {
 
     /// Whether a modern lock holds an enemy.
     package var isTargetLocked: Bool { arms.aim.focus?.slot != nil }
+    var isWeaponReady: Bool { arms.phase != .lowered || arms.input.aim }
+    var hasTarget: Bool { isTargetLocked || arms.phase != .lowered && arms.aim.target != nil }
     package var twist: Float { arms.aim.flex.yawAngle }
     package var pitch: Float { arms.aim.flex.pitchAngle }
     package var overlay: PoseSample? { arms.overlay }
@@ -279,16 +281,24 @@ package struct CombatScene: Sendable {
         let locked =
             isTargetLocked
             ? LockedSteps(controls, stick: stick, heading: heading, facing: player.yaw) : nil
-        let heading = arms.phase == .lowered && !arms.input.aim ? heading : nil
-        if let heading { player.steer(toward: heading.yaw, seconds: Float(step.delta) / 4096) }
-        let input = heading?.controls(from: controls) ?? arms.locomotion(controls, steps: locked?.controls)
+        // Without an enemy, the stick leads Harry as if the weapon were down.
+        let ready = isWeaponReady
+        let leads = assist.steersFreely && !hasTarget && heading?.stick != .neutral
+        let heading = !ready || leads ? heading : nil
+        if let heading, !arms.phase.isSwing {
+            player.steer(
+                toward: heading, seconds: Float(step.delta) / 4096,
+                rate: assist.steersFreely && !ready ? TownPlayer.quickSteeringRate : TownPlayer.steeringRate)
+        }
+        let input = arms.locomotion(controls, steps: heading?.controls(from: controls) ?? locked?.controls)
         var stance = arms.stance(prior: player.locomotion?.weaponTrack)
         stance.promptGait = assist.promptGait
         stance.strafes = locked != nil
         let material = player.floorMaterial, grounded = player.grounded, sample = player.sample
         player.updateCombat(
-            step, controls: input, stick: heading?.stick ?? locked?.stick ?? stick,
-            running: running && !arms.tracking && arms.aim.focus == nil, stance: stance, health: injury.health,
+            step, controls: input, stick: heading?.legStick ?? locked?.stick ?? stick,
+            running: running && !arms.tracking && arms.aim.focus == nil && heading?.backsUp != true, stance: stance,
+            health: injury.health,
             contacts: feet.runStepCount, actors: actors, collision: collision)
         arms.follow(player.motor, sample: sample)
 
