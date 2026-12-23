@@ -159,7 +159,8 @@ final class LocationSession {
         fov = world.defaultFOV
         let materials =
             map.location == .opening
-            ? SHRApp.projectRoots.lazy.map { $0.appending(path: "Art/Street/Local") }
+            // The art lives next to the game's folder, not in it.
+            ? SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: "Art/Street/Local") }
                 .first { FileManager.default.fileExists(atPath: $0.path) }
             : nil
         stage.install(world, materialDirectory: materials)
