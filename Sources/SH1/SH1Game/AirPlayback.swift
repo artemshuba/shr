@@ -6,10 +6,10 @@ typealias AirPlayback = EnemyPlayback<AirScreamerMotion>
 extension EnemyPlayback where Motion == AirScreamerMotion {
     struct Driver {
         var control: Int
-        var forward = 0        // signed Q12 m/s
-        var turn = 0           // signed turns/s, 4096 per turn
-        var fall = 0           // positive down
-        var altitude = 0       // distance above the local collision floor
+        var forward = 0  // signed Q12 m/s
+        var turn = 0  // signed turns/s, 4096 per turn
+        var fall = 0  // positive down
+        var altitude = 0  // distance above the local collision floor
         var dead = false
     }
 
@@ -73,6 +73,6 @@ extension EnemyPlayback where Motion == AirScreamerMotion {
             }
         }
         let track = motion.track
-        tick(delta: delta,rate: rate(driver),keys: track.keys,following: track.next)
+        tick(delta: delta, rate: rate(driver), keys: track.keys, following: track.next)
     }
 }

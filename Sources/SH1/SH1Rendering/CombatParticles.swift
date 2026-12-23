@@ -18,9 +18,10 @@ final class CombatParticles {
         self.programmable = programmable
         if programmable {
             let raw = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
-            light.material = ShaderMaterial(shaderID: CombatPalette.id,
-                                            textures: [.generated(raw, colorEncoding: .linear)],
-                                            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+            light.material = ShaderMaterial(
+                shaderID: CombatPalette.id,
+                textures: [.generated(raw, colorEncoding: .linear)],
+                fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
             let node = Node(name: "Weapon and contact particles")
             node.addComponent(light)
             parent.addChild(node)
@@ -29,22 +30,23 @@ final class CombatParticles {
         // The fixed blend fallback approximates subtractive blood with
         // a tinted alpha mask. Keep the flash, smoke and fog pages intact.
         var pixels = atlas.rgba
-        for page in [0,6] {
+        for page in [0, 6] {
             for y in 0..<256 {
                 for x in 0..<256 {
                     let i = ((y + (page >> 2) * 256) * atlas.atlasWidth + (page & 3) * 256 + x) * 4
-                    guard pixels[i+3] != 0 else { continue }
-                    pixels[i+3] = UInt8(min(255, Int(pixels[i+2]) * 2))
-                    pixels[i] = pixels[i+2] / 2
-                    pixels[i+1] = page == 6 ? pixels[i] : 4
-                    pixels[i+2] = 6
+                    guard pixels[i + 3] != 0 else { continue }
+                    pixels[i + 3] = UInt8(min(255, Int(pixels[i + 2]) * 2))
+                    pixels[i] = pixels[i + 2] / 2
+                    pixels[i + 1] = page == 6 ? pixels[i] : 4
+                    pixels[i + 2] = 6
                 }
             }
         }
         let tex = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: pixels)
-        for (mesh, additive) in [(light,true),(blood,false)] {
-            let material = TextureMaterial(diffuse: .generated(tex), lightingEnabled: false,
-                                           blendMode: additive ? .additive : .alphaBlend, cullMode: .none)
+        for (mesh, additive) in [(light, true), (blood, false)] {
+            let material = TextureMaterial(
+                diffuse: .generated(tex), lightingEnabled: false,
+                blendMode: additive ? .additive : .alphaBlend, cullMode: .none)
             material.usesVertexColor = true
             mesh.material = material
             let node = Node(name: additive ? "Muzzle flash and smoke" : "Impacts")
@@ -64,33 +66,36 @@ final class CombatParticles {
             let tint: V
             let tileIntensity = Float(tile.intensity)
             if programmable {
-                tint = [Float(tile.kind.rawValue)/3, tileIntensity/255, fog ? 1 : 0]
+                tint = [Float(tile.kind.rawValue) / 3, tileIntensity / 255, fog ? 1 : 0]
             } else {
                 let fade = fog ? max(0, min(1, (12 - distance) / 9)) : 1
                 switch tile.kind {
                 case .flash:
-                    tint = [0.375,0.375,0.125]
+                    tint = [0.375, 0.375, 0.125]
                 case .smoke:
                     tint = V(repeating: tileIntensity / 128 * fade)
                 case .blood, .stain: tint = V(repeating: 1)
                 }
             }
-            for index in [0,1,2,2,1,3] {
+            for index in [0, 1, 2, 2, 1, 3] {
                 let pos = corners[index]
                 let texel = tile.texel(index) &+ tile.pageOrigin
-                let uv = (SIMD2<Float>(Float(texel.x),Float(texel.y)) + 0.5) / 1024
-                vertices.append(Vertex(position: Vector3(pos.x,pos.y,pos.z), color: Vector3(tint.x,tint.y,tint.z),
-                                       uv: Vector2(uv.x,uv.y)))
+                let uv = (SIMD2<Float>(Float(texel.x), Float(texel.y)) + 0.5) / 1024
+                vertices.append(
+                    Vertex(
+                        position: Vector3(pos.x, pos.y, pos.z), color: Vector3(tint.x, tint.y, tint.z),
+                        uv: Vector2(uv.x, uv.y)))
             }
         }
     }
 
     func update(_ effects: CombatEffects, eye: V, origin: V, yaw: Float, pitch: Float, fog: Bool) {
-        let visible = effects.flash != nil || !effects.sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
+        let visible =
+            effects.flash != nil || !effects.sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
         guard visible || active else { return }
         active = visible
-        let right = V(cos(yaw),0,sin(yaw))
-        let up = V(sin(yaw)*sin(pitch), cos(pitch), -cos(yaw)*sin(pitch))
+        let right = V(cos(yaw), 0, sin(yaw))
+        let up = V(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
         let forward = simd_cross(up, right)
         var packets = [Quad]()
         func add(_ tile: CombatTile, _ corners: [V], bias: Float = 0) {
@@ -98,39 +103,41 @@ final class CombatParticles {
             packets.append(Quad(corners: corners, tile: tile, distance: distance))
         }
         func add(_ tile: CombatTile, top: V, bottom: V, across: V) {
-            add(tile, [top-across,top+across,bottom-across,bottom+across])
+            add(tile, [top - across, top + across, bottom - across, bottom + across])
         }
         if let f = effects.flash {
             for i in 0..<6 { add(f.tile, f.strip(i).map { $0 - origin }) }
         }
         // The PS1 packet carries a +12 depth bias. Keep the floor
         // geometry above coplanar pavement and bias its ordering bucket.
-        let lift = V(0,0.003,0)
+        let lift = V(0, 0.003, 0)
         for pool in effects.pools {
             for z in 0..<4 {
                 for x in 0..<4 {
-                    let corners = [pool.vertex(x,z), pool.vertex(x+1,z),
-                                   pool.vertex(x,z+1), pool.vertex(x+1,z+1)].map { $0 - origin + lift }
-                    add(pool.tile(x,z), corners, bias: 12.0/256)
+                    let corners = [
+                        pool.vertex(x, z), pool.vertex(x + 1, z),
+                        pool.vertex(x, z + 1), pool.vertex(x + 1, z + 1),
+                    ].map { $0 - origin + lift }
+                    add(pool.tile(x, z), corners, bias: 12.0 / 256)
                 }
             }
         }
         for stain in effects.stains {
-            let point = stain.point - origin + [0,0.003,0]
+            let point = stain.point - origin + [0, 0.003, 0]
             var radius = stain.radius
             if !programmable {
                 let fade = fog ? max(0, min(1, (12 - simd_distance(point, eye)) / 9)) : 1
                 radius *= sqrt(fade * Float(stain.intensity) / 128)
             }
-            let z = V(0,0,radius)
-            add(stain.tile, top: point - z, bottom: point + z, across: V(radius,0,0))
+            let z = V(0, 0, radius)
+            add(stain.tile, top: point - z, bottom: point + z, across: V(radius, 0, 0))
         }
         for sprite in effects.sprites {
             var point = sprite.point - origin
             var radius = sprite.radius
             if !sprite.smoke {
                 let toEye = eye - point
-                point += toEye / max(1,simd_length(toEye)) * 0.125
+                point += toEye / max(1, simd_length(toEye)) * 0.125
                 if !programmable {
                     let fade = fog ? max(0, min(1, (12 - simd_distance(point, eye)) / 9)) : 1
                     radius *= sqrt(fade * sprite.opacity)
@@ -139,9 +146,9 @@ final class CombatParticles {
             add(sprite.tile, top: point + up * radius, bottom: point - up * radius, across: right * radius)
         }
         // addPrim prepends entries in an eight-unit Q8 depth bucket.
-        let ordered = packets.reversed().sorted { Int($0.distance*32) > Int($1.distance*32) }
+        let ordered = packets.reversed().sorted { Int($0.distance * 32) > Int($1.distance * 32) }
         var bright = [Vertex](), dark = [Vertex]()
-        bright.reserveCapacity(ordered.count*6)
+        bright.reserveCapacity(ordered.count * 6)
         for packet in ordered {
             if programmable || packet.tile.kind == .flash || packet.tile.kind == .smoke {
                 packet.append(to: &bright, fog: fog, programmable: programmable)

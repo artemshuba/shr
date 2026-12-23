@@ -6,7 +6,7 @@ import SH1Assets
 struct CameraEnemy: Equatable, Sendable {
     let slot: Int
     let distance: Int  // Q12 metres
-    let height: Int    // Q12, positive up
+    let height: Int  // Q12, positive up
 
     struct Actor {
         var position: SIMD3<Float>
@@ -20,8 +20,10 @@ struct CameraEnemy: Equatable, Sendable {
 
         // vcSetAllNpcDeadTimer runs before the nearest-enemy scan.
         // Slots with exactly zero health remain eligible until released.
-        mutating func update(center: SIMD2<Float>, elapsed: Int, aimedAt: Int?,
-                             count: Int, frozen: Bool = false, actor: (Int) -> Actor) -> CameraEnemy? {
+        mutating func update(
+            center: SIMD2<Float>, elapsed: Int, aimedAt: Int?,
+            count: Int, frozen: Bool = false, actor: (Int) -> Actor
+        ) -> CameraEnemy? {
             if deathTimes.count != count { deathTimes = Array(repeating: 0, count: count) }
             let x = CameraEnemy.q(center.x), z = CameraEnemy.q(-center.y)
             var closest, active: CameraEnemy?
@@ -31,7 +33,7 @@ struct CameraEnemy: Equatable, Sendable {
                 guard !frozen, !dog.hidden, dog.health >= 0 || deathTimes[slot] <= 6144 else { continue }
                 let dx = CameraEnemy.q(dog.position.x) - x
                 let dz = CameraEnemy.q(-dog.position.z) - z
-                let largest = max(abs(dx),abs(dz))
+                let largest = max(abs(dx), abs(dz))
                 guard largest < 15 * 4096 else { continue }
                 // vwRet3DLength / Math_MagnitudeShiftGet. Keep signed
                 // shifts in native coordinates before the square root.
@@ -59,7 +61,7 @@ struct CameraEnemy: Equatable, Sendable {
         let x = Self.q(subject.center.x) + ((ahead * CombatAngles.sine(angle)) >> 12)
         let z = Self.q(-subject.center.y) + ((ahead * CombatAngles.sine(angle + 1024)) >> 12)
         let y = max(height + 179 * 16, Self.q(subject.floor) + 2048 - (distance >> 1))
-        return SIMD3<Float>(Float(x),Float(y),Float(-z)) / 4096
+        return SIMD3<Float>(Float(x), Float(y), Float(-z)) / 4096
     }
 
     private static func q(_ n: Float) -> Int { Int((n * 4096).rounded()) }

@@ -24,6 +24,8 @@ struct RootView: View {
         .disabled(session.loading)
         .alert("SHR", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
-        } message: { Text(session.error ?? "") }
+        } message: {
+            Text(session.error ?? "")
+        }
     }
 }

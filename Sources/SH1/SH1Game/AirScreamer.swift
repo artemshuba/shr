@@ -38,18 +38,20 @@ package struct AirScreamer: Sendable {
     var hovering: Bool { clock.active && clock.motion == .hover }
     var gliding: Bool { clock.active && clock.motion == .glide }
 
-    init(_ kind: AirAttack, at p: Vector, yaw: Int, field: AirField,
-         assets: CombatAssets, random: inout CombatRandom) {
+    init(
+        _ kind: AirAttack, at p: Vector, yaw: Int, field: AirField,
+        assets: CombatAssets, random: inout CombatRandom
+    ) {
         self.assets = assets
         control = kind.control - 2
-        life = AirHealth(difficulty: field.difficulty,random: &random)
+        life = AirHealth(difficulty: field.difficulty, random: &random)
         positionQ12 = p
         movement = AirMovement(yaw: yaw)
         if kind == .scratch { movement.forward = 16384 }
         baseFloor = field.floor(p)
         target = field.player
         waypoint = target
-        sense = AirSense(head: field.player &- [0,6553,0])
+        sense = AirSense(head: field.player &- [0, 6553, 0])
         clock = AirPlayback(kind.approach)
         pose = AirPose(model: assets.airScreamer, sample: clock.sample, position: p, yaw: yaw)
         let frames = assets.airFrames
@@ -65,7 +67,7 @@ package struct AirScreamer: Sendable {
 
     mutating func hit(_ amount: Int, attack: Int, impulse: SIMD3<Float>) {
         guard life.value > 0 else { return }
-        life.contact(amount,attack: attack)
+        life.contact(amount, attack: attack)
         movement.impact &+= CombatSpace.native(impulse)
     }
 
@@ -74,86 +76,96 @@ package struct AirScreamer: Sendable {
         let hit: MeleeSweep.Impact
     }
 
-    mutating func advance(_ field: AirField, delta: Int, random: inout CombatRandom,
-                          spill: BloodLayout.Emit = BloodLayout.ignore) -> Contact? {
+    mutating func advance(
+        _ field: AirField, delta: Int, random: inout CombatRandom,
+        spill: BloodLayout.Emit = BloodLayout.ignore
+    ) -> Contact? {
         guard healthQ12 >= 0 else { return nil }
         let surface = field.ground(positionQ12)
-        if ![0,7,12].contains(surface.material) { baseFloor = surface.height }
+        if ![0, 7, 12].contains(surface.material) { baseFloor = surface.height }
         // sharedFunc_800D4A80 caches this before the controller or ANM update.
-        voice.sample(frames[clock.key],altitude: surface.height - positionQ12.y,material: surface.material)
+        voice.sample(frames[clock.key], altitude: surface.height - positionQ12.y, material: surface.material)
         pain = false
         let incoming = shape
-        timer = max(0,timer - delta)
-        sense.update(field: field, at: positionQ12, movement: movement, top: hull.top, control: control,
-                     shape: incoming, motion: clock.motion, mode: mode, alert: alert)
+        timer = max(0, timer - delta)
+        sense.update(
+            field: field, at: positionQ12, movement: movement, top: hull.top, control: control,
+            shape: incoming, motion: clock.motion, mode: mode, alert: alert)
         let drive = decide(field, delta: delta, random: &random, spill: spill)
         if pain { voice.hurt(dead: healthQ12 <= 0) }
         guard healthQ12 >= 0 else { return nil }
         movement.steer(drive, gliding: incoming == .gliding, delta: delta)
-        let damage = movement.move(from: &positionQ12, hull: hull, shape: incoming, frames: frames,
-                                   delta: delta, collision: field.collision, others: [field.playerBody] + field.others)
-        if damage > 0 { life.contact(damage,attack: -1) }
-        positionQ12.y = max(positionQ12.y,field.ceilings.query(positionQ12).height - hull.top)
-        let driver = AirPlayback.Driver(control: control, forward: movement.forward, turn: movement.yawSpeed,
-                                        fall: movement.fall, altitude: field.floor(positionQ12) - positionQ12.y,
-                                        dead: healthQ12 < 1)
-        clock.advance(delta: delta,driver: driver)
-        pose = AirPose(model: assets.airScreamer,sample: clock.sample,position: positionQ12,
-                       yaw: yaw,pitch: movement.pitch,roll: movement.roll,bend: movement.bend)
+        let damage = movement.move(
+            from: &positionQ12, hull: hull, shape: incoming, frames: frames,
+            delta: delta, collision: field.collision, others: [field.playerBody] + field.others)
+        if damage > 0 { life.contact(damage, attack: -1) }
+        positionQ12.y = max(positionQ12.y, field.ceilings.query(positionQ12).height - hull.top)
+        let driver = AirPlayback.Driver(
+            control: control, forward: movement.forward, turn: movement.yawSpeed,
+            fall: movement.fall, altitude: field.floor(positionQ12) - positionQ12.y,
+            dead: healthQ12 < 1)
+        clock.advance(delta: delta, driver: driver)
+        pose = AirPose(
+            model: assets.airScreamer, sample: clock.sample, position: positionQ12,
+            yaw: yaw, pitch: movement.pitch, roll: movement.roll, bend: movement.bend)
         var result: Contact?
         if let kind = attack, let player = field.playerBody.inner,
-           let hit = strike.update(kind, clock: clock, pose: pose,
-                                   eye: CombatSpace.world(positionQ12 &+ [0,hull.top,0]),
-                                   target: player, collision: field.collision) {
+            let hit = strike.update(
+                kind, clock: clock, pose: pose,
+                eye: CombatSpace.world(positionQ12 &+ [0, hull.top, 0]),
+                target: player, collision: field.collision)
+        {
             voice.strike(kind)
-            result = Contact(kind: kind,hit: hit)
+            result = Contact(kind: kind, hit: hit)
         }
         hull = AirHull(pose: pose, position: positionQ12, shape: incoming, frames: frames)
         return result
     }
 
     func route(_ field: AirField) -> AirRoute {
-        AirRoute(field: field,position: positionQ12,yaw: yaw,top: hull.top,shape: shape)
+        AirRoute(field: field, position: positionQ12, yaw: yaw, top: hull.top, shape: shape)
     }
 
     func angle(_ point: Vector) -> Int { AimOffset.wrap(AirField.angle(point &- positionQ12) - yaw) }
 
-    mutating func decide(_ field: AirField, delta: Int, random: inout CombatRandom,
-                          spill: BloodLayout.Emit = BloodLayout.ignore) -> AirDrive {
+    mutating func decide(
+        _ field: AirField, delta: Int, random: inout CombatRandom,
+        spill: BloodLayout.Emit = BloodLayout.ignore
+    ) -> AirDrive {
         if control == 2 { return grounded(field, delta: delta, random: &random, spill: spill) }
-        if [16,17,29,30,31,32,44,45].contains(control) {
-            return reaction(field,delta: delta,random: &random)
+        if [16, 17, 29, 30, 31, 32, 44, 45].contains(control) {
+            return reaction(field, delta: delta, random: &random)
         }
         if let kind = attack {
             let previous = step
             let result = kind.prepare(&clock, step: &step, hit: strike.hit)
             if previous == 2 && step == 3 { voice.attack() }
-            _ = aim(kind,field: field,delta: delta,random: &random)
-            let drive = AirDrive.strike(kind,angle: angle(target),rise: target.y - positionQ12.y,frames: frames)
-            if !damaged(kind,field: field,multiplier: 4915,delta: delta) {
-                let next = kind.resume(result,mode: &mode,random: &random)
+            _ = aim(kind, field: field, delta: delta, random: &random)
+            let drive = AirDrive.strike(kind, angle: angle(target), rise: target.y - positionQ12.y, frames: frames)
+            if !damaged(kind, field: field, multiplier: 4915, delta: delta) {
+                let next = kind.resume(result, mode: &mode, random: &random)
                 change(next)
             }
             return drive
         }
         let kind: AirAttack = control < 18 ? .standBite : (control < 33 ? .hoverBite : .scratch)
-        if control == kind.patrol { return patrol(kind,field: field,delta: delta,random: &random) }
-        if control == kind.disengage { return disengage(kind,field: field,delta: delta,random: &random) }
+        if control == kind.patrol { return patrol(kind, field: field, delta: delta, random: &random) }
+        if control == kind.disengage { return disengage(kind, field: field, delta: delta, random: &random) }
         if control == kind.watch || control == kind.investigate {
-            return investigate(kind,field: field,delta: delta,random: &random)
+            return investigate(kind, field: field, delta: delta, random: &random)
         }
-        if control == kind.evaluate { return evaluate(kind,field: field,delta: delta,random: &random) }
-        if control == kind.evade { return evade(kind,field: field,delta: delta,random: &random) }
+        if control == kind.evaluate { return evaluate(kind, field: field, delta: delta, random: &random) }
+        if control == kind.evade { return evade(kind, field: field, delta: delta, random: &random) }
         let drive: AirDrive
         if control == kind.control - 2 {
-            drive = pursue(kind,field: field,delta: delta,random: &random)
+            drive = pursue(kind, field: field, delta: delta, random: &random)
         } else if control == kind.control - 1 {
-            drive = withdraw(kind,field: field,random: &random)
+            drive = withdraw(kind, field: field, random: &random)
         } else {
             precondition(control == kind.control + 1, "Unsupported outdoor control")
-            drive = search(kind,field: field,random: &random)
+            drive = search(kind, field: field, random: &random)
         }
-        _ = damaged(kind,field: field,multiplier: 4096,delta: delta)
+        _ = damaged(kind, field: field, multiplier: 4096, delta: delta)
         return drive
     }
 }

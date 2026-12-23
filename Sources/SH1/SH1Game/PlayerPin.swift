@@ -18,8 +18,8 @@ struct PlayerPin: Sendable {
     struct Captor {
         let point: SIMD2<Int>
         let yaw: Int
-        let time: Int          // its animation clock, on the landing row
-        let spot: SIMD2<Int>   // D_800C4610, the reachable point for Harry
+        let time: Int  // its animation clock, on the landing row
+        let spot: SIMD2<Int>  // D_800C4610, the reachable point for Harry
     }
 
     /// The part of Harry's transform that the pin moves.
@@ -102,20 +102,23 @@ struct PlayerPin: Sendable {
 
     private static func playback(_ stage: Stage, _ side: Side) -> CombatPlayback {
         let front = side == .front
-        let keys = switch stage {
-        case .landing: front ? 805...811 : 826...832
-        case .held: front ? 812...825 : 833...846
-        case .released: front ? 847...873 : 874...900
-        case .rising: front ? 901...918 : 919...934
-        }
+        let keys =
+            switch stage {
+            case .landing: front ? 805...811 : 826...832
+            case .held: front ? 812...825 : 833...846
+            case .released: front ? 847...873 : 874...900
+            case .rising: front ? 901...918 : 919...934
+            }
         return CombatPlayback(CombatClip(keys, 15), linkRate: linkRate, loops: stage == .held)
     }
 
     /// Player_LogicUpdate followed by both Harry animation updates. Turning,
     /// placement and input are fixed amounts per update, so they wait for the
     /// controller poll. The rows run on every tick.
-    mutating func advance(_ step: CombatStep, captor: Captor, placement: inout Placement, pressed: Bool,
-                          health: Int, difficulty: CombatDifficulty) -> Outcome {
+    mutating func advance(
+        _ step: CombatStep, captor: Captor, placement: inout Placement, pressed: Bool,
+        health: Int, difficulty: CombatDifficulty
+    ) -> Outcome {
         guard step.delta > 0, !expired(health: health) else { return Outcome() }
         if entered {
             origin = playback.pose
@@ -129,8 +132,9 @@ struct PlayerPin: Sendable {
         case .landing:
             land(step, captor: captor, placement: &placement)
         case .held:
-            outcome = hold(step, captor: captor, placement: &placement, pressed: pressed,
-                           health: health, difficulty: difficulty)
+            outcome = hold(
+                step, captor: captor, placement: &placement, pressed: pressed,
+                health: health, difficulty: difficulty)
             if entered {
                 // Player_VariableAnimDurationGet no longer sees a hold state.
                 rate = 0
@@ -161,8 +165,10 @@ struct PlayerPin: Sendable {
         body.inner = 0
         if playback.active {
             let distance = -Self.slide[playback.key - playback.clip.keys.lowerBound]
-            body.offset = [(distance * CombatAngles.sine(placement.yaw)) >> 12,
-                           (distance * CombatAngles.sine(placement.yaw + 1024)) >> 12]
+            body.offset = [
+                (distance * CombatAngles.sine(placement.yaw)) >> 12,
+                (distance * CombatAngles.sine(placement.yaw + 1024)) >> 12,
+            ]
         }
         if step.control > 0 { face(captor, &placement) }
 
@@ -176,8 +182,10 @@ struct PlayerPin: Sendable {
         if step.control > 0 { approach(captor.spot, &placement) }
     }
 
-    private mutating func hold(_ step: CombatStep, captor: Captor, placement: inout Placement, pressed: Bool,
-                               health: Int, difficulty: CombatDifficulty) -> Outcome {
+    private mutating func hold(
+        _ step: CombatStep, captor: Captor, placement: inout Placement, pressed: Bool,
+        health: Int, difficulty: CombatDifficulty
+    ) -> Outcome {
         var outcome = Outcome()
         body.outer = 0
         body.offset = .zero
@@ -189,7 +197,7 @@ struct PlayerPin: Sendable {
 
         let threshold = Self.threshold(side, difficulty)
         let gap = placement.point &- captor.point
-        let distance = Int(Double(gap.x*gap.x + gap.y*gap.y).squareRoot())
+        let distance = Int(Double(gap.x * gap.x + gap.y * gap.y).squareRoot())
         if distance > Self.reach {
             struggle = threshold
             outcome.stopsCaptor = true

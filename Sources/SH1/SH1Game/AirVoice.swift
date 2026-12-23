@@ -14,19 +14,20 @@ struct AirVoice: Sendable {
     mutating func call() { pending |= 1 << 4 }
     mutating func attack() { pending |= 1 << 5 }
 
-    func emit(_ bank: [AirFrames.Sound], health: Int, play: (CombatSound.Sample,Int) -> Void) {
+    func emit(_ bank: [AirFrames.Sound], health: Int, play: (CombatSound.Sample, Int) -> Void) {
         guard pending != 0 else { return }
         var flags = pending
         if flags & 0x48 != 0 {
             flags = (flags & ~0x48) | (health > 0 ? 8 : 64)
         }
-        if silent { flags &= ~0x7c }
-        else if flags & 64 != 0 {
+        if silent {
+            flags &= ~0x7c
+        } else if flags & 64 != 0 {
             flags &= ~0x3c
-            play(.stop(bank[2].cue),0)
+            play(.stop(bank[2].cue), 0)
         }
         for i in bank.indices where flags & (1 << i) != 0 {
-            play(.cue(bank[i].cue),bank[i].volume)
+            play(.cue(bank[i].cue), bank[i].volume)
         }
     }
 

@@ -43,7 +43,7 @@ struct AirHealth: Sendable {
         guard damage > 0 || value <= 0 else { return .none }
         if value <= 120 * 4096 { return damage > 5 * 4096 ? .kill : .stun }
         let melee = (0..<30).contains(attackID)
-        let slash = melee && [0,2,5,6,7].contains(attackID % 10)
+        let slash = melee && [0, 2, 5, 6, 7].contains(attackID % 10)
         if !large && melee && !slash && abs(AimOffset.wrap(heading)) > 1365 { return .rear }
         if slash || damage > (large ? 45 : 20) * 4096 { return .recoil }
         return .none
@@ -52,12 +52,13 @@ struct AirHealth: Sendable {
 
 extension AirScreamer {
     private mutating func take(_ multiplier: Int, field: AirField, delta: Int) -> AirHealth.Hit {
-        life.take(multiplier,heading: field.yaw - yaw,
-                  injured: clock.active && clock.motion == .injuredHover,delta: delta)
+        life.take(
+            multiplier, heading: field.yaw - yaw,
+            injured: clock.active && clock.motion == .injuredHover, delta: delta)
     }
 
     mutating func damaged(_ kind: AirAttack, field: AirField, multiplier: Int, delta: Int) -> Bool {
-        let response = take(multiplier,field: field,delta: delta)
+        let response = take(multiplier, field: field, delta: delta)
         guard response != .none else { return false }
         let knockdown = response == .stun || response == .kill
         switch kind {
@@ -89,8 +90,11 @@ extension AirScreamer {
             if roll < fraction { mode = 3 }
         } else {
             change(kind == .standBite ? 7 : (kind == .hoverBite ? 21 : 36))
-            if roll > fraction + bonus * 2 { mode = 5 }
-            else if random.randomQ12(.decision) < 1228 + bonus * 3 { mode = 3 }
+            if roll > fraction + bonus * 2 {
+                mode = 5
+            } else if random.randomQ12(.decision) < 1228 + bonus * 3 {
+                mode = 3
+            }
         }
     }
 
@@ -98,15 +102,17 @@ extension AirScreamer {
         if step == 0 {
             timer = random.randomQ12(.decision) * 2 + 2048
             let direction = yaw + ((random.randomQ12(.steering) - 2048) >> 3)
-            let p = positionQ12 &+ AirField.offset(16384,direction)
-            setTarget(p,flying: true,field: field,vary: true,random: &random)
+            let p = positionQ12 &+ AirField.offset(16384, direction)
+            setTarget(p, flying: true, field: field, vary: true, random: &random)
             step = 1
-        } else if timer == 0 || AirField.length(target &- positionQ12) < 8192 { step = 0 }
+        } else if timer == 0 || AirField.length(target &- positionQ12) < 8192 {
+            step = 0
+        }
         let turn = angle(target), sign = abs(turn) <= 5 ? 0 : turn.signum()
-        var drive = AirDrive(frames,5,19,33)
+        var drive = AirDrive(frames, 5, 19, 33)
         drive.forward.target /= 2
-        drive.turn = .init(sign * (frames.drive[33].speed / 2),sign * frames.drive[33].acceleration,distance: turn)
-        let hit = take(2457,field: field,delta: delta)
+        drive.turn = .init(sign * (frames.drive[33].speed / 2), sign * frames.drive[33].acceleration, distance: turn)
+        let hit = take(2457, field: field, delta: delta)
         if hit != .none { pain = true }
         if hit == .stun || hit == .kill { change(32) }
         return drive
@@ -114,52 +120,64 @@ extension AirScreamer {
 
     mutating func reaction(_ field: AirField, delta: Int, random: inout CombatRandom) -> AirDrive {
         hasDetectedPlayer = true
-        if control == 31 { return injured(field,delta: delta,random: &random) }
+        if control == 31 { return injured(field, delta: delta, random: &random) }
         let kind: AirAttack, motion: AirScreamerMotion
         switch control {
-        case 16: (kind,motion) = (.standBite,.standRecoil)
-        case 17: (kind,motion) = (.standBite,.standFall)
-        case 29: (kind,motion) = (.hoverBite,.hoverRecoil)
-        case 30: (kind,motion) = (.hoverBite,.injuredBite)
+        case 16: (kind, motion) = (.standBite, .standRecoil)
+        case 17: (kind, motion) = (.standBite, .standFall)
+        case 29: (kind, motion) = (.hoverBite, .hoverRecoil)
+        case 30: (kind, motion) = (.hoverBite, .injuredBite)
         case 32:
-            let weak = [.injuredHover,.injuredBite,.injuredFall].contains(clock.motion)
-            (kind,motion) = (.hoverBite,weak ? .injuredFall : .hoverFall)
-        case 44: (kind,motion) = (.scratch,.glideRecoil)
-        default: (kind,motion) = (.scratch,.glideFall)
+            let weak = [.injuredHover, .injuredBite, .injuredFall].contains(clock.motion)
+            (kind, motion) = (.hoverBite, weak ? .injuredFall : .hoverFall)
+        case 44: (kind, motion) = (.scratch, .glideRecoil)
+        default: (kind, motion) = (.scratch, .glideFall)
         }
         let falling = control == 17 || control == 32 || control == 45
         let start = control == 16 ? 1 : 0
         if control == 16 && step == 0 {
-            if sense.visible { _ = aim(kind,field: field,delta: delta,random: &random) }
-            else {
-                let p = positionQ12 &+ AirField.offset(16384,AirField.angle(field.player &- positionQ12))
-                setTarget(p,flying: false,field: field,random: &random)
+            if sense.visible {
+                _ = aim(kind, field: field, delta: delta, random: &random)
+            } else {
+                let p = positionQ12 &+ AirField.offset(16384, AirField.angle(field.player &- positionQ12))
+                setTarget(p, flying: false, field: field, random: &random)
                 sense.head = target
             }
             step = 1
         }
         var completed = false
         if step == start {
-            if clock.active { clock.link(motion); step += 1 }
+            if clock.active {
+                clock.link(motion)
+                step += 1
+            }
         } else if step == start + 1 {
-            if clock.motion != motion || clock.active { step += 1; pain = true }
-        } else { completed = clock.motion != motion || !clock.active }
+            if clock.motion != motion || clock.active {
+                step += 1
+                pain = true
+            }
+        } else {
+            completed = clock.motion != motion || !clock.active
+        }
 
         let look = angle(target) / 4
         let drive: AirDrive
         switch control {
-        case 16: drive = AirDrive(frames,2,11,30,look: look)
+        case 16: drive = AirDrive(frames, 2, 11, 30, look: look)
         case 17:
             let slide = clock.active && clock.motion == .standFall && clock.time > 64 * 4096
-            drive = slide ? AirDrive(frames,4,11,32) : AirDrive(frames,2,11,30)
-        case 29: drive = AirDrive(frames,7,20,35,look: look)
-        case 30,32: drive = AirDrive(frames,7,19,35)
-        case 44: drive = AirDrive(frames,9,27,37,look: look)
-        default: drive = shape == .gliding ? AirDrive(frames,9,26,37) : AirDrive(frames,2,11,30)
+            drive = slide ? AirDrive(frames, 4, 11, 32) : AirDrive(frames, 2, 11, 30)
+        case 29: drive = AirDrive(frames, 7, 20, 35, look: look)
+        case 30, 32: drive = AirDrive(frames, 7, 19, 35)
+        case 44: drive = AirDrive(frames, 9, 27, 37, look: look)
+        default: drive = shape == .gliding ? AirDrive(frames, 9, 26, 37) : AirDrive(frames, 2, 11, 30)
         }
-        let response = take(2457,field: field,delta: delta)
+        let response = take(2457, field: field, delta: delta)
         if falling {
-            if completed { change(2); mode = 1 }
+            if completed {
+                change(2)
+                mode = 1
+            }
         } else if response == .stun || response == .kill {
             change(kind == .standBite ? 17 : (kind == .hoverBite ? 32 : 45))
             pain = true
@@ -167,8 +185,7 @@ extension AirScreamer {
             change(30)
             pain = true
         } else if completed {
-            if control == 30 { change(31) }
-            else { recover(kind,random: &random) }
+            if control == 30 { change(31) } else { recover(kind, random: &random) }
         }
         return drive
     }
@@ -181,42 +198,52 @@ extension AirScreamer {
         var lowest = floor + 128
         var directions: [Int] = []
         for i in 0..<8 {
-            let y = field.floor(positionQ12 &+ AirField.offset(512,i * 512))
-            if y > lowest { directions.removeAll(); lowest = y }
+            let y = field.floor(positionQ12 &+ AirField.offset(512, i * 512))
+            if y > lowest {
+                directions.removeAll()
+                lowest = y
+            }
             if y == lowest { directions.append(i * 512) }
         }
         guard !directions.isEmpty else { return true }
         let angle = directions[(random.randomQ12(.steering) * directions.count) >> 12]
         let step = delta >> 1
-        let offset = AirField.offset(step,angle) &+ [0,step,0]
-        let body = ActorCylinder(point: cylinder.point,bottom: cylinder.bottom,top: cylinder.top,radius: 0)
-        let move = field.collision.combatMove(body,at: position,offset: offset,actors: [field.playerBody] + field.others)
+        let offset = AirField.offset(step, angle) &+ [0, step, 0]
+        let body = ActorCylinder(point: cylinder.point, bottom: cylinder.bottom, top: cylinder.top, radius: 0)
+        let move = field.collision.combatMove(
+            body, at: position, offset: offset, actors: [field.playerBody] + field.others)
         positionQ12 &+= move.offset
-        positionQ12.y = min(positionQ12.y,field.floor(positionQ12))
+        positionQ12.y = min(positionQ12.y, field.floor(positionQ12))
         return false
     }
 
-    mutating func grounded(_ field: AirField, delta: Int, random: inout CombatRandom,
-                          spill: BloodLayout.Emit = BloodLayout.ignore) -> AirDrive {
-        let drive = AirDrive(frames,2,11,30)
+    mutating func grounded(
+        _ field: AirField, delta: Int, random: inout CombatRandom,
+        spill: BloodLayout.Emit = BloodLayout.ignore
+    ) -> AirDrive {
+        let drive = AirDrive(frames, 2, 11, 30)
         if step == 2 {
-            _ = take(2048,field: field,delta: delta)
+            _ = take(2048, field: field, delta: delta)
             if clock.motion != .throes { step = 0 }
             return drive
         }
-        let ready = supported(field,delta: delta,random: &random)
+        let ready = supported(field, delta: delta, random: &random)
         let ground = field.ground(positionQ12)
         if positionQ12.y >= 32768 || (ground.material == 7 && positionQ12.y >= ground.height) {
             life.retire()
         } else if healthQ12 <= 0 {
             if clock.active && clock.motion == .stunned && ready {
                 life.retire()
-                spill(.air,positionQ12,yaw,&random)
+                spill(.air, positionQ12, yaw, &random)
                 step = 1
             }
-        } else if take(4096,field: field,delta: delta) == .kill {
-            if healthQ12 <= 0 { clock.link(.death) }
-            else { clock.link(.throes); step = 2 }
+        } else if take(4096, field: field, delta: delta) == .kill {
+            if healthQ12 <= 0 {
+                clock.link(.death)
+            } else {
+                clock.link(.throes)
+                step = 2
+            }
             pain = true
         }
         return drive

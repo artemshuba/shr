@@ -40,8 +40,9 @@ struct CafeTextures {
                 return Vector2((p.x + p.y) / 1.5, (p.y - p.z) / 1.5)
             case .upholstery:
                 // Follow the furnishing even when instances are rotated.
-                return Vector2(corner.uv.x * Float(atlas.atlasWidth) / 96,
-                               corner.uv.y * Float(atlas.atlasHeight) / 96)
+                return Vector2(
+                    corner.uv.x * Float(atlas.atlasWidth) / 96,
+                    corner.uv.y * Float(atlas.atlasHeight) / 96)
             case .original:
                 return .zero
             }
@@ -53,13 +54,16 @@ struct CafeTextures {
 
     init?() {
         guard let url = Bundle.module.url(forResource: "CafeMaterials", withExtension: "png"),
-              let sheet = CIImage(contentsOf: url), sheet.extent.width == sheet.extent.height else { return nil }
+            let sheet = CIImage(contentsOf: url), sheet.extent.width == sheet.extent.height
+        else { return nil }
         let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
         let half = Int(sheet.extent.width) / 2
 
         // Normalize the four swatches into linear multipliers with headroom
         // for bright scuffs. Core Image measures its crop from the bottom left.
-        func layer(_ col: Int, _ row: Int, midpoint: CGFloat, strength: CGFloat, chroma: CGFloat = 0) -> TextureReference {
+        func layer(_ col: Int, _ row: Int, midpoint: CGFloat, strength: CGFloat, chroma: CGFloat = 0)
+            -> TextureReference
+        {
             let border = col == 0 && row == 0 ? 1 : 4
             let side = half - 2 * border
             let bounds = CGRect(x: col * half + border, y: (1 - row) * half + border, width: side, height: side)
@@ -67,12 +71,14 @@ struct CafeTextures {
             let gain = 255 * strength / (midpoint * weight)
             let bias = (1 - strength) / weight
             let l = gain * (1 - chroma), c = gain * chroma
-            let image = sheet.cropped(to: bounds).applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: 0.3*l+c, y: 0.6*l, z: 0.1*l, w: 0),
-                "inputGVector": CIVector(x: 0.3*l, y: 0.6*l+c, z: 0.1*l, w: 0),
-                "inputBVector": CIVector(x: 0.3*l, y: 0.6*l, z: 0.1*l+c, w: 0),
-                "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
-            ])
+            let image = sheet.cropped(to: bounds).applyingFilter(
+                "CIColorMatrix",
+                parameters: [
+                    "inputRVector": CIVector(x: 0.3 * l + c, y: 0.6 * l, z: 0.1 * l, w: 0),
+                    "inputGVector": CIVector(x: 0.3 * l, y: 0.6 * l + c, z: 0.1 * l, w: 0),
+                    "inputBVector": CIVector(x: 0.3 * l, y: 0.6 * l, z: 0.1 * l + c, w: 0),
+                    "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0),
+                ])
             var rgba = [UInt8](repeating: 0, count: side * side * 4)
             context.render(image, toBitmap: &rgba, rowBytes: side * 4, bounds: bounds, format: .RGBA8, colorSpace: nil)
             return .generated(TextureAsset(width: side, height: side, bytes: rgba), colorEncoding: .linear)
@@ -83,7 +89,7 @@ struct CafeTextures {
             .floor: layer(0, 0, midpoint: 51, strength: 1.35, chroma: 0.38),
             .panelling: walnut, .uprightBoards: walnut,
             .upholstery: layer(0, 1, midpoint: 80, strength: 1.55),
-            .counter: laminate, .ceiling: laminate
+            .counter: laminate, .ceiling: laminate,
         ]
     }
 
@@ -97,9 +103,9 @@ struct CafeTextures {
         for i in stride(from: 0, to: corners.count, by: 3) {
             let surface = Surface.identify(batch, uv: corners[i].uv)
             if let index = groups.firstIndex(where: { $0.0 == surface }) {
-                groups[index].1.append(contentsOf: corners[i..<i+3])
+                groups[index].1.append(contentsOf: corners[i..<i + 3])
             } else {
-                groups.append((surface, Array(corners[i..<i+3])))
+                groups.append((surface, Array(corners[i..<i + 3])))
             }
         }
         return groups

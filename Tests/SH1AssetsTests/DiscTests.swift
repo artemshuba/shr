@@ -21,17 +21,21 @@ func localImage() throws {
             let model = try library.model(name)
             for frame in 0..<model.frameCount {
                 let pose = model.positions(frame: frame)
-                if pose.count != model.uvs.count || pose.contains(where: {
-                    !$0.x.isFinite || !$0.y.isFinite || !$0.z.isFinite
-                }) {
+                if pose.count != model.uvs.count
+                    || pose.contains(where: {
+                        !$0.x.isFinite || !$0.y.isFinite || !$0.z.isFinite
+                    })
+                {
                     Issue.record("Invalid pose for \(name) at frame \(frame)")
                     break
                 }
                 if frame + 1 < model.frameCount {
-                    let mid = model.positions(sample: PoseSample(frame: frame, next: frame+1, fraction: 0.5))
-                    if mid.count != pose.count || mid.contains(where: {
-                        !$0.x.isFinite || !$0.y.isFinite || !$0.z.isFinite
-                    }) {
+                    let mid = model.positions(sample: PoseSample(frame: frame, next: frame + 1, fraction: 0.5))
+                    if mid.count != pose.count
+                        || mid.contains(where: {
+                            !$0.x.isFinite || !$0.y.isFinite || !$0.z.isFinite
+                        })
+                    {
                         Issue.record("Invalid interpolated pose for \(name) at frame \(frame)")
                         break
                     }
@@ -60,48 +64,39 @@ func localImage() throws {
 }
 
 @Test func paletteOrderAndTransparency() throws {
-    var tim = Data(repeating: 0, count: 66)
-    tim[0] = 16
-    tim[4] = 8
-    tim[8] = 44
-    tim[16] = 16
-    tim[18] = 1
-    tim[22] = 31
-    tim[25] = 124
-    tim[52] = 14
-    tim[60] = 1
-    tim[62] = 1
-    tim[64] = 0x21
+    // 4-bit TIM, one 16-entry palette. Indices 1 and 2 are red and blue.
+    var tim = Data([
+        16, 0, 0, 0, 8, 0, 0, 0,  // Magic and indexed format
+        44, 0, 0, 0, 0, 0, 0, 0,  // Palette length and VRAM origin
+        16, 0, 1, 0,  // 16 colours, one row
+        0, 0, 31, 0, 0, 124,  // Transparent, red, blue
+    ])
+    tim.append(Data(count: 13 * 2))
+    tim.append(contentsOf: [
+        14, 0, 0, 0, 0, 0, 0, 0,  // Image length and origin
+        1, 0, 1, 0, 0x21, 0,  // One word, one row, four indices
+    ])
     let atlas = try Atlas(tim)
-    #expect(atlas.rgba == [255,0,0,255, 0,0,255,255, 0,0,0,0, 0,0,0,0])
-    #expect(try atlas.uv(0,0,0) == SIMD2<Float>(0.125,0.5))
+    #expect(atlas.rgba == [255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0])
+    #expect(try atlas.uv(0, 0, 0) == SIMD2<Float>(0.125, 0.5))
     #expect(throws: FormatError.self) { try Atlas(tim.dropLast()) }
 }
 
 @Test func parentOrderingAndCycleDetection() throws {
-    var bytes = Data(repeating: 0, count: 44)
-    bytes[0] = 32
-    bytes[2] = 1
-    bytes[3] = 1
-    bytes[4] = 12
-    bytes[6] = 2
-    bytes[12] = 44
-    bytes[16] = 1
-    bytes[18] = 1
-    bytes[20] = 1
-    bytes[22] = 255
-    bytes[23] = 3
-    bytes[26] = 255
-    bytes[27] = 255
-    bytes[33] = 4
-    bytes[36] = 128
-    bytes[38] = 127
-    bytes[43] = 127
-    let pose = try Motion(bytes).pose(PoseSample(frame: 0))
-    #expect(pose[0].offset == SIMD3<Float>(6,8,0))
-    #expect(pose[0].point(SIMD3(0,1,0)) == SIMD3<Float>(5,8,0))
-    bytes[26] = 0
-    #expect(throws: FormatError.self) { try Motion(bytes) }
+    func skeleton(rootParent: Int8) -> Data {
+        MotionFixture(
+            joints: [
+                .init(parent: 1, rotation: 0, bindX: 3),
+                .init(parent: rootParent, translation: 0),
+            ],
+            frames: [.init(y: 4, rotations: [.quarterTurn(negativeSine: -128)])],
+            scaleShift: 1
+        ).encode()
+    }
+    let pose = try Motion(skeleton(rootParent: -1)).pose(PoseSample(frame: 0))
+    #expect(pose[0].offset == SIMD3<Float>(6, 8, 0))
+    #expect(pose[0].point(SIMD3(0, 1, 0)) == SIMD3<Float>(5, 8, 0))
+    #expect(throws: FormatError.self) { try Motion(skeleton(rootParent: 0)) }
 }
 
 @Test func localImageSelection() {

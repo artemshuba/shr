@@ -10,9 +10,11 @@ package struct AirPose: Sendable {
         case normal = 4096, large = 4608, small = 3584
     }
 
-    package init(model: CharacterModel, sample: PoseSample, position: Vector,
-                 yaw: Int, pitch: Int = 0, roll: Int = 0, bend: Int = 0,
-                 scale: Scale = .normal, shiftRoot: Bool = true) {
+    package init(
+        model: CharacterModel, sample: PoseSample, position: Vector,
+        yaw: Int, pitch: Int = 0, roll: Int = 0, bend: Int = 0,
+        scale: Scale = .normal, shiftRoot: Bool = true
+    ) {
         let rig = model.motion
         var root = CombatBone.rotation(pitch: pitch, yaw: yaw, roll: roll)
         if scale != .normal {

@@ -63,8 +63,9 @@ package final class Stage {
         character.install(uvs: model.uvs)
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
-        let original = TextureMaterial(diffuse: .generated(image), lightingEnabled: false,
-                                       opacityThreshold: 0.4, cullMode: .none)
+        let original = TextureMaterial(
+            diffuse: .generated(image), lightingEnabled: false,
+            opacityThreshold: 0.4, cullMode: .none)
         if opening != nil {
             character.material = OpeningFog.material(original, image: image, enabled: fogMode != .off)
         } else {
@@ -72,6 +73,8 @@ package final class Stage {
         }
     }
 
+    /// Replace the location as one scene subtree. Drop previous material and
+    /// actor references before constructing any of the new map's render state.
     package func install(_ world: World) {
         let map = world.map
         clearOutdoorFog()
@@ -92,68 +95,16 @@ package final class Stage {
         supportsLayeredFog = map.location != .cafe && runtime.renderer is MetalRenderer
         streetBarriers = supportsLayeredFog ? map.barriers : nil
         let root = Node(name: map.location.rawValue)
-        renderOrigin = switch map.location {
-        case .opening: [0, 0, -160]
-        case .cafe: [0, 0, -270]
-        case .town: .zero
-        }
+        renderOrigin =
+            switch map.location {
+            case .opening: [0, 0, -160]
+            case .cafe: [0, 0, -270]
+            case .town: .zero
+            }
         camera.getComponent(CameraComponent.self)?.near = map.location == .town ? 0.01 : 0.05
         let environment = MapEnvironment(location: map.location)
-        let cafe = map.location == .cafe ? CafeTextures() : nil
-        for batch in map.batches {
-            let atlas = batch.atlas
-            let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
-            // LM packets already have CCW winding after import. A street sign
-            // has separate coplanar faces for its lettering and plain backing.
-            let diffuse = TextureReference.generated(image)
-            let original = TextureMaterial(diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
-                                           opacityThreshold: 0.4, cullMode: .back)
-            let street = opening.map { _ in OpeningFog.material(original, image: image, enabled: true) }
-            if let street { openingMaterials.append(street) }
-            for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)] where !corners.isEmpty {
-                let groups = cafe == nil ? [(.original, corners)] : CafeTextures.groups(corners, batch: batch)
-                for (surface, group) in groups {
-                    let node = Node(name: batch.texture)
-                    let mesh = Mesh(vertices: group.map {
-                        let v = $0.position - renderOrigin
-                        return Vertex(position: Vector3(v.x,v.y,v.z), color: environment.light,
-                                      uv: Vector2($0.uv.x,$0.uv.y), uv1: surface.coordinates($0, atlas: atlas))
-                    })
-                    let part = MeshComponent(mesh: mesh)
-                    part.depthBias = bias
-                    part.material = street ?? original
-                    if let detail = cafe?[surface] {
-                        let enhanced = TextureMaterial(diffuse: diffuse, lightmapTexture: detail,
-                            lightLayerWeights: [CafeTextures.weight], lightingEnabled: false,
-                            usesVertexColor: true, opacityThreshold: 0.4, cullMode: .back)
-                        variants.append(TextureVariant(part: part, original: original, enhanced: enhanced))
-                    }
-                    node.addComponent(part)
-                    root.addChild(node)
-                }
-            }
-        }
-        foliage = nil
-        lastAngles = nil
-        if let layer = map.foliage {
-            let node = Node(name: "Tree crowns")
-            let a = layer.atlas
-            let texture = TextureAsset(width: a.atlasWidth, height: a.atlasHeight, bytes: a.rgba)
-            let vertices = layer.sprites.flatMap { _ in
-                [0,1,2,2,1,3].map { i in
-                    Vertex(position: .zero, color: Vector3(1,1,1), uv: Vector2(layer.uvs[i].x, layer.uvs[i].y))
-                }
-            }
-            let part = MeshComponent(mesh: Mesh(vertices: vertices))
-            let original = TextureMaterial(diffuse: .generated(texture), lightingEnabled: false,
-                                           opacityThreshold: 0.45, cullMode: .none)
-            let street = opening.map { _ in OpeningFog.material(original, image: texture, enabled: true) }
-            if let street { openingMaterials.append(street) }
-            part.material = street ?? original
-            node.addComponent(part)
-            root.addChild(node)
-            foliage = (layer, part)
-        }
+        installGeometry(map, under: root, environment: environment)
+        installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
         }
@@ -168,6 +119,73 @@ package final class Stage {
         mapNode = root
         scene.environment.background = .color(environment.background)
         scene.renderSettings.fog = environment.fog
+    }
+
+    private func installGeometry(_ map: MapScene, under root: Node, environment: MapEnvironment) {
+        let cafe = map.location == .cafe ? CafeTextures() : nil
+        for batch in map.batches {
+            let atlas = batch.atlas
+            let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+            // LM packets already have CCW winding after import. A street sign
+            // has separate coplanar faces for its lettering and plain backing.
+            let diffuse = TextureReference.generated(image)
+            let original = TextureMaterial(
+                diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
+                opacityThreshold: 0.4, cullMode: .back)
+            let street = opening.map { _ in OpeningFog.material(original, image: image, enabled: true) }
+            if let street { openingMaterials.append(street) }
+            for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)]
+            where !corners.isEmpty {
+                let groups = cafe == nil ? [(.original, corners)] : CafeTextures.groups(corners, batch: batch)
+                for (surface, group) in groups {
+                    let node = Node(name: batch.texture)
+                    let mesh = Mesh(
+                        vertices: group.map {
+                            let v = $0.position - renderOrigin
+                            return Vertex(
+                                position: Vector3(v.x, v.y, v.z), color: environment.light,
+                                uv: Vector2($0.uv.x, $0.uv.y), uv1: surface.coordinates($0, atlas: atlas))
+                        })
+                    let part = MeshComponent(mesh: mesh)
+                    part.depthBias = bias
+                    part.material = street ?? original
+                    if let detail = cafe?[surface] {
+                        let enhanced = TextureMaterial(
+                            diffuse: diffuse, lightmapTexture: detail,
+                            lightLayerWeights: [CafeTextures.weight], lightingEnabled: false,
+                            usesVertexColor: true, opacityThreshold: 0.4, cullMode: .back)
+                        variants.append(TextureVariant(part: part, original: original, enhanced: enhanced))
+                    }
+                    node.addComponent(part)
+                    root.addChild(node)
+                }
+            }
+        }
+    }
+
+    private func installFoliage(_ layer: MapScene.Foliage?, under root: Node) {
+        foliage = nil
+        lastAngles = nil
+        if let layer {
+            let node = Node(name: "Tree crowns")
+            let a = layer.atlas
+            let texture = TextureAsset(width: a.atlasWidth, height: a.atlasHeight, bytes: a.rgba)
+            let vertices = layer.sprites.flatMap { _ in
+                [0, 1, 2, 2, 1, 3].map { i in
+                    Vertex(position: .zero, color: Vector3(1, 1, 1), uv: Vector2(layer.uvs[i].x, layer.uvs[i].y))
+                }
+            }
+            let part = MeshComponent(mesh: Mesh(vertices: vertices))
+            let original = TextureMaterial(
+                diffuse: .generated(texture), lightingEnabled: false,
+                opacityThreshold: 0.45, cullMode: .none)
+            let street = opening.map { _ in OpeningFog.material(original, image: texture, enabled: true) }
+            if let street { openingMaterials.append(street) }
+            part.material = street ?? original
+            node.addComponent(part)
+            root.addChild(node)
+            foliage = (layer, part)
+        }
     }
 
     private func clearOutdoorFog() {
@@ -217,11 +235,14 @@ package final class Stage {
         runtime.requestRender()
     }
 
-    private func updateActor(_ actor: CharacterMesh, model: CharacterModel, positions: [SIMD3<Float>],
-                             at position: SIMD3<Float>, yaw: Float, height: Float) {
+    private func updateActor(
+        _ actor: CharacterMesh, model: CharacterModel, positions: [SIMD3<Float>],
+        at position: SIMD3<Float>, yaw: Float, height: Float
+    ) {
         if !actor.isVisible { installActor(model, mesh: actor) }
-        actor.update(positions: positions, center: position - renderOrigin, yaw: yaw,
-                     unitsPerMeter: 256, originHeight: height)
+        actor.update(
+            positions: positions, center: position - renderOrigin, yaw: yaw,
+            unitsPerMeter: 256, originHeight: height)
     }
 
     private func updateEnemies(_ combat: CombatScene?) {
@@ -248,23 +269,29 @@ package final class Stage {
             if !mesh.isVisible { installActor(model, mesh: mesh) }
             switch actor {
             case .groaner(let dog):
-                updateActor(mesh, model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
-                            at: dog.position, yaw: dog.yaw, height: dogHeight)
+                updateActor(
+                    mesh, model: model, positions: model.groanerPositions(sample: dog.sample, flex: dog.flex),
+                    at: dog.position, yaw: dog.yaw, height: dogHeight)
             case .air(let bird):
-                mesh.update(positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
-                            unitsPerMeter: 1, originHeight: 0)
+                mesh.update(
+                    positions: bird.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                    unitsPerMeter: 1, originHeight: 0)
             case .creeper(let actor):
-                mesh.update(positions: actor.pose.positions(model: model), center: -renderOrigin, yaw: 0,
-                            unitsPerMeter: 1, originHeight: 0)
+                mesh.update(
+                    positions: actor.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                    unitsPerMeter: 1, originHeight: 0)
             case .scratcher(let scratcher):
-                mesh.update(positions: scratcher.pose.positions(model: model), center: -renderOrigin, yaw: 0,
-                            unitsPerMeter: 1, originHeight: 0)
+                mesh.update(
+                    positions: scratcher.pose.positions(model: model), center: -renderOrigin, yaw: 0,
+                    unitsPerMeter: 1, originHeight: 0)
             }
         }
     }
 
-    package func render(camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
-                        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil) {
+    package func render(
+        camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
+        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil
+    ) {
         updateEnemies(combat)
         let weapon = player != nil && combat?.fall == nil ? combat?.weapon : nil
         if equipped != weapon {
@@ -277,53 +304,62 @@ package final class Stage {
             if let combat, let weapon, let arm = combatAssets?[weapon] {
                 let running = player.action == .run || player.action == .runLeft || player.action == .runRight
                 let action = combat.fullBody
-                let pose = arm.vertices(hero: hero, locomotion: action ?? player.sample,
-                                        from: action == nil ? player.previous : combat.actionFrom,
-                                        blend: action == nil ? player.blend : combat.actionBlend,
-                                        upper: combat.actionUpper ?? (action == nil ? combat.torsoPose : nil),
-                                        weight: action == nil ? 1 : 1 - combat.actionBlend,
-                                        pitch: combat.pitch, yaw: combat.twist,
-                                        running: running && combat.overlay == nil && action == nil,
-                                        mapBank: combat.reacting ? combatAssets?.damageBank(feet: combat.footBank) : nil)
+                let pose = arm.vertices(
+                    hero: hero, locomotion: action ?? player.sample,
+                    from: action == nil ? player.previous : combat.actionFrom,
+                    blend: action == nil ? player.blend : combat.actionBlend,
+                    upper: combat.actionUpper ?? (action == nil ? combat.torsoPose : nil),
+                    weight: action == nil ? 1 : 1 - combat.actionBlend,
+                    pitch: combat.pitch, yaw: combat.twist,
+                    running: running && combat.overlay == nil && action == nil,
+                    mapBank: combat.reacting ? combatAssets?.damageBank(feet: combat.footBank) : nil)
                 positions = pose.hero
-                updateActor(item, model: arm.model, positions: pose.item, at: player.position,
-                            yaw: player.yaw, height: HeroStance.originHeight)
+                updateActor(
+                    item, model: arm.model, positions: pose.item, at: player.position,
+                    yaw: player.yaw, height: HeroStance.originHeight)
             } else if let combat, let fall = combat.fall, let combatAssets {
-                positions = combatAssets.deathPose(fall, from: combat.actionFrom, blend: combat.actionBlend,
-                                                  feet: combat.footBank)
+                positions = combatAssets.deathPose(
+                    fall, from: combat.actionFrom, blend: combat.actionBlend,
+                    feet: combat.footBank)
             } else {
-                positions = hero.positions(sample: player.sample, from: player.previous, blend: player.blend,
-                                           stabilizeIdle: true, opening: opening, headYaw: player.headYaw)
+                positions = hero.positions(
+                    sample: player.sample, from: player.previous, blend: player.blend,
+                    stabilizeIdle: true, opening: opening, headYaw: player.headYaw)
             }
-            updateActor(harry, model: hero, positions: positions, at: player.position,
-                        yaw: player.yaw, height: HeroStance.originHeight)
+            updateActor(
+                harry, model: hero, positions: positions, at: player.position,
+                yaw: player.yaw, height: HeroStance.originHeight)
         } else if harry.isVisible {
             harry.clear()
         }
         if let cheryl, let model = cherylModel, mapNode != nil {
-            let positions = model.positions(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
-            updateActor(cherylActor, model: model, positions: positions,
-                        at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
+            let positions = model.positions(
+                sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
+            updateActor(
+                cherylActor, model: model, positions: positions,
+                at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
         } else if cherylActor.isVisible {
             cherylActor.clear()
         }
         let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
         if let combat {
-            combatParticles?.update(combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
+            combatParticles?.update(
+                combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
         }
-        beamMesh?.update(combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,
-                         origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
+        beamMesh?.update(
+            combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,
+            origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
         snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
         if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
             lastAngles = SIMD2(yaw, pitch)
             let right = SIMD3<Float>(cos(yaw), 0, sin(yaw))
-            let up = SIMD3<Float>(sin(yaw)*sin(pitch), cos(pitch), -cos(yaw)*sin(pitch))
+            let up = SIMD3<Float>(sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch))
             part.mesh.mutateVertices { vertices in
                 for (i, sprite) in layer.sprites.enumerated() {
                     let x = right * sprite.halfWidth, y = up * sprite.halfHeight
-                    for (k, offset) in [y,x,-x,-x,x,-y].enumerated() {
+                    for (k, offset) in [y, x, -x, -x, x, -y].enumerated() {
                         let v = sprite.center - renderOrigin + offset
-                        vertices[i*6+k].position = Vector3(v.x,v.y,v.z)
+                        vertices[i * 6 + k].position = Vector3(v.x, v.y, v.z)
                     }
                 }
             }

@@ -80,9 +80,10 @@ package struct MapEvent: Sendable {
                 default: throw FormatError("Unsupported crash site trigger.")
                 }
             }
-            return Self(row: index, requiredFlag: data.i16(p), completeFlag: data.i16(p + 2),
-                        transitionFlags: behavior >> 13 & 63, target: target,
-                        trigger: trigger, activation: activation)
+            return Self(
+                row: index, requiredFlag: data.i16(p), completeFlag: data.i16(p + 2),
+                transitionFlags: behavior >> 13 & 63, target: target,
+                trigger: trigger, activation: activation)
         }
     }
 }

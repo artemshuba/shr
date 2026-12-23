@@ -13,8 +13,8 @@ struct CombatMove: Equatable, Sendable {
 private typealias Pair = SIMD2<Int>
 
 private extension Pair {
-    var length: Int { Int(Double(x*x + y*y).squareRoot()) }
-    var heading: Int { CombatAngles.angle(y,x) }
+    var length: Int { Int(Double(x * x + y * y).squareRoot()) }
+    var heading: Int { CombatAngles.angle(y, x) }
     static func unit(_ heading: Int) -> Self {
         [CombatAngles.sine(heading + 1024), CombatAngles.sine(heading)]
     }
@@ -24,7 +24,7 @@ private extension Pair {
     // gte_ldR13R21 negates both packed components as one word.
     func projected(on axis: Self) -> Self {
         let lateral = -axis.y - (axis.x == 0 ? 0 : 1)
-        return [(x*axis.x + y*axis.y) >> 12, (x*lateral + y*axis.x) >> 12]
+        return [(x * axis.x + y * axis.y) >> 12, (x * lateral + y * axis.x) >> 12]
     }
 }
 
@@ -36,7 +36,7 @@ private struct PushCone {
     init(normal: Pair, depth: Int) {
         low = (normal.heading - 1012) & 4095
         high = (low + 2025) & 4095
-        self.depth = max(0,depth)
+        self.depth = max(0, depth)
     }
 
     func narrowed(by other: Self?) -> Self {
@@ -79,7 +79,7 @@ private struct PushCone {
         guard direction > end else { return delta }
         let edge = Pair.unit(direction > (end + 4096) / 2 ? limits.low : limits.high)
         let projection = ((remainder.x * edge.x) >> 12) + ((remainder.y * edge.y) >> 12)
-        return displacement &+ edge.scaled(max(0,projection))
+        return displacement &+ edge.scaled(max(0, projection))
     }
 }
 
@@ -88,7 +88,7 @@ private struct CylinderBounds {
     let top, bottom, radius: Int
 
     init(_ shape: ActorCylinder, moving: Bool) {
-        let bias = moving ? 81 : 0 // Collision_CharaCollisionSetup subtracts 0.02 m.
+        let bias = moving ? 81 : 0  // Collision_CharaCollisionSetup subtracts 0.02 m.
         point = [GroanerMovement.q(shape.point.x) >> 4, GroanerMovement.q(-shape.point.y) >> 4]
         top = (GroanerMovement.q(-shape.top) - bias) >> 4
         bottom = (GroanerMovement.q(-shape.bottom) - bias) >> 4
@@ -132,10 +132,10 @@ private struct Sweep {
     // the interior. Exact tangency does not count as a collision.
     func entry(to offset: Pair, radius: Int) -> Int? {
         let p = offset.projected(on: axis)
-        let overhang = p.x - min(max(0,p.x),distance)
-        guard Pair(overhang,p.y).length < radius else { return nil }
+        let overhang = p.x - min(max(0, p.x), distance)
+        guard Pair(overhang, p.y).length < radius else { return nil }
         guard distance > 0 else { return 0 }
-        let chord = Int(Double(radius*radius - p.y*p.y).squareRoot())
+        let chord = Int(Double(radius * radius - p.y * p.y).squareRoot())
         return min(4096, max(0, (p.x - chord) * 4096 / distance))
     }
 
@@ -155,9 +155,10 @@ private struct Sweep {
         let sum = radius + other.radius, bound = sum + distance
         let normal = from &- other.point
         guard normal.x <= bound, to.x >= other.point.x - bound,
-              normal.y <= bound, to.y >= other.point.y - bound,
-              top <= other.bottom, bottom >= other.top,
-              let alpha = entry(to: other.point &- from, radius: sum) else { return }
+            normal.y <= bound, to.y >= other.point.y - bound,
+            top <= other.bottom, bottom >= other.top,
+            let alpha = entry(to: other.point &- from, radius: sum)
+        else { return }
         if alpha == 0 {
             guard first else { return }
             consumed.insert(id)
@@ -196,20 +197,20 @@ private struct Sweep {
             consumed.formUnion(nearby)
             return (.zero, limit?.resolve(adjusted, near: near) ?? adjusted)
         }
-        guard let hit, hit.alpha <= alpha else { return (adjusted,nil) }
+        guard let hit, hit.alpha <= alpha else { return (adjusted, nil) }
         consumed.insert(hit.id)
         let step = request.scaled(hit.alpha)
         let rest = adjusted &- step
         let n = hit.normal
-        let small = n.x*n.x + n.y*n.y < 256
+        let small = n.x * n.x + n.y * n.y < 256
         let scaled = n &* (small ? 16 : 1)
         let length = scaled.length
         guard length > 0 else { return (step, .zero) }
         let unit = (scaled &* 4096) / length
-        let along = (rest.x*unit.y - rest.y*unit.x) >> 12
-        let slide = Pair(unit.y,-unit.x).scaled(along)
+        let along = (rest.x * unit.y - rest.y * unit.x) >> 12
+        let slide = Pair(unit.y, -unit.x).scaled(along)
         func clearance(_ x: Int) -> Int { abs(x) > 1365 ? x.signum() * 16 : 0 }
-        return (step &+ Pair(clearance(unit.x),clearance(unit.y)),slide)
+        return (step &+ Pair(clearance(unit.x), clearance(unit.y)), slide)
     }
 }
 
@@ -230,21 +231,21 @@ private struct StreetFloor {
 
     mutating func consider(_ surface: IPDRayGrid.Surface) {
         guard !surface.disabled else { return }
-        let d = origin &- Pair(surface.origin.x,surface.origin.z)
+        let d = origin &- Pair(surface.origin.x, surface.origin.z)
         let gradient = (surface.slope &* d) &>> 12
         consider(surface.origin.y + gradient.x + gradient.y, surface.material, slope: surface.slope)
     }
 
     func height(at point: Pair) -> Int {
-        guard material != 12, y != 30*256 else { return 8*256 }
+        guard material != 12, y != 30 * 256 else { return 8 * 256 }
         let gradient = (slope &* (point &- origin)) &>> 12
         return y + gradient.x + gradient.y
     }
 
     func fraction(to point: Pair, distance: Int, bottom: Int, vertical: Int) -> Int {
         let target = height(at: point)
-        guard y != 30*256, bottom + vertical >= target, target != y else { return 4096 }
-        let length = Pair(distance,target - bottom).length
+        guard y != 30 * 256, bottom + vertical >= target, target != y else { return 4096 }
+        let length = Pair(distance, target - bottom).length
         return length > 0 ? distance * 4096 / length : 4096
     }
 }
@@ -256,8 +257,7 @@ private struct FloorCandidate {
     func beats(_ old: Self?) -> Bool {
         guard let old else { return true }
         if beyond == 0 { return distance < old.distance + (old.beyond == 0 ? 0 : 6) }
-        return distance < old.distance - 6 ||
-            (old.beyond > 0 && distance < old.distance + 6 && beyond < old.beyond)
+        return distance < old.distance - 6 || (old.beyond > 0 && distance < old.distance + 6 && beyond < old.beyond)
     }
 }
 
@@ -266,22 +266,23 @@ private struct SplitEdge {
     let y0, y1, length: Int
 
     func reversed() -> Self {
-        Self(a: b, b: a, axis: .zero &- axis, point: [length - point.x,-point.y],
-             motion: .zero &- motion, y0: y1, y1: y0, length: length)
+        Self(
+            a: b, b: a, axis: .zero &- axis, point: [length - point.x, -point.y],
+            motion: .zero &- motion, y0: y1, y1: y0, length: length)
     }
 
     func height(_ along: Int) -> Int {
         guard along > 0 else { return y0 }
         guard along < length else { return y1 }
-        return y0 + (y1-y0)*along / length
+        return y0 + (y1 - y0) * along / length
     }
 }
 
 private extension Sweep {
     mutating func visit(_ edge: SplitEdge, id: Int, gap: Int) {
         let p = edge.point, m = edge.motion
-        guard p.y < 0, bottom >= min(edge.y0,edge.y1) else { return }
-        let normal = Pair(edge.axis.y,-edge.axis.x)
+        guard p.y < 0, bottom >= min(edge.y0, edge.y1) else { return }
+        let normal = Pair(edge.axis.y, -edge.axis.x)
         if first, gap < radius + 8 {
             if bottom >= edge.height(p.x) {
                 let outward = p.x < 0 ? from &- edge.a : p.x > edge.length ? from &- edge.b : normal
@@ -290,14 +291,16 @@ private extension Sweep {
             if gap < radius { return }
         }
         let end = p &+ m
-        guard distance > 0, wall == nil, max(p.y,end.y) > -radius,
-              max(p.x,end.x) > -radius, min(p.x,end.x) < radius + edge.length else { return }
+        guard distance > 0, wall == nil, max(p.y, end.y) > -radius,
+            max(p.x, end.x) > -radius, min(p.x, end.x) < radius + edge.length
+        else { return }
         let alpha = p.y < -radius && m.y != 0 ? (-radius - p.y) * 4096 / m.y : 0
         let along = p.x + ((m.x * alpha) >> 12)
         if along < 0 || along > edge.length {
             let vertex = along < 0 ? edge.a : edge.b
             guard bottom > (along < 0 ? edge.y0 : edge.y1),
-                  let fraction = entry(to: vertex &- from, radius: radius) else { return }
+                let fraction = entry(to: vertex &- from, radius: radius)
+            else { return }
             record(id, alpha: fraction, normal: from &- vertex &+ delta.scaled(fraction), endpoint: true)
         } else if m.y >= 0, edge.height(along) < bottom {
             record(id, alpha: alpha, normal: normal)
@@ -308,8 +311,9 @@ private extension Sweep {
         let center = Pair(post.start.x, post.start.z)
         let total = radius + post.radius, limit = total + 8
         let diff = from &- center, end = to &- center
-        guard min(diff.x,end.x) <= limit, max(diff.x,end.x) >= -limit,
-              min(diff.y,end.y) <= limit, max(diff.y,end.y) >= -limit else { return }
+        guard min(diff.x, end.x) <= limit, max(diff.x, end.x) >= -limit,
+            min(diff.y, end.y) <= limit, max(diff.y, end.y) >= -limit
+        else { return }
         let gap = diff.length
         if gap < post.radius {
             if first, !post.disabled, post.start.y < (floorPost?.start.y ?? Int.max) { floorPost = post }
@@ -322,28 +326,29 @@ private extension Sweep {
             if gap < total { return }
         }
         guard distance > 0, wall == nil, bottom >= post.start.y,
-              let alpha = entry(to: center &- from, radius: total) else { return }
+            let alpha = entry(to: center &- from, radius: total)
+        else { return }
         record(id, alpha: alpha, normal: diff &+ delta.scaled(alpha))
     }
 
     mutating func visit(_ grid: IPDRayGrid, chunk: Int, triggers: Int, sampleOnly: Bool) {
         guard grid.width > 0, grid.depth > 0 else { return }
         let local = from &- grid.base, target = to &- grid.base
-        let size = grid.cellSize, width = size*grid.width, depth = size*grid.depth
-        let x0 = min(local.x,target.x) - radius, x1 = max(local.x,target.x) + radius
-        let z0 = min(local.y,target.y) - radius, z1 = max(local.y,target.y) + radius
+        let size = grid.cellSize, width = size * grid.width, depth = size * grid.depth
+        let x0 = min(local.x, target.x) - radius, x1 = max(local.x, target.x) + radius
+        let z0 = min(local.y, target.y) - radius, z1 = max(local.y, target.y) + radius
         guard x0 <= width, x1 >= 0, z0 <= depth, z1 >= 0 else { return }
-        let xs = (max(0,min(width-1,x0))/size)...(min(width-1,x1)/size)
-        let zs = (max(0,min(depth-1,z0))/size)...(min(depth-1,z1)/size)
-        let x = local.x/size, z = local.y/size
+        let xs = (max(0, min(width - 1, x0)) / size)...(min(width - 1, x1) / size)
+        let zs = (max(0, min(depth - 1, z0)) / size)...(min(depth - 1, z1) / size)
+        let x = local.x / size, z = local.y / size
         let sample = first && x >= 0 && x < grid.width && z >= 0 && z < grid.depth
         var cache = [FloorCandidate?](repeating: nil, count: sample ? 4 : 0)
         var post: IPDRayGrid.Shape?
         var visited = Set<Int>()
         for row in zs {
             for column in xs {
-                let cell = row*grid.width + column
-                for index in grid.offsets[cell]..<grid.offsets[cell+1] {
+                let cell = row * grid.width + column
+                for index in grid.offsets[cell]..<grid.offsets[cell + 1] {
                     let i = grid.indices[index], id = (chunk << 8) | i
                     guard !consumed.contains(id), visited.insert(i).inserted else { continue }
                     let shape = grid.shapes[i]
@@ -352,28 +357,36 @@ private extension Sweep {
                         visit(shape, id: id, floorPost: &post)
                         continue
                     }
-                    let a = Pair(shape.end.x,shape.end.z), b = Pair(shape.start.x,shape.start.z)
+                    let a = Pair(shape.end.x, shape.end.z), b = Pair(shape.start.x, shape.start.z)
                     let p = (from &- a).projected(on: split.axis)
                     let beyond = max(0, -p.x, p.x - split.length)
-                    let gap = beyond == 0 ? abs(p.y) : Pair(beyond,p.y).length
+                    let gap = beyond == 0 ? abs(p.y) : Pair(beyond, p.y).length
                     if sample, shape.surfaceSides != 0 {
                         let slot = grid.floors[split.left == 255 ? split.right : split.left].slot
-                        let candidate = FloorCandidate(surface: p.y >= 0 ? split.left : split.right,
-                                                       distance: gap, beyond: beyond)
+                        let candidate = FloorCandidate(
+                            surface: p.y >= 0 ? split.left : split.right,
+                            distance: gap, beyond: beyond)
                         if candidate.beats(cache[slot]) { cache[slot] = candidate }
                     }
                     guard !sampleOnly, shape.surfaceSides != 3, first || distance != 0 else { continue }
                     var y0 = shape.end.y, y1 = shape.start.y
                     if split.left != 255 {
                         let side = grid.floors[split.left]
-                        if side.disabled || side.material == 12 { y0 -= 4096; y1 -= 4096 }
+                        if side.disabled || side.material == 12 {
+                            y0 -= 4096
+                            y1 -= 4096
+                        }
                     }
                     if split.right != 255 {
                         let side = grid.floors[split.right]
-                        if side.disabled || side.material == 12 { y0 = -4096; y1 = -4096 }
+                        if side.disabled || side.material == 12 {
+                            y0 = -4096
+                            y1 = -4096
+                        }
                     }
-                    let edge = SplitEdge(a: a, b: b, axis: split.axis, point: p,
-                                         motion: delta.projected(on: split.axis), y0: y0, y1: y1, length: split.length)
+                    let edge = SplitEdge(
+                        a: a, b: b, axis: split.axis, point: p,
+                        motion: delta.projected(on: split.axis), y0: y0, y1: y1, length: split.length)
                     if split.right == 255 { visit(edge, id: id, gap: gap) }
                     if split.left == 255 { visit(edge.reversed(), id: id, gap: gap) }
                 }
@@ -385,8 +398,8 @@ private extension Sweep {
         for item in cache {
             if let item, item.surface != 255 { floor.consider(grid.floors[item.surface]) }
         }
-        let cell = z*grid.width + x
-        for index in grid.floorOffsets[cell]..<grid.floorOffsets[cell+1] {
+        let cell = z * grid.width + x
+        for index in grid.floorOffsets[cell]..<grid.floorOffsets[cell + 1] {
             let plane = grid.floors[grid.floorIndices[index]]
             if triggers & (1 << plane.trigger) != 0 { floor.consider(plane) }
         }
@@ -408,28 +421,32 @@ extension TownCollision {
         for grid in rayGrids {
             let local = point &- grid.base
             guard local.x >= 0, local.y >= 0,
-                  local.x < grid.width*grid.cellSize, local.y < grid.depth*grid.cellSize else { continue }
+                local.x < grid.width * grid.cellSize, local.y < grid.depth * grid.cellSize
+            else { continue }
             sample.visit(grid, chunk: 0, triggers: triggers, sampleOnly: true)
             break
         }
-        return CombatMove(offset: .zero, height: sample.floor.height(at: point) * 16,
-                          material: sample.floor.material, slope: sample.floor.slope)
+        return CombatMove(
+            offset: .zero, height: sample.floor.height(at: point) * 16,
+            material: sample.floor.material, slope: sample.floor.slope)
     }
 
     /// func_8006A4A8 with the shared NPC collision state of Harry and
     /// Groaners. The caller supplies other actors in their update order.
-    func sweep(_ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
-               triggers: Int = 1, player: (position: SIMD3<Int>, yaw: Int)? = nil) -> CombatMove {
+    func sweep(
+        _ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
+        triggers: Int = 1, player: (position: SIMD3<Int>, yaw: Int)? = nil
+    ) -> CombatMove {
         let cylinder = CylinderBounds(body, moving: true)
-        var request = Pair(offset.x,offset.z)
+        var request = Pair(offset.x, offset.z)
         var pass = Sweep(cylinder, from: cylinder.point, request: request)
         var total = Pair.zero
         while true {
-            for (chunk,grid) in rayGrids.enumerated() {
+            for (chunk, grid) in rayGrids.enumerated() {
                 pass.visit(grid, chunk: chunk, triggers: triggers, sampleOnly: false)
             }
-            for (slot,other) in actors.enumerated() { pass.visit(other, slot: slot) }
-            let (step,residual) = pass.resolve(request, vertical: offset.y >> 4)
+            for (slot, other) in actors.enumerated() { pass.visit(other, slot: slot) }
+            let (step, residual) = pass.resolve(request, vertical: offset.y >> 4)
             total &+= step
             let endpoint = pass.from &+ (step &>> 4)
             if let residual, pass.first {
@@ -437,9 +454,10 @@ extension TownCollision {
                 pass = Sweep(cylinder, from: endpoint, request: request, previous: pass)
                 continue
             }
-            var result = CombatMove(offset: [total.x,offset.y,total.y],
-                                     height: pass.floor.height(at: endpoint) * 16, material: pass.floor.material,
-                                     slope: pass.floor.slope, blocked: !pass.first)
+            var result = CombatMove(
+                offset: [total.x, offset.y, total.y],
+                height: pass.floor.height(at: endpoint) * 16, material: pass.floor.material,
+                slope: pass.floor.slope, blocked: !pass.first)
             if pass.pinned, let player {
                 let push = wallPush(player.position, yaw: player.yaw)
                 result.offset.x = push.x
@@ -456,27 +474,32 @@ extension TownCollision {
         var lowest = 0
         for i in 0..<16 {
             let angle = (yaw & 15) + i * 256
-            let sample = streetSurface([origin.x + CombatAngles.sine(angle), origin.z + CombatAngles.sine(angle + 1024)])
+            let sample = streetSurface([
+                origin.x + CombatAngles.sine(angle), origin.z + CombatAngles.sine(angle + 1024),
+            ])
             heights.append(sample.height)
             if sample.height > heights[lowest] { lowest = i }
         }
         let base = max(origin.y - 409, (heights[lowest] + (heights.min() ?? 0)) >> 1)
         var right = lowest
-        while right < lowest + 15 && heights[(right+1) & 15] > base { right += 1 }
+        while right < lowest + 15 && heights[(right + 1) & 15] > base { right += 1 }
         let angle = (lowest + right) * 128
         return [CombatAngles.sine(angle) >> 4, CombatAngles.sine(angle + 1024) >> 4]
     }
 
     /// Collision_WallDetect for the combat street. Geometry-only fixtures
     /// have no IPD cells and keep the triangle floor and wall map.
-    func combatMove(_ body: ActorCylinder, at position: SIMD3<Float>, offset: SIMD3<Int>,
-                    actors: [ActorCylinder], playerYaw: Int? = nil) -> CombatMove {
-        let origin = SIMD3(GroanerMovement.q(position.x),GroanerMovement.q(-position.y),GroanerMovement.q(-position.z))
-        var result = sweep(body, offset: offset, actors: actors, player: playerYaw.map { (origin,$0) })
+    func combatMove(
+        _ body: ActorCylinder, at position: SIMD3<Float>, offset: SIMD3<Int>,
+        actors: [ActorCylinder], playerYaw: Int? = nil
+    ) -> CombatMove {
+        let origin = SIMD3(
+            GroanerMovement.q(position.x), GroanerMovement.q(-position.y), GroanerMovement.q(-position.z))
+        var result = sweep(body, offset: offset, actors: actors, player: playerYaw.map { (origin, $0) })
         if rayGrids.isEmpty {
-            let start = SIMD2(position.x,position.z)
-            let step = SIMD2<Float>(Float(result.offset.x),-Float(result.offset.z)) / 4096
-            let next = move(start,step)
+            let start = SIMD2(position.x, position.z)
+            let step = SIMD2<Float>(Float(result.offset.x), -Float(result.offset.z)) / 4096
+            let next = move(start, step)
             result.offset.x = GroanerMovement.q(next.x - start.x)
             result.offset.z = GroanerMovement.q(start.y - next.y)
             result.height = GroanerMovement.q(-(ground(next) ?? 0))
@@ -489,8 +512,8 @@ extension TownCollision {
         if result.material == 12 || result.height < limit {
             var walls = 0
             for i in 0..<9 {
-                let angle = i * 467 // Q12_ANGLE(370 / 9)
-                let point = Pair(origin.x,origin.z) &+ Pair.unit(1024-angle).scaled(819)
+                let angle = i * 467  // Q12_ANGLE(370 / 9)
+                let point = Pair(origin.x, origin.z) &+ Pair.unit(1024 - angle).scaled(819)
                 let floor = streetSurface(point)
                 if result.material == 12 {
                     if floor.material != 12 { result.height = floor.height }

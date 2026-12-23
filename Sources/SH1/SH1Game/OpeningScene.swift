@@ -33,8 +33,10 @@ struct OpeningSequence: Sendable {
         if advance && next == limit { steps.increment() }
     }
 
-    mutating func tick(raw: Int, effective: Int, chunksReady: Bool,
-                       messageFinished: Bool = false, skip: Bool = false) -> Effect {
+    mutating func tick(
+        raw: Int, effective: Int, chunksReady: Bool,
+        messageFinished: Bool = false, skip: Bool = false
+    ) -> Effect {
         guard !finished else { return .none }
         let skipping = skip && allowsSkip
         if skipping { steps.reset() }
@@ -67,7 +69,7 @@ struct OpeningSequence: Sendable {
             if messageFinished { steps.increment() }
         case 8:
             play(delta: effective, rate: 4, until: 72, advance: false)
-            steps.wait(3276, raw: raw) // Q12(0.8), truncated by TO_FIXED
+            steps.wait(3276, raw: raw)  // Q12(0.8), truncated by TO_FIXED
         case 10:
             play(delta: effective, rate: 4, until: 72, advance: true)
         case 11:
@@ -110,8 +112,9 @@ package struct OpeningScene: Sendable {
             }
         }
         // Location loads OPEN.DMS and the street chunks before creating World.
-        let result = sequence.tick(raw: raw, effective: effective, chunksReady: true,
-                                   messageFinished: completed, skip: skip)
+        let result = sequence.tick(
+            raw: raw, effective: effective, chunksReady: true,
+            messageFinished: completed, skip: skip)
         footstep = !sequence.finished && sequence.animation == .walk && walk.tick(effective: effective)
         if let cursor = sequence.cursor {
             if holding { hold += effective }
@@ -122,19 +125,21 @@ package struct OpeningScene: Sendable {
 
     var key: OpeningTrack.Key {
         let f = frame, i = Int(f), t = f - Float(i)
-        let a = track.keys[i], b = track.keys[min(i+1, track.keys.count - 1)]
+        let a = track.keys[i], b = track.keys[min(i + 1, track.keys.count - 1)]
         let rotation = b.yaw - a.yaw
-        return OpeningTrack.Key(position: a.position + (b.position-a.position)*t,
-                                eye: a.eye + (b.eye-a.eye)*t,
-                                target: a.target + (b.target-a.target)*t,
-                                yaw: a.yaw + atan2(sin(rotation), cos(rotation))*t,
-                                projection: a.projection + (b.projection-a.projection)*t)
+        return OpeningTrack.Key(
+            position: a.position + (b.position - a.position) * t,
+            eye: a.eye + (b.eye - a.eye) * t,
+            target: a.target + (b.target - a.target) * t,
+            yaw: a.yaw + atan2(sin(rotation), cos(rotation)) * t,
+            projection: a.projection + (b.projection - a.projection) * t)
     }
 
     var camera: CameraPose {
         let k = key, view = k.target - k.eye
-        return CameraPose(position: k.eye, yaw: atan2(view.x, -view.z),
-                          pitch: atan2(-view.y, hypot(view.x, view.z)))
+        return CameraPose(
+            position: k.eye, yaw: atan2(view.x, -view.z),
+            pitch: atan2(-view.y, hypot(view.x, view.z)))
     }
 
     // Adapt the PS1 projection distance to a vertical field of view.
@@ -157,8 +162,9 @@ package struct OpeningScene: Sendable {
         }
         let value = Float(search.lowerBound) + max(0, frame - 26)
         let index = min(Int(value), search.upperBound)
-        let sample = PoseSample(frame: index, next: min(index+1, search.upperBound),
-                                fraction: value - Float(index))
+        let sample = PoseSample(
+            frame: index, next: min(index + 1, search.upperBound),
+            fraction: value - Float(index))
         let blend = min(1, (frame - 22) / 4)
         result.stageOpening(key, sample: sample, from: blend < 1 ? walk.sample : nil, blend: blend)
         return result

@@ -30,8 +30,9 @@ package struct HeroStance: Sendable {
                 .map { target.point($0.local).y }.max()
             guard let sole else { return nil }
             target.offset.y += Self.originHeight * 256 - sole
-            return Foot(ankle: ankle, shin: joint.parent, target: target,
-                        alongShin: leg / simd_length_squared(leg))
+            return Foot(
+                ankle: ankle, shin: joint.parent, target: target,
+                alongShin: leg / simd_length_squared(leg))
         }
         guard let left = foot(14), let right = foot(17) else { return nil }
         self.left = left
@@ -41,8 +42,10 @@ package struct HeroStance: Sendable {
         rest = Motion.RestLoop(motion: motion, frames: Self.frames, harmonics: 3)
     }
 
-    func apply(to pose: inout [Transform], motion: Motion, sample: PoseSample,
-               previous: PoseSample?, blend: Float) {
+    func apply(
+        to pose: inout [Transform], motion: Motion, sample: PoseSample,
+        previous: PoseSample?, blend: Float
+    ) {
         func idle(_ s: PoseSample) -> Bool {
             Self.frames.contains(s.frame) && Self.frames.contains(s.next)
         }

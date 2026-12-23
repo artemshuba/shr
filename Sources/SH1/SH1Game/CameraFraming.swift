@@ -51,9 +51,7 @@ struct EventLens: Sendable {
         openingShade = nil
         let next = shade + (active ? seconds : -seconds)
         // Avoid keeping a nearly invisible overlay alive for an extra frame.
-        if next < 1e-10 { shade = 0 }
-        else if next > 1 - 1e-10 { shade = 1 }
-        else { shade = next }
+        if next < 1e-10 { shade = 0 } else if next > 1 - 1e-10 { shade = 1 } else { shade = next }
     }
 
     func fov(gameplay: Float) -> Float {
@@ -70,12 +68,14 @@ struct CameraFraming: Sendable {
     private var tilt = CameraAxis()
     private var baseYaw: Float = 0
 
-    mutating func frame(_ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone,
-                        lens: EventLens, farView: Bool, cut: Bool, seconds dt: Float) -> CameraPose {
+    mutating func frame(
+        _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone,
+        lens: EventLens, farView: Bool, cut: Bool, seconds dt: Float
+    ) -> CameraPose {
         let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
         let feet = SIMD3(subject.center.x, subject.floor, subject.center.y) - eye
-        let head = feet + [0,1.7,0]
-        let lowerBound = feet + [0,lens.bottomOffset,0]
+        let head = feet + [0, 1.7, 0]
+        let lowerBound = feet + [0, lens.bottomOffset, 0]
         let aim: SIMD2<Float>
         switch zone.view {
         case .fixed(let yaw, let pitch):
@@ -93,7 +93,7 @@ struct CameraFraming: Sendable {
                 let offset = (local.x - top.x).wrapped
                 local.x += offset.clamped(-guardBand.x...guardBand.x) - offset
                 let pitch = min(top.y + guardBand.y, max(bottom.y - guardBand.y, local.y))
-                local.y += (pitch - local.y).clamped(-Float.pi/6...Float.pi/6)
+                local.y += (pitch - local.y).clamped(-Float.pi / 6...Float.pi / 6)
             }
             aim = direction(base.act(ray(local)))
         }
@@ -105,16 +105,20 @@ struct CameraFraming: Sendable {
         } else {
             // The game expresses angular speeds in turns per second.
             let accel = 2.2 + min(2, subject.speed)
-            angles.x += pan.advance(error: (aim.x - angles.x).wrapped, acceleration: accel * turn,
-                                    maximum: 0.7 * turn, braking: accel * 3, seconds: dt)
-            angles.y += tilt.advance(error: (aim.y - angles.y).wrapped, acceleration: 1.2 * turn,
-                                     maximum: 0.22 * turn, braking: 9.6, seconds: dt)
+            angles.x += pan.advance(
+                error: (aim.x - angles.x).wrapped, acceleration: accel * turn,
+                maximum: 0.7 * turn, braking: accel * 3, seconds: dt)
+            angles.y += tilt.advance(
+                error: (aim.y - angles.y).wrapped, acceleration: 1.2 * turn,
+                maximum: 0.22 * turn, braking: 9.6, seconds: dt)
         }
         return CameraPose(position: eye, yaw: angles.x, pitch: angles.y)
     }
 
-    private func watch(_ subject: CameraSubject, from motion: CameraMotion,
-                       zone: CameraZone, lens: EventLens, farView: Bool) -> SIMD3<Float> {
+    private func watch(
+        _ subject: CameraSubject, from motion: CameraMotion,
+        zone: CameraZone, lens: EventLens, farView: Bool
+    ) -> SIMD3<Float> {
         let delta = subject.center - motion.eye
         let distance = simd_length(delta)
         var horizontal: SIMD2<Float>
@@ -132,7 +136,7 @@ struct CameraFraming: Sendable {
             horizontal = delta + subject.facing * (compact ? 1 : 2.5)
             if case .chase = zone.view {
                 let lead = max(0, (compact ? 4 : 8) - distance)
-                horizontal += (distance > 0 ? delta / distance : [0,-1]) * lead
+                horizontal += (distance > 0 ? delta / distance : [0, -1]) * lead
             }
             down = motion.height - subject.floor - lens.bottomOffset - zone.watchHeight
         }
@@ -146,8 +150,10 @@ struct CameraFraming: Sendable {
 
     /// Settle shots constrain the base to an authored yaw sector and slow
     /// the reorientation as the view approaches vertical.
-    private mutating func basis(for view: CameraZone.View, direction vector: SIMD3<Float>,
-                                moving: Bool, cut: Bool, dt: Float) -> simd_quatf {
+    private mutating func basis(
+        for view: CameraZone.View, direction vector: SIMD3<Float>,
+        moving: Bool, cut: Bool, dt: Float
+    ) -> simd_quatf {
         guard case .settle(let from, let to) = view else {
             baseYaw = 0
             return simd_quatf(real: 1, imag: .zero)
@@ -161,12 +167,12 @@ struct CameraFraming: Sendable {
             let step = (2 * Float.pi / 3) * dt
             baseYaw += (desired - baseYaw).wrapped.clamped(-step...step)
         }
-        let curve: [Float] = [0,15,60,110,110]
+        let curve: [Float] = [0, 15, 60, 110, 110]
         let t = min(4, abs(a.y) * 8 / .pi)
         let i = min(3, Int(t))
-        let degrees = curve[i] + (curve[i+1] - curve[i]) * (t - Float(i))
+        let degrees = curve[i] + (curve[i + 1] - curve[i]) * (t - Float(i))
         let pitch = copysign(min(90, degrees) * .pi / 180, a.y)
-        return simd_quatf(angle: -baseYaw, axis: [0,1,0]) * simd_quatf(angle: -pitch, axis: [1,0,0])
+        return simd_quatf(angle: -baseYaw, axis: [0, 1, 0]) * simd_quatf(angle: -pitch, axis: [1, 0, 0])
     }
 
     private func direction(_ v: SIMD3<Float>) -> SIMD2<Float> {

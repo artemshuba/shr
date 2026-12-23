@@ -26,8 +26,9 @@ struct MapLookSurface: NSViewRepresentable {
             guard let previous, let session = input?.session else { return }
             self.previous = point
             let sensitivity: Float = 0.005
-            session.look(horizontal: Float(point.x - previous.x) * sensitivity,
-                         vertical: Float(point.y - previous.y) * sensitivity)
+            session.look(
+                horizontal: Float(point.x - previous.x) * sensitivity,
+                vertical: Float(point.y - previous.y) * sensitivity)
         }
 
         override func mouseUp(with event: NSEvent) {

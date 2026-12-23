@@ -23,24 +23,27 @@ package struct Creeper: Sendable {
     var clock: CreeperPlayback { state.clock }
     var yaw: Int { state.yaw }
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
-    var cylinder: ActorCylinder { ActorCylinder(position: position,yaw: yaw,shape: hull.shape) }
-    var body: BodyVolume { BodyVolume(position: position,yaw: yaw,shape: hull.shape) }
+    var cylinder: ActorCylinder { ActorCylinder(position: position, yaw: yaw, shape: hull.shape) }
+    var body: BodyVolume { BodyVolume(position: position, yaw: yaw, shape: hull.shape) }
 
-    init(at p: Vector, yaw: Int, difficulty: CombatDifficulty, assets: CreeperAssets,
-         step: Int = 3, random: inout CombatRandom) {
+    init(
+        at p: Vector, yaw: Int, difficulty: CombatDifficulty, assets: CreeperAssets,
+        step: Int = 3, random: inout CombatRandom
+    ) {
         self.assets = assets
         self.difficulty = difficulty
         positionQ12 = p
         heading = yaw
-        let base: Int = switch difficulty {
-        case .easy: 2867
-        case .normal: 3686
-        case .hard: 4915
-        }
+        let base: Int =
+            switch difficulty {
+            case .easy: 2867
+            case .normal: 3686
+            case .hard: 4915
+            }
         let limit = (base + random.rand16(.spawn) % (difficulty == .hard ? 1638 : 819)) * 2
         let idle = CreeperPlayback(.idle, tracks: assets.tracks)
         state = CreeperControl(mode: .idle, clock: idle, yaw: yaw, limit: limit)
-        state.target = [p.x,p.z]
+        state.target = [p.x, p.z]
         if step == 12 || step == 13 { state.home = state.target }
         state.paired = step == 3 || step == 13
         hull = CreeperHull(assets: assets)
@@ -84,7 +87,7 @@ package struct Creeper: Sendable {
             healthQ12 = 20 * 4096
             state.mode = .stunned
             down = true
-            let target = EnemyBearing(player &- positionQ12,yaw: yaw)
+            let target = EnemyBearing(player &- positionQ12, yaw: yaw)
             state.clock.link(abs(target.turn) < 682 ? .knockedFront : .knockedBack)
         }
         return .bugHurt
@@ -96,7 +99,7 @@ package struct Creeper: Sendable {
             state.yaw += turn.signum() * ((delta * 341) >> 12)
             let step = (assets.tracks[.knockedFront].rate * delta) >> 12
             let distance = (50...59).contains(clock.frame) ? step / 9 : step * 409 / 16384
-            extra = GroanerMovement.offset(distance,along: yaw + 2048)
+            extra = GroanerMovement.offset(distance, along: yaw + 2048)
         }
         switch clock.motion {
         case .deathFront, .deathBack, .deadFront, .deadBack: state.mode = .damage
@@ -111,16 +114,15 @@ package struct Creeper: Sendable {
         recorded = true
         _ = difficulty.removesEnemy(random: &random)
         let layout: BloodLayout = clock.active && clock.motion == .deadFront ? .creeperFront : .creeperBack
-        spill(layout,positionQ12,yaw,&random)
+        spill(layout, positionQ12, yaw, &random)
     }
 
     mutating func travel(delta: Int, gravity: Int) -> Vector {
         fallSpeed += gravity >> 2
-        if sliding { state.approach(0,acceleration: 16384,delta: delta) }
-        else { heading = yaw }
+        if sliding { state.approach(0, acceleration: 16384, delta: delta) } else { heading = yaw }
         let move = GroanerMovement.offset((state.speed * delta) >> 12, along: heading) &+ extra
         extra = .zero
-        return [move.x,(fallSpeed * delta) >> 12,move.y]
+        return [move.x, (fallSpeed * delta) >> 12, move.y]
     }
 
     mutating func integrate(_ result: CombatMove) {
@@ -147,60 +149,68 @@ extension Creeper {
         var contact: SIMD3<Float>?
     }
 
-    mutating func advance(_ time: CombatStep, player: Vector, box: SIMD2<Int>, noise: Int,
-                          canAttack: Bool, targeted: Bool, collision: TownCollision, others: [ActorCylinder],
-                          pending: inout Int, random: inout CombatRandom, spill: BloodLayout.Emit) -> Result {
-        let target = ActorCylinder.harry(CombatSpace.world(player),box: box)
-        let trace = PursuitTrace(origin: position,collision: collision,actors: others,player: target)
+    mutating func advance(
+        _ time: CombatStep, player: Vector, box: SIMD2<Int>, noise: Int,
+        canAttack: Bool, targeted: Bool, collision: TownCollision, others: [ActorCylinder],
+        pending: inout Int, random: inout CombatRandom, spill: BloodLayout.Emit
+    ) -> Result {
+        let target = ActorCylinder.harry(CombatSpace.world(player), box: box)
+        let trace = PursuitTrace(origin: position, collision: collision, actors: others, player: target)
         let dt = time.delta
         var result = Result()
         result.cue = receive(player: player, random: &random)
         switch state.mode {
         case .idle, .walk:
             let p = positionQ12
-            let bearing = EnemyBearing(player &- p,yaw: yaw)
-            let aware = state.detects(bearing, noise: noise,
-                                      wall: trace.sightBlocked(to: CombatSpace.world(player), eyeHeight: hull.shape.aim))
+            let bearing = EnemyBearing(player &- p, yaw: yaw)
+            let aware = state.detects(
+                bearing, noise: noise,
+                wall: trace.sightBlocked(to: CombatSpace.world(player), eyeHeight: hull.shape.aim))
             if state.mode == .idle {
-                result.cue = state.idle(aware: aware, delta: dt, random: &random, pending: &pending,
-                                        signal: &result.signal)
+                result.cue = state.idle(
+                    aware: aware, delta: dt, random: &random, pending: &pending,
+                    signal: &result.signal)
             } else {
                 let v = CombatSpace.world(player &- p)
-                state.walk(from: [p.x,p.z], player: [player.x,player.z], bearing: bearing, aware: aware,
-                           available: canAttack, delta: dt, random: &random,
-                           blocked: { trace.wallToPlayer([v.x,v.z]) },
-                           wall: { trace.wall(yaw: $0,distance: 4096) }) { offset, random in
-                    let point = SIMD2<Float>(Float(offset.x),-Float(offset.y)) / 4096
-                    return trace.heading(to: point,distance: 4915,approach: true,random: &random)
+                state.walk(
+                    from: [p.x, p.z], player: [player.x, player.z], bearing: bearing, aware: aware,
+                    available: canAttack, delta: dt, random: &random,
+                    blocked: { trace.wallToPlayer([v.x, v.z]) },
+                    wall: { trace.wall(yaw: $0, distance: 4096) }
+                ) { offset, random in
+                    let point = SIMD2<Float>(Float(offset.x), -Float(offset.y)) / 4096
+                    return trace.heading(to: point, distance: 4915, approach: true, random: &random)
                 }
                 if state.locked { sweep = MeleeSweep() }
             }
         case .attack:
             let v = CombatSpace.world(player &- positionQ12)
-            let offset = SIMD2(v.x,v.z)
-            let strike = state.bite(from: positionQ12, at: player, strikeHeight: hull.strikeHeight,
-                                    floor: GroanerMovement.q(-hull.shape.floor), playerFloor: 0,
-                                    blocked: trace.wallToPlayer(offset),delta: dt) {
-                trace.heading(to: offset,distance: 19660,approach: false,random: &random) ?? 4096
+            let offset = SIMD2(v.x, v.z)
+            let strike = state.bite(
+                from: positionQ12, at: player, strikeHeight: hull.strikeHeight,
+                floor: GroanerMovement.q(-hull.shape.floor), playerFloor: 0,
+                blocked: trace.wallToPlayer(offset), delta: dt
+            ) {
+                trace.heading(to: offset, distance: 19660, approach: false, random: &random) ?? 4096
             }
             if let strike {
                 result.signal = .alert
                 if strike.audible { result.cue = .bugBite }
                 if let volume = target.inner {
                     let eye = body.center
-                    let impact = strike.contact(&sweep,eye: eye,player: volume,collision: collision)
+                    let impact = strike.contact(&sweep, eye: eye, player: volume, collision: collision)
                     result.contact = impact?.contacts.first?.point
                 }
             }
         case .stunned:
             stunned(delta: dt)
         case .damage:
-            retire(targeted: targeted,random: &random,spill: spill)
+            retire(targeted: targeted, random: &random, spill: spill)
         }
         state.alerted = false
-        let offset = travel(delta: dt,gravity: time.gravityQ12)
+        let offset = travel(delta: dt, gravity: time.gravityQ12)
         let active = healthQ12 < 0 ? [] : [target] + others
-        integrate(collision.combatMove(cylinder,at: position,offset: offset,actors: active))
+        integrate(collision.combatMove(cylinder, at: position, offset: offset, actors: active))
         animate(delta: dt)
         return result
     }

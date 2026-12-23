@@ -26,11 +26,11 @@ extension RomperControl {
 
     /// Romper_Control_6. Both sides use the rate of the right pivot.
     mutating func recoil(delta: Int, assets: RomperAssets) {
-        speed = max(0,speed - delta*15)
+        speed = max(0, speed - delta * 15)
         guard clock.motion == .pivotRight || clock.motion == .pivotLeft else { return }
 
         // 0.6 m over its 10 keys.
-        lunge(rate: assets.tracks[.pivotRight].rate,distance: 2457,keys: 10,delta: delta)
+        lunge(rate: assets.tracks[.pivotRight].rate, distance: 2457, keys: 10, delta: delta)
     }
 
     /// The motion of Romper_Control_7.
@@ -40,17 +40,17 @@ extension RomperControl {
         guard tipping || (93...96).contains(clock.frame) else { return }
 
         // 1.4 m over 7 keys.
-        lunge(rate: assets.tracks[.tumble].rate,distance: 5734,keys: 7,delta: delta)
+        lunge(rate: assets.tracks[.tumble].rate, distance: 5734, keys: 7, delta: delta)
     }
 
     private mutating func pivot(_ motion: RomperMotion) {
-        control = 6
+        control = .recoil
         clock.link(motion)
     }
 
     /// Moves by the share of `distance` that the clip covers in this step.
     private mutating func lunge(rate: Int, distance: Int, keys: Int, delta: Int) {
-        let step = (((rate*delta) >> 12) * distance) / (keys*4096)
-        extra = GroanerMovement.offset(step,along: yaw)
+        let step = (((rate * delta) >> 12) * distance) / (keys * 4096)
+        extra = GroanerMovement.offset(step, along: yaw)
     }
 }

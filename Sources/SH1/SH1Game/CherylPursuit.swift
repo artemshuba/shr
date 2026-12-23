@@ -18,7 +18,7 @@ struct CherylPursuit: Sendable {
     private(set) var exitSound: Float?
 
     static func speed(_ previous: Int, projected: Int, bonus: Int, raw: Int) -> Int {
-        let base = 7372 // Q12(1.8)
+        let base = 7372  // Q12(1.8)
         if projected > base { return projected + bonus }
         if previous > base { return max(base, previous - raw / 2) }
         return min(base, previous + raw / 2)
@@ -26,20 +26,20 @@ struct CherylPursuit: Sendable {
 
     private static func distance(_ delta: SIMD2<Float>) -> Int {
         let x = floor(delta.x * 64), z = floor(-delta.y * 64)
-        return Int(sqrt(x*x + z*z)) << 6
+        return Int(sqrt(x * x + z * z)) << 6
     }
 
     // Vw_AabbVisibleInScreenCheck, using the PAL logical screen even on a
     // widescreen monitor. Project all eight corners before testing the bounds.
     static func visible(_ point: SIMD3<Float>, from eye: CameraPose, projection: Float) -> Bool {
         let right = SIMD3(cos(eye.yaw), 0, sin(eye.yaw))
-        let forward = SIMD3(sin(eye.yaw)*cos(eye.pitch), -sin(eye.pitch), -cos(eye.yaw)*cos(eye.pitch))
+        let forward = SIMD3(sin(eye.yaw) * cos(eye.pitch), -sin(eye.pitch), -cos(eye.yaw) * cos(eye.pitch))
         let up = simd_cross(right, forward)
         var low = SIMD2<Float>(repeating: .infinity), high = -low
         for i in 0..<8 {
             let d = point - eye.position + SIMD3(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? 0 : 1.5, i & 4 == 0 ? -1 : 1)
             let depth = simd_dot(d, forward)
-            guard depth >= 1/64 && depth < 256 else { continue }
+            guard depth >= 1 / 64 && depth < 256 else { continue }
             let xy = SIMD2(simd_dot(d, right), simd_dot(d, up)) * (projection / depth)
             low = simd_min(low, xy)
             high = simd_max(high, xy)
@@ -50,17 +50,20 @@ struct CherylPursuit: Sendable {
     static func alleyView(_ point: SIMD2<Float>, yaw: Float) -> CameraPose? {
         let x = point.x, z = point.y
         if z > -48 && x > -59 {
-            return framing([-60.55,0.51,-47.63], toward: [-56.91,1.26,-46.14])
+            return framing([-60.55, 0.51, -47.63], toward: [-56.91, 1.26, -46.14])
         }
         guard z > -100 || (z > -121 && x < -58) else { return nil }
         let c = cos(yaw)
-        return framing([min(-61.5, max(-63.5, x)), 1.8 - 0.2*c, z - (2*c + 4)],
-                       toward: [x,0.7,z + 5])
+        return framing(
+            [min(-61.5, max(-63.5, x)), 1.8 - 0.2 * c, z - (2 * c + 4)],
+            toward: [x, 0.7, z + 5])
     }
 
-    mutating func update(raw: Int, player: TownPlayer, child: inout OpeningCheryl?,
-                         events: inout EventDispatcher, eye: CameraPose, projection: Float,
-                         collision: TownCollision) {
+    mutating func update(
+        raw: Int, player: TownPlayer, child: inout OpeningCheryl?,
+        events: inout EventDispatcher, eye: CameraPose, projection: Float,
+        collision: TownCollision
+    ) {
         contact = nil
         exitSound = nil
         camera = nil
@@ -73,16 +76,17 @@ struct CherylPursuit: Sendable {
         }
         let speed = Int(player.speed * 4096)
         func component(_ angle: Float) -> Int {
-            (speed * Int((cos(angle)*4096).rounded())) >> 12
+            (speed * Int((cos(angle) * 4096).rounded())) >> 12
         }
         // The original parks the actor at X/Z = 1/4096 while out of sight.
-        let point = child.map { SIMD2($0.position.x, $0.position.z) } ?? [1/4096, -1/4096]
-        let ahead = Self.distance(point - p + [0,2])
+        let point = child.map { SIMD2($0.position.x, $0.position.z) } ?? [1 / 4096, -1 / 4096]
+        let ahead = Self.distance(point - p + [0, 2])
         if !events.flags.contains(6) {
             events.setFlag(5)
             let delta = point - SIMD2(eye.position.x, eye.position.z)
             guard let actor = child, Self.distance(delta) <= 67584, point.x >= -58,
-                  Self.visible(actor.position, from: eye, projection: projection) else {
+                Self.visible(actor.position, from: eye, projection: projection)
+            else {
                 child = nil
                 events.setFlag(6)
                 return
@@ -90,34 +94,48 @@ struct CherylPursuit: Sendable {
             // func_800DC33C compares the two bearings, including the offset
             // aim at Z=106, while the actual path ends at Z=108.
             let toward = component((point - p).yaw - player.travelHeading)
-            let onward = component((SIMD2(-62,-106) - p).yaw - player.travelHeading)
+            let onward = component((SIMD2(-62, -106) - p).yaw - player.travelHeading)
             streetSpeed = Self.speed(streetSpeed, projected: max(toward, onward), bonus: 3686, raw: raw)
-            if child?.follow(to: [-62,-108], heading: 2048, speed: streetSpeed,
-                             raw: raw, collision: collision).step == true { contact = pan(point) }
+            if child?.follow(
+                to: [-62, -108], heading: 2048, speed: streetSpeed,
+                raw: raw, collision: collision
+            ).step == true {
+                contact = pan(point)
+            }
         } else if !events.flags.contains(9) {
             guard events.flags.contains(7) else { return }
             guard let actor = child, ahead <= 59392, point.y <= -49,
-                  Self.visible(actor.position, from: eye, projection: projection) else {
+                Self.visible(actor.position, from: eye, projection: projection)
+            else {
                 child = nil
                 events.setFlag(9)
                 return
             }
-            alleySpeed = Self.speed(alleySpeed, projected: component(player.travelHeading + .pi),
-                                    bonus: 2457, raw: raw)
-            if child?.follow(to: [-62,-49], heading: 2048, speed: alleySpeed,
-                             raw: raw, collision: collision).step == true { contact = pan(point) }
+            alleySpeed = Self.speed(
+                alleySpeed, projected: component(player.travelHeading + .pi),
+                bonus: 2457, raw: raw)
+            if child?.follow(
+                to: [-62, -49], heading: 2048, speed: alleySpeed,
+                raw: raw, collision: collision
+            ).step == true {
+                contact = pan(point)
+            }
         } else if !events.flags.contains(10) {
             // func_800DC8D8 computes the distance before placing Cheryl.
             if child == nil { child = OpeningCheryl(collision: collision) }
-            child?.place(at: [-61,-48], heading: 1024, collision: collision)
+            child?.place(at: [-61, -48], heading: 1024, collision: collision)
             if ahead < 60620 { events.setFlag(10) }
         } else {
-            if child?.follow(to: [-57,-47], heading: 1024, speed: 7372,
-                             raw: raw, collision: collision).step == true { contact = pan(point) }
+            if child?.follow(
+                to: [-57, -47], heading: 1024, speed: 7372,
+                raw: raw, collision: collision
+            ).step == true {
+                contact = pan(point)
+            }
             if let actor = child, actor.position.x > -58 {
                 events.setFlag(11)
                 child = nil
-                exitSound = pan([-57,-47])
+                exitSound = pan([-57, -47])
             }
         }
     }
@@ -142,18 +160,18 @@ struct PursuitScene: Sendable {
     }
 
     private mutating func stop(raw: Int, player: inout TownPlayer, collision: TownCollision) {
-        if player.speed == 0 { steps.increment() }
-        else { steps.wait(4096, raw: raw) }
-        player.update(Float(raw)/4096, controls: [], running: false, collision: collision)
+        if player.speed == 0 { steps.increment() } else { steps.wait(4096, raw: raw) }
+        player.update(Float(raw) / 4096, controls: [], running: false, collision: collision)
     }
 
-    private mutating func path(to point: SIMD2<Float>?, heading: Int, dt: Double,
-                               player: inout TownPlayer, collision: TownCollision) {
+    private mutating func path(
+        to point: SIMD2<Float>?, heading: Int, dt: Double,
+        player: inout TownPlayer, collision: TownCollision
+    ) {
         if motion == nil {
             motion = FootstepMotion(route: [point ?? player.groundPosition], player: player, finalHeading: heading)
             facing = point != nil && point != player.groundPosition
-            if facing { motion?.faceRoute() }
-            else { motion?.face(Float(heading) * .pi / 2048) }
+            if facing { motion?.faceRoute() } else { motion?.face(Float(heading) * .pi / 2048) }
         }
         guard motion?.advance(dt, player: &player, collision: collision) == true else { return }
         if facing {
@@ -166,18 +184,20 @@ struct PursuitScene: Sendable {
         }
     }
 
-    mutating func tick(raw: Int, confirm: Bool, player: inout TownPlayer, child: inout OpeningCheryl?,
-                       events: inout EventDispatcher, collision: TownCollision) -> Bool {
+    mutating func tick(
+        raw: Int, confirm: Bool, player: inout TownPlayer, child: inout OpeningCheryl?,
+        events: inout EventDispatcher, collision: TownCollision
+    ) -> Bool {
         let dt = Double(slow ? raw / 2 : raw) / 4096
         let p = player.groundPosition
         if !cinematic {
             let offset: SIMD2<Float>
             let heading: Int
             switch route {
-            case .redirectSouth: (offset, heading) = ([0,1], 2048)
-            case .redirectEast: (offset, heading) = ([1,0], 1024)
-            case .redirectWest: (offset, heading) = ([-1,0], -1024)
-            case .redirectDiagonal: (offset, heading) = ([2867/4096,2867/4096], 1536)
+            case .redirectSouth: (offset, heading) = ([0, 1], 2048)
+            case .redirectEast: (offset, heading) = ([1, 0], 1024)
+            case .redirectWest: (offset, heading) = ([-1, 0], -1024)
+            case .redirectDiagonal: (offset, heading) = ([2867 / 4096, 2867 / 4096], 1536)
             default: preconditionFailure("Expected a redirect")
             }
             switch steps.main {
@@ -195,7 +215,9 @@ struct PursuitScene: Sendable {
                 if confirm && subtitle != nil {
                     subtitle = nil
                     steps.increment()
-                } else { subtitle = prompt }
+                } else {
+                    subtitle = prompt
+                }
             case 4:
                 path(to: target, heading: heading, dt: dt, player: &player, collision: collision)
             default: return true
@@ -207,8 +229,8 @@ struct PursuitScene: Sendable {
             if child == nil { child = OpeningCheryl(collision: collision) }
             child?.place(at: [-62, p.y + (route == .alley ? 19 : 9)], heading: 2048, collision: collision)
             if route == .sideAlley {
-                camera = framing([-62,2.24,-117], toward: [-62,0.7,-104])
-                target = [-60.5,p.y]
+                camera = framing([-62, 2.24, -117], toward: [-62, 0.7, -104])
+                target = [-60.5, p.y]
             }
             steps.increment()
         }
@@ -233,7 +255,7 @@ struct PursuitScene: Sendable {
             switch steps.main {
             case 2:
                 let origin = player.position
-                camera = framing(origin + [0.24,4.06,5], toward: origin + [-0.72,2.11,1.63])
+                camera = framing(origin + [0.24, 4.06, 5], toward: origin + [-0.72, 2.11, 1.63])
                 steps.increment()
                 fallthrough
             case 3:
@@ -248,8 +270,9 @@ struct PursuitScene: Sendable {
                 steps.wait(4096, raw: raw)
             case 6:
                 let c = cos(player.yaw)
-                camera = framing([-62,1.84 - 0.6*c,max(-130,p.y - (2*c + 4))],
-                                 toward: [p.x,0.7,p.y + 5])
+                camera = framing(
+                    [-62, 1.84 - 0.6 * c, max(-130, p.y - (2 * c + 4))],
+                    toward: [p.x, 0.7, p.y + 5])
                 path(to: target, heading: 2048, dt: dt, player: &player, collision: collision)
             default:
                 events.setFlag(7)

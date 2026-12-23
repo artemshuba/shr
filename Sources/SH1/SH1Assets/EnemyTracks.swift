@@ -15,7 +15,7 @@ package struct EnemyTracks<Motion: RawRepresentable & CaseIterable & Sendable>: 
 
     init(_ map: Data, at start: Int, frames: Int) throws {
         let count = Motion.allCases.count
-        try map.check(start,(count + 1) * 32)
+        try map.check(start, (count + 1) * 32)
         var tracks = [Track]()
         for index in 1...count {
             let at = start + index * 32
@@ -26,16 +26,19 @@ package struct EnemyTracks<Motion: RawRepresentable & CaseIterable & Sendable>: 
             let loop = successor == 255
             // SLES-01514 Anim_BlendLinear, Anim_PlayLoop, Anim_PlayOnce.
             guard Motion(rawValue: index) != nil,
-                  map.u32(at) == 0x800446e8, map.u32(at + 4) == status + ((status + 1) << 16),
-                  map.u16(at + 12) == 65535, map.u16(at + 14) == first,
-                  map.u32(at + 16) == (loop ? 0x8004457c : 0x80044434),
-                  map.u32(at + 20) == status + 1 + (successor << 16),
-                  loop || (successor.isMultiple(of: 2) && next != nil),
-                  first <= last, last < frames, loop || last + 1 < frames else {
+                map.u32(at) == 0x800446e8, map.u32(at + 4) == status + ((status + 1) << 16),
+                map.u16(at + 12) == 65535, map.u16(at + 14) == first,
+                map.u32(at + 16) == (loop ? 0x8004457c : 0x80044434),
+                map.u32(at + 20) == status + 1 + (successor << 16),
+                loop || (successor.isMultiple(of: 2) && next != nil),
+                first <= last, last < frames, loop || last + 1 < frames
+            else {
                 throw FormatError("Invalid enemy animation pair \(index).")
             }
-            tracks.append(Track(keys: first...last, link: Int(Int32(truncatingIfNeeded: map.u32(at + 8))),
-                                rate: Int(Int32(truncatingIfNeeded: map.u32(at + 24))), next: loop ? nil : next))
+            tracks.append(
+                Track(
+                    keys: first...last, link: Int(Int32(truncatingIfNeeded: map.u32(at + 8))),
+                    rate: Int(Int32(truncatingIfNeeded: map.u32(at + 24))), next: loop ? nil : next))
         }
         entries = tracks
     }

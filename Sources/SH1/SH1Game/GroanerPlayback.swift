@@ -5,6 +5,9 @@ import SH1Assets
 /// skeleton uses two keys while control and footstep checks use the
 /// closer key. The collision routine runs after a possible status link.
 struct GroanerPlayback: Sendable {
+    // The jump speeds up to 30 keys/s at the first key of the landing phase.
+    static let landingKey = 226
+
     private(set) var motion = GroanerMotion.idle
     private(set) var linking = false
     private(set) var relative = 0
@@ -49,13 +52,14 @@ struct GroanerPlayback: Sendable {
             }
         } else {
             // Groaner_AnimUpdate computes variable rates before dispatch.
-            let rate: Int = switch motion {
-            case .run: stride
-            case .jump: (key < 226 ? 24 : 30) * 4096
-            case .fallFront: alerted ? 32 * 4096 : 105472
-            case .fallRight, .fallLeft: alerted ? 30 * 4096 : 92160
-            default: track.rate
-            }
+            let rate: Int =
+                switch motion {
+                case .run: stride
+                case .jump: (key < Self.landingKey ? 24 : 30) * 4096
+                case .fallFront: alerted ? 32 * 4096 : 105472
+                case .fallRight, .fallLeft: alerted ? 30 * 4096 : 92160
+                default: track.rate
+                }
             time += (rate * delta) >> 12
             if let next = track.next {
                 let end = track.keys.upperBound * 4096

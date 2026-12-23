@@ -23,6 +23,11 @@ struct CombatRandom: Sendable {
         draws = recording ? [] : nil
     }
 
+    // Demo_DemoRandSeedRestore rewinds the generator, not the diagnostic trace.
+    mutating func restoreDemoSeed(_ recorded: UInt32?) {
+        if let recorded { seed = recorded }
+    }
+
     mutating func rand16(_ caller: Caller = .sample) -> Int {
         seed = seed &* 1664525 &+ 1013904223
         let value = Int(seed >> 17)

@@ -48,13 +48,15 @@ final class Session {
 
     private nonisolated static func load(_ disc: Library, _ location: Location, combat: Bool) throws -> World {
         let practice = location == .opening && combat
-        return try World(map: disc.map(location, loadStory: !practice),
-                         combatAssets: practice ? CombatAssets(disc) : nil)
+        return try World(
+            map: disc.map(location, loadStory: !practice),
+            combatAssets: practice ? CombatAssets(disc) : nil)
     }
 
     func select(_ location: Location, combat: Bool = false) {
         guard let library, let hero, let stage, !loading,
-              location != game?.map.location || combat != (game?.combatStatus != nil) else { return }
+            location != game?.map.location || combat != (game?.combatStatus != nil)
+        else { return }
         game?.stopMoving()
         loading = true
         Task {
@@ -81,8 +83,7 @@ final class Session {
         panel.nameFieldStringValue = game.map.location.rawValue + ".png"
         if panel.runModal() == .OK, let url = panel.url {
             Task {
-                do { try await stage.output.snapshot(to: url) }
-                catch { self.error = error.localizedDescription }
+                do { try await stage.output.snapshot(to: url) } catch { self.error = error.localizedDescription }
             }
         }
     }

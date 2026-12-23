@@ -176,16 +176,21 @@ package struct Groaner: Sendable {
         if healthQ12 > 100 * 4096 && navigation.running { return }
         let previous = side
         side = reaction
-        if healthQ12 <= 100 * 4096 { enter(.fall) }
-        else if phase != .recoil || previous != side || playback.motion == .idle { enter(.recoil) }
+        if healthQ12 <= 100 * 4096 {
+            enter(.fall)
+        } else if phase != .recoil || previous != side || playback.motion == .idle {
+            enter(.recoil)
+        }
     }
 
     @discardableResult
-    mutating func advance(_ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
-                          collision: TownCollision, random: inout CombatRandom, actors: [ActorCylinder] = [],
-                          noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
-                          playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal,
-                          spill: BloodLayout.Emit = BloodLayout.ignore) -> SIMD3<Float>? {
+    mutating func advance(
+        _ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
+        collision: TownCollision, random: inout CombatRandom, actors: [ActorCylinder] = [],
+        noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
+        playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal,
+        spill: BloodLayout.Emit = BloodLayout.ignore
+    ) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
@@ -193,7 +198,8 @@ package struct Groaner: Sendable {
         if healthQ12 > 0 {
             let at = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
             if collision.streetSurface(at).material == 12,
-               16384 + random.rand16(.floor) % 12288 < GroanerMovement.q(-position.y) {
+                16384 + random.rand16(.floor) % 12288 < GroanerMovement.q(-position.y)
+            {
                 hit(damageQ12: 1000 * 4096, heading: 0)
             }
         }
@@ -210,11 +216,13 @@ package struct Groaner: Sendable {
         let bearing = CombatAngles.angle(GroanerMovement.q(offset.x), GroanerMovement.q(-offset.y))
         let decide = planning(time)
         firstUpdate = false
-        let trace = PursuitTrace(origin: position, collision: collision, actors: actors, player: playerCylinder ?? .harry(player))
+        let trace = PursuitTrace(
+            origin: position, collision: collision, actors: actors, player: playerCylinder ?? .harry(player))
         if control != nil {
             let eye = (cylinder?.inner?.center.y ?? (position.y + 0.5)) - position.y
-            navigation.sense(player: player, distance: distance, angle: bearing - movement.yaw,
-                             noise: noise, eye: eye, trace: trace)
+            navigation.sense(
+                player: player, distance: distance, angle: bearing - movement.yaw,
+                noise: noise, eye: eye, trace: trace)
             if navigation.detecting { hasDetectedPlayer = true }
         }
         let key = playback.key
@@ -232,23 +240,29 @@ package struct Groaner: Sendable {
                 enter(.chase)
             }
         case .walk:
-            navigation.walk(&movement, trace: trace, speed: baseSpeedQ12, delta: time.delta, decide: decide, random: &random)
+            navigation.walk(
+                &movement, trace: trace, speed: baseSpeedQ12, delta: time.delta, decide: decide, random: &random)
             if decide && !playback.linking && navigation.tracksPlayer && navigation.detecting { enter(.chase) }
         case .run, .circle:
             if movement.reacting { break }
             let wall = decide && phase == .chase && trace.wallToPlayer(offset)
-            navigation.run(&movement, trace: trace, circle: phase == .circle, toPlayer: bearing, distance: distance,
-                           wall: wall, speedLimit: speedLimitQ12, delta: time.delta, decide: decide, random: &random)
-            if decide, let next = navigation.next(distance: distance, angle: GroanerMovement.signed(bearing - movement.yaw),
-                                                  height: GroanerMovement.q(player.y - position.y), wall: wall,
-                                                  canAttack: canAttack, random: &random) {
+            navigation.run(
+                &movement, trace: trace, circle: phase == .circle, toPlayer: bearing, distance: distance,
+                wall: wall, speedLimit: speedLimitQ12, delta: time.delta, decide: decide, random: &random)
+            if decide,
+                let next = navigation.next(
+                    distance: distance, angle: GroanerMovement.signed(bearing - movement.yaw),
+                    height: GroanerMovement.q(player.y - position.y), wall: wall,
+                    canAttack: canAttack, random: &random)
+            {
                 enter(next)
             }
         case .jump:
             let motion = playback.motion
             let launching = motion == .jump && !movement.launched
-            movement.jump(time, motion: motion, key: key, bearing: bearing, distance: distance,
-                          height: GroanerMovement.q(position.y) - GroanerMovement.q(player.y), innerRadius: 942)
+            movement.jump(
+                time, motion: motion, key: key, bearing: bearing, distance: distance,
+                height: GroanerMovement.q(position.y) - GroanerMovement.q(player.y), innerRadius: 942)
             if launching { jumpCue = true }
             if let cylinder {
                 contact = bite(player: player, cylinder: cylinder, collision: collision, volume: playerCylinder?.inner)
@@ -258,7 +272,9 @@ package struct Groaner: Sendable {
                 enter(.circle)
             }
         case .recoil:
-            if playback.motion == .idle && !playback.linking && !movement.reacting && decide && random.rand16(.decision) & 7 == 0 {
+            if playback.motion == .idle && !playback.linking && !movement.reacting && decide
+                && random.rand16(.decision) & 7 == 0
+            {
                 enter(.patrol)
             }
         case .stunFront, .stunRight, .stunLeft:
@@ -269,12 +285,13 @@ package struct Groaner: Sendable {
             // Groaner_ControlDeath reads the incoming animation, after
             // braking and independently of lock-on or target removal.
             if !spilled && !movement.airborne && movement.speed == 0 {
-                let layout: BloodLayout? = switch playback.motion {
-                case .downFront: .groanerFront
-                case .downRight: .groanerRight
-                case .downLeft: .groanerLeft
-                default: nil
-                }
+                let layout: BloodLayout? =
+                    switch playback.motion {
+                    case .downFront: .groanerFront
+                    case .downRight: .groanerRight
+                    case .downLeft: .groanerLeft
+                    default: nil
+                    }
                 if let layout {
                     spill(layout, ParticlePoint(particle: position), movement.yaw, &random)
                     spilled = true
@@ -313,7 +330,7 @@ package struct Groaner: Sendable {
         switch playback.motion {
         case .jump:
             if phase == .windup { enter(.leap) }
-            if playback.key >= 226 && !playback.linking && phase == .leap { enter(.land) }
+            if playback.key >= GroanerPlayback.landingKey && !playback.linking && phase == .leap { enter(.land) }
         case .stunnedFront, .stunnedRight, .stunnedLeft:
             if phase != .stunned { enter(.stunned) }
         case .downFront, .downRight, .downLeft:
@@ -332,29 +349,34 @@ package struct Groaner: Sendable {
     var collidable: Bool { healthQ12 >= 0 }
 
     mutating func audio(delta: Int, random: inout CombatRandom, emit: (CombatCue, Int, Int?) -> Void) {
-        let motion: GroanerVoice.Motion = switch playback.motion {
-        case .run where !playback.linking: .running
-        case .windup, .jump: .jumping
-        default: .other
-        }
+        let motion: GroanerVoice.Motion =
+            switch playback.motion {
+            case .run where !playback.linking: .running
+            case .windup, .jump: .jumping
+            default: .other
+            }
         let request: GroanerVoice.Request? = jumpCue ? .jump : (struck ? .hit : nil)
-        voice.update(delta: delta, request: request, motion: motion, health: healthQ12, prone: prone,
-                     key: playback.key, speed: movement.speed, limit: speedLimitQ12,
-                     random: &random, emit: emit)
+        voice.update(
+            delta: delta, request: request, motion: motion, health: healthQ12, prone: prone,
+            key: playback.key, speed: movement.speed, limit: speedLimitQ12,
+            random: &random, emit: emit)
         struck = false
         jumpCue = false
     }
 
     func mouth(at cylinder: ActorCylinder) -> SIMD3<Float> {
-        [cylinder.point.x, position.y + 3276.0/4096, cylinder.point.y]
+        [cylinder.point.x, position.y + 3276.0 / 4096, cylinder.point.y]
     }
 
-    private mutating func bite(player: SIMD3<Float>, cylinder: ActorCylinder, collision: TownCollision,
-                               volume: BodyVolume?) -> SIMD3<Float>? {
+    private mutating func bite(
+        player: SIMD3<Float>, cylinder: ActorCylinder, collision: TownCollision,
+        volume: BodyVolume?
+    ) -> SIMD3<Float>? {
         guard phase == .leap else { return nil }
         let origin = mouth(at: cylinder)
         let eye = SIMD3(position.x, cylinder.top, position.z)
-        return biteSweep.bite(key: playback.key, mouth: origin, yaw: movement.yaw, eye: eye,
-                              player: player, collision: collision, volume: volume)?.contacts.first?.point
+        return biteSweep.bite(
+            key: playback.key, mouth: origin, yaw: movement.yaw, eye: eye,
+            player: player, collision: collision, volume: volume)?.contacts.first?.point
     }
 }

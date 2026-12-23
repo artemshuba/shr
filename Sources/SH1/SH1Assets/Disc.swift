@@ -16,9 +16,10 @@ extension Data {
     // These reads follow a range check for the containing record.
     func u8(_ i: Int) -> Int { Int(self[i]) }
     func i8(_ i: Int) -> Int { Int(Int8(bitPattern: self[i])) }
-    func u16(_ i: Int) -> Int { u8(i) | u8(i+1) << 8 }
+    func u16(_ i: Int) -> Int { u8(i) | u8(i + 1) << 8 }
     func i16(_ i: Int) -> Int { Int(Int16(bitPattern: UInt16(u16(i)))) }
-    func u32(_ i: Int) -> Int { u16(i) | u16(i+2) << 16 }
+    func u32(_ i: Int) -> Int { u16(i) | u16(i + 2) << 16 }
+    func i32(_ i: Int) -> Int { Int(Int32(bitPattern: UInt32(u32(i)))) }
 }
 
 // This PAL pressing stores each Mode 2 sector as a literal 16-byte header
@@ -30,16 +31,16 @@ struct Sectors {
 
     init(_ image: Data) throws {
         bytes = image
-        let count = 0xb847 // Start of HILL, the XA archive.
+        let count = 0xb847  // Start of HILL, the XA archive.
         if image.starts(with: [69, 67, 77, 0]) {
             var p = 4
             for _ in 0..<count {
                 try image.check(p, 18)
-                guard image[p] == 60, image[p+17] == 2 || image[p+17] == 3 else {
+                guard image[p] == 60, image[p + 17] == 2 || image[p + 17] == 3 else {
                     throw FormatError("Unsupported ECM layout. Open an uncompressed PAL BIN instead.")
                 }
-                offsets.append(p+22)
-                p += 18 + (image[p+17] == 2 ? 2052 : 2328)
+                offsets.append(p + 22)
+                p += 18 + (image[p + 17] == 2 ? 2052 : 2328)
             }
             try image.check(p, 0)
             xaStart = p
@@ -58,30 +59,30 @@ struct Sectors {
         if var p = xaStart {
             for _ in start...last {
                 try bytes.check(p, 18)
-                guard bytes[p] == 60, bytes[p+17] == 2 || bytes[p+17] == 3 else {
+                guard bytes[p] == 60, bytes[p + 17] == 2 || bytes[p + 17] == 3 else {
                     throw FormatError("Unsupported ECM XA layout. Open an uncompressed PAL BIN instead.")
                 }
-                records.append(bytes[p+17] == 3 ? p+18 : -1)
-                p += 18 + (bytes[p+17] == 2 ? 2052 : 2328)
+                records.append(bytes[p + 17] == 3 ? p + 18 : -1)
+                p += 18 + (bytes[p + 17] == 2 ? 2052 : 2328)
             }
         }
         return { lba in
             guard (start...last).contains(lba) else { throw FormatError("XA sector out of range.") }
-            let p = records.isEmpty ? lba*2352 + 20 : records[lba-start]
+            let p = records.isEmpty ? lba * 2352 + 20 : records[lba - start]
             if p < 0 { return Data(repeating: 0, count: 2308) }
             try bytes.check(p, 2308)
-            return Data(bytes[p..<p+2308])
+            return Data(bytes[p..<p + 2308])
         }
     }
 
     func read(_ lba: Int, _ size: Int) throws -> Data {
-        guard lba >= 0, size > 0, lba < offsets.count, size <= (offsets.count-lba)*2048 else {
+        guard lba >= 0, size > 0, lba < offsets.count, size <= (offsets.count - lba) * 2048 else {
             throw FormatError("File lies outside the data track.")
         }
         var result = Data(capacity: size)
         while result.count < size {
-            let start = offsets[lba + result.count/2048]
-            result.append(bytes[start..<(start + min(2048, size-result.count))])
+            let start = offsets[lba + result.count / 2048]
+            result.append(bytes[start..<(start + min(2048, size - result.count))])
         }
         return result
     }
@@ -108,7 +109,7 @@ public struct Library: Sendable {
         var table = [String: Entry]()
         for index in 0..<2310 {
             let p = 0xb8fc + 12 * index
-            let meta = exe.u32(p), a = exe.u32(p+4), b = exe.u32(p+8)
+            let meta = exe.u32(p), a = exe.u32(p + 4), b = exe.u32(p + 8)
             let dir = a & 15
             guard dir < folders.count else { throw FormatError("Invalid file directory.") }
             let packed = ((a >> 4) & 0xffffff) | ((b & 0xffffff) << 24)
@@ -129,12 +130,14 @@ public struct Library: Sendable {
     func openingMedia(overlay: Data) throws -> OpeningMedia {
         // SysState_Fmv_Update uses FILE_XA_ZC_14392 (2308) minus 16.
         guard let movie = entries["XA/M2_01190.XA"], movie.size == 119 * 256,
-              let dialogue = entries["XA/05_02152.XA"] else {
+            let dialogue = entries["XA/05_02152.XA"]
+        else {
             throw FormatError("Missing MAP0_S00 XA streams.")
         }
         let frames = movie.size / 256
-        return try OpeningMedia(overlay: overlay, movie: movie.lba, count: frames,
-                                dialogue: dialogue.lba, read: sectors.xaReader(through: movie.lba + frames*10 - 1))
+        return try OpeningMedia(
+            overlay: overlay, movie: movie.lba, count: frames,
+            dialogue: dialogue.lba, read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
     }
 
     func file(_ path: String) throws -> Data {
@@ -144,15 +147,20 @@ public struct Library: Sendable {
 
     public func model(_ name: String) throws -> CharacterModel {
         guard names.contains(name) else { throw FormatError("Unknown character.") }
-        let textures = ["WRM":"CHARA/WORM", "BIRD":"CHARA/REBIRD", "MTH":"CHARA/MOTH",
-                        "MAN":"TEST/DEV", "EI":"TEST/EI"]
-        let animations = ["HERO":"HB_BASE", "BD2":"BIRD", "BLISA":"BLS", "BOS2":"BOS",
-                          "CLD3":"CLD2", "CLD4":"CLD2", "DARIA":"DA", "DG2":"DOG",
-                          "LISA":"LS", "PRSD":"PRS", "SIBYL":"SBL", "TDRA":"TDA"]
+        let textures = [
+            "WRM": "CHARA/WORM", "BIRD": "CHARA/REBIRD", "MTH": "CHARA/MOTH",
+            "MAN": "TEST/DEV", "EI": "TEST/EI",
+        ]
+        let animations = [
+            "HERO": "HB_BASE", "BD2": "BIRD", "BLISA": "BLS", "BOS2": "BOS",
+            "CLD3": "CLD2", "CLD4": "CLD2", "DARIA": "DA", "DG2": "DOG",
+            "LISA": "LS", "PRSD": "PRS", "SIBYL": "SBL", "TDRA": "TDA",
+        ]
         let texture = (textures[name] ?? "CHARA/" + name) + ".TIM"
         let animation = "ANIM/" + (animations[name] ?? name) + ".ANM"
-        return try CharacterModel(name: name, geometry: file("CHARA/\(name).ILM"),
-                                  texture: file(texture), motion: file(animation),
-                                  texturePath: texture, motionPath: animation)
+        return try CharacterModel(
+            name: name, geometry: file("CHARA/\(name).ILM"),
+            texture: file(texture), motion: file(animation),
+            texturePath: texture, motionPath: animation)
     }
 }

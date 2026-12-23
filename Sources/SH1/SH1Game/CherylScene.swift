@@ -46,13 +46,14 @@ package struct OpeningCheryl: Sendable {
             blend.advance(by: Float(raw * 5) / 4096)
             return false
         }
-        let rate: Double = switch motion {
-        case .idle: 5
-        case .walk: Double(speed == 0 ? 30*4096 : (speed * 123699) >> 12) / 4096
-        case .run: Double(speed > 6144 ? 114277 : (speed * 76185) >> 12) / 4096
-        }
+        let rate: Double =
+            switch motion {
+            case .idle: 5
+            case .walk: Double(speed == 0 ? 30 * 4096 : (speed * 123699) >> 12) / 4096
+            case .run: Double(speed > 6144 ? 114277 : (speed * 76185) >> 12) / 4096
+            }
         let old = cursor.frame
-        cursor.advance(seconds: Double(raw)/4096, rate: rate, range: motion.range)
+        cursor.advance(seconds: Double(raw) / 4096, rate: rate, range: motion.range)
         let keys = motion == .run ? (42, 53) : (16, 28)
         return (old < keys.0 && cursor.frame >= keys.0) || (old < keys.1 && cursor.frame >= keys.1)
     }
@@ -66,8 +67,9 @@ package struct OpeningCheryl: Sendable {
     private var moving = false
 
     mutating func follow(running: Bool, raw: Int, collision: TownCollision) -> (done: Bool, step: Bool) {
-        follow(to: running ? [-35,-120] : [-36,-119.5], heading: running ? -1536 : -1280,
-               speed: running ? 7372 : 2252, running: running, raw: raw, collision: collision)
+        follow(
+            to: running ? [-35, -120] : [-36, -119.5], heading: running ? -1536 : -1280,
+            speed: running ? 7372 : 2252, running: running, raw: raw, collision: collision)
     }
 
     mutating func place(at point: SIMD2<Float>, heading: Int, collision: TownCollision) {
@@ -78,8 +80,10 @@ package struct OpeningCheryl: Sendable {
         turning = 0
     }
 
-    mutating func follow(to target: SIMD2<Float>, heading end: Int, speed requested: Int,
-                         running: Bool = true, raw: Int, collision: TownCollision) -> (done: Bool, step: Bool) {
+    mutating func follow(
+        to target: SIMD2<Float>, heading end: Int, speed requested: Int,
+        running: Bool = true, raw: Int, collision: TownCollision
+    ) -> (done: Bool, step: Bool) {
         let delta = target - SIMD2(position.x, position.z)
         let bearing = Int((Double(delta.yaw) * 2048 / .pi).rounded())
         let q = SIMD2(floor(delta.x * 256), floor(-delta.y * 256))
@@ -152,15 +156,21 @@ struct CherylScene: Sendable {
     }
 
     private mutating func frameCamera(_ raw: Int) {
-        guard steps.main < 7 else { camera = nil; return }
+        guard steps.main < 7 else {
+            camera = nil
+            return
+        }
         if steps.main == 1 || steps.main == 2 { elapsed = 0 }
         if steps.main >= 4 { elapsed = min(5 * 4096, elapsed + raw) }
         func tween(_ target: Int) -> Int { target * elapsed / (5 * 4096) }
-        let eye = SIMD3<Float>(Float(-22*4096 - tween(16384)), Float(9830 + tween(-6144)),
-                               Float(-532889 + tween(16384))) / 4096
-        let view = cheryl.position + [0,1,0] - eye
-        camera = CameraPose(position: eye, yaw: atan2(view.x, -view.z),
-                            pitch: atan2(-view.y, hypot(view.x, view.z)))
+        let eye =
+            SIMD3<Float>(
+                Float(-22 * 4096 - tween(16384)), Float(9830 + tween(-6144)),
+                Float(-532889 + tween(16384))) / 4096
+        let view = cheryl.position + [0, 1, 0] - eye
+        camera = CameraPose(
+            position: eye, yaw: atan2(view.x, -view.z),
+            pitch: atan2(-view.y, hypot(view.x, view.z)))
     }
 
     mutating func tick(raw: Int, seconds: Double, player: inout TownPlayer, collision: TownCollision) -> Bool {
@@ -178,7 +188,7 @@ struct CherylScene: Sendable {
             // are already resident. The original restores Harry immediately.
             steps.increment()
         case 1, 2, 8, 11:
-            if step == 1 { steps.increment() } // weather init falls through
+            if step == 1 { steps.increment() }  // weather init falls through
             let index = step <= 2 ? 0 : (step == 8 ? 1 : 2)
             if dialogue == nil {
                 // Gfx_MapMsg_Draw returns MapMsgState_Finish on setup.
@@ -195,11 +205,11 @@ struct CherylScene: Sendable {
             if result.done { steps.increment() }
             if step == 3 { steps.wait(6144, raw: raw) }
         case 5:
-            player.place(at: [-26,-127], facing: -3 * .pi / 4, collision: collision)
-            run = FootstepMotion(route: [[-29,-125]], player: player, finalHeading: -1536)
+            player.place(at: [-26, -127], facing: -3 * .pi / 4, collision: collision)
+            run = FootstepMotion(route: [[-29, -125]], player: player, finalHeading: -1536)
             run?.faceRoute()
             steps.increment()
-            fallthrough // Begin the player path on the warp tick.
+            fallthrough  // Begin the player path on the warp tick.
         case 6:
             if run?.advance(seconds, player: &player, collision: collision) == true {
                 if steps.substep == 0 {

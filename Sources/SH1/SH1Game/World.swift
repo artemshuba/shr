@@ -165,8 +165,7 @@ package struct World: Sendable {
         // Prime the first image without committing the callback's entry flag.
         _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
         prepareSelection()
-        if let opening { camera = opening.camera }
-        else { startFollowing() }
+        if let opening { camera = opening.camera } else { startFollowing() }
     }
 
     private mutating func prepareSelection() {
@@ -180,7 +179,7 @@ package struct World: Sendable {
             previousStep = nil
             camera = shot.camera ?? camera
         case .callback(.redirectSouth), .callback(.redirectEast), .callback(.redirectWest),
-             .callback(.redirectDiagonal), .callback(.alley), .callback(.sideAlley):
+            .callback(.redirectDiagonal), .callback(.alley), .callback(.sideAlley):
             if let callback = row.callback {
                 script = .pursuit(PursuitScene(callback, prompt: track.redirectText))
             }
@@ -201,8 +200,11 @@ package struct World: Sendable {
 
     package mutating func interact() {
         guard controlling else { return }
-        if case let .pursuit(scene) = script, scene.subtitle != nil { confirmPrompt = true }
-        else { events.requestAction() }
+        if case let .pursuit(scene) = script, scene.subtitle != nil {
+            confirmPrompt = true
+        } else {
+            events.requestAction()
+        }
     }
 
     private mutating func completeEvent() {
@@ -248,10 +250,14 @@ package struct World: Sendable {
                     let raw = timer.tick()
                     let effective = scene.slow ? raw / 2 : raw
                     let eye = pursuit.camera ?? scene.camera ?? roadCamera.pose
-                    let done = scene.tick(raw: raw, confirm: true, player: &player, child: &cheryl,
-                                          events: &events, collision: collision)
+                    let done = scene.tick(
+                        raw: raw, confirm: true, player: &player, child: &cheryl,
+                        events: &events, collision: collision)
                     updatePursuit(raw: effective, eye: eye)
-                    if done { completed = true; break }
+                    if done {
+                        completed = true
+                        break
+                    }
                 }
                 // A blocked waypoint must never reselect itself indefinitely.
                 guard completed else {
@@ -263,7 +269,9 @@ package struct World: Sendable {
             case .spotted(var scene):
                 var timer = EventClock(hz: World.hz)
                 for _ in 0..<(Self.hz * 60) {
-                    if scene.tick(raw: timer.tick(), seconds: clock.step, player: &player, collision: collision) { break }
+                    if scene.tick(raw: timer.tick(), seconds: clock.step, player: &player, collision: collision) {
+                        break
+                    }
                 }
                 cheryl = scene.cheryl
                 events.setFlag(4)
@@ -278,11 +286,12 @@ package struct World: Sendable {
             player = TownPlayer(collision: collision, opening: map.opening)
             restart(rules: combatRules)
         } else {
-            camera = switch map.location {
-            case .cafe: CameraPose(position: [3.4, 1.55, -265.9], yaw: 0.08, pitch: 0.12)
-            case .opening: CameraPose(position: [-5.5, 1.65, -155.5], yaw: .pi, pitch: 0.1)
-            case .town: CameraPose(position: [18.7, 1.65, -51.5], yaw: 0.42, pitch: -0.07)
-            }
+            camera =
+                switch map.location {
+                case .cafe: CameraPose(position: [3.4, 1.55, -265.9], yaw: 0.08, pitch: 0.12)
+                case .opening: CameraPose(position: [-5.5, 1.65, -155.5], yaw: .pi, pitch: 0.1)
+                case .town: CameraPose(position: [18.7, 1.65, -51.5], yaw: 0.42, pitch: -0.07)
+                }
         }
     }
 
@@ -319,8 +328,9 @@ package struct World: Sendable {
     }
 
     private mutating func updatePursuit(raw: Int, eye: CameraPose) {
-        pursuit.update(raw: raw, player: player, child: &cheryl, events: &events,
-                       eye: eye, projection: lens.projection, collision: collision)
+        pursuit.update(
+            raw: raw, player: player, child: &cheryl, events: &events,
+            eye: eye, projection: lens.projection, collision: collision)
         if let pan = pursuit.contact { footstepPan = pan }
         if let pan = pursuit.exitSound { alleySoundPan = pan }
     }
@@ -334,11 +344,14 @@ package struct World: Sendable {
         let cut = roadCamera.update(subject, seconds: dt, farView: controls.contains(.farView), lens: lens)
         previousStep = (player, cut ? roadCamera.pose : oldView)
         let ear = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
-        encounter?.scene.tick(combatClock.next(raw: raw), player: &player, controls: controls, running: running,
-                     collision: collision, camera: ear)
+        encounter?.scene.tick(
+            combatClock.next(raw: raw), player: &player, controls: controls, running: running,
+            collision: collision, camera: ear)
         mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
     }
 
+    /// Consume a display interval. Input lock is sampled once per display,
+    /// while the scene and its fade advance once per simulation tick.
     package mutating func advance(seconds: Double, controls: Set<Control>, running: Bool) {
         harryFootstepPan = nil
         footstepPan = nil
@@ -359,145 +372,166 @@ package struct World: Sendable {
                     advanceCombat(raw: raw, dt: dt, controls: controls, running: running)
                     continue
                 }
-                // vwGetViewPosition still observes the last committed pose
-                // when Map_WorldObjectsUpdate runs, including callback exits.
-                let lastEye = eventCamera ?? (spottedCheryl && !events.flags.contains(6)
-                    ? mouse.apply(to: roadCamera.pose, player: player, collision: collision)
-                    : roadCamera.pose)
-                let before = player
-                var effective = raw
-                var cinematic = true
-                let scripted = events.beginTick(at: player.groundPosition, yaw: player.yaw) != nil
-                assert(scripted == (script != nil))
-                let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
-                // MAP0_S00 player control, active run status 7.
-                if scripted, player.action == .run, before.sample.frame == 31 || before.sample.frame == 41 {
-                    let eye = eventCamera ?? roadCamera.pose
-                    let delta = player.position - eye.position
-                    if lastRunKey != before.sample.frame {
-                        harryFootstepPan = sin(atan2(delta.x, -delta.z) - eye.yaw)
-                    }
-                }
-                lastRunKey = scripted && player.action == .run ? before.sample.frame : nil
-                switch script {
-                case .opening(var shot):
-                    // Normal speed. The callback restores the frame delta even
-                    // though player control and world movement are frozen.
-                    let effect = shot.tick(raw: raw, effective: raw, skip: skipRequested)
-                    if shot.footstep {
-                        // Vc_StereoBalanceGet, using the camera right axis in renderer coordinates.
-                        let key = shot.key
-                        let right = SIMD3<Float>(cos(shot.camera.yaw), 0, sin(shot.camera.yaw))
-                        let direction = simd_normalize(key.position - key.eye)
-                        harryFootstepPan = simd_dot(right, direction).clamped(-1...1)
-                    }
-                    skipRequested = false
-                    switch effect {
-                    case .start: openingAmbience = true
-                    case .loadCheryl: revealing = true
-                    case .exit(let skipped):
-                        if skipped { player.resumeOpening(at: shot.key) }
-                        cheryl = OpeningCheryl(collision: collision)
-                        completeEvent()
-                        startFollowing(returningFromOpening: true)
-                        continue
-                    case .none: break
-                    }
-                    if shot.holding {
-                        player.update(dt, controls: [], running: false, collision: collision)
-                    }
-                    script = .opening(shot)
-                    camera = shot.camera
-                    continue
-                case .movie(let ticks):
-                    if (ticks + 1) * OpeningMedia.fps >= (map.media?.frames.count ?? 0) * Self.hz {
-                        completeEvent()
-                    } else {
-                        script = .movie(ticks: ticks + 1)
-                    }
-                    continue
-                case .spotted(var scene):
-                    let wasManual = scene.camera != nil
-                    let done = scene.tick(raw: raw, seconds: clock.step, player: &player, collision: collision)
-                    cheryl = scene.cheryl
-                    if let cue = scene.voice { voiceCue = cue }
-                    if scene.footstep {
-                        let eye = scene.camera ?? camera
-                        let delta = scene.cheryl.position - eye.position
-                        footstepPan = sin(atan2(delta.x, -delta.z) - eye.yaw)
-                    }
-                    if done {
-                        events.setFlag(4)
-                        completeEvent()
-                    } else {
-                        script = .spotted(scene)
-                    }
-                    if let eye = scene.camera {
-                        lens.advance(active: true, seconds: clock.step, effective: raw)
-                        camera = eye
-                        previousStep = nil
-                        continue
-                    }
-                    if wasManual { roadCamera = RoadCamera(zones: map.cameraZones) }
-                case .pursuit(var scene):
-                    cinematic = scene.cinematic
-                    if scene.slow { effective /= 2 }
-                    let done = scene.tick(raw: raw, confirm: confirmPrompt, player: &player,
-                                          child: &cheryl, events: &events, collision: collision)
-                    confirmPrompt = false
-                    if done { completeEvent() }
-                    else { script = .pursuit(scene) }
-                case .footsteps(var scene):
-                    cheryl?.advance(raw: raw)
-                    let done = scene.advance(clock.step, raw: raw, player: &player, collision: collision)
-                    if scene.playStep {
-                        let direction = (FootstepsScene.source - player.groundPosition).yaw
-                        footstepPan = sin(direction - camera.yaw)
-                    }
-                    if done { completeEvent() }
-                    else { script = .footsteps(scene) }
-                case nil:
-                    if !spottedCheryl { cheryl?.advance(raw: raw) }
-                    player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
-                    // Event_Update tested the pre-movement pose. The callback
-                    // sees the actor left by the rest of the selection tick.
-                    prepareSelection()
-                }
-                if spottedCheryl { updatePursuit(raw: effective, eye: lastEye) }
-                lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
-                if let eye = eventCamera {
-                    camera = eye
-                    previousStep = nil
-                    continue
-                }
-                // Waypoint steering writes yaw directly. Only the two turn
-                // actions set rotationSpeed.vy for the original camera.
-                let turnRate: Float
-                if scripted {
-                    switch player.action {
-                    case .turnLeft: turnRate = -7 * .pi / 8
-                    case .turnRight: turnRate = 7 * .pi / 8
-                    default: turnRate = 0
-                    }
-                } else {
-                    turnRate = (player.yaw - before.yaw) / dt
-                }
-                let subject = CameraSubject(player, turnRate: turnRate)
-                let oldView = roadCamera.pose
-                let cut = roadCamera.update(subject, seconds: dt, farView: farView, lens: lens)
-                previousStep = (before, cut ? roadCamera.pose : oldView)
-                mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
+                advanceStory(raw: raw, dt: dt, controls: controls, running: running, locked: locked)
             }
             if opening == nil && eventCamera == nil {
                 camera = mouse.apply(to: roadCamera.pose, player: player, collision: collision)
             }
         } else {
-            let x = controls.axis(.right, .left), z = controls.axis(.forward, .backward)
-            let y = controls.axis(.stepRight, .stepLeft)
-            let speed: Float = map.location == .cafe ? 1.9 : 6
-            let step = speed * Float(min(0.05, delta)) / max(1, sqrt(x*x + y*y + z*z))
-            let yaw = camera.yaw
-            camera.position += SIMD3(x*cos(yaw) + z*sin(yaw), y, x*sin(yaw) - z*cos(yaw)) * step
+            moveFreeCamera(delta: delta, controls: controls)
         }
+    }
+
+    /// Event selection reads the previous pose. A movie or a scripted camera
+    /// can own the entire tick, including the frame that releases control.
+    private mutating func advanceStory(raw: Int, dt: Float, controls: Set<Control>, running: Bool, locked: Bool) {
+        // vwGetViewPosition still observes the last committed pose
+        // when Map_WorldObjectsUpdate runs, including callback exits.
+        let lastEye =
+            eventCamera
+            ?? (spottedCheryl && !events.flags.contains(6)
+                ? mouse.apply(to: roadCamera.pose, player: player, collision: collision)
+                : roadCamera.pose)
+        let before = player
+        var effective = raw
+        var cinematic = true
+        let scripted = events.beginTick(at: player.groundPosition, yaw: player.yaw) != nil
+        assert(scripted == (script != nil))
+        let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
+        // MAP0_S00 player control, active run status 7.
+        if scripted, player.action == .run, PlayerFootsteps.isRunContact(before.sample.frame) {
+            let eye = eventCamera ?? roadCamera.pose
+            let delta = player.position - eye.position
+            if lastRunKey != before.sample.frame {
+                harryFootstepPan = sin(atan2(delta.x, -delta.z) - eye.yaw)
+            }
+        }
+        lastRunKey = scripted && player.action == .run ? before.sample.frame : nil
+        switch script {
+        case .opening(let shot):
+            advanceOpening(shot, raw: raw, dt: dt)
+            return
+        case .movie(let ticks):
+            if (ticks + 1) * OpeningMedia.fps >= (map.media?.frames.count ?? 0) * Self.hz {
+                completeEvent()
+            } else {
+                script = .movie(ticks: ticks + 1)
+            }
+            return
+        case .spotted(var scene):
+            let wasManual = scene.camera != nil
+            let done = scene.tick(raw: raw, seconds: clock.step, player: &player, collision: collision)
+            cheryl = scene.cheryl
+            if let cue = scene.voice { voiceCue = cue }
+            if scene.footstep {
+                let eye = scene.camera ?? camera
+                let delta = scene.cheryl.position - eye.position
+                footstepPan = sin(atan2(delta.x, -delta.z) - eye.yaw)
+            }
+            if done {
+                events.setFlag(4)
+                completeEvent()
+            } else {
+                script = .spotted(scene)
+            }
+            if let eye = scene.camera {
+                lens.advance(active: true, seconds: clock.step, effective: raw)
+                camera = eye
+                previousStep = nil
+                return
+            }
+            if wasManual { roadCamera = RoadCamera(zones: map.cameraZones) }
+        case .pursuit(var scene):
+            cinematic = scene.cinematic
+            if scene.slow { effective /= 2 }
+            let done = scene.tick(
+                raw: raw, confirm: confirmPrompt, player: &player,
+                child: &cheryl, events: &events, collision: collision)
+            confirmPrompt = false
+            if done { completeEvent() } else { script = .pursuit(scene) }
+        case .footsteps(var scene):
+            cheryl?.advance(raw: raw)
+            let done = scene.advance(clock.step, raw: raw, player: &player, collision: collision)
+            if scene.playStep {
+                let direction = (FootstepsScene.source - player.groundPosition).yaw
+                footstepPan = sin(direction - camera.yaw)
+            }
+            if done { completeEvent() } else { script = .footsteps(scene) }
+        case nil:
+            if !spottedCheryl { cheryl?.advance(raw: raw) }
+            player.update(dt, controls: locked ? [] : controls, running: running, collision: collision)
+            // Event_Update tested the pre-movement pose. The callback
+            // sees the actor left by the rest of the selection tick.
+            prepareSelection()
+        }
+        if spottedCheryl { updatePursuit(raw: effective, eye: lastEye) }
+        lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
+        if let eye = eventCamera {
+            camera = eye
+            previousStep = nil
+            return
+        }
+        followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
+    }
+
+    private mutating func advanceOpening(_ opening: OpeningScene, raw: Int, dt: Float) {
+        var shot = opening
+        // Normal speed. The callback restores the frame delta even
+        // though player control and world movement are frozen.
+        let effect = shot.tick(raw: raw, effective: raw, skip: skipRequested)
+        if shot.footstep {
+            // Vc_StereoBalanceGet, using the camera right axis in renderer coordinates.
+            let key = shot.key
+            let right = SIMD3<Float>(cos(shot.camera.yaw), 0, sin(shot.camera.yaw))
+            let direction = simd_normalize(key.position - key.eye)
+            harryFootstepPan = simd_dot(right, direction).clamped(-1...1)
+        }
+        skipRequested = false
+        switch effect {
+        case .start: openingAmbience = true
+        case .loadCheryl: revealing = true
+        case .exit(let skipped):
+            if skipped { player.resumeOpening(at: shot.key) }
+            cheryl = OpeningCheryl(collision: collision)
+            completeEvent()
+            startFollowing(returningFromOpening: true)
+            return
+        case .none: break
+        }
+        if shot.holding {
+            player.update(dt, controls: [], running: false, collision: collision)
+        }
+        script = .opening(shot)
+        camera = shot.camera
+        return
+    }
+
+    private mutating func followPlayer(from before: TownPlayer, scripted: Bool, farView: Bool, dt: Float) {
+        // Waypoint steering writes yaw directly. Only the two turn
+        // actions set rotationSpeed.vy for the original camera.
+        let turnRate: Float
+        if scripted {
+            switch player.action {
+            case .turnLeft: turnRate = -7 * .pi / 8
+            case .turnRight: turnRate = 7 * .pi / 8
+            default: turnRate = 0
+            }
+        } else {
+            turnRate = (player.yaw - before.yaw) / dt
+        }
+        let subject = CameraSubject(player, turnRate: turnRate)
+        let oldView = roadCamera.pose
+        let cut = roadCamera.update(subject, seconds: dt, farView: farView, lens: lens)
+        previousStep = (before, cut ? roadCamera.pose : oldView)
+        mouse.advance(seconds: dt, moving: subject.speed > 0 || subject.turnRate != 0)
+    }
+
+    private mutating func moveFreeCamera(delta: Double, controls: Set<Control>) {
+        let x = controls.axis(.right, .left), z = controls.axis(.forward, .backward)
+        let y = controls.axis(.stepRight, .stepLeft)
+        let speed: Float = map.location == .cafe ? 1.9 : 6
+        let step = speed * Float(min(0.05, delta)) / max(1, sqrt(x * x + y * y + z * z))
+        let yaw = camera.yaw
+        camera.position += SIMD3(x * cos(yaw) + z * sin(yaw), y, x * sin(yaw) - z * cos(yaw)) * step
     }
 }

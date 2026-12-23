@@ -14,6 +14,21 @@ struct Transform: Sendable {
     }
 }
 
+/// HERO keys use one numbering scheme across the base, weapon and map banks.
+/// Weapon and map files contain packed continuations without their own ANM header.
+package enum HeroAnimation {
+    package static let firstWeaponKey = 568
+    static let keySize = 156
+    static let footReactions = 801..<831
+    static let headReaction = 801..<816
+
+    static func mapBytes(_ keys: Range<Int>) -> Range<Int> {
+        let start = (keys.lowerBound - OpeningTrack.firstMapFrame) * keySize
+        return start..<(start + keys.count * keySize)
+    }
+}
+
+/// A validated ANM skeleton. Resolve parent order once, before sampling any poses.
 struct Motion: Sendable {
     struct Joint: Sendable {
         let parent, rotation, translation: Int
@@ -35,18 +50,20 @@ struct Motion: Sendable {
         stride = bytes.u16(4)
         let count = bytes.u16(6)
         frames = bytes.u16(16)
-        guard (1...64).contains(count), start >= 20 + count*6, frames > 0,
-              stride == rotations*9 + translations*3, stride > 0, bytes[18] <= 8,
-              start + frames*stride <= bytes.u32(12) else { throw FormatError("Invalid ANM header.") }
+        guard (1...64).contains(count), start >= 20 + count * 6, frames > 0,
+            stride == rotations * 9 + translations * 3, stride > 0, bytes[18] <= 8,
+            start + frames * stride <= bytes.u32(12)
+        else { throw FormatError("Invalid ANM header.") }
         try bytes.check(start, frames * stride)
         scale = Float(1 << bytes.u8(18))
         var bones = [Joint]()
         for i in 0..<count {
-            let p = 20 + i*6
-            let parent = bytes.i8(p), r = bytes.i8(p+1), t = bytes.i8(p+2)
+            let p = 20 + i * 6
+            let parent = bytes.i8(p), r = bytes.i8(p + 1), t = bytes.i8(p + 2)
             guard (-1..<count).contains(parent), (-1..<rotations).contains(r),
-                  (-1..<translations).contains(t) else { throw FormatError("Invalid ANM joint.") }
-            bones.append(Joint(parent: parent, rotation: r, translation: t, bind: bytes.xyz(p+3)))
+                (-1..<translations).contains(t)
+            else { throw FormatError("Invalid ANM joint.") }
+            bones.append(Joint(parent: parent, rotation: r, translation: t, bind: bytes.xyz(p + 3)))
         }
         // Some rigs declare their parents after the limbs.
         var sorted = [Int]()
@@ -65,11 +82,11 @@ struct Motion: Sendable {
         let data = bank ?? self.data
         var basis = matrix_identity_float3x3
         if joint.rotation >= 0 {
-            let r = p + translations*3 + joint.rotation*9
-            basis = simd_float3x3(rows: [data.xyz(r), data.xyz(r+3), data.xyz(r+6)]) * (1.0/128)
+            let r = p + translations * 3 + joint.rotation * 9
+            basis = simd_float3x3(rows: [data.xyz(r), data.xyz(r + 3), data.xyz(r + 6)]) * (1.0 / 128)
         }
         let animated = joint.translation > 0 || (joint.translation == 0 && joint.rotation < 0)
-        let t = animated ? data.xyz(p + joint.translation*3) : joint.bind
+        let t = animated ? data.xyz(p + joint.translation * 3) : joint.bind
         return Transform(basis: basis, offset: t * scale)
     }
 
@@ -102,15 +119,18 @@ struct Motion: Sendable {
             mean = sum(first) { _ in 1 / n }
             let blank = Array(repeating: Transform(basis: matrix_identity_float3x3 * 0), count: first.count)
             harmonics = (1...count).map { k in
-                (sum(blank) { 2 / n * cos(Float(k) * $0) },
-                 sum(blank) { 2 / n * sin(Float(k) * $0) })
+                (
+                    sum(blank) { 2 / n * cos(Float(k) * $0) },
+                    sum(blank) { 2 / n * sin(Float(k) * $0) }
+                )
             }
         }
 
         func locals(_ sample: PoseSample) -> [Transform]? {
             guard frames.contains(sample.frame), frames.contains(sample.next) else { return nil }
             let from = sample.frame - frames.lowerBound
-            let to = sample.frame == frames.upperBound && sample.next == frames.lowerBound
+            let to =
+                sample.frame == frames.upperBound && sample.next == frames.lowerBound
                 ? frames.count : sample.next - frames.lowerBound
             let phase = Float(from) + Float(to - from) * sample.fraction
             let angle = 2 * Float.pi * phase / Float(frames.count)
@@ -127,27 +147,32 @@ struct Motion: Sendable {
         }
     }
 
-    func pose(_ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-              rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
-              mapBank: Data? = nil, groanerFlex: Float = 0) -> [Transform] {
+    func pose(
+        _ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
+        rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
+        mapBank: Data? = nil, groanerFlex: Float = 0
+    ) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
         }
         func sampleJoint(_ joint: Joint, _ pose: PoseSample) -> Transform {
             let search = OpeningTrack.searchFrames.contains(pose.frame) && OpeningTrack.searchFrames.contains(pose.next)
-            if let bank = mapBank ?? (search ? opening?.animation : nil), stride == 156,
-               min(pose.frame, pose.next) >= OpeningTrack.firstMapFrame,
-               max(pose.frame, pose.next) - OpeningTrack.firstMapFrame < bank.count / stride {
+            if let bank = mapBank ?? (search ? opening?.animation : nil), stride == HeroAnimation.keySize,
+                min(pose.frame, pose.next) >= OpeningTrack.firstMapFrame,
+                max(pose.frame, pose.next) - OpeningTrack.firstMapFrame < bank.count / stride
+            {
                 func key(_ frame: Int) -> Transform {
                     local(joint, at: (frame - OpeningTrack.firstMapFrame) * stride, in: bank)
                 }
                 return mix(key(pose.frame), key(pose.next), pose.fraction)
             }
             func key(_ frame: Int) -> Transform {
-                if let upper, stride == 156, frame >= frames, frame - frames < upper.bank.count / stride {
+                if let upper, stride == HeroAnimation.keySize, frame >= frames,
+                    frame - frames < upper.bank.count / stride
+                {
                     return local(joint, at: (frame - frames) * stride, in: upper.bank)
                 }
-                return local(joint, at: start + min(max(0, frame), frames-1) * stride)
+                return local(joint, at: start + min(max(0, frame), frames - 1) * stride)
             }
             let first = key(pose.frame)
             if pose.fraction == 0 || pose.frame == pose.next { return first }
@@ -166,31 +191,32 @@ struct Motion: Sendable {
             }
             // ANM 0 is the animated root here. Its translation comes
             // from the lower track even when a link crosses banks.
-            if let upper, stride == 156, (1...10).contains(i) {
+            if let upper, stride == HeroAnimation.keySize, (1...10).contains(i) {
                 var weapon = sampleJoint(j, upper.sample)
                 // Player combat flex. The torso gets half of the vertical
                 // correction and each upper arm gets the other half.
                 let halfPitch = Float(CombatBone.angle(upper.pitch) >> 1) * .pi / 2048
                 if i == 1 && (upper.pitch != 0 || upper.yaw != 0) {
-                    let x = simd_quatf(angle: halfPitch, axis: [1,0,0])
-                    let y = simd_quatf(angle: upper.yaw, axis: [0,1,0])
+                    let x = simd_quatf(angle: halfPitch, axis: [1, 0, 0])
+                    let y = simd_quatf(angle: upper.yaw, axis: [0, 1, 0])
                     weapon.basis = weapon.basis * simd_float3x3(y * x)
                 } else if (i == 4 || i == 8) && upper.pitch != 0 {
-                    let z = simd_quatf(angle: halfPitch, axis: [0,0,1])
+                    let z = simd_quatf(angle: halfPitch, axis: [0, 0, 1])
                     weapon.basis = simd_float3x3(z) * weapon.basis
                 }
                 transform = mix(transform, weapon, upper.weight)
             }
             if groanerFlex != 0 && (i == 1 || i == 3 || i == 4) {
                 let yaw = i == 1 ? groanerFlex : groanerFlex / 4
-                transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: yaw, axis: [0,1,0]))
+                transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: yaw, axis: [0, 1, 0]))
             }
             // Bone_ExtraRotationSet applies Harry's look offset after the local ANM rotation.
             if i == 2, headYaw != 0 {
-                transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: headYaw, axis: [0,1,0]))
+                transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: headYaw, axis: [0, 1, 0]))
             }
-            world[i] = Transform(basis: parent.basis * transform.basis,
-                                 offset: parent.point(transform.offset))
+            world[i] = Transform(
+                basis: parent.basis * transform.basis,
+                offset: parent.point(transform.offset))
         }
         return world
     }
@@ -198,6 +224,6 @@ struct Motion: Sendable {
 
 private extension Data {
     func xyz(_ p: Int) -> SIMD3<Float> {
-        SIMD3(Float(i8(p)), Float(i8(p+1)), Float(i8(p+2)))
+        SIMD3(Float(i8(p)), Float(i8(p + 1)), Float(i8(p + 2)))
     }
 }

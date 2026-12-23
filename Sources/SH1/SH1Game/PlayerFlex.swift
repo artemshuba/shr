@@ -17,10 +17,15 @@ struct PlayerFlex: Sendable {
 
     // Player_UpperBodyMainUpdate writes field_100 before func_8007D090.
     // AimTargetLock clears the counter only at an active end key.
-    mutating func aim(weapon: Weapon, phase: Phase, inclination: Int, direction: Int,
-                      body: Int, aligned: Bool, delta: Int) {
+    mutating func aim(
+        weapon: Weapon, phase: Phase, inclination: Int, direction: Int,
+        body: Int, aligned: Bool, delta: Int
+    ) {
         guard delta > 0 else { return }
-        guard !weapon.isMelee else { self = PlayerFlex(); return }
+        guard !weapon.isMelee else {
+            self = PlayerFlex()
+            return
+        }
         switch phase {
         case .raising, .switching, .aligning:
             polls += 1
@@ -31,20 +36,24 @@ struct PlayerFlex: Sendable {
         let offset = direction - body
         let swivel = abs(offset) > 2048 ? offset - offset.signum() * 4096 : offset
         let bounded = polls > 0 || phase == .change
-        (pitch, yaw) = Self.rotation(weapon, x: inclination - 1024, y: swivel,
-                                     poll: bounded ? polls : nil, from: origin,
-                                     immediate: immediate, delta: delta)
+        (pitch, yaw) = Self.rotation(
+            weapon, x: inclination - 1024, y: swivel,
+            poll: bounded ? polls : nil, from: origin,
+            immediate: immediate, delta: delta)
     }
 
-    static func rotation(_ weapon: Weapon, x: Int, y: Int, poll: Int?, from start: Int,
-                         immediate: Bool, delta: Int) -> (Int, Int) {
-        let (rate, delay) = switch weapon {
-        case .handgun: (20, 2)
-        case .rifle: (18, 6)
-        case .shotgun: (26, 3)
-        case .blaster: (30, 0)
-        case .pipe, .knife, .hammer, .katana, .axe, .chainsaw, .drill: (12, 6)
-        }
+    static func rotation(
+        _ weapon: Weapon, x: Int, y: Int, poll: Int?, from start: Int,
+        immediate: Bool, delta: Int
+    ) -> (Int, Int) {
+        let (rate, delay) =
+            switch weapon {
+            case .handgun: (20, 2)
+            case .rifle: (18, 6)
+            case .shotgun: (26, 3)
+            case .blaster: (30, 0)
+            case .pipe, .knife, .hammer, .katana, .axe, .chainsaw, .drill: (12, 6)
+            }
         let wait = immediate ? 0 : delay
         var pitch = x, yaw = y
         if let n = poll {

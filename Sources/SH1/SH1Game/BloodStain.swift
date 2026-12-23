@@ -56,7 +56,7 @@ extension CombatEffects {
 
         init(_ camera: CameraPose) {
             let at = ParticlePoint(particle: camera.position)
-            eye = [at.x,at.z]
+            eye = [at.x, at.z]
             let yaw = Int((camera.yaw * 2048 / .pi).rounded())
             let pitch = Int((camera.pitch * 2048 / .pi).rounded())
             let horizontal = CombatAngles.sine(pitch + 1024)
@@ -84,7 +84,7 @@ extension CombatEffects {
 
         func supported(_ surface: (SIMD2<Int>) -> BloodSurface) -> Bool {
             let x = position.x, z = position.z, r = size << 5
-            let samples = [surface([x+r,z]),surface([x-r,z]),surface([x,z+r]),surface([x,z-r])]
+            let samples = [surface([x + r, z]), surface([x - r, z]), surface([x, z + r]), surface([x, z - r])]
             return samples.allSatisfy { $0.acceptsBlood && floor - $0.height >= -819 }
         }
     }
@@ -123,7 +123,7 @@ extension CombatEffects {
 
         func distance(from focus: SIMD2<Int>) -> Int {
             let x = abs(focus.x - position.x), z = abs(focus.y - position.z)
-            return max(x,z) + (min(x,z) >> 1)
+            return max(x, z) + (min(x, z) >> 1)
         }
 
         mutating func retire() {
@@ -149,14 +149,14 @@ extension CombatEffects {
                     strength = 128
                 }
             }
-            guard abs(eye.x-position.x) + abs(eye.y-position.z) <= 20 * 4096 else {
+            guard abs(eye.x - position.x) + abs(eye.y - position.z) <= 20 * 4096 else {
                 return phase == .retiring ? .remove : .hidden
             }
             switch phase {
             case .growing:
                 intensity = max(128, 255 - sample * 16 / 204)
             case .settled:
-                if rain { strength = max(32, 128 - (time-3264) * 128 / 204800) }
+                if rain { strength = max(32, 128 - (time - 3264) * 128 / 204800) }
                 intensity = strength
             case .retiring:
                 intensity = max(0, strength - sample * 8 / 204)

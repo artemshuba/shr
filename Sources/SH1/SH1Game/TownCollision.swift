@@ -32,9 +32,9 @@ struct TownCollision: Sendable {
             }
             let corners = batch.corners
             for i in stride(from: 0, to: corners.count, by: 3) {
-                let p = corners[i].position, q = corners[i+1].position, r = corners[i+2].position
+                let p = corners[i].position, q = corners[i + 1].position, r = corners[i + 2].position
                 // Some sidewalk panels slope down to the road at driveways.
-                let elevation = max(abs(p.y),abs(q.y),abs(r.y))
+                let elevation = max(abs(p.y), abs(q.y), abs(r.y))
                 guard location == .cafe ? elevation == 0 : elevation < 0.25 else { continue }
                 grid.addFloor(p, q, r)
             }
@@ -53,22 +53,23 @@ struct TownCollision: Sendable {
 
     /// Trace against wall segments and round posts without the camera's safety margin.
     func obstructed(from origin: SIMD3<Float>, to end: SIMD3<Float>) -> Bool {
-        let start = SIMD2(origin.x,origin.z)
-        let ray = SIMD2(end.x,end.z) - start
-        let minY = min(origin.y,end.y)
-        let lo = simd_min(start,start + ray), hi = simd_max(start,start + ray)
+        let start = SIMD2(origin.x, origin.z)
+        let ray = SIMD2(end.x, end.z) - start
+        let minY = min(origin.y, end.y)
+        let lo = simd_min(start, start + ray), hi = simd_max(start, start + ray)
         for wall in barriers where wall.height >= minY {
             let r = wall.radius
-            guard max(wall.start.x,wall.end.x) + r >= lo.x, min(wall.start.x,wall.end.x) - r <= hi.x,
-                  max(wall.start.y,wall.end.y) + r >= lo.y, min(wall.start.y,wall.end.y) - r <= hi.y else { continue }
+            guard max(wall.start.x, wall.end.x) + r >= lo.x, min(wall.start.x, wall.end.x) - r <= hi.x,
+                max(wall.start.y, wall.end.y) + r >= lo.y, min(wall.start.y, wall.end.y) - r <= hi.y
+            else { continue }
             let edge = wall.end - wall.start
             let length = simd_length(edge)
             if length > 0 {
-                let along = edge / length, normal = SIMD2(-along.y,along.x)
+                let along = edge / length, normal = SIMD2(-along.y, along.x)
                 let offset = simd_dot(start - wall.start, normal)
                 let speed = simd_dot(ray, normal)
                 if abs(speed) > 1e-6 {
-                    let t = (copysign(r,offset) - offset) / speed
+                    let t = (copysign(r, offset) - offset) / speed
                     if t >= 0, t <= 1, origin.y + t * (end.y - origin.y) <= wall.height {
                         let x = simd_dot(start + ray * t - wall.start, along)
                         if x >= 0 && x <= length { return true }
@@ -76,8 +77,8 @@ struct TownCollision: Sendable {
                 }
             }
             if r > 0 {
-                for point in [wall.start,wall.end] {
-                    let cap = BodyVolume(center: [point.x,0,point.y], bottom: minY, top: wall.height, radius: r)
+                for point in [wall.start, wall.end] {
+                    let cap = BodyVolume(center: [point.x, 0, point.y], bottom: minY, top: wall.height, radius: r)
                     if cap.contact(from: origin, along: end - origin) != nil { return true }
                 }
             }
@@ -99,19 +100,21 @@ extension TownCollision {
             for (id, wall) in barriers.enumerated() {
                 let a = CombatRay.position([wall.start.x, wall.height, wall.start.y])
                 let b = CombatRay.position([wall.end.x, wall.height, wall.end.y])
-                ray.test(start: a, end: b, radius: a == b ? Int(wall.radius * 256) : 0,
-                         object: .street(chunk: 0, shape: id))
+                ray.test(
+                    start: a, end: b, radius: a == b ? Int(wall.radius * 256) : 0,
+                    object: .street(chunk: 0, shape: id))
             }
             return
         }
 
         for (chunk, grid) in rayGrids.enumerated() where !grid.indices.isEmpty {
-            let from = SIMD2(ray.from.x,ray.from.z) &- grid.base
-            let delta = SIMD2(ray.delta.x,ray.delta.z)
+            let from = SIMD2(ray.from.x, ray.from.z) &- grid.base
+            let delta = SIMD2(ray.delta.x, ray.delta.z)
             let to = from &+ delta
             let size = grid.cellSize
-            guard max(from.x,to.x) >= 0, max(from.y,to.y) >= 0,
-                  min(from.x,to.x) < grid.width * size, min(from.y,to.y) < grid.depth * size else { continue }
+            guard max(from.x, to.x) >= 0, max(from.y, to.y) >= 0,
+                min(from.x, to.x) < grid.width * size, min(from.y, to.y) < grid.depth * size
+            else { continue }
             let sx = delta.x < 0 ? -1 : 1, sz = delta.y < 0 ? -1 : 1
             let swap = abs(delta.x) < abs(delta.y)
             let major = swap ? abs(delta.y) : abs(delta.x)
@@ -133,22 +136,22 @@ extension TownCollision {
                 let cell = z * grid.width + x
                 // Repeated shapes produce the same distance. Strictly closer
                 // replacements preserve first-visit order without scratch stamps.
-                for i in grid.offsets[cell]..<grid.offsets[cell+1] {
+                for i in grid.offsets[cell]..<grid.offsets[cell + 1] {
                     let id = grid.indices[i]
                     let shape = grid.shapes[id]
                     guard triggers & (1 << shape.trigger) != 0 else { continue }
                     guard ignoringFloors ? shape.surfaceSides != 3 : shape.solid else { continue }
-                    ray.test(start: shape.start, end: shape.end, radius: shape.radius,
-                             object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0,
-                             split: shape.split, material: shape.material)
+                    ray.test(
+                        start: shape.start, end: shape.end, radius: shape.radius,
+                        object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0,
+                        split: shape.split, material: shape.material)
                 }
             }
 
             while (u >> 12) <= last && visited < 20 {
-                visit(u,v)
-                if (v >> 12) < ((v+slope) >> 12) {
-                    if ((v+slope) & 4095) < crossing { visit(u+4096,v) }
-                    else { visit(u,v+slope) }
+                visit(u, v)
+                if (v >> 12) < ((v + slope) >> 12) {
+                    if ((v + slope) & 4095) < crossing { visit(u + 4096, v) } else { visit(u, v + slope) }
                 }
                 u += 4096
                 v += slope

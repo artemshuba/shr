@@ -19,8 +19,9 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
         self.key = start
         active = true
         time = (start << 12) + fraction
-        sample = PoseSample(frame: start, next: start == keys.upperBound && loops ? keys.lowerBound : start + 1,
-                            fraction: Float(fraction) / 4096)
+        sample = PoseSample(
+            frame: start, next: start == keys.upperBound && loops ? keys.lowerBound : start + 1,
+            fraction: Float(fraction) / 4096)
     }
 
     // A fatal re-hit can select a different row over the same keys
@@ -83,7 +84,7 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
 extension EnemyPlayback where Motion: RawRepresentable & CaseIterable, Motion.RawValue == Int {
     init(_ motion: Motion, tracks: EnemyTracks<Motion>, key: Int? = nil, fraction: Int = 0) {
         let track = tracks[motion]
-        self.init(starting: motion,keys: track.keys,loops: track.next == nil,key: key,fraction: fraction)
+        self.init(starting: motion, keys: track.keys, loops: track.next == nil, key: key, fraction: fraction)
     }
 
     mutating func advance(delta: Int, tracks: EnemyTracks<Motion>) {

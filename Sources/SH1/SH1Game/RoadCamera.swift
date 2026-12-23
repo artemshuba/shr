@@ -12,8 +12,9 @@ struct CameraSubject: Sendable {
     var enemy: CameraEnemy?
 
     init(_ player: TownPlayer, turnRate: Float = 0) {
-        self.init(position: player.position, yaw: player.yaw, speed: player.speed,
-                  turnRate: turnRate, heading: player.travelHeading)
+        self.init(
+            position: player.position, yaw: player.yaw, speed: player.speed,
+            turnRate: turnRate, heading: player.travelHeading)
     }
 
     init(position: SIMD3<Float>, yaw: Float, speed: Float, turnRate: Float, heading: Float) {
@@ -62,12 +63,15 @@ struct RoadCamera: Sendable {
     }
 
     @discardableResult
-    mutating func update(_ subject: CameraSubject, seconds dt: Float, farView: Bool = false,
-                         lens: EventLens = EventLens()) -> Bool {
+    mutating func update(
+        _ subject: CameraSubject, seconds dt: Float, farView: Bool = false,
+        lens: EventLens = EventLens()
+    ) -> Bool {
         // vcSetCameraUseWarp supplies the initial distance for fixed shots.
         if roads.current == nil {
-            motion.move(to: subject.center - subject.facing * 1.5, height: subject.floor + 1.7,
-                        cut: true, seconds: 0)
+            motion.move(
+                to: subject.center - subject.facing * 1.5, height: subject.floor + 1.7,
+                cut: true, seconds: 0)
         }
         let cut = roads.select(at: subject.center, travel: subject.travel, hasEnemy: subject.enemy != nil)
         guard let zone = roads.current else { return false }
@@ -113,7 +117,7 @@ struct RoadCamera: Sendable {
         let behind = subject.yaw - .pi
         let delta = ((heading ?? behind) - behind).wrapped
         let arc = Float.pi / 15
-        let turning = abs(subject.turnRate) > .pi/9
+        let turning = abs(subject.turnRate) > .pi / 9
         let side = turning ? delta.clamped(-arc...arc) : (delta >= 0 ? arc : -arc)
         heading = behind + side
         let gap = simd_distance(center, zone.rail.constrain(center))
@@ -125,12 +129,14 @@ struct RoadCamera: Sendable {
     /// Interpolated every 22.5 degrees from directly in front to directly behind.
     private static let radii: [Float] = [4, 4, 3.7, 3.2, 2.7, 2.3, 1.9, 1.5, 1.3]
 
-    private mutating func avoidPlayer(_ point: SIMD2<Float>, subject: CameraSubject,
-                                      zone: CameraZone, seconds dt: Float) -> SIMD2<Float> {
+    private mutating func avoidPlayer(
+        _ point: SIMD2<Float>, subject: CameraSubject,
+        zone: CameraZone, seconds dt: Float
+    ) -> SIMD2<Float> {
         let v = point - subject.center
         let index = abs((v.yaw - subject.yaw).wrapped) * 8 / .pi
         let i = min(Int(index), 7)
-        let radius = Self.radii[i] + (Self.radii[i+1] - Self.radii[i]) * (index - Float(i))
+        let radius = Self.radii[i] + (Self.radii[i + 1] - Self.radii[i]) * (index - Float(i))
         let scale: Float = zone.size == .tiny || zone.size == .outdoor ? 0.7 : 1
         exclusion = max(radius * scale, exclusion - dt * 0.5)
         guard simd_length(v) < exclusion else { return point }
@@ -155,8 +161,7 @@ private extension CameraZone {
 
     func cameraHeight(floor: Float, distance: Float) -> Float {
         let ideal: Float
-        if case .fixed = view { ideal = floor }
-        else { ideal = (floor + 2.1).clamped(heights) }
+        if case .fixed = view { ideal = floor } else { ideal = (floor + 2.1).clamped(heights) }
         let near = ((7 - distance.clamped(1.2...7)) * 0.1724).clamped(0...1)
         switch elevation {
         case .chase:

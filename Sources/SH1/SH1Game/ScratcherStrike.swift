@@ -12,7 +12,7 @@ struct ScratcherStrike {
             case .overhead:
                 .init(rawValue, 0...99, damage: 16, blood: 3, shock: 0, range: 409...1638, size: .zero)
             case .ground:
-                .init(rawValue, 8...15, damage: 16, blood: 4, shock: 0, range: 1638...5324, size: [1638,819,0])
+                .init(rawValue, 8...15, damage: 16, blood: 4, shock: 0, range: 1638...5324, size: [1638, 819, 0])
             }
         }
     }
@@ -22,10 +22,13 @@ struct ScratcherStrike {
     let aim: CombatAngles
     let offset: Int
 
-    func contact(_ sweep: inout MeleeSweep, eye: SIMD3<Float>, player: BodyVolume,
-                 collision: TownCollision) -> MeleeSweep.Impact? {
-        sweep.strike(kind.attack, offset: offset, origin: origin, angles: aim,
-                     eye: eye, target: player, collision: collision)
+    func contact(
+        _ sweep: inout MeleeSweep, eye: SIMD3<Float>, player: BodyVolume,
+        collision: TownCollision
+    ) -> MeleeSweep.Impact? {
+        sweep.strike(
+            kind.attack, offset: offset, origin: origin, angles: aim,
+            eye: eye, target: player, collision: collision)
     }
 }
 
@@ -41,8 +44,10 @@ struct ScratcherControl: Sendable {
 
     typealias Target = EnemyBearing
 
-    mutating func strike(from position: SIMD3<Int>, at player: SIMD3<Int>, delta: Int,
-                         random: inout CombatRandom) -> ScratcherStrike? {
+    mutating func strike(
+        from position: SIMD3<Int>, at player: SIMD3<Int>, delta: Int,
+        random: inout CombatRandom
+    ) -> ScratcherStrike? {
         let target = Target(player &- position, yaw: yaw)
         let key = clock.frame
         speed = 0
@@ -57,8 +62,9 @@ struct ScratcherControl: Sendable {
                 // of both the hanging model's root and its animated claws.
                 let origin = SIMD3(position.x, -5939, position.z)
                 let pitch = CombatAngles.angle(target.distance, player.y - 4505 - origin.y)
-                return ScratcherStrike(kind: .overhead, origin: origin,
-                                       aim: CombatAngles(yaw: yaw, pitch: pitch), offset: key - 98)
+                return ScratcherStrike(
+                    kind: .overhead, origin: origin,
+                    aim: CombatAngles(yaw: yaw, pitch: pitch), offset: key - 98)
             } else if clock.motion == .overheadIdle {
                 if target.distance > 24576 && random.rand16(.decision) & 15 == 0 {
                     control = 3
@@ -98,7 +104,8 @@ struct ScratcherControl: Sendable {
             timer = 0
         }
         guard clock.active, (124...130).contains(key) else { return nil }
-        return ScratcherStrike(kind: .ground, origin: position &- [0,3276,0],
-                               aim: CombatAngles(yaw: yaw, pitch: 1024), offset: key - 116)
+        return ScratcherStrike(
+            kind: .ground, origin: position &- [0, 3276, 0],
+            aim: CombatAngles(yaw: yaw, pitch: 1024), offset: key - 116)
     }
 }

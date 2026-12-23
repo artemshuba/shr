@@ -26,8 +26,10 @@ struct CameraLook: Sendable {
         }
     }
 
-    func apply(to camera: CameraPose, player: TownPlayer, collision: TownCollision,
-               fraction: Float = 1) -> CameraPose {
+    func apply(
+        to camera: CameraPose, player: TownPlayer, collision: TownCollision,
+        fraction: Float = 1
+    ) -> CameraPose {
         // Only interpolate automatic recentering. A drag resets both samples.
         let offset = previousOffset + (self.offset - previousOffset) * fraction
         guard offset != .zero else { return camera }
@@ -40,8 +42,9 @@ struct CameraLook: Sendable {
             let height = delta.y - 1
             let pitch = atan2(height, radius)
             let length = hypot(height, radius)
-            let limit = collision.boomLength(from: player.position + [0,1,0], yaw: heading,
-                                             pitch: pitch, length: length)
+            let limit = collision.boomLength(
+                from: player.position + [0, 1, 0], yaw: heading,
+                pitch: pitch, length: length)
             // Ease out manual collision avoidance when restoring an authored
             // shot, even if a pole stands between the rail and Harry.
             let distance = length + (limit - length) * min(1, abs(offset.x) / 0.2)

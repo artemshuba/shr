@@ -15,7 +15,7 @@ struct MapEnvironment {
             func gain(_ tint: Float) -> Float { pow(1.1 * tint, 2) }
             light = Vector3(gain(0.95), gain(1), gain(1.08))
             // The background expects display RGB. Fog blends in linear RGB.
-            background = Vector3(108/255, 100/255, 116/255)
+            background = Vector3(108 / 255, 100 / 255, 116 / 255)
             func linear(_ s: Float) -> Float { pow((s + 0.055) / 1.055, 2.4) }
             let color = Vector3(linear(background.x), linear(background.y), linear(background.z))
             // Fit Atomic's exponential-squared falloff to the PS1 depth ramp
@@ -24,13 +24,14 @@ struct MapEnvironment {
         case .opening:
             let rgb = OpeningFog.background
             background = Vector3(rgb.x, rgb.y, rgb.z)
-            light = Vector3(1,1,1)
+            light = Vector3(1, 1, 1)
             fog = RendererFogSettings(isEnabled: false)
         case .town:
             light = Vector3(1.44, 1.44, 1.44)
             background = Vector3(0.792, 0.802, 0.815)
-            fog = RendererFogSettings(isEnabled: true, color: Vector3(0.59, 0.61, 0.63),
-                                      density: 0.045, startDistance: 3)
+            fog = RendererFogSettings(
+                isEnabled: true, color: Vector3(0.59, 0.61, 0.63),
+                density: 0.045, startDistance: 3)
         }
     }
 }

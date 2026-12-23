@@ -88,8 +88,10 @@ struct GasSlash: Sendable {
     private(set) var finished = false
     private(set) var flags = 0
 
-    mutating func advance(_ attack: MeleeSweep.Attack, powered: Bool, time: Int, player: SIMD3<Float>,
-                          hand: SIMD3<Float>, tip: SIMD3<Float>, trace: CombatTrace) -> Result? {
+    mutating func advance(
+        _ attack: MeleeSweep.Attack, powered: Bool, time: Int, player: SIMD3<Float>,
+        hand: SIMD3<Float>, tip: SIMD3<Float>, trace: CombatTrace
+    ) -> Result? {
         let count = powered ? (attack.rawValue == 2 ? 13 : attack.rawValue == 15 ? 15 : 18) : attack.window.count - 1
         let start = powered ? 0 : attack.window.lowerBound * 4096
         let end = start + count * 4096
@@ -121,8 +123,9 @@ extension GasWeapon {
         var active: [GasVoice] = []
         func emit(_ channel: GasVoice.Channel, _ level: Int) {
             guard level > 0 else { return }
-            let mix = CombatMix(source: player, volume: Self.gain(level), pitch: nil,
-                                trim: channel == .contact ? -50 : 0, player: player, camera: camera)
+            let mix = CombatMix(
+                source: player, volume: Self.gain(level), pitch: nil,
+                trim: channel == .contact ? -50 : 0, player: player, camera: camera)
             active.append(GasVoice(channel: channel, mix: mix, pitchDelta: channel == .drill ? 2 * pitch : 0))
         }
         emit(weapon == .chainsaw ? .saw : .pull, engine)
