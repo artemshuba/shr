@@ -85,6 +85,23 @@ enum CombatPalette {
             }
             return combat_decode(float3(min(dst, int3(31))) / 31.0f);
         }
+
+        // Not in the original. Kind 2 without the rounding, and with a veil that goes before the blood does. The
+        // packets above keep the whole veil to the last tick, which leaves pale squares, or lilac ones up close.
+        inline float3 combat_fading_blood(texture2d<float> atlas, uint2 uv, int intensity,
+                                          float depth, bool fog, float3 background) {
+            float4 texel = atlas.read(uv);
+            float4 mask = atlas.read((uv & uint2(255)) + uint2(512,0));
+            if (texel.a == 0.0f && mask.a == 0.0f) discard_fragment();
+            uint index = uint(max(0.0f, floor(depth * 8.0f)));
+            float ramp = fog ? (index < 128 ? float(combatDepthRamp[index]) : 255.0f) : 0.0f;
+            float haze = fog ? min(256.0f, ramp + 256.0f - float(combatDepthRamp[108])) : 0.0f;
+            float strength = float(intensity) / 255.0f;
+            float3 shade = min(float3(255), float3(121,128,138) * float(intensity) / 128.0f * (1.0f - ramp / 256.0f));
+            float3 body = texel.rgb * shade / 128.0f;
+            float3 veil = mask.rgb * float3(108,100,116) / 128.0f * haze / 256.0f * strength * strength;
+            return combat_decode(saturate(max(float3(0), combat_encode(background) - body) + veil));
+        }
         """
 
     private static let fragment = """
@@ -126,13 +143,17 @@ enum CombatPalette {
 
         fragment float4 combat_surface(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
                                         constant ShaderMaterialFrame& frame [[buffer(1)]],
+                                        constant ShaderMaterialParameters& params [[buffer(5)]],
                                         texture2d<float> atlas [[texture(18)]]) {
             float depth = (frame.viewProj * float4(in.worldPos, 1)).w;
             uint2 uv = uint2(clamp(floor(in.uv * 1024.0f), 0.0f, 1023.0f));
             int kind = int(round(in.color.x * 3.0f));
             int intensity = int(round(in.color.y * 255.0f));
-            float3 rgb = combat_composite(atlas, uv, kind, intensity, depth, in.color.z > 0.5f,
-                                          combat_display(previous.rgb, frame));
+            float3 target = combat_display(previous.rgb, frame);
+            bool fog = in.color.z > 0.5f;
+            float3 rgb = kind == 2 && params.vector0.x > 0.5f
+                ? combat_fading_blood(atlas, uv, intensity, depth, fog, target)
+                : combat_composite(atlas, uv, kind, intensity, depth, fog, target);
             return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
         }
         """

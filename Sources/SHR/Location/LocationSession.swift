@@ -6,9 +6,12 @@ import SH1Game
 import SH1Rendering
 import CoreGraphics
 import Foundation
+import simd
 
 @MainActor @Observable
 final class LocationSession {
+    private static let presetKey = "graphicsPreset"
+
     let stage: Stage
     let map: MapScene
     private let hero: CharacterModel
@@ -20,27 +23,48 @@ final class LocationSession {
     @ObservationIgnored private var displayedFrame: Int?
     private(set) var movieImage: CGImage?
     @ObservationIgnored private var movieError: String?
+    /// Radians per second at full tilt. The original leaves the right stick unused.
+    private static let lookRate = SIMD2<Float>(2.4, 1.4)
+    private static let lookDeadZone: Float = 0.2
+    /// A longer frame must not swing the camera around.
+    private static let longestLook = 0.05
+
     // Only publish changes needed by the menus, input and subtitles.
     @ObservationIgnored private var world: World
     @ObservationIgnored private var gate = UpdateGate()
-    @ObservationIgnored var running = false
+    @ObservationIgnored private var held = HeldInputs<InputDevice, PlayerAction>()
+    /// The latest controller snapshot. Presses arrive through ``input(_:down:from:)``.
+    @ObservationIgnored var gamepad = GamepadState() {
+        didSet { gamepadChanged() }
+    }
+    @ObservationIgnored var padLayout = PadLayout.original {
+        didSet { world.assist.promptGait = padLayout == .modern }
+    }
+    /// The right stick picks another target while a modern lock holds one.
+    @ObservationIgnored private var flick = StickFlick()
+    @ObservationIgnored var lookStyle = LookStyle.limited {
+        didSet { world.lookStyle = lookStyle }
+    }
+    var glance: SIMD2<Float> { world.glance }
+    var isTargetLocked: Bool { world.combat?.isTargetLocked == true }
+    /// How far the mouse has dragged a limited look, -1...1. It ends with the drag.
+    @ObservationIgnored private var dragTilt = SIMD2<Float>.zero
+    @ObservationIgnored var movement = MovementStyle.original {
+        didSet { world.movement = movement }
+    }
+    /// Set by ``PlayerAction/toggleRun`` while the stick keeps the run going.
+    @ObservationIgnored private var runningOn = false
+    /// Keeps the free camera updating while a stick is tilted.
+    private var usesGamepad = false
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
     private(set) var keys = Set<Control>()
-    var enhanced: Bool {
-        didSet { stage.setEnhancedTextures(enhanced) }
-    }
+    private(set) var graphics = GraphicsSettings()
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
-    private(set) var fog = FogMode.original
-    private(set) var lighting = LightingMode.original
-    private(set) var surfaceImpacts = false
-    var shadows = ShadowStyle.soft {
-        didSet { stage.setShadows(shadows) }
-    }
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {
@@ -55,21 +79,62 @@ final class LocationSession {
             sound.isPaused = isPaused
         }
     }
-    var continuous: Bool { controlling || !keys.isEmpty || fog == .layered }
+    var isRunning: Bool { held.contains(.run) || runningOn }
+    var continuous: Bool { controlling || !keys.isEmpty || usesGamepad || graphics.fog == .layered }
 
-    func setFog(_ mode: FogMode) throws {
-        try stage.setFog(mode)
-        fog = mode
+    /// The preset that matches every current option, if any.
+    var preset: GraphicsPreset? { GraphicsPreset.allCases.first { stage.settings(for: $0) == graphics } }
+    /// Some locations have no enhancements to choose.
+    var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
+
+    /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
+    func setGraphics(_ settings: GraphicsSettings) throws {
+        if settings.fog != graphics.fog {
+            try stage.setFog(settings.fog)
+            graphics.fog = settings.fog
+        }
+        if settings.lighting != graphics.lighting {
+            try stage.setLighting(settings.lighting)
+            graphics.lighting = settings.lighting
+        }
+        if settings.shadows != graphics.shadows {
+            stage.setShadows(settings.shadows)
+            graphics.shadows = settings.shadows
+        }
+        if settings.overcastSky != graphics.overcastSky {
+            try stage.setOvercastSky(settings.overcastSky)
+            graphics.overcastSky = settings.overcastSky
+        }
+        for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
+            stage.setSurfaceMode(settings[surface: name], for: name)
+            graphics[surface: name] = settings[surface: name]
+        }
+        if settings.surfaceImpacts != graphics.surfaceImpacts {
+            try stage.setSurfaceImpacts(settings.surfaceImpacts, combat: world.combat)
+            graphics.surfaceImpacts = settings.surfaceImpacts
+        }
+        if settings.litter != graphics.litter {
+            try stage.setLitter(settings.litter)
+            graphics.litter = settings.litter
+        }
+        if settings.enhancedTextures != graphics.enhancedTextures {
+            stage.setEnhancedTextures(settings.enhancedTextures)
+            graphics.enhancedTextures = settings.enhancedTextures
+        }
     }
 
-    func setLighting(_ mode: LightingMode) throws {
-        try stage.setLighting(mode)
-        lighting = mode
+    /// Chooses every option at once, here and in the locations and launches to come.
+    func setPreset(_ preset: GraphicsPreset) throws {
+        UserDefaults.standard.set(preset.rawValue, forKey: Self.presetKey)
+        try setGraphics(stage.settings(for: preset))
     }
 
-    func setSurfaceImpacts(_ enabled: Bool) throws {
-        try stage.setSurfaceImpacts(enabled, combat: world.combat)
-        surfaceImpacts = enabled
+    /// Applies the preset chosen last. Without one, a location keeps its own defaults.
+    func restorePreset() throws {
+        guard let name = UserDefaults.standard.string(forKey: Self.presetKey),
+            let preset = GraphicsPreset(rawValue: name)
+        else { return }
+        try setGraphics(stage.settings(for: preset))
     }
 
     private(set) var fov: Float
@@ -92,9 +157,16 @@ final class LocationSession {
         combatAudio = CombatAudio(output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
-        stage.install(world)
-        enhanced = stage.hasEnhancedTextures
-        if enhanced { stage.setEnhancedTextures(true) }
+        let materials =
+            map.location == .opening
+            ? SHRApp.projectRoots.lazy.map { $0.appending(path: "Art/Street/Local") }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+            : nil
+        stage.install(world, materialDirectory: materials)
+        if stage.hasEnhancedTextures {
+            stage.setEnhancedTextures(true)
+            graphics.enhancedTextures = true
+        }
         if world.openingAmbience { storyAudio.playAmbience() }
         prepareMovie()
         render()
@@ -178,7 +250,6 @@ final class LocationSession {
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
-        try? setFog(.original)
         fov = world.defaultFOV
         gate.restart()
         render()
@@ -212,18 +283,110 @@ final class LocationSession {
     }
 
     func look(horizontal: Float, vertical: Float) {
+        dragTilt = simd_clamp(dragTilt - SIMD2(horizontal, vertical), SIMD2(repeating: -1), SIMD2(repeating: 1))
         world.look(horizontal: horizontal, vertical: vertical)
         render()
     }
 
-    func key(_ key: Control, down: Bool) {
-        guard !inCutscene else { return }
-        if down {
-            if keys.isEmpty && !controlling { gate.restart() }
-            keys.insert(key)
-        } else {
-            keys.remove(key)
+    func endLook() {
+        dragTilt = .zero
+    }
+
+    // MARK: - Input
+
+    /// Whether the action has a use right now, so that one button can serve several.
+    func accepts(_ action: PlayerAction) -> Bool {
+        switch action {
+        case .skip: inCutscene
+        case .move(.farView): controlling
+        case .move, .run: true
+        case .toggleRun: !inCutscene
+        case .interact: controlling && combatStatus == nil
+        case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon: controlling && combatStatus != nil
+        case .pause: false
         }
+    }
+
+    /// Both devices meet here. An action held on one survives a release on the other.
+    func input(_ action: PlayerAction, down: Bool, from device: InputDevice) {
+        if down {
+            guard !isPaused, accepts(action), !(inCutscene && action.isContinuous) else { return }
+        }
+        guard held.set(action, down: down, from: device) else { return }
+
+        switch action {
+        case .move: updateKeys()
+        case .run, .pause: break
+        case .aim:
+            if down { prepareAim(on: device) }
+            world.combatKey(.aim, down: down)
+        case .toggleRun:
+            if down { runningOn = !runningOn && PlayerStick(tilt: gamepad.leftStick).sustainsRun(movement) }
+        case .interact: if down { interact() }
+        case .attack: world.combatKey(.attack, down: down)
+        case .reload: world.combatKey(.reload, down: down)
+        case .select(let weapon): world.combatKey(.select(weapon), down: down)
+        case .nextWeapon: if down { world.cycleWeapon(by: 1) }
+        case .previousWeapon: if down { world.cycleWeapon(by: -1) }
+        case .skip: if down { skipCutscene() }
+        }
+    }
+
+    /// The keyboard has no stick to switch targets with, so it keeps the original aim.
+    private func prepareAim(on device: InputDevice) {
+        world.assist.tracksTargets = padLayout == .modern && device == .gamepad
+        if world.assist.tracksTargets { runningOn = false }
+    }
+
+    private func updateKeys() {
+        let moves = held.actions.compactMap { action -> Control? in
+            if case .move(let control) = action { control } else { nil }
+        }
+        if !continuous && !moves.isEmpty { gate.restart() }
+        keys = Set(moves)
+    }
+
+    private func gamepadChanged() {
+        let stick = PlayerStick(tilt: gamepad.leftStick)
+        if !stick.sustainsRun(movement) { runningOn = false }
+
+        let used =
+            stick.isEngaged
+            || gamepad.rightStick.pastDeadZone(Self.lookDeadZone) != .zero
+            || !padLayout.heldActions(in: gamepad).isEmpty
+        guard used != usesGamepad else { return }
+
+        if !continuous { gate.restart() }
+        usesGamepad = used
+    }
+
+    /// Reads held buttons as levels, as the original does. A direction held through
+    /// a cutscene or a pause moves Harry again without a new press.
+    private func readGamepad(seconds: Double) {
+        guard !inCutscene else { return }
+
+        let pressed = padLayout.heldActions(in: gamepad)
+        for action in padLayout.continuousActions {
+            input(action, down: pressed.contains(action), from: .gamepad)
+        }
+
+        let side = flick.update(gamepad.rightStick)
+        if isTargetLocked {
+            if let side { world.switchTarget(toward: side) }
+            world.glance = dragTilt
+            return
+        }
+
+        let glance = CameraLook.tilt(rightStick: gamepad.rightStick)
+        world.glance = glance == .zero ? dragTilt : glance
+        guard !controlling || lookStyle == .free else { return }
+
+        let tilt = gamepad.rightStick.pastDeadZone(Self.lookDeadZone)
+        guard tilt != .zero else { return }
+
+        // The mouse drags the scene, while the stick turns the view.
+        let turn = -tilt * Self.lookRate * Float(min(seconds, Self.longestLook))
+        world.look(horizontal: turn.x, vertical: turn.y)
     }
 
     func setUnlimitedAmmunition(_ enabled: Bool) {
@@ -231,13 +394,11 @@ final class LocationSession {
         combatStatus = world.combat?.status
     }
 
-    func combatKey(_ key: CombatKey, down: Bool) {
-        world.combatKey(key, down: down)
-    }
-
     func stopMoving() {
+        held.removeAll()
         keys.removeAll()
-        running = false
+        runningOn = false
+        dragTilt = .zero
         world.stopCombatInput()
     }
 
@@ -255,8 +416,11 @@ final class LocationSession {
             }
             return
         }
+        readGamepad(seconds: seconds)
         let wasPlaying = world.openingAmbience
-        world.advance(seconds: seconds, controls: keys, running: running)
+        world.advance(
+            seconds: seconds, controls: keys, stick: PlayerStick(tilt: gamepad.leftStick),
+            running: isRunning)
         if let combat = world.combat, let assets = world.combatAssets {
             combatAudio.play(combat, assets: assets)
         }

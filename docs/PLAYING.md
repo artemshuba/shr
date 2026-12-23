@@ -22,15 +22,84 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 
 - W and S move forward and backward relative to Harry. A and D turn him. Steering reverses while backing up.
 - Hold Shift to run forward or sideways. Q and E sidestep. Press Q and E together to turn around.
-- Hold **F** to look ahead in tracking shots. Drag to orbit outdoors or pan inside the café. Mouse offsets return to the automatic shot during movement. Fixed shots next to the counter and radio keep their authored angles when F is held.
+- Hold **F** to look ahead in tracking shots. Drag to look around, as far as **Game → Camera Look** allows. Fixed shots next to the counter and radio keep their authored angles when F is held.
+- **Esc** or **Game → Pause** pauses during gameplay.
 - Switch to **Game → Free Camera** to fly with WASD, Q/E for down/up and drag to turn. Returning to Harry preserves his position.
-- **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and fog. In Harry mode it also returns Harry to the starting point.
-- **Graphics → Lighting** appears in Combat Test and defaults to **Original**. **Dynamic** is a prototype: shadows from the overcast sky, shading on characters and muzzle flashes that light the street. **Graphics → Shadows** then chooses **Soft** (default) or **Hard** edges.
+- **Graphics → Original** (⌘1) and **Enhanced** (⌘2) set every graphics option at once, so the two looks can be compared with one key. The last choice also applies to other locations and later launches. Each option below can still be changed on its own. The checkmark then disappears until all options match a preset again. The Enhanced preset turns on everything the location has: Layered fog, Enhanced lighting with soft shadows and the Overcast Sky, Layered asphalt, Surface Impacts, Leaves and Litter and Enhanced Textures.
+- **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and keeps the graphics options. In Harry mode it also returns Harry to the starting point.
+- **Graphics → Lighting** defaults to **Original**. In Crash site and Combat Test, choose **Enhanced** for Atomic materials, shadows, lighting and distance fog. The basic Fog option then reads **Distance**. Layered adds drifting patches and Off still disables haze. Blood spray fades out smoothly. Combat Test also offers **Dynamic**, which adds shadows, character shading and muzzle flashes to the PS1 look.
+- **Graphics → Shadows** chooses **Soft** (default) or **Hard** edges for Enhanced and Dynamic.
+- **Graphics → Overcast Sky** is off by default and works with Enhanced. The sky brightens above the fog, lights the street and reflects in the road. File → Save Frame does not include the bright sky yet, only its light on the street.
 - **Graphics → Surface Impacts** appears in Combat Test and starts off. Bullets that miss then raise dust and chips from walls and roads, sparks from metal and splinters from trees, and leave marks. Beyond 512 marks, the oldest shrink away. The original shows nothing there.
+- **Graphics → Leaves and Litter** appears in Crash site and Combat Test and starts off. Leaves, both green and withered, and twigs gather under the trees and along the curbs, with dirt in the gutters and a few newspapers and notes from the game's own pictures. The original street is bare.
 - **Graphics → Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
 - **File → Save Frame** (⌘S) saves a 1280 × 800 PNG without overlays.
 
+In the opening, **Graphics → Asphalt** switches the road without moving the camera. **Original** is the default. **Upscaled** keeps the disc colors and layout and adds fine stone detail in world space, like the café surface treatment. **Layered** adds larger areas of wear, cracks and a view-dependent damp sheen. The menu appears on Metal when a local `Art/Street/Local/Asphalt.png` is present under a project root (or beside the app under the same relative path). The image stays outside the app. Each [street material](STREET_MATERIALS.md) with a valid local image gets its own menu. Under **Enhanced** lighting, Upscaled and Layered look as they do in Dynamic. The remaining choice reads **Physical** there and uses the local PBR maps when available.
+
 In **Café 5to2**, toggle **Graphics → Enhanced Textures** without moving the camera. Enhanced is the default. It adds four AI-generated detail textures for floor tiles, wood, upholstery and laminate. The ceiling uses the fine grain from the laminate.
+
+### Movement
+
+**Game → Movement** applies to the keyboard and the controller. SHR remembers the choice.
+
+- **Original** is the default. Up walks forward, left and right turn Harry.
+- **Relative to Camera** sends Harry where the direction points on screen. A steady direction keeps a straight line while the camera swings behind him, also through a camera cut. A diagonal bends his path. Release the direction or change it to steer by the new view. The left stick then responds from a quarter of its travel.
+
+With a weapon ready, Harry returns to the original controls, so that left and right still switch targets. The target lock of the modern controller layout is the exception. Sidesteps and the quick turn work in both styles. The jump back needs the original style.
+
+### Camera look
+
+**Game → Camera Look** sets how far the right stick and the mouse move the camera. SHR remembers the choice.
+
+- **Limited** is the default. The camera turns up to 25° to the side and 12° up or down, and returns when you let go. While looking ahead the range grows to 60° and 25°, like the search view of Silent Hill 2 and 3.
+- **Original** leaves the camera alone. Only the look ahead changes the shot.
+- **Free** orbits Harry outdoors and pans inside the café. The view returns to the automatic shot during movement.
+
+### Controller
+
+Connect an Xbox, PlayStation or other controller that macOS supports, before or during play. SHR follows the one used last. Keyboard and controller work together. Choose the buttons in **Game → Controller Layout**. SHR remembers the choice.
+
+**Original** is the default and follows the first PAL preset by position.
+
+| Xbox | PlayStation | Action |
+| --- | --- | --- |
+| Left stick or D-pad | Left stick or D-pad | Walk and turn. The stick also sets the speed of walking, running and turning, as in the original |
+| A | Cross | Act and answer prompts. In Combat Test, attack |
+| X | Square | Hold to run |
+| RT | R2 | Hold to aim |
+| LT | L2 | Hold to look ahead |
+| LB / RB | L1 / R1 | Sidestep. Press both to turn around |
+| Menu | Options | Skip a scene, otherwise pause. After a finished fight, restart it |
+| Right stick | Right stick | Move the camera, like dragging the mouse |
+| View / RS click | Create / R3 | Next / previous weapon in Combat Test |
+| LS click | L3 | Reload in Combat Test |
+
+B and Y stay free for the flashlight and the map.
+
+**Modern** aims and attacks with the triggers and leaves the right thumb on the camera while running.
+
+| Xbox | PlayStation | Action |
+| --- | --- | --- |
+| Left stick | Left stick | Walk and turn, as in the original layout |
+| Right stick | Right stick | Move the camera. While locked on, flick left or right to switch targets |
+| LT / RT | L2 / R2 | Hold to aim and lock on / attack |
+| A | Cross | Act and answer prompts |
+| B | Circle | Hold to run. With LB, RB or the stick pulled back, dodge |
+| X | Square | Reload in Combat Test |
+| LS click | L3 | Run until the stick returns to the center or is pulled back. Click again to walk |
+| RS click | R3 | Hold to look ahead |
+| LB / RB | L1 / R1 | Sidestep. Press both to turn around |
+| D-pad left / right | D-pad left / right | Previous / next weapon in Combat Test |
+| Menu | Options | Skip a scene, otherwise pause. After a finished fight, restart it |
+
+Holding LT locks on to an enemy within 10 m, on any side of Harry. He turns to it and keeps facing it, also with a melee weapon. A close enemy near his facing comes first. The lock ends beyond 12 m. When the target dies, the lock moves on to the next one. The left stick then steps toward the enemy, away from it or around it. The rifle, hammer, katana and rock drill still hold Harry in place. There is no marker on the target. The keyboard keeps the original aim in both layouts.
+
+With this layout Harry also changes between walking and running at once. The original waits for the right moment of the stride, up to half a second.
+
+Y, View and D-pad up and down stay free for the flashlight, the map and items.
+
+In both layouts the right stick, weapon switching and reload buttons are additions. The original dead zone covers half of the stick's travel. Vibration is not supported yet.
 
 ## Combat Test
 
@@ -47,6 +116,7 @@ Choose **Stalkers** for a pair of shadows that slash at Harry and hold on to his
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.
+- **[** and **]** switch to the previous or next weapon.
 - **5 / 6 / 7 / 8** equip the kitchen knife, hammer, axe or katana. The hammer and katana also brace Harry while ready. A katana tap lunges immediately. A held strike lunges later.
 - **9** equips the Hyper Blaster. Aim to see its beam. It needs no reloads. **Game → Restart Combat → Hyper Blaster** selects red (standard), yellow (triple damage) or green (variable high damage). This practice setting substitutes for the completed-game bonuses.
 - **0** equips the chainsaw. **-** equips the rock drill. Hold **Z** to start the motor. The timer runs for 60 game seconds, even after lowering the tool. Raise it again for a warm start. After it stops, release **Z** and raise it again. Equipping another weapon stops the motor. The test uses the daylight starter cord and Blaster beam from later maps. The opening story keeps its original callbacks.

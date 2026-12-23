@@ -54,6 +54,8 @@ public struct MapScene: Sendable {
     package let cameraZones: [CameraZone]
     package let barriers: [StreetBarrier]
     package var rayGrids: [IPDRayGrid] = []
+    /// Loose paper for the street. Only the opening has it.
+    package var papers: [PaperPicture] = []
     public let foliage: Foliage?
     public let location: Location
     public let batches: [Batch]
@@ -104,6 +106,7 @@ extension Library {
         return MapScene(
             opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
+            papers: location == .opening ? try PaperPicture.all(in: self) : [],
             foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }

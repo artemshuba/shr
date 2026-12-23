@@ -3,29 +3,136 @@ import SH1Assets
 import Observation
 import SH1Game
 import SH1Rendering
+import SHCore
+import SHInput
 
 /// Keep the same runtime when a new disc or location is loaded.
 @MainActor @Observable
 final class Session {
     /// Why the game is held. It runs only while no reason remains.
     private enum Suspension {
-        case inactive, panel
+        case inactive, panel, player
     }
 
+    private static let padLayoutKey = "gamepadLayout"
+    private static let movementKey = "movementStyle"
+    private static let lookKey = "cameraLook"
+
+    private let defaults: UserDefaults
     private var library: Library?
     private(set) var game: LocationSession?
     private(set) var loading = false
     var error: String?
     var showFPS = false
+    let gamepad = GamepadMonitor()
+    /// The device that the player used last. The HUD names its buttons.
+    private(set) var device = InputDevice.keyboard
+    /// Chosen by the player and kept between launches.
+    var padLayout: PadLayout {
+        didSet {
+            // A button held during the change would never release its old action.
+            for button in game?.gamepad.buttons ?? [] { release(button, in: oldValue) }
+            game?.padLayout = padLayout
+            defaults.set(padLayout.rawValue, forKey: Self.padLayoutKey)
+        }
+    }
+    /// How far the right stick and the mouse move the camera. Also kept.
+    var lookStyle: LookStyle {
+        didSet {
+            game?.lookStyle = lookStyle
+            defaults.set(lookStyle.rawValue, forKey: Self.lookKey)
+        }
+    }
+    /// Applies to the keyboard and the controller, and is also kept.
+    var movement: MovementStyle {
+        didSet {
+            game?.movement = movement
+            defaults.set(movement.rawValue, forKey: Self.movementKey)
+        }
+    }
+    /// Set by the player. Other reasons to hold the game do not show here.
+    var paused = false {
+        didSet {
+            if paused { suspensions.insert(.player) } else { suspensions.remove(.player) }
+        }
+    }
     private var stage: Stage?
     private var hero: CharacterModel?
     @ObservationIgnored private var suspensions = Set<Suspension>() {
         didSet { game?.isPaused = !suspensions.isEmpty }
     }
 
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
+        movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
+        lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
+        gamepad.onChange = { [weak self] in self?.gamepadChanged(from: $0, to: $1) }
+    }
+
     /// Pauses the game while its window is not in front.
     func setActive(_ active: Bool) {
-        if active { suspensions.remove(.inactive) } else { suspensions.insert(.inactive) }
+        if active {
+            suspensions.remove(.inactive)
+        } else {
+            suspensions.insert(.inactive)
+            gamepad.release()
+        }
+    }
+
+    // MARK: - Input
+
+    /// Whether a press has any effect now. While the player has the game paused, only pause does.
+    func accepts(_ action: PlayerAction) -> Bool {
+        guard let game, !loading, suspensions.isSubset(of: [.player]) else { return false }
+
+        if action == .pause { return !game.inCutscene }
+        return !paused && game.accepts(action)
+    }
+
+    func press(_ action: PlayerAction, on device: InputDevice) {
+        guard accepts(action) else { return }
+
+        if self.device != device { self.device = device }
+        guard action == .pause else {
+            game?.input(action, down: true, from: device)
+            return
+        }
+
+        // A controller has no other way out of a finished practice fight.
+        if device == .gamepad, game?.combatStatus?.isOver == true {
+            restart()
+        } else {
+            paused.toggle()
+        }
+    }
+
+    func release(_ action: PlayerAction, on device: InputDevice) {
+        game?.input(action, down: false, from: device)
+    }
+
+    private func release(_ button: GamepadButton, in layout: PadLayout) {
+        for action in layout.actions(for: button) { release(action, on: .gamepad) }
+    }
+
+    private func gamepadChanged(from previous: GamepadState, to current: GamepadState) {
+        // A press can depend on where the stick is now.
+        game?.gamepad = current
+        for button in current.released(since: previous) { release(button, in: padLayout) }
+        for button in current.pressed(since: previous) {
+            // Skipping a scene must not go on to pause the game behind it.
+            guard let action = padLayout.actions(for: button).first(where: accepts) else { continue }
+            press(action, on: .gamepad)
+        }
+
+        if PlayerStick(tilt: current.leftStick).isEngaged && device != .gamepad { device = .gamepad }
+    }
+
+    // MARK: - Commands
+
+    func restart() {
+        paused = false
+        game?.reset()
     }
 
     func choose() {
@@ -53,7 +160,7 @@ final class Session {
                 library = disc
                 self.hero = hero
                 play(world, hero: hero, stage: stage)
-                UserDefaults.standard.set(url.path, forKey: "lastDisc")
+                defaults.set(url.path, forKey: "lastDisc")
                 loading = false
             } catch {
                 loading = false
@@ -90,7 +197,13 @@ final class Session {
         game = LocationSession(world: world, hero: hero, stage: stage) { [weak self] failure in
             self?.error = failure.localizedDescription
         }
+        paused = false
+        game?.padLayout = padLayout
+        game?.movement = movement
+        game?.lookStyle = lookStyle
+        game?.gamepad = gamepad.state
         game?.isPaused = !suspensions.isEmpty
+        do { try game?.restorePreset() } catch { self.error = error.localizedDescription }
     }
 
     private func tick(seconds: Double) {

@@ -8,11 +8,11 @@ import SH1Rendering
 @main
 struct SHRApp: App {
     @State private var session = Session()
-    private let isBundled = Bundle.main.bundleURL.pathExtension == "app"
+    private static let isBundled = Bundle.main.bundleURL.pathExtension == "app"
 
     init() {
         // The SwiftPM executable runs without an app bundle.
-        if !isBundled {
+        if !Self.isBundled {
             NSApplication.shared.setActivationPolicy(.regular)
         }
     }
@@ -24,7 +24,7 @@ struct SHRApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear {
                     // WindowServer rejects activation before the first window exists.
-                    if !isBundled {
+                    if !Self.isBundled {
                         DispatchQueue.main.async {
                             NSApp.windows.first(where: { $0.canBecomeMain })?.orderFrontRegardless()
                             NSApp.activate()
@@ -45,7 +45,9 @@ struct SHRApp: App {
                     .disabled(session.game == nil || session.loading)
             }
             CommandMenu("Game") {
-                Button("Restart Scene") { session.game?.reset() }
+                Toggle("Pause", isOn: $session.paused)
+                    .disabled(session.game == nil || session.loading || session.game?.inCutscene == true)
+                Button("Restart Scene") { session.restart() }
                     .keyboardShortcut("r")
                     .disabled(session.game == nil || session.loading)
                 Button("Combat Test") { session.select(.opening, combat: true) }
@@ -81,6 +83,22 @@ struct SHRApp: App {
                     )
                     .disabled(session.loading)
                 }
+                Picker("Movement", selection: $session.movement) {
+                    Text("Original").tag(MovementStyle.original)
+                    Text("Relative to Camera").tag(MovementStyle.cameraRelative)
+                }
+                .pickerStyle(.menu)
+                Picker("Camera Look", selection: $session.lookStyle) {
+                    Text("Original").tag(LookStyle.original)
+                    Text("Limited").tag(LookStyle.limited)
+                    Text("Free").tag(LookStyle.free)
+                }
+                .pickerStyle(.menu)
+                Picker("Controller Layout", selection: $session.padLayout) {
+                    Text("Original").tag(PadLayout.original)
+                    Text("Modern").tag(PadLayout.modern)
+                }
+                .pickerStyle(.menu)
                 Menu("Location") {
                     ForEach(Location.allCases, id: \.self) { place in
                         Button(place.rawValue) { session.select(place) }
@@ -100,52 +118,48 @@ struct SHRApp: App {
             }
             CommandMenu("Graphics") {
                 if let game = session.game {
-                    Picker(
-                        "Fog",
-                        selection: Binding(
-                            get: { game.fog },
-                            set: { mode in
-                                do { try game.setFog(mode) } catch { session.error = error.localizedDescription }
-                            })
-                    ) {
-                        Text("Original").tag(FogMode.original)
+                    if game.hasPresets {
+                        Toggle("Original", isOn: presetBinding(.original, in: game)).keyboardShortcut("1")
+                        Toggle("Enhanced", isOn: presetBinding(.enhanced, in: game)).keyboardShortcut("2")
+                        Divider()
+                    }
+                    Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
+                        Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
                         if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
                         Text("Off").tag(FogMode.off)
                     }.pickerStyle(.menu)
-                    if game.stage.supportsDynamicLighting {
-                        Picker(
-                            "Lighting",
-                            selection: Binding(
-                                get: { game.lighting },
-                                set: { mode in
-                                    do { try game.setLighting(mode) } catch {
-                                        session.error = error.localizedDescription
-                                    }
-                                })
-                        ) {
+                    if game.stage.supportsEnhancedLighting {
+                        Picker("Lighting", selection: graphicsBinding(\.lighting, in: game)) {
                             Text("Original").tag(LightingMode.original)
-                            Text("Dynamic").tag(LightingMode.dynamic)
+                            if game.stage.supportsDynamicLighting { Text("Dynamic").tag(LightingMode.dynamic) }
+                            Text("Enhanced").tag(LightingMode.enhanced)
                         }.pickerStyle(.menu)
-                        Picker("Shadows", selection: Bindable(game).shadows) {
+                        Picker("Shadows", selection: graphicsBinding(\.shadows, in: game)) {
                             Text("Soft").tag(ShadowStyle.soft)
                             Text("Hard").tag(ShadowStyle.hard)
                         }
                         .pickerStyle(.menu)
-                        .disabled(game.lighting == .original)
+                        .disabled(game.graphics.lighting == .original)
+                        Toggle("Overcast Sky", isOn: graphicsBinding(\.overcastSky, in: game))
+                            .disabled(game.graphics.lighting != .enhanced)
+                    }
+                    ForEach(game.stage.surfaceNames, id: \.self) { name in
+                        Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
+                            // Without a detail mode, Enhanced lighting uses the baked maps.
+                            Text(game.graphics.lighting == .enhanced ? "Physical" : "Original")
+                                .tag(LayeredMaterial.Mode.original)
+                            Text("Upscaled").tag(LayeredMaterial.Mode.upscaled)
+                            if game.stage.hasWear(name) { Text("Layered").tag(LayeredMaterial.Mode.layered) }
+                        }.pickerStyle(.menu)
                     }
                     if game.stage.supportsSurfaceImpacts {
-                        Toggle(
-                            "Surface Impacts",
-                            isOn: Binding(
-                                get: { game.surfaceImpacts },
-                                set: { enabled in
-                                    do { try game.setSurfaceImpacts(enabled) } catch {
-                                        session.error = error.localizedDescription
-                                    }
-                                }))
+                        Toggle("Surface Impacts", isOn: graphicsBinding(\.surfaceImpacts, in: game))
+                    }
+                    if game.stage.supportsLitter {
+                        Toggle("Leaves and Litter", isOn: graphicsBinding(\.litter, in: game))
                     }
                     if game.stage.hasEnhancedTextures {
-                        Toggle("Enhanced Textures", isOn: Bindable(game).enhanced)
+                        Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
                     }
                     Menu("Field of View") {
                         Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
@@ -158,14 +172,8 @@ struct SHRApp: App {
         }
     }
 
-    private func startupDisc() -> URL? {
-        let files = FileManager.default
-        if let arg = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/") }) {
-            return files.fileExists(atPath: arg) ? URL(fileURLWithPath: arg) : nil
-        }
-
-        // Resolve a project-local image before probing a saved path in a
-        // protected folder. Even a file existence check can prompt on macOS.
+    static var projectRoots: [URL] {
+        // The disc and optional local textures share the same search roots.
         var roots: [URL]
         if isBundled {
             roots = [Bundle.main.bundleURL.deletingLastPathComponent()]
@@ -179,8 +187,40 @@ struct SHRApp: App {
         if let root = ProcessInfo.processInfo.environment["SHR_PROJECT_ROOT"], root.hasPrefix("/") {
             roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
         }
+        return roots
+    }
+
+    private func graphicsBinding<Value>(
+        _ option: WritableKeyPath<GraphicsSettings, Value>, in game: LocationSession
+    ) -> Binding<Value> {
+        Binding(
+            get: { game.graphics[keyPath: option] },
+            set: { value in
+                var settings = game.graphics
+                settings[keyPath: option] = value
+                do { try game.setGraphics(settings) } catch { session.error = error.localizedDescription }
+            })
+    }
+
+    /// Checked while every option matches the preset. Choosing a checked preset changes nothing.
+    private func presetBinding(_ preset: GraphicsPreset, in game: LocationSession) -> Binding<Bool> {
+        Binding(
+            get: { game.preset == preset },
+            set: { _ in
+                do { try game.setPreset(preset) } catch { session.error = error.localizedDescription }
+            })
+    }
+
+    private func startupDisc() -> URL? {
+        let files = FileManager.default
+        if let arg = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/") }) {
+            return files.fileExists(atPath: arg) ? URL(fileURLWithPath: arg) : nil
+        }
+
+        // Prefer a local image before probing a saved path in a protected folder.
+        // Even a file existence check can prompt on macOS.
         let last = UserDefaults.standard.string(forKey: "lastDisc").map { URL(fileURLWithPath: $0) }
-        for root in roots {
+        for root in Self.projectRoots {
             let folder = root.appendingPathComponent("LocalDiscs", isDirectory: true)
             let images =
                 (try? files.contentsOfDirectory(

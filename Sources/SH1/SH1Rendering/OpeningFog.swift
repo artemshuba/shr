@@ -1,5 +1,6 @@
 import AtomicBase
 import Metal
+import SHRendering
 
 /// MAP0_S00 uses WORLD_ENV_PRESETS[1]. The GTE indexes fog by camera Z,
 /// in Q8 metres, before the result is written into the display framebuffer.
@@ -23,54 +24,27 @@ enum OpeningFog {
     static let id = "shr.map0_s00"
     @MainActor static func register(on renderer: MetalRenderer) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
-        let library = try renderer.device.makeLibrary(source: header + "\n" + shared + "\n" + fragment, options: nil)
+        let source = try source(header: header, fragment: "OpeningFog")
+        let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(
                 shaderID: id, fragmentFunctionName: "opening_surface", library: library))
     }
 
-    /// The fog ramp and the PS1 blend, also used by ``LitStreet``.
-    static let shared = """
-        constant uchar depthRamp[128] = {\(ramp.map(String.init).joined(separator: ","))};
-
-        inline float opening_fog(float3 position, constant ShaderMaterialFrame& frame,
-                                 constant ShaderMaterialParameters& params) {
-            // Perspective clip W is forward depth. Interpolate adjacent
-            // entries for continuous movement at native display resolution.
-            float z = (frame.viewProj * float4(position, 1)).w;
-            float sample = clamp(z * 8.0f, 0.0f, 127.0f);
-            int i = int(sample);
-            return mix(float(depthRamp[i]), float(depthRamp[min(i + 1, 127)]),
-                       fract(sample)) * (params.vector0.w / 255.0f);
+    /// Atomic supplies the ABI at runtime. Both lighting paths use the same material
+    /// code and PAL ramp, compiled only when the corresponding shader is registered.
+    static func source(header: String, fragment: String) throws -> String {
+        func shader(_ name: String) throws -> String {
+            guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
+            else { throw CocoaError(.fileNoSuchFile) }
+            return try String(contentsOf: file, encoding: .utf8)
         }
-
-        inline float3 opening_linear(float3 surface, float3 haze) {
-            // The PS1 adds the modulated texture and a Gouraud fog polygon
-            // after quantizing each pass. Average the 16 dither phases instead
-            // of imposing a screen-space pixel grid. In 8-bit units this is
-            // max(c - 4, 0), with white at 31 * 8. TIMs are UNORM RGB555.
-            float3 rgb = saturate((max(surface - 4.0f, 0.0f) + max(haze - 4.0f, 0.0f)) / 248.0f);
-            // Do the PS1 blend in display RGB. Decode exactly once for
-            // Atomic's linear output before its final sRGB conversion.
-            return select(pow((rgb + 0.055f) / 1.055f, 2.4f), rgb / 12.92f, rgb <= 0.04045f);
-        }
-        """
-
-    private static let fragment = """
-        fragment float4 opening_surface(ShaderMaterialVertex in [[stage_in]],
-                                        constant ShaderMaterialFrame& frame [[buffer(1)]],
-                                        constant ShaderMaterialParameters& params [[buffer(5)]],
-                                        texture2d<float> atlas [[texture(18)]],
-                                        sampler textureSampler [[sampler(0)]]) {
-            float4 texel = atlas.sample(textureSampler, in.uv);
-            if (texel.a < params.vector1.w) discard_fragment();
-
-            float fog = opening_fog(in.worldPos, frame, params);
-            float3 surface = texel.rgb * 248.0f * params.vector1.xyz * (1.0f - fog);
-            float3 linear = opening_linear(surface, params.vector0.xyz * fog);
-            return float4(atomic_invert_view_transform(linear, frame), 1.0f);
-        }
-        """
+        let values = ramp.map(String.init).joined(separator: ",")
+        return try [
+            header, LayeredMaterial.shaderSource(), "constant uchar depthRamp[128] = {\(values)};",
+            shader("StreetSilt"), shader("StreetSurface"), shader(fragment),
+        ].joined(separator: "\n")
+    }
 
     /// - Parameter actor: Whether ``LitStreet`` shades it as a body. The original look ignores this.
     static func material(

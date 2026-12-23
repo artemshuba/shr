@@ -19,7 +19,7 @@ package final class Stage {
     private var enemies = [CharacterMesh]()
     private var enemyModels: [Int: String] = [:]
     var visibleEnemies: Int { enemies.filter(\.isVisible).count }
-    private var combatParticles: CombatParticles?
+    private(set) var combatParticles: CombatParticles?
     private var beamMesh: BeamMesh?
     private(set) var hasCombatPalette: Bool?
     private let cherylActor: CharacterMesh
@@ -34,7 +34,24 @@ package final class Stage {
     private var variants: [TextureVariant] = []
     package var hasEnhancedTextures: Bool { !variants.isEmpty }
 
-    private var openingMaterials: [ShaderMaterial] = []
+    private struct SurfaceInstances {
+        let hasWear: Bool
+        var mode = LayeredMaterial.Mode.original
+        var materials = [ShaderMaterial]()
+    }
+
+    private var surfaces = [String: SurfaceInstances]()
+    package var surfaceNames: [String] { surfaces.keys.sorted() }
+    package func hasWear(_ name: String) -> Bool { surfaces[name]?.hasWear == true }
+
+    private struct OpeningDraw {
+        let shader: ShaderMaterial
+        let enhanced: TextureMaterial
+        /// One of ``surfaceNames``.
+        var surface: String?
+    }
+
+    private var openingMaterials: [OpeningDraw] = []
     private var particles: FogParticles?
     private var streetBarriers: [StreetBarrier]?
     package private(set) var supportsLayeredFog = false
@@ -42,15 +59,29 @@ package final class Stage {
     package var supportsDynamicLighting: Bool {
         opening != nil && combatAssets != nil && runtime.renderer is MetalRenderer
     }
+    package var supportsEnhancedLighting: Bool { opening != nil && runtime.renderer is MetalRenderer }
+
     private var fogMode = FogMode.original
     private var lightingMode = LightingMode.original
     private var shadowStyle = ShadowStyle.soft
+    private var overcastSky = false
+    /// Set while the overcast sky is drawn.
+    private var air: StreetAir?
+    private var hasAirShader = false
+    private var mapBackground: SceneBackground?
     private var lights: StreetLights?
     private var hasLitStreet = false
     /// An enhancement for the combat test's street.
     package var supportsSurfaceImpacts: Bool { supportsDynamicLighting }
     var bulletMarks: Int { impacts?.marks.count ?? 0 }
     private var impacts: SurfaceImpacts?
+    /// An enhancement for the opening street.
+    package var supportsLitter: Bool { opening != nil && runtime.renderer is MetalRenderer }
+    /// Kept while the option is off, since the placement takes a moment.
+    private var litter: StreetLitter?
+    private var showsLitter = false
+    private var streetFoliage: MapScene.Foliage?
+    private var streetPapers: [PaperPicture] = []
     private var hasImpactShader = false
     private var streetBatches: [MapScene.Batch] = []
     private var snow: Snowfall?
@@ -85,19 +116,26 @@ package final class Stage {
 
         let street = OpeningFog.material(original, image: image, enabled: fogMode != .off, actor: true)
         street.shaderID = streetShader
+        if lightingMode == .enhanced { street.baked = Self.litActor(original) }
         character.install(model.skin, material: street)
     }
 
     /// Replace the location as one scene subtree. Drop previous material and
     /// actor references before constructing any of the new map's render state.
-    package func install(_ world: World) {
+    package func install(_ world: World, materialDirectory: URL? = nil) {
         let map = world.map
         clearOutdoorFog()
         clearLighting()
         shadowStyle = .soft
+        overcastSky = false
         clearSurfaceImpacts()
-        streetBatches = map.opening != nil && world.combatAssets != nil ? map.batches : []
+        litter = nil
+        showsLitter = false
+        streetBatches = map.opening != nil ? map.batches : []
+        streetFoliage = map.opening != nil ? map.foliage : nil
+        streetPapers = map.papers
         variants.removeAll()
+        surfaces.removeAll()
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
@@ -121,7 +159,7 @@ package final class Stage {
             }
         camera.getComponent(CameraComponent.self)?.near = map.location == .town ? 0.01 : 0.05
         let environment = MapEnvironment(location: map.location)
-        installGeometry(map, under: root, environment: environment)
+        installGeometry(map, under: root, environment: environment, materialDirectory: materialDirectory)
         installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
@@ -135,12 +173,53 @@ package final class Stage {
         snow = map.location == .opening ? Snowfall(parent: root) : nil
         scene.root.addChild(root)
         mapNode = root
+        mapBackground = .color(environment.background)
         scene.environment.background = .color(environment.background)
         scene.renderSettings.fog = environment.fog
     }
 
-    private func installGeometry(_ map: MapScene, under root: Node, environment: MapEnvironment) {
+    private struct SurfaceGroup {
+        let corners: [MapScene.Corner]
+        var cafe = CafeTextures.Surface.original
+        var street: StreetMaterials.Binding?
+    }
+
+    /// Keep a ready-to-switch standard material for every draw, including pages without detail maps.
+    private static func litTexture(_ original: TextureMaterial) -> TextureMaterial {
+        TextureMaterial(
+            diffuse: original.diffuseTexture, specularStrength: 0.1, roughness: 0.9,
+            opacityThreshold: original.opacityThreshold, cullMode: original.cullMode)
+    }
+
+    /// Without a reflection. The disc smooths normals around hems and cuffs until they face away from the camera, and
+    /// the sky would shine there as a gray rim.
+    private static func litActor(_ original: TextureMaterial) -> TextureMaterial {
+        let material = litTexture(original)
+        material.specularStrength = 0
+        return material
+    }
+
+    private func streetMaterial(
+        _ original: TextureMaterial, image: TextureAsset, atlas: Atlas, binding: StreetMaterials.Binding?
+    ) -> ShaderMaterial {
+        let material = OpeningFog.material(original, image: image, enabled: true)
+        if let binding {
+            binding.apply(to: material, atlas: atlas)
+            let instances = SurfaceInstances(hasWear: binding.surface.hasWear)
+            surfaces[binding.name, default: instances].materials.append(material)
+        }
+        let pbr = binding?.physicalMaterial(atlas: atlas, cullMode: original.cullMode)
+        openingMaterials.append(
+            OpeningDraw(shader: material, enhanced: pbr ?? Self.litTexture(original), surface: binding?.name))
+        return material
+    }
+
+    private func installGeometry(
+        _ map: MapScene, under root: Node, environment: MapEnvironment, materialDirectory: URL?
+    ) {
         let cafe = map.location == .cafe ? CafeTextures() : nil
+        let street = StreetMaterials(
+            directory: opening != nil && runtime.renderer is MetalRenderer ? materialDirectory : nil)
         for batch in map.batches {
             let atlas = batch.atlas
             let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
@@ -150,25 +229,33 @@ package final class Stage {
             let original = TextureMaterial(
                 diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
                 opacityThreshold: 0.4, cullMode: .back)
-            let street = opening.map { _ in OpeningFog.material(original, image: image, enabled: true) }
-            if let street { openingMaterials.append(street) }
             for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)]
             where !corners.isEmpty {
-                let groups = cafe == nil ? [(.original, corners)] : CafeTextures.groups(corners, batch: batch)
-                for (surface, group) in groups {
+                let groups =
+                    cafe != nil
+                    ? CafeTextures.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, cafe: $0) }
+                    : street.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, street: $0) }
+                for group in groups {
                     let node = Node(name: batch.texture)
                     let mesh = Mesh(
-                        vertices: group.map {
+                        vertices: group.corners.map {
                             let v = $0.position - renderOrigin, n = $0.normal
                             return Vertex(
-                                position: Vector3(v.x, v.y, v.z), color: environment.light,
+                                position: Vector3(v.x, v.y, v.z),
+                                color: group.street == nil ? environment.light : StreetPatches.color(at: $0.position),
                                 normal: Vector3(n.x, n.y, n.z),
-                                uv: Vector2($0.uv.x, $0.uv.y), uv1: surface.coordinates($0, atlas: atlas))
+                                uv: Vector2($0.uv.x, $0.uv.y),
+                                uv1: group.street == nil
+                                    ? group.cafe.coordinates($0, atlas: atlas) : Vector2($0.uv.x, $0.uv.y))
                         })
                     let part = MeshComponent(mesh: mesh)
                     part.depthBias = bias
-                    part.material = street ?? original
-                    if let detail = cafe?[surface] {
+                    if opening != nil {
+                        part.material = streetMaterial(original, image: image, atlas: atlas, binding: group.street)
+                    } else {
+                        part.material = original
+                    }
+                    if let detail = cafe?[group.cafe] {
                         let enhanced = TextureMaterial(
                             diffuse: diffuse, lightmapTexture: detail,
                             lightLayerWeights: [CafeTextures.weight], lightingEnabled: false,
@@ -201,7 +288,10 @@ package final class Stage {
                 diffuse: .generated(texture), lightingEnabled: false,
                 opacityThreshold: 0.45, cullMode: .none)
             let street = opening.map { _ in OpeningFog.material(original, image: texture, enabled: true) }
-            if let street { openingMaterials.append(street) }
+            if let street {
+                // Billboards rotate with the camera. Keep their painted lighting and apply engine fog.
+                openingMaterials.append(OpeningDraw(shader: street, enhanced: original))
+            }
             part.material = street ?? original
             node.addComponent(part)
             root.addChild(node)
@@ -237,8 +327,11 @@ package final class Stage {
         if (fogMode == .off) != (mode == .off) {
             let enabled = mode != .off
             if opening != nil {
-                for material in openingMaterials { material.parameters.vector0.w = enabled ? 1 : 0 }
+                scene.renderSettings.fog.isEnabled = lightingMode == .enhanced && enabled
+                air?.isVisible = enabled
+                for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
                 impacts?.setFog(enabled)
+                litter?.setFog(enabled)
                 for mesh in [harry, cherylActor, item] + enemies {
                     (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
                 }
@@ -255,46 +348,134 @@ package final class Stage {
     private func clearLighting() {
         lights?.remove()
         lights = nil
+        clearAtmosphere()
         lightingMode = .original
+        scene.environment.ambientLight = .rendererDefault
         scene.renderSettings.shadow.isEnabled = false
     }
 
-    /// Switches the look of the current location. ``install(_:)`` returns to the original one.
+    private func clearAtmosphere() {
+        guard let air else { return }
+
+        air.remove()
+        self.air = nil
+        (runtime.renderer as? MetalRenderer)?.setEnvironmentTexture(nil, sourceURL: nil)
+        if let mapBackground { scene.environment.background = mapBackground }
+    }
+
+    /// Switches the look of the current location. ``install(_:materialDirectory:)`` returns to the original one.
     package func setLighting(_ mode: LightingMode) throws {
         guard mode != lightingMode else { return }
-        if mode == .dynamic {
+        switch mode {
+        case .original:
+            break
+        case .dynamic:
             guard supportsDynamicLighting, let metal = runtime.renderer as? MetalRenderer else {
                 throw LitStreet.LightingError.unavailable
             }
-            if !hasLitStreet {
-                try LitStreet.register(on: metal)
-                hasLitStreet = true
+            try registerLitStreet(on: metal)
+        case .enhanced:
+            guard supportsEnhancedLighting, let metal = runtime.renderer as? MetalRenderer else {
+                throw LitStreet.LightingError.unavailable
             }
-            lights = StreetLights(parent: scene.root)
-            scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
-            lightingMode = .dynamic
-        } else {
-            clearLighting()
+            try registerLitStreet(on: metal)
         }
-
-        for material in openingMaterials { material.shaderID = streetShader }
-        impacts?.marks.material.shaderID = streetShader
+        clearLighting()
+        lightingMode = mode
+        combatParticles?.fadesSmoothly = mode == .enhanced
+        try lightScene()
+        let enhanced = mode == .enhanced
+        for draw in openingMaterials { light(draw) }
+        for material in [impacts?.marks.material, litter?.material].compactMap({ $0 }) { light(material) }
         for mesh in [harry, cherylActor, item] + enemies {
-            (mesh.material as? ShaderMaterial)?.shaderID = streetShader
+            guard let shader = mesh.material as? ShaderMaterial, let original = shader.nonRasterFallback else {
+                continue
+            }
+            shader.shaderID = streetShader
+            shader.baked = enhanced ? Self.litActor(original) : nil
         }
         runtime.requestRender()
     }
 
-    /// Changes the shadows of ``LightingMode/dynamic``, now or once it is chosen.
+    private func registerLitStreet(on metal: MetalRenderer) throws {
+        guard !hasLitStreet else { return }
+
+        try LitStreet.register(on: metal)
+        hasLitStreet = true
+    }
+
+    /// In Enhanced, a surface with a chosen detail mode keeps the look it has in Dynamic. The others use the standard
+    /// materials.
+    private func light(_ draw: OpeningDraw) {
+        let enhanced = lightingMode == .enhanced
+        let detailed = draw.surface.flatMap { surfaces[$0] }.map { $0.mode != .original } ?? false
+        let painted = enhanced && detailed
+        LitStreet.setDistanceFog(painted, on: draw.shader)
+        draw.shader.shaderID = painted ? LitStreet.id : streetShader
+        draw.shader.baked = enhanced && !detailed ? draw.enhanced : nil
+    }
+
+    /// Sets the lights, fog and sky of the current mode.
+    private func lightScene() throws {
+        let enhanced = lightingMode == .enhanced
+        scene.renderSettings.fog = MapEnvironment.openingFog(enabled: enhanced && fogMode != .off)
+        guard lightingMode != .original else { return }
+
+        if enhanced {
+            scene.environment.ambientLight = .color(Vector3(0.70, 0.71, 0.88))
+        }
+        if enhanced, overcastSky, let metal = runtime.renderer as? MetalRenderer {
+            try StreetAtmosphere.apply(to: scene, renderer: metal, fog: fogMode != .off)
+            let air = StreetAir(camera: camera)
+            air.isVisible = fogMode != .off
+            self.air = air
+        }
+
+        let sun = air != nil ? StreetAtmosphere.sunLight : enhanced ? StreetLights.enhancedSun : 1
+        lights = StreetLights(parent: scene.root, sun: sun)
+        scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
+    }
+
+    private func registerAirShader() throws {
+        guard !hasAirShader, let metal = runtime.renderer as? MetalRenderer else { return }
+
+        try StreetAir.register(on: metal)
+        hasAirShader = true
+    }
+
+    /// Gives ``LightingMode/enhanced`` a sky that brightens above the fog, now or once that mode is chosen.
+    /// ``install(_:materialDirectory:)`` turns this off again.
+    package func setOvercastSky(_ enabled: Bool) throws {
+        guard enabled != overcastSky else { return }
+        if enabled { try registerAirShader() }
+
+        overcastSky = enabled
+        guard lightingMode == .enhanced else { return }
+
+        lights?.remove()
+        clearAtmosphere()
+        try lightScene()
+        runtime.requestRender()
+    }
+
+    package func setSurfaceMode(_ mode: LayeredMaterial.Mode, for name: String) {
+        guard let surface = surfaces[name], mode != .layered || surface.hasWear else { return }
+        surfaces[name]?.mode = mode
+        for material in surface.materials { LayeredMaterial.setMode(mode, on: material) }
+        for draw in openingMaterials where draw.surface == name { light(draw) }
+        runtime.requestRender()
+    }
+
+    /// Changes the shadows of ``LightingMode/dynamic`` and ``LightingMode/enhanced``, now or once one is chosen.
     package func setShadows(_ style: ShadowStyle) {
         shadowStyle = style
-        guard lightingMode == .dynamic else { return }
+        guard lightingMode != .original else { return }
 
         scene.renderSettings.shadow = StreetLights.shadows(style)
         runtime.requestRender()
     }
 
-    /// Lets the street answer stray bullets. ``install(_:)`` turns this off again.
+    /// Lets the street answer stray bullets. ``install(_:materialDirectory:)`` turns this off again.
     package func setSurfaceImpacts(_ enabled: Bool, combat: CombatScene?) throws {
         guard enabled != (impacts != nil) else { return }
         if enabled {
@@ -307,7 +488,7 @@ package final class Stage {
             }
             let impacts = SurfaceImpacts(
                 parent: mapNode, batches: streetBatches, fog: fogMode != .off, after: combat?.strayShots)
-            impacts.marks.material.shaderID = streetShader
+            light(impacts.marks.material)
             self.impacts = impacts
         } else {
             clearSurfaceImpacts()
@@ -318,6 +499,51 @@ package final class Stage {
     private func clearSurfaceImpacts() {
         impacts?.remove()
         impacts = nil
+    }
+
+    /// Strews leaves and paper over the street. ``install(_:materialDirectory:)`` turns this off again.
+    package func setLitter(_ enabled: Bool) throws {
+        guard enabled != showsLitter else { return }
+        if enabled {
+            guard supportsLitter, let mapNode else { throw StreetLitter.LitterError.unavailable }
+
+            let litter =
+                litter
+                ?? StreetLitter(
+                    batches: streetBatches, foliage: streetFoliage, papers: streetPapers, origin: renderOrigin,
+                    fog: fogMode != .off)
+            light(litter.material)
+            litter.show(in: mapNode)
+            self.litter = litter
+        } else {
+            litter?.hide()
+        }
+        for draw in openingMaterials { litter?.setSilt(enabled, on: draw.shader) }
+        showsLitter = enabled
+        runtime.requestRender()
+    }
+
+    /// What a preset chooses in the current location. Enhanced turns on everything the location has.
+    package func settings(for preset: GraphicsPreset) -> GraphicsSettings {
+        var settings = GraphicsSettings()
+        guard preset == .enhanced else { return settings }
+
+        if supportsLayeredFog { settings.fog = .layered }
+        if supportsEnhancedLighting {
+            settings.lighting = .enhanced
+            settings.overcastSky = true
+        }
+        for name in surfaceNames { settings[surface: name] = hasWear(name) ? .layered : .upscaled }
+        settings.surfaceImpacts = supportsSurfaceImpacts
+        settings.litter = supportsLitter
+        settings.enhancedTextures = hasEnhancedTextures
+        return settings
+    }
+
+    /// Marks and litter take the street's lighting.
+    private func light(_ material: ShaderMaterial) {
+        material.shaderID = streetShader
+        material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map(Self.litTexture) : nil
     }
 
     package func setEnhancedTextures(_ enabled: Bool) {

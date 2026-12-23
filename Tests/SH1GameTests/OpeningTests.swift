@@ -133,6 +133,7 @@ private func checkOpeningInput(_ world: inout World, track: OpeningTrack) throws
     #expect(first.position == SIMD3<Float>(-1558, 0, -39546) / 256)
     #expect(world.camera.position == SIMD3<Float>(-1539, 207, -40297) / 256)
     let camera = world.camera
+    world.lookStyle = .free
     world.look(horizontal: 1.1, vertical: 0.3)
     #expect(world.camera.yaw == camera.yaw)
     for _ in 0..<180 { world.advance(seconds: 1 / 60, controls: [.forward, .left], running: true) }
@@ -193,6 +194,7 @@ func openingChaseCamera() throws {
     for _ in 0..<120 { world.advance(seconds: 1 / 60, controls: [], running: false) }
     #expect(world.camera.position == eye.position)
     #expect(world.camera.pitch == eye.pitch)
+    world.lookStyle = .free
     world.look(horizontal: 0.3, vertical: 0.12)
     #expect(abs(world.camera.yaw - eye.yaw + 0.3) < 0.001)
     world.reset()

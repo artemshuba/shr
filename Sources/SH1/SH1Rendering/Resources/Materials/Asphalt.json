@@ -1,0 +1,31 @@
+{
+    "sheet": "Asphalt.png",
+    "projection": "xz",
+    "detailMeters": 1.65,
+    "midpoint": 112,
+    "strength": 1.40,
+    "protectedStrength": 0.38,
+    "pbr": {
+        "meters": 9.6,
+        "grainMillimeters": 1.5,
+        "crackMillimeters": 2,
+        "dryRoughness": 0.66,
+        "wetRoughness": 0.56,
+        "grainContrast": 1.2,
+        "dampShare": 0.5,
+        "dampMeters": 3.2,
+        "dampEdge": 0.25,
+        "dampDarkening": 0.15
+    },
+    "wear": {
+        "meters": 12,
+        "strength": 1.4,
+        "fractureStrength": 0.60,
+        "desaturation": 0.62,
+        "detailStrength": 1.85,
+        "reliefStrength": 0.32,
+        "moistureMeters": 19,
+        "darkening": 0.30,
+        "sheen": 0.17
+    }
+}

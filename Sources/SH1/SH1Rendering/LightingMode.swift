@@ -4,4 +4,6 @@ package enum LightingMode: Hashable {
     case original
     /// The authored colors with shadows, shaded actors and gunfire that lights the street.
     case dynamic
+    /// Atomic standard materials and distance fog throughout the opening.
+    case enhanced
 }
