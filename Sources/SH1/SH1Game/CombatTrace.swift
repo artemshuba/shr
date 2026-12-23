@@ -744,7 +744,7 @@ struct CombatRig: Sendable {
 /// Alternate ray queries in collision/los.c. Steering rays reject characters
 /// and walls. A character in front of a wall counts as clear for an NPC's
 /// player check. All projection and distance comparisons use PS1 Z here.
-struct PursuitTrace {
+struct PursuitTrace: PursuitProbe {
     let origin: SIMD3<Float>
     let collision: TownCollision
     let actors: [ActorCylinder]
@@ -777,59 +777,26 @@ struct PursuitTrace {
         return false
     }
 
-    private func step(_ angle: Int, _ distance: Int) -> SIMD2<Int> {
-        GroanerMovement.offset(distance, along: angle)
+    func wall(before player: SIMD2<Int>) -> Bool {
+        wallToPlayer(SIMD2(Float(player.x),-Float(player.y)) / 4096)
     }
 
-    private func blocked(_ step: SIMD2<Int>) -> Bool {
+    func blocked(_ step: SIMD2<Int>) -> Bool {
         let ray = SIMD3<Float>(Float(step.x), 0, -Float(step.y)) / 4096
         return first(from: origin, along: ray, outer: true) != nil
     }
 
     // Los_CharaToCharaDistCheck returns false if an actor is first.
     func wall(yaw: Int, distance: Int) -> Bool {
-        let move = step(yaw,distance)
+        let move = GroanerMovement.offset(distance,along: yaw)
         let ray = SIMD3<Float>(Float(move.x),0,-Float(move.y)) / 4096
         if case .street = first(from: origin, along: ray, outer: true) { return true }
         return false
     }
 
-    func blocked(yaw: Int, distance: Int) -> Bool {
-        blocked(step(yaw, distance))
-    }
-
-    // Los_CharaHeadingAngleGet with a full turn. Compare the squared Q6
-    // distance from each free endpoint to the remembered player position.
     func heading(to offset: SIMD2<Float>, distance: Int, approach: Bool, random: inout CombatRandom) -> Int? {
-        let x = Int((offset.x * 4096).rounded()), z = Int((-offset.y * 4096).rounded())
-        var best: Int?
-        var score = approach ? Int.max : 0
-        for sector in 0..<12 {
-            let angle = ((sector * 30 + random.rand16(.steering) % 30) * 4096) / 360
-            let end = step(angle, distance)
-            guard !blocked(end) else { continue }
-            let dx = (x - end.x) >> 6, dz = (z - end.y) >> 6
-            let d = dx * dx + dz * dz
-            if approach ? d < score : d > score {
-                score = d
-                best = GroanerMovement.signed(angle)
-            }
-        }
-        return best
-    }
-
-    // func_8006F99C uses a signed short for the exponentially wider probes.
-    // Always consume all 15 draws, even when the first ray is clear.
-    func fallback(yaw base: Int, distance: Int, random: inout CombatRandom) -> Int? {
-        var best = -1
-        for i in 0..<15 {
-            let jitter = random.rand16(.steering) & 63
-            let span = (256 << ((i + 1) / 2)) + jitter
-            let delta = i == 0 ? jitter - 32 : Int(Int16(truncatingIfNeeded: i.isMultiple(of: 2) ? -span : span))
-            if best != -1 && abs(best) < abs(delta) { continue }
-            if !blocked(step(base + delta, distance)) { best = delta }
-        }
-        return best == -1 ? nil : GroanerMovement.signed(base + best)
+        let native = SIMD2(Int((offset.x * 4096).rounded()),Int((-offset.y * 4096).rounded()))
+        return heading(toward: native,distance: distance,approach: approach,random: &random)
     }
 }
 

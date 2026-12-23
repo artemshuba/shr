@@ -22,13 +22,26 @@ struct RomperControl: Sendable {
     var holdTime = 0
     var brake = 0
     var heading: Int
-    var target = SIMD2<Int>.zero
+    var target: SIMD2<Int>
     var extra = SIMD2<Int>.zero
-    var timer = 0
     var pinTarget: SIMD2<Int>?
+    let home: SIMD2<Int>
+    /// Time since JACK last saw or heard Harry while chasing. An unsigned
+    /// half-word in the original, so it starts over after 16 seconds.
+    var unseen: UInt16 = 0
+    /// Counts down to the next route while creeping and up to the end of
+    /// the cooldown after a jump. A change of control clears it.
+    var wait = 0
+    /// One route per stride. The first update after the stride only arms it.
+    var planned = false
+    var settled = false
+    /// CharaFlag_Hit. JACK has noticed Harry at least once.
+    var detected = false
 
-    init(yaw: Int, assets: RomperAssets) {
+    init(at point: SIMD2<Int> = .zero, yaw: Int, assets: RomperAssets) {
         self.yaw = yaw
+        home = point
+        target = point
         heading = yaw
         clock = RomperPlayback(.walk, tracks: assets.tracks)
         runRate = assets.runRate
