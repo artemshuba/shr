@@ -8,11 +8,10 @@ import simd
 /// mesh lets the street, car and Harry occlude snow behind them.
 @MainActor
 final class Snowfall {
-    /// Preset 1's snow color, which is painted into the sprite.
-    private static let streetStrength = Float(EnvironmentPreset.street.snow)
+    /// The color of a packet that keeps the color of its texture.
+    private static let neutral: Float = 128
     /// Sprites closer than 1 m have no place in the ordering table.
     private static let nearest: Float = 1
-    private static let gamma: Float = 2.2
 
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let material: TextureMaterial
@@ -34,10 +33,9 @@ final class Snowfall {
         for y in 0..<16 {
             for x in 0..<16 {
                 let u = (Float(x) - 7.5) / 7.5, v = (Float(y) - 7.5) / 7.5
-                // Particle_SnowDraw uses an additive, diagonally oriented
-                // sprite modulated by preset 1's 48/128 snow colour.
+                // Particle_SnowDraw uses an additive, diagonally oriented sprite. Its color comes from the vertices.
                 let coverage = max(0, 1 - 0.5 * (u - v) * (u - v) - 3 * (u + v) * (u + v))
-                rgba += [96, 96, 96, UInt8(255 * coverage)]
+                rgba += [255, 255, 255, UInt8(255 * coverage)]
             }
         }
         return TextureAsset(width: 16, height: 16, bytes: rgba)
@@ -64,8 +62,9 @@ final class Snowfall {
             let x = right * radius, y = up * radius
             // The flake stands on its point, so that the ground does not cover half of it.
             let middle = point + y
-            let shade = flake.brightness * color / Self.streetStrength
-            let tint = Vector3(pow(shade.x, Self.gamma), pow(shade.y, Self.gamma), pow(shade.z, Self.gamma))
+            // The renderer decodes the color of a vertex from sRGB, so this is the factor of the original.
+            let shade = flake.brightness * color / Self.neutral
+            let tint = Vector3(shade.x, shade.y, shade.z)
             let corners = [middle - x + y, middle + x + y, middle - x - y, middle + x - y]
             for corner in [0, 1, 2, 2, 1, 3] {
                 let place = corners[corner]
