@@ -26,9 +26,10 @@ package struct CombatBone: Sendable {
         let b = ((sinDifference * sx) >> 12) - sinDifference
         let c = ((-cosDifference * sx) >> 12) + cosDifference
         let d = ((cosSum * sx) >> 12) + cosSum
-        return Self(x: [(c + d) / 2, (a - b) / 2, (cx * sy) >> 12],
-                    y: [(cx * sine(roll)) >> 12, (cx * sine(roll+1024)) >> 12, sx],
-                    z: [(a + b) / 2, (c - d) / 2, (cx * cy) >> 12])
+        return Self(
+            x: [(c + d) / 2, (a - b) / 2, (cx * sy) >> 12],
+            y: [(cx * sine(roll)) >> 12, (cx * sine(roll + 1024)) >> 12, sx],
+            z: [(a + b) / 2, (c - d) / 2, (cx * cy) >> 12])
     }
 
     // RotMatrixZ_Apply shifts each product separately, unlike GTE MVMVA.
@@ -40,7 +41,7 @@ package struct CombatBone: Sendable {
     }
 
     private func product(_ a: Vector, _ b: Vector) -> Int {
-        (a.x*b.x + a.y*b.y + a.z*b.z) >> 12
+        (a.x * b.x + a.y * b.y + a.z * b.z) >> 12
     }
 
     package func point(_ v: Vector) -> Vector {
@@ -48,7 +49,7 @@ package struct CombatBone: Sendable {
     }
 
     func world(_ v: Vector = .zero) -> SIMD3<Float> {
-        SIMD3<Float>(point(v)) * SIMD3<Float>(1,-1,-1) / 256
+        SIMD3<Float>(point(v)) * SIMD3<Float>(1, -1, -1) / 256
     }
 
     func appending(_ child: Self) -> Self {
@@ -80,12 +81,12 @@ extension Motion {
         }
         func row(_ r: Int) -> SIMD3<Int> {
             let i = translations * 3 + joint.rotation * 9 + r * 3
-            return [value(i, shift: 5), value(i+1, shift: 5), value(i+2, shift: 5)]
+            return [value(i, shift: 5), value(i + 1, shift: 5), value(i + 2, shift: 5)]
         }
         var result = CombatBone(x: row(0), y: row(1), z: row(2))
         if joint.translation >= 0 {
             let i = joint.translation * 3, shift = data.u8(18)
-            result.offset = [value(i, shift: shift), value(i+1, shift: shift), value(i+2, shift: shift)]
+            result.offset = [value(i, shift: shift), value(i + 1, shift: shift), value(i + 2, shift: shift)]
             if joint.translation == 0 { result.offset.y -= data.u8(19) }
         } else {
             result.offset = SIMD3<Int>(joint.bind * scale)
@@ -95,10 +96,12 @@ extension Motion {
 
     /// Anim_BonesUpdate copies the hips translation to the torso after
     /// either mask. Compose only the ancestors used by this contact.
-    func combatBone(_ index: Int, bank: Data, lower: PoseSample, upper: PoseSample?,
-                    position: SIMD3<Float>, heading: Int, pitch: Int, yaw: Int, firstFrame: Int? = nil) -> CombatBone {
+    func combatBone(
+        _ index: Int, bank: Data, lower: PoseSample, upper: PoseSample?,
+        position: SIMD3<Float>, heading: Int, pitch: Int, yaw: Int, firstFrame: Int? = nil
+    ) -> CombatBone {
         var root = CombatBone.rotation(pitch: 0, yaw: heading)
-        let q = (position * SIMD3<Float>(1,-1,-1) * 4096).rounded(.toNearestOrAwayFromZero)
+        let q = (position * SIMD3<Float>(1, -1, -1) * 4096).rounded(.toNearestOrAwayFromZero)
         root.offset = SIMD3<Int>(q) &>> 4
         var path: UInt64 = 0
         var next = index

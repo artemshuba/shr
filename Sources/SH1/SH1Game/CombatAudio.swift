@@ -43,14 +43,17 @@ package struct CombatSound: Sendable, Equatable {
     let pitch: Int?
     package let mix: CombatMix
 
-    init(_ sample: Sample, at position: SIMD3<Float>, volume: Int, pitch: Int? = nil,
-         player: SIMD3<Float>, camera: CameraPose) {
+    init(
+        _ sample: Sample, at position: SIMD3<Float>, volume: Int, pitch: Int? = nil,
+        player: SIMD3<Float>, camera: CameraPose
+    ) {
         self.sample = sample
         self.position = position
         gain = volume
         self.pitch = pitch
-        mix = CombatMix(source: position, volume: volume, pitch: pitch, trim: sample.trim,
-                        player: player, camera: camera, attenuate: sample != .cue(.breath))
+        mix = CombatMix(
+            source: position, volume: volume, pitch: pitch, trim: sample.trim,
+            player: player, camera: camera, attenuate: sample != .cue(.breath))
     }
 }
 
@@ -64,7 +67,7 @@ package struct CombatMix: Equatable, Sendable {
         1, 0.9876, 0.9576, 0.9371, 0.917, 0.8973, 0.878, 0.8592,
         0.8406, 0.8228, 0.8052, 0.788, 0.771, 0.7544, 0.7383, 0.7225,
         0.7071, 0.692, 0.6771, 0.6626, 0.6482, 0.6343, 0.621, 0.6075,
-        0.5945, 0.582, 0.5694, 0.5572, 0.5452, 0.5335, 0.522, 0.5108, 0.5
+        0.5945, 0.582, 0.5694, 0.5572, 0.5452, 0.5335, 0.522, 0.5108, 0.5,
     ].map { Int($0 * 4096) }
 
     static func decay(_ x: Int) -> Int {
@@ -99,8 +102,10 @@ package struct CombatMix: Equatable, Sendable {
         return min(127, max(-127, (x * Int(d.x) + z * Int(d.z)) >> 17))
     }
 
-    init(source: SIMD3<Float>, volume: Int, pitch: Int?, trim: Int, player: SIMD3<Float>,
-         camera: CameraPose, mono: Bool = false, global: Int = 128, attenuate: Bool = true) {
+    init(
+        source: SIMD3<Float>, volume: Int, pitch: Int?, trim: Int, player: SIMD3<Float>,
+        camera: CameraPose, mono: Bool = false, global: Int = 128, attenuate: Bool = true
+    ) {
         // Sfx_DistanceAttenuatedVolumeGet. The camera and the source
         // use different distance scales relative to the player.
         let eye = min(4096, Self.decay((Self.distance(camera.position - player) - 10240) / 10))
@@ -134,9 +139,11 @@ struct GroanerVoice: Sendable {
     private var right = false
     var firstFall = false
 
-    mutating func update(delta: Int, request: Request?, motion: Motion, health: Int, prone: Bool,
-                         key: Int, speed: Int, limit: Int, random: inout CombatRandom,
-                         emit: (CombatCue, Int, Int?) -> Void) {
+    mutating func update(
+        delta: Int, request: Request?, motion: Motion, health: Int, prone: Bool,
+        key: Int, speed: Int, limit: Int, random: inout CombatRandom,
+        emit: (CombatCue, Int, Int?) -> Void
+    ) {
         guard delta > 0 else { return }
         if timer > 0 {
             timer = max(0, timer - delta)

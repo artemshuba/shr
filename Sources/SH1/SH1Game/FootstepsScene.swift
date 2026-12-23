@@ -24,13 +24,13 @@ struct FootstepsScene: Sendable {
         switch callback {
         case .west:
             heading = .pi
-            route = [[-11,-141], [-11.5,-137], [-9,-133], [-10.5,-130], [-14,-129], [-18,-129.5]]
+            route = [[-11, -141], [-11.5, -137], [-9, -133], [-10.5, -130], [-14, -129], [-18, -129.5]]
         case .center:
             heading = -3 * .pi / 4
-            route = [[-6,-135], [-7,-131], [-11,-128], [-17.5,-129.5]]
+            route = [[-6, -135], [-7, -131], [-11, -128], [-17.5, -129.5]]
         case .east:
             heading = -5 * .pi / 8
-            route = [[5,-129], [-6,-128], [-17.5,-129.5]]
+            route = [[5, -129], [-6, -128], [-17.5, -129.5]]
         default: return nil
         }
         motion = FootstepMotion(route: route, player: player)
@@ -56,7 +56,10 @@ struct FootstepsScene: Sendable {
         case .listen:
             _ = motion.advance(seconds, player: &player, collision: collision)
             elapsed += raw
-            if elapsed > 3 * 4096 { phase = .stop; elapsed = 0 }
+            if elapsed > 3 * 4096 {
+                phase = .stop
+                elapsed = 0
+            }
         case .stop:
             elapsed += raw
             let stopped = player.speed == 0
@@ -117,9 +120,9 @@ struct FootstepMotion: Sendable {
     // One revolution is 4096 angle units. Delta time and speed are Q12.
     private static let unit = Float.pi / 2048
     private static let tick = 164
-    private static let snapAngle = 64 // 5.625°
-    private static let lookLimit = 512 // 45°
-    private static let arrival = 76 // 2 × Q12(0.15 m) converted to Q8
+    private static let snapAngle = 64  // 5.625°
+    private static let lookLimit = 512  // 45°
+    private static let arrival = 76  // 2 × Q12(0.15 m) converted to Q8
 
     private static func scaled(_ perFrame: Int) -> Int { perFrame * tick / 136 }
 
@@ -190,8 +193,9 @@ struct FootstepMotion: Sendable {
         let yaw = (Float(previous.yaw) + Float(current.yaw - previous.yaw) * t) * Self.unit
         let head = (Float(previous.headYaw) + Float(current.headYaw - previous.headYaw) * t) * Self.unit
         let speed = (Float(previous.speed) + Float(current.speed - previous.speed) * t) / 4096
-        player.stage(current.action, seconds: Float(seconds), turn: (yaw - player.yaw).wrapped,
-                     headYaw: head, speed: speed, move: point - player.groundPosition, collision: collision)
+        player.stage(
+            current.action, seconds: Float(seconds), turn: (yaw - player.yaw).wrapped,
+            headYaw: head, speed: speed, move: point - player.groundPosition, collision: collision)
         if case .done = phase { return fraction >= 1 - 1e-10 }
         return false
     }
@@ -208,7 +212,7 @@ struct FootstepMotion: Sendable {
             // Measure progress against this point, but steer toward the next.
             let offset = current.position - route[index]
             let x = floor(offset.x * 256), z = floor(-offset.y * 256)
-            let distance = Int(sqrt(x*x + z*z))
+            let distance = Int(sqrt(x * x + z * z))
             let aim = route[min(index + 1, route.count - 1)] - current.position
             var delta = turnTo(Self.bearing(aim))
             if case let .steer(last) = phase {
@@ -230,19 +234,18 @@ struct FootstepMotion: Sendable {
             current.headYaw = min(Self.lookLimit, max(-Self.lookLimit, delta))
         case .face, .align:
             let goal: Int
-            if case let .face(angle) = phase { goal = angle }
-            else { goal = finalHeading } // The final waypoint heading owns the shared slot.
+            // The final waypoint heading owns the shared slot.
+            if case let .face(angle) = phase { goal = angle } else { goal = finalHeading }
             let delta = turnTo(goal)
             if abs(delta) < Self.snapAngle {
                 current.yaw += delta
                 if current.action != .run { current.action = .idle }
-                if case .face = phase { phase = .done }
-                else { phase = .stop }
+                if case .face = phase { phase = .done } else { phase = .stop }
             } else {
                 let sign = delta > 0 ? 1 : -1
                 current.action = sign > 0 ? .turnRight : .turnLeft
                 current.yaw += (sign * 7 * Self.tick) >> 4
-                current.headYaw = -sign * 320 // Q12_ANGLE(28.2°)
+                current.headYaw = -sign * 320  // Q12_ANGLE(28.2°)
             }
         case .stop, .done:
             current.action = .idle

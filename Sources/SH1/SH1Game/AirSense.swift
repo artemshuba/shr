@@ -10,38 +10,42 @@ struct AirSense: Sendable {
     var distance = 0, threat = 0, bearing = 0
     var detected: Bool { visible || nearby || audible }
 
-    mutating func update(field: AirField, at p: Vector, movement: AirMovement, top: Int, control: Int,
-                         shape: AirFrames.Shape, motion: AirScreamerMotion, mode: Int, alert: Bool) {
+    mutating func update(
+        field: AirField, at p: Vector, movement: AirMovement, top: Int, control: AirControl,
+        shape: AirFrames.Shape, motion: AirScreamerMotion, mode: Int, alert: Bool
+    ) {
         let delta = field.player &- p
         let bearing = AirField.angle(delta)
         let relative = AimOffset.wrap(bearing - movement.yaw - movement.bend)
         let flight = shape == .gliding
-        let eye = p &+ [0,top,0]
-        let target = field.player &- [0,6553,0]
+        let eye = p &+ [0, top, 0]
+        let target = field.player &- [0, 6553, 0]
         let range = AirField.length(delta)
-        visible = abs(relative) <= (flight ? 682 : 853) && range <= (flight ? 40960 : 32768) &&
-            field.ray(eye, target &- eye, actors: false) == nil
+        visible =
+            abs(relative) <= (flight ? 682 : 853) && range <= (flight ? 40960 : 32768)
+            && field.ray(eye, target &- eye, actors: false) == nil
         if visible { head = target }
         distance = AirField.length(head &- p)
         self.bearing = AirField.angle(head &- p)
 
         let viewAngle = abs(AimOffset.wrap(AirField.angle(p &- field.player) - field.yaw))
-        threat = max(0, ((max(0,32768 - range) >> 3) - viewAngle) * 4)
-        threat += field.aiming ? min(8192,field.aimTime) + (field.targeted ? 4096 : 0) : 2048
+        threat = max(0, ((max(0, 32768 - range) >> 3) - viewAngle) * 4)
+        threat += field.aiming ? min(8192, field.aimTime) + (field.targeted ? 4096 : 0) : 2048
 
         let bonus = (field.difficulty.rawValue + 1) * 2048
-        let index = (alert ? [1,2,2,1,2,0] : [1,2,0,0,2,2])[mode]
-        let radius = [4096,6144,8192][index] + bonus + (control == 3 || control == 9 ? 4096 : 0)
-        let close = delta &- AirField.offset([3072,4096,5120][index],movement.yaw)
+        let index = (alert ? [1, 2, 2, 1, 2, 0] : [1, 2, 0, 0, 2, 2])[mode]
+        let radius =
+            [4096, 6144, 8192][index] + bonus + (control == .alertGround || control == .alertPursuit ? 4096 : 0)
+        let close = delta &- AirField.offset([3072, 4096, 5120][index], movement.yaw)
         nearby = AirField.squared(close) <= (AirField.square(radius) * threat) >> 12
 
         let listening = shape == .hovering || flight ? 2 : (motion == .biteStart || motion == .biteEnd ? 0 : 1)
         let gain = (listening == 2 ? 8192 : 12288) + bonus
-        let sound = delta &- AirField.offset([0,4096,6144][listening],movement.yaw)
+        let sound = delta &- AirField.offset([0, 4096, 6144][listening], movement.yaw)
         let noise = field.noise << 8
         audible = AirField.squared(sound) <= AirField.square((gain * noise) >> 12)
         if !visible && (audible || nearby) {
-            head = p &+ AirField.offset(audible ? noise : max(6144,threat),bearing)
+            head = p &+ AirField.offset(audible ? noise : max(6144, threat), bearing)
             head.y = field.player.y - 4505
         }
     }
@@ -68,15 +72,15 @@ struct AirRoute {
         let hit = field.ray(position, offset, actors: true)
         var endpoint = hit.map { CombatSpace.native($0.point) } ?? (position &+ offset)
         let segment = endpoint &- position
-        let ceiling = field.ceilings.query(position,segment)
+        let ceiling = field.ceilings.query(position, segment)
         let distance = hit.map { $0.distance << 4 } ?? AirField.length(segment)
         var obstacle = hit.map { $0.height << 4 }
         if endpoint.y + top < ceiling.height {
             if offset.y < 0 && ceiling.height < position.y + top {
                 endpoint.y = ceiling.height - top
             } else if ceiling.distance < distance {
-                let fraction = ceiling.distance * 4096 / max(distance,1)
-                endpoint = position &+ ((Vector(segment.x,offset.y,segment.z) &* fraction) &>> 12)
+                let fraction = ceiling.distance * 4096 / max(distance, 1)
+                endpoint = position &+ ((Vector(segment.x, offset.y, segment.z) &* fraction) &>> 12)
                 obstacle = endpoint.y
             }
         }
@@ -91,8 +95,10 @@ struct AirRoute {
         let direct = probe(target, save: true, random: &random)
         guard !direct.clear else { return direct }
         let angle = AimOffset.wrap(AirField.angle(target &- position) - yaw)
-        if abs(angle) < 129, let near = field.ray(position, AirField.offset(8192,yaw), actors: true, includePlayer: true),
-           field.lowerLimit < near.height << 4 {
+        if abs(angle) < 129,
+            let near = field.ray(position, AirField.offset(8192, yaw), actors: true, includePlayer: true),
+            field.lowerLimit < near.height << 4
+        {
             var point = CombatSpace.native(near.point)
             point.y = (near.height << 4) - 6144
             return Probe(position: point, clear: false)
@@ -102,7 +108,7 @@ struct AirRoute {
         var last = best
         for i in 0..<9 {
             let direction = yaw + angle / 2 - 1024 + i * 256
-            var point = position &+ AirField.offset(32768,direction)
+            var point = position &+ AirField.offset(32768, direction)
             point.y = target.y
             let candidate = probe(point, save: true, random: &random)
             last = candidate.position

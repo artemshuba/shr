@@ -31,8 +31,9 @@ struct SHRApp: App {
                     }
                     guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
                     let args = CommandLine.arguments
-                    session.open(disc, initial: args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening,
-                                 combat: args.contains("--combat"))
+                    session.open(
+                        disc, initial: args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening,
+                        combat: args.contains("--combat"))
                 }
         }
         .defaultSize(width: 1280, height: 720)
@@ -77,10 +78,13 @@ struct SHRApp: App {
                         Toggle("Extra Auto Aiming", isOn: game.restartOption(\.extraAutoAiming, in: status.rules))
                     }
                     .disabled(session.loading || !game.controlling)
-                    Toggle("Unlimited Reserve Ammo", isOn: Binding(
-                        get: { game.combatStatus?.unlimited ?? true },
-                        set: { game.setUnlimitedAmmunition($0) }
-                    ))
+                    Toggle(
+                        "Unlimited Reserve Ammo",
+                        isOn: Binding(
+                            get: { game.combatStatus?.unlimited ?? true },
+                            set: { game.setUnlimitedAmmunition($0) }
+                        )
+                    )
                     .disabled(session.loading)
                 }
                 Menu("Location") {
@@ -91,17 +95,25 @@ struct SHRApp: App {
                 }
                 .disabled(session.game == nil || session.loading)
                 if let game = session.game {
-                    Toggle("Free Camera", isOn: Binding(get: { !game.controlling },
-                                                       set: { game.controlHarry(!$0) }))
-                        .disabled(session.loading)
+                    Toggle(
+                        "Free Camera",
+                        isOn: Binding(
+                            get: { !game.controlling },
+                            set: { game.controlHarry(!$0) })
+                    )
+                    .disabled(session.loading)
                 }
             }
             CommandMenu("Graphics") {
                 if let game = session.game {
-                    Picker("Fog", selection: Binding(get: { game.fog }, set: { mode in
-                        do { try game.setFog(mode) }
-                        catch { session.error = error.localizedDescription }
-                    })) {
+                    Picker(
+                        "Fog",
+                        selection: Binding(
+                            get: { game.fog },
+                            set: { mode in
+                                do { try game.setFog(mode) } catch { session.error = error.localizedDescription }
+                            })
+                    ) {
                         Text("Original").tag(FogMode.original)
                         if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
                         Text("Off").tag(FogMode.off)
@@ -144,8 +156,10 @@ struct SHRApp: App {
         let last = UserDefaults.standard.string(forKey: "lastDisc").map { URL(fileURLWithPath: $0) }
         for root in roots {
             let folder = root.appendingPathComponent("LocalDiscs", isDirectory: true)
-            let images = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
-                                                         options: .skipsHiddenFiles)) ?? []
+            let images =
+                (try? files.contentsOfDirectory(
+                    at: folder, includingPropertiesForKeys: nil,
+                    options: .skipsHiddenFiles)) ?? []
             if let local = Library.localImage(in: images, last: last) { return local }
         }
         guard let last, files.fileExists(atPath: last.path) else { return nil }
@@ -154,11 +168,14 @@ struct SHRApp: App {
 }
 
 private extension LocationSession {
-    func restartOption<Value>(_ field: WritableKeyPath<CombatRules, Value>, in settings: CombatRules) -> Binding<Value> {
-        Binding(get: { (self.combatStatus?.rules ?? settings)[keyPath: field] }, set: { value in
-            guard self.controlling, var rules = self.combatStatus?.rules else { return }
-            rules[keyPath: field] = value
-            self.reset(combatRules: rules)
-        })
+    func restartOption<Value>(_ field: WritableKeyPath<CombatRules, Value>, in settings: CombatRules) -> Binding<Value>
+    {
+        Binding(
+            get: { (self.combatStatus?.rules ?? settings)[keyPath: field] },
+            set: { value in
+                guard self.controlling, var rules = self.combatStatus?.rules else { return }
+                rules[keyPath: field] = value
+                self.reset(combatRules: rules)
+            })
     }
 }

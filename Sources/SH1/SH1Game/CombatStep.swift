@@ -1,20 +1,30 @@
 /// One simulation update. The controller reads the incoming pose, then
 /// advances it. The display can present any number of updates together.
 struct CombatStep: Sendable {
-    let delta: Int             // Q12 seconds passed to the outer update
-    let control: Int           // Q12 time at the shared input / AI poll, zero between polls
-    let gravityQ12: Int        // downward change in m/s
+    let delta: Int  // Q12 seconds passed to the outer update
+    let control: Int  // Q12 time at the shared input / AI poll, zero between polls
+    let gravityQ12: Int  // downward change in m/s
     var gravity: Float { Float(gravityQ12) / 4096 }
-    let frames: Double         // elapsed time in native 120 Hz animation units
+    let frames: Double  // elapsed time in native 120 Hz animation units
     var seconds: Float { Float(frames) / 120 }
+
+    // MainLoop converts horizontal scanlines to Q12 seconds and velocity.
+    private static let linesPerInterval = 15_780 / 60
+    private static let maximumLines = 4 * linesPerInterval
+    private static let secondsScale = 1063
+    private static let gravityScale = 10419
+
+    init(demoInterval: Int) {
+        self.init(vCount: demoInterval * Self.linesPerInterval)
+    }
 
     // MainLoop, normal play. The game samples the same horizontal count
     // for both conversions. A frozen update has zero effective time.
     init(vCount: Int) {
-        let lines = min(1052, max(0, vCount))
-        delta = (lines * 1063) >> 12
+        let lines = min(Self.maximumLines, max(0, vCount))
+        delta = (lines * Self.secondsScale) >> 12
         control = delta
-        gravityQ12 = (lines * 10419) >> 12
+        gravityQ12 = (lines * Self.gravityScale) >> 12
         frames = Double(delta * 120) / 4096
     }
 

@@ -108,12 +108,14 @@ final class LocationSession {
                     try Task.checkCancellation()
                     let rgba = try MDEC.decode(media.frames[i])
                     guard let provider = CGDataProvider(data: rgba as CFData),
-                          let image = CGImage(width: MDEC.width, height: MDEC.height,
-                                              bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: MDEC.width*4,
-                                              space: CGColorSpaceCreateDeviceRGB(),
-                                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                                              provider: provider, decode: nil, shouldInterpolate: true,
-                                              intent: .defaultIntent) else { throw CocoaError(.fileReadCorruptFile) }
+                        let image = CGImage(
+                            width: MDEC.width, height: MDEC.height,
+                            bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: MDEC.width * 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                            provider: provider, decode: nil, shouldInterpolate: true,
+                            intent: .defaultIntent)
+                    else { throw CocoaError(.fileReadCorruptFile) }
                     return (i, image)
                 }
             }
@@ -125,7 +127,7 @@ final class LocationSession {
     private func presentMovie() {
         if let frame = world.movieFrame {
             if displayedFrame == nil {
-                displayedFrame = -1 // A cold start may still be preparing the clip.
+                displayedFrame = -1  // A cold start may still be preparing the clip.
                 ambience?.pause()
                 harryStep?.stop()
                 footstep?.stop()
@@ -206,7 +208,9 @@ final class LocationSession {
         if down {
             if keys.isEmpty && !controlling { firstTick = true }
             keys.insert(key)
-        } else { keys.remove(key) }
+        } else {
+            keys.remove(key)
+        }
     }
 
     func setUnlimitedAmmunition(_ enabled: Bool) {
@@ -237,29 +241,46 @@ final class LocationSession {
         world.stopCombatInput()
     }
 
+    /// Called once per display update. Keep the simulation paused until the
+    /// opening movie can present its first frame, then consume audio before drawing.
     func tick(seconds: Double) {
         guard continuous else { return }
         // On-demand mode can leave a stale delta spanning the entire pause.
-        if firstTick { firstTick = false; return }
+        if firstTick {
+            firstTick = false
+            return
+        }
         if world.movieFrame != nil && movieFrames.isEmpty {
             if let movieError {
                 NSLog("Skipping damaged M2 movie: %@", movieError)
                 skipCutscene()
-            } else { presentMovie() }
+            } else {
+                presentMovie()
+            }
             return
         }
         let wasPlaying = world.openingAmbience
         world.advance(seconds: seconds, controls: keys, running: running)
         if let combat = world.combat, let assets = world.combatAssets {
-            updateMotor(combat, assets: assets)
-            spatialAudio.removeAll { !$0.player.isPlaying }
-            for event in combat.sounds {
-                if case .stop(let cue) = event.sample {
-                    for channel in spatialAudio where channel.sample == .cue(cue) { channel.player.stop() }
-                    spatialAudio.removeAll { $0.sample == .cue(cue) }
-                    continue
-                }
-                let wave: Data? = switch event.sample {
+            playCombatAudio(combat, assets: assets)
+        }
+        playStoryAudio(ambienceWasPlaying: wasPlaying)
+        render()
+    }
+
+    // Consume cues in simulation order. A stop can cancel a voice that
+    // started in an earlier simulation tick of the same display frame.
+    private func playCombatAudio(_ combat: CombatScene, assets: CombatAssets) {
+        updateMotor(combat, assets: assets)
+        spatialAudio.removeAll { !$0.player.isPlaying }
+        for event in combat.sounds {
+            if case .stop(let cue) = event.sample {
+                for channel in spatialAudio where channel.sample == .cue(cue) { channel.player.stop() }
+                spatialAudio.removeAll { $0.sample == .cue(cue) }
+                continue
+            }
+            let wave: Data? =
+                switch event.sample {
                 case .stop: nil
                 case .cue(let cue): assets.cues[cue]?.wave(fine: event.mix.fine)
                 case .attack(let weapon): assets[weapon].attack
@@ -267,16 +288,18 @@ final class LocationSession {
                 case .empty(let weapon): assets[weapon].empty
                 case .impact(let weapon): assets[weapon].impact
                 }
-                let mix = event.mix
-                let peak = max(mix.left, mix.right)
-                guard peak > 0, let wave, let sound = try? AVAudioPlayer(data: wave) else { continue }
-                sound.pan = Float(mix.right - mix.left) / Float(peak)
-                sound.volume = Float(peak) / 127
-                sound.play()
-                spatialAudio.append((event.sample,sound))
-            }
+            let mix = event.mix
+            let peak = max(mix.left, mix.right)
+            guard peak > 0, let wave, let sound = try? AVAudioPlayer(data: wave) else { continue }
+            sound.pan = Float(mix.right - mix.left) / Float(peak)
+            sound.volume = Float(peak) / 127
+            sound.play()
+            spatialAudio.append((event.sample, sound))
         }
-        if world.openingAmbience && !wasPlaying { ambience?.play() }
+    }
+
+    private func playStoryAudio(ambienceWasPlaying: Bool) {
+        if world.openingAmbience && !ambienceWasPlaying { ambience?.play() }
         if let cue = world.voiceCue, let media = map.media {
             voice = try? AVAudioPlayer(data: media.voices[cue])
             voice?.play()
@@ -303,7 +326,6 @@ final class LocationSession {
             footstep.currentTime = 0
             footstep.play()
         }
-        render()
     }
 
     func render() {
@@ -326,19 +348,22 @@ final class LocationSession {
         }
         guard world.movieFrame == nil else { return }
         let frame = world.presentation
-        stage.render(camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
-                     player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat)
+        stage.render(
+            camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
+            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {
         guard let font = map.opening?.subtitleFont,
-              let bitmap = SubtitleBitmap(line, font: font),
-              let provider = CGDataProvider(data: Data(bitmap.rgba) as CFData) else { return nil }
-        return CGImage(width: bitmap.width, height: bitmap.height, bitsPerComponent: 8,
-                       bitsPerPixel: 32, bytesPerRow: bitmap.width * 4,
-                       space: CGColorSpaceCreateDeviceRGB(),
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            let bitmap = SubtitleBitmap(line, font: font),
+            let provider = CGDataProvider(data: Data(bitmap.rgba) as CFData)
+        else { return nil }
+        return CGImage(
+            width: bitmap.width, height: bitmap.height, bitsPerComponent: 8,
+            bitsPerPixel: 32, bytesPerRow: bitmap.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }
 
@@ -357,8 +382,9 @@ final class LocationSession {
 
         init?(_ channel: GasVoice.Channel, tone: MapSound, engine: AVAudioEngine) throws {
             guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(tone.sampleRate), channels: 1),
-                  let data = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(tone.samples.count)),
-                  let dst = data.floatChannelData?[0] else { return nil }
+                let data = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(tone.samples.count)),
+                let dst = data.floatChannelData?[0]
+            else { return nil }
             data.frameLength = data.frameCapacity
             for i in tone.samples.indices { dst[i] = Float(tone.samples[i]) / 32768 }
             buffer = data
@@ -388,8 +414,7 @@ final class LocationSession {
             speed?.rate = voice.rate(sampleRate: Int(buffer.format.sampleRate))
             guard !player.isPlaying else { return }
             player.scheduleBuffer(buffer, at: nil, options: .loops)
-            do { try player.playAudio() }
-            catch { player.stop() }
+            do { try player.playAudio() } catch { player.stop() }
         }
     }
 
@@ -405,8 +430,7 @@ final class LocationSession {
 
     func apply(_ active: [GasVoice]) {
         if !engine.isRunning {
-            do { try engine.start() }
-            catch { return }
+            do { try engine.start() } catch { return }
         }
         for (key, loop) in voices {
             loop.update(active.first { $0.channel == key })

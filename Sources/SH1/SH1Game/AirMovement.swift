@@ -52,17 +52,19 @@ struct AirDrive: Sendable {
     }
 
     static func strike(_ kind: AirAttack, angle: Int, rise: Int, frames: AirFrames) -> Self {
-        let motion: (Int,Int,Int) = switch kind {
-        case .standBite: (2,11,30)
-        case .hoverBite: (7,15,35)
-        case .scratch: (9,22,37)
-        }
+        let motion: (Int, Int, Int) =
+            switch kind {
+            case .standBite: (2, 11, 30)
+            case .hoverBite: (7, 15, 35)
+            case .scratch: (9, 22, 37)
+            }
         var result = Self(frames, motion.0, motion.1, motion.2, look: angle / 2)
         if kind != .scratch { result.forward.distance = 0 }
         result.vertical.distance = kind == .scratch ? rise : 0
         let sign = abs(angle) <= 5 ? 0 : angle.signum()
-        result.turn = Axis(sign * (frames.drive[motion.2].speed / 2),
-                           sign * frames.drive[motion.2].acceleration, distance: angle)
+        result.turn = Axis(
+            sign * (frames.drive[motion.2].speed / 2),
+            sign * frames.drive[motion.2].acceleration, distance: angle)
         return result
     }
 }
@@ -96,27 +98,26 @@ struct AirMovement: Sendable {
     init(yaw: Int) { self.yaw = yaw }
 
     var settled: Bool {
-        forward == 0 && fall >= 0 && pitchSpeed == 0 && yawSpeed == 0 &&
-            rollSpeed == 0 && bendSpeed == 0 && force == 0
+        forward == 0 && fall >= 0 && pitchSpeed == 0 && yawSpeed == 0 && rollSpeed == 0 && bendSpeed == 0 && force == 0
     }
 
     mutating func steer(_ drive: AirDrive, gliding: Bool, delta: Int) {
         forward = drive.forward.advance(forward, delta: delta)
         fall = drive.vertical.advance(fall, delta: delta)
         yawSpeed = drive.turn.advance(yawSpeed, delta: delta)
-        yaw = (yaw + (Self.turn(yawSpeed,delta: delta,remainder: &fraction.x))) & 4095
+        yaw = (yaw + (Self.turn(yawSpeed, delta: delta, remainder: &fraction.x))) & 4095
         func bank(_ target: Int, _ angle: Int) -> AirDrive.Axis {
             let value = gliding ? min(512, max(-512, target)) : 0
             return .orient(value - angle, rate: 1365, acceleration: 5461)
         }
         pitchSpeed = bank((fall * -81) >> 12, pitch).advance(pitchSpeed, delta: delta)
         rollSpeed = bank((yawSpeed * 614) >> 12, roll).advance(rollSpeed, delta: delta)
-        pitch += Self.turn(pitchSpeed,delta: delta,remainder: &fraction.y)
-        roll += Self.turn(rollSpeed,delta: delta,remainder: &fraction.z)
+        pitch += Self.turn(pitchSpeed, delta: delta, remainder: &fraction.y)
+        roll += Self.turn(rollSpeed, delta: delta, remainder: &fraction.z)
         let head = min(682, max(-682, drive.look))
         let neck = AirDrive.Axis.orient(head - bend, rate: 1024, acceleration: 6144)
         bendSpeed = neck.advance(bendSpeed, delta: delta)
-        bend += Self.turn(bendSpeed,delta: delta,remainder: &fraction.w)
+        bend += Self.turn(bendSpeed, delta: delta, remainder: &fraction.w)
     }
 
     private static func square(_ n: Int) -> Int { (n * n) >> 12 }
@@ -137,14 +138,17 @@ struct AirMovement: Sendable {
 
     /// Movement and knockback use separate collision queries. The temporary
     /// forward offset of the cylinder is restored between them.
-    mutating func move(from position: inout Vector, hull: AirHull, shape: AirFrames.Shape,
-                       frames: AirFrames, delta: Int, collision: TownCollision, others: [ActorCylinder]) -> Int {
+    mutating func move(
+        from position: inout Vector, hull: AirHull, shape: AirFrames.Shape,
+        frames: AirFrames, delta: Int, collision: TownCollision, others: [ActorCylinder]
+    ) -> Int {
         let forward = forward, yaw = yaw
         func move(_ speed: Vector, offset: Vector, from p: Vector) -> AirStep {
             let body = hull.moving(at: p, shape: shape, speed: forward, yaw: yaw, frames: frames)
             let contact = collision.combatMove(body, at: CombatSpace.world(p), offset: offset, actors: others)
-            return AirStep(from: p, offset: offset, velocity: speed, contact: contact, shape: shape,
-                           delta: delta, floorAt: { collision.streetSurface($0).height })
+            return AirStep(
+                from: p, offset: offset, velocity: speed, contact: contact, shape: shape,
+                delta: delta, floorAt: { collision.streetSurface($0).height })
         }
 
         let speed = Self.vector(forward, fall, yaw)
@@ -160,8 +164,9 @@ struct AirMovement: Sendable {
 
         let kick = impact &* 3
         impact = .zero
-        var push = Self.vector((force * CombatAngles.sine(elevation + 1024)) >> 12,
-                               (force * CombatAngles.sine(elevation)) >> 12, direction)
+        var push = Self.vector(
+            (force * CombatAngles.sine(elevation + 1024)) >> 12,
+            (force * CombatAngles.sine(elevation)) >> 12, direction)
         if Self.square(kick.x) + Self.square(kick.y) + Self.square(kick.z) > 0 { push &+= kick }
         if push == .zero {
             force = 0
@@ -186,21 +191,23 @@ struct AirMovement: Sendable {
 extension AirDrive {
     // sharedFunc_800DF448 / 800D57C8 / 800E021C use distance to the
     // routed point. The controller checks attacks against the original point.
-    static func approach(_ kind: AirAttack, clock: AirPlayback, field: AirField,
-                         position: SIMD3<Int>, yaw: Int, outer: Int, baseFloor: Int,
-                         target: SIMD3<Int>, frames: AirFrames, fast: Bool = false,
-                         retreat: Bool = false, speed: Int = 2, turn: Int = 0) -> Self {
+    static func approach(
+        _ kind: AirAttack, clock: AirPlayback, field: AirField,
+        position: SIMD3<Int>, yaw: Int, outer: Int, baseFloor: Int,
+        target: SIMD3<Int>, frames: AirFrames, fast: Bool = false,
+        retreat: Bool = false, speed: Int = 2, turn: Int = 0
+    ) -> Self {
         let difference = target &- position
         let range = AirField.length(difference)
         let angle = AimOffset.wrap(AirField.angle(difference) - yaw)
         var height = target.y
         if kind != .standBite {
             if field.landable(target) && range > 16384 {
-                let top = min(position.y,min(field.floor(position),baseFloor) - 6963)
+                let top = min(position.y, min(field.floor(position), baseFloor) - 6963)
                 let fraction = min(4096, (range - 16384) >> 3)
                 height += ((top - height) * fraction) >> 12
             }
-            height = max(field.lowerLimit,height)
+            height = max(field.lowerLimit, height)
         }
 
         let rise = height - position.y
@@ -212,30 +219,49 @@ extension AirDrive {
         switch kind {
         case .standBite:
             let arc = fast ? 341 : 682
-            if retreat { (f,r) = (1,29) }
-            else if launch { (f,r) = (3,31) }
-            else if moving && (-arc..<arc).contains(angle) { (f,r) = fast ? (3,31) : (0,28) }
-            else { (f,r) = (2,30) }
+            if retreat {
+                (f, r) = (1, 29)
+            } else if launch {
+                (f, r) = (3, 31)
+            } else if moving && (-arc..<arc).contains(angle) {
+                (f, r) = fast ? (3, 31) : (0, 28)
+            } else {
+                (f, r) = (2, 30)
+            }
             v = launch ? 13 : (clock.motion == .takeOff ? 12 : 11)
             if !launch && !retreat { distance = range }
         case .hoverBite:
-            if retreat { (f,r) = (6,34) }
-            else if moving && (-512..<512).contains(angle) { (f,r) = (5,33) }
-            else { (f,r) = (7,35) }
-            if clock.active && clock.motion == .takeOff { v = 17 }
-            else if clock.motion == .steadyHover { v = 18 }
-            else { v = 15 + vertical; climb = rise }
+            if retreat {
+                (f, r) = (6, 34)
+            } else if moving && (-512..<512).contains(angle) {
+                (f, r) = (5, 33)
+            } else {
+                (f, r) = (7, 35)
+            }
+            if clock.active && clock.motion == .takeOff {
+                v = 17
+            } else if clock.motion == .steadyHover {
+                v = 18
+            } else {
+                v = 15 + vertical
+                climb = rise
+            }
             if !retreat { distance = range }
         case .scratch:
             let row = frames.glideSpeed(angle: angle, speed: speed, turn: turn)
             r = 28 + row
             f = clock.motion == .land ? 10 : row
-            if clock.motion == .land { v = 25 }
-            else if launch { v = 24 }
-            else { v = 22 + vertical; climb = rise }
+            if clock.motion == .land {
+                v = 25
+            } else if launch {
+                v = 24
+            } else {
+                v = 22 + vertical
+                climb = rise
+            }
         }
 
-        var drive = Self(frames,f,v,r,look: angle / 2)
+        var drive = Self(frames, f, v, r, look: angle / 2)
         drive.forward.distance = distance
         drive.vertical.distance = climb
         let sign = abs(angle) <= 5 ? 0 : angle.signum()

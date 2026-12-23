@@ -10,8 +10,10 @@ public enum Location: String, Sendable, CaseIterable {
     var files: [String] {
         switch self {
         case .opening:
-            ["FE01", "FE02", "FE03", "FF02", "FF03", "FF04", "FF05",
-             "0002", "0003", "0004", "0005"].map { "THR" + $0 }
+            [
+                "FE01", "FE02", "FE03", "FF02", "FF03", "FF04", "FF05",
+                "0002", "0003", "0004", "0005",
+            ].map { "THR" + $0 }
         case .cafe: ["THR0006", "THRFF06"]
         case .town: ["FF", "00", "01"].flatMap { x in ["00", "01", "02"].map { "THR" + x + $0 } }
         }
@@ -21,6 +23,8 @@ public enum Location: String, Sendable, CaseIterable {
 public struct MapScene: Sendable {
     public struct Corner: Sendable {
         public let position: SIMD3<Float>
+        /// The authored unit normal, pointing out of the surface.
+        public internal(set) var normal: SIMD3<Float> = [0, 1, 0]
         public let uv: SIMD2<Float>
     }
 
@@ -52,7 +56,9 @@ public struct MapScene: Sendable {
     public let location: Location
     public let batches: [Batch]
     public let instances: Int
-    public var triangles: Int { 2 * (foliage?.sprites.count ?? 0) + batches.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 } }
+    public var triangles: Int {
+        2 * (foliage?.sprites.count ?? 0) + batches.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 }
+    }
     public var chunks: Int { location.files.count }
 }
 
@@ -67,8 +73,9 @@ extension Library {
                 grids.append(try IPDRayGrid(chunk.local.data))
                 for tree in chunk.trees { try builder.canopy(tree) }
                 for instance in chunk.instances {
-                    try builder.add(instance.name, in: instance.external ? global : chunk.local,
-                                    transform: instance.transform)
+                    try builder.add(
+                        instance.name, in: instance.external ? global : chunk.local,
+                        transform: instance.transform)
                 }
                 if location == .cafe {
                     try builder.cafeObjects(id, bank: chunk.local)
@@ -79,29 +86,32 @@ extension Library {
         var foliage: MapScene.Foliage?
         if !builder.sprites.isEmpty {
             let atlas = try Atlas(file("TIM/BG_ETC.TIM"))
-            let uvs = try [(128,0), (191,0), (128,63), (191,63)].map { try atlas.uv($0.0, $0.1, 2) }
+            let uvs = try [(128, 0), (191, 0), (128, 63), (191, 63)].map { try atlas.uv($0.0, $0.1, 2) }
             foliage = .init(atlas: atlas, sprites: builder.sprites, uvs: uvs)
         }
         let overlay = try file(location == .opening ? "VIN/MAP0_S00.BIN" : "VIN/MAP0_S01.BIN")
         let zones = try CameraZone.decode(overlay)
-        let opening = location == .opening
-            ? try OpeningTrack(dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
-                               overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
-                               baseBank: file("1ST/BASE.VAB")) : nil
+        let opening =
+            location == .opening
+            ? try OpeningTrack(
+                dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
+                overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
+                baseBank: file("1ST/BASE.VAB")) : nil
         let cheryl = loadStory && location == .opening ? try model("SRL") : nil
         if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
-        return MapScene(opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
-                        cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
-                        foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+        return MapScene(
+            opening: opening, media: loadStory && opening != nil ? try openingMedia(overlay: overlay) : nil,
+            cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
+            foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 }
 
 private extension Data {
     func label(_ p: Int) -> String {
-        String(decoding: self[p..<p+8].prefix { $0 != 0 }, as: UTF8.self)
+        String(decoding: self[p..<p + 8].prefix { $0 != 0 }, as: UTF8.self)
     }
 
-    func signed32(_ p: Int) -> Float { Float(Int32(bitPattern: UInt32(u32(p)))) }
+    func signed32(_ p: Int) -> Float { Float(i32(p)) }
 }
 
 // LM pointers are relative to the embedded header. IPD pointers start at the file.
@@ -116,14 +126,14 @@ struct ModelBank {
         guard d.u16(base) == 0x630 else { throw FormatError("Invalid LM header.") }
         data = d
         self.base = base
-        let materials = base + d.u32(base+4), models = base + d.u32(base+12)
-        let n = d.u8(base+3), m = d.u8(base+8)
-        try d.check(materials, n*24)
-        try d.check(models, m*16)
-        textures = (0..<n).map { d.label(materials + 24*$0) }
+        let materials = base + d.u32(base + 4), models = base + d.u32(base + 12)
+        let n = d.u8(base + 3), m = d.u8(base + 8)
+        try d.check(materials, n * 24)
+        try d.check(models, m * 16)
+        textures = (0..<n).map { d.label(materials + 24 * $0) }
         var indices = [String: Int]()
         for i in 0..<m {
-            let p = models + 16*i
+            let p = models + 16 * i
             indices[d.label(p)] = p
         }
         headers = indices
@@ -150,35 +160,37 @@ struct MapChunk {
         guard d[0] == 20 else { throw FormatError("Invalid IPD header.") }
         local = try ModelBank(d, base: d.u32(4))
         let names = d.u32(20), buffers = d.u32(24)
-        try d.check(names, d.u8(8)*16)
-        try d.check(buffers, d.u8(9)*24)
-        let origin = SIMD3<Float>(Float(d.i8(2))*40, 0, Float(d.i8(3))*40)
+        try d.check(names, d.u8(8) * 16)
+        try d.check(buffers, d.u8(9) * 24)
+        let origin = SIMD3<Float>(Float(d.i8(2)) * 40, 0, Float(d.i8(3)) * 40)
         var result = [Instance]()
         var trees = [Tree]()
         // The visibility list references the same buffers from different cells.
         // Draw each buffer once so the camera can also fly over the map.
         for i in 0..<d.u8(9) {
-            let buffer = buffers + 24*i, start = d.u32(buffer+12)
-            let sprites = d.u32(buffer+16)
-            try d.check(sprites, d.u8(buffer+1)*8)
-            for k in 0..<d.u8(buffer+1) {
-                let p = sprites + 8*k
-                let v = SIMD3(Float(d.i16(p)), Float(d.i16(p+2)), Float(d.i16(p+4)))
-                trees.append(Tree(position: (origin + v/256) * SIMD3<Float>(1,-1,-1), kind: d.u8(p+6)))
+            let buffer = buffers + 24 * i, start = d.u32(buffer + 12)
+            let sprites = d.u32(buffer + 16)
+            try d.check(sprites, d.u8(buffer + 1) * 8)
+            for k in 0..<d.u8(buffer + 1) {
+                let p = sprites + 8 * k
+                let v = SIMD3(Float(d.i16(p)), Float(d.i16(p + 2)), Float(d.i16(p + 4)))
+                trees.append(Tree(position: (origin + v / 256) * SIMD3<Float>(1, -1, -1), kind: d.u8(p + 6)))
             }
-            try d.check(start, d.u8(buffer)*36)
+            try d.check(start, d.u8(buffer) * 36)
             for k in 0..<d.u8(buffer) {
-                let p = start + 36*k, id = d.u32(p)
+                let p = start + 36 * k, id = d.u32(p)
                 guard id < d.u8(8) else { throw FormatError("Invalid IPD model index.") }
-                let info = names + 16*id
+                let info = names + 16 * id
                 func row(_ r: Int) -> SIMD3<Float> {
-                    let j = p + 4 + r*6
-                    return SIMD3(Float(d.i16(j)), Float(d.i16(j+2)), Float(d.i16(j+4))) / 4096
+                    let j = p + 4 + r * 6
+                    return SIMD3(Float(d.i16(j)), Float(d.i16(j + 2)), Float(d.i16(j + 4))) / 4096
                 }
                 let m = simd_float3x3(rows: [row(0), row(1), row(2)])
-                let t = SIMD3(d.signed32(p+24), d.signed32(p+28), d.signed32(p+32))
-                result.append(Instance(name: d.label(info+4), external: d[info] != 0,
-                                       transform: Transform(basis: m, offset: origin + t / 256)))
+                let t = SIMD3(d.signed32(p + 24), d.signed32(p + 28), d.signed32(p + 32))
+                result.append(
+                    Instance(
+                        name: d.label(info + 4), external: d[info] != 0,
+                        transform: Transform(basis: m, offset: origin + t / 256)))
             }
         }
         self.trees = trees
@@ -197,11 +209,16 @@ private struct MapBuilder {
     // PAL BG_ETC tree crowns use diamond-shaped camera-facing quads.
     // The IPD stores anchors, while the two layouts are shared by all sectors.
     private static let crowns: [[(Float, Float, Float, Float, Float)]] = [
-        [(89,102,160,542,387), (21,306,300,573,356), (4,306,60,558,356), (-30,289,200,527,418),
-         (-64,255,270,527,465), (-115,306,30,449,387), (-200,289,100,589,465), (-285,221,180,496,387),
-         (-370,272,250,465,387), (-455,255,300,449,387), (-642,170,0,418,310), (-727,136,80,387,310)],
-        [(13,30,220,270,270), (-64,60,50,360,240), (-115,100,180,340,190),
-         (-141,30,100,270,240), (-192,70,320,340,180)]
+        [
+            (89, 102, 160, 542, 387), (21, 306, 300, 573, 356), (4, 306, 60, 558, 356), (-30, 289, 200, 527, 418),
+            (-64, 255, 270, 527, 465), (-115, 306, 30, 449, 387), (-200, 289, 100, 589, 465),
+            (-285, 221, 180, 496, 387),
+            (-370, 272, 250, 465, 387), (-455, 255, 300, 449, 387), (-642, 170, 0, 418, 310), (-727, 136, 80, 387, 310),
+        ],
+        [
+            (13, 30, 220, 270, 270), (-64, 60, 50, 360, 240), (-115, 100, 180, 340, 190),
+            (-141, 30, 100, 270, 240), (-192, 70, 320, 340, 180),
+        ],
     ]
 
     mutating func canopy(_ tree: MapChunk.Tree) throws {
@@ -210,8 +227,8 @@ private struct MapBuilder {
         }
         for (height, radius, degrees, w, h) in Self.crowns[tree.kind] {
             let a = degrees * .pi / 180
-            let offset = SIMD3(radius*sin(a), h-height, -radius*cos(a)) / 256
-            sprites.append(.init(center: tree.position + offset, halfWidth: w/256, halfHeight: h/256))
+            let offset = SIMD3(radius * sin(a), h - height, -radius * cos(a)) / 256
+            sprites.append(.init(center: tree.position + offset, halfWidth: w / 256, halfHeight: h / 256))
         }
     }
 
@@ -220,19 +237,19 @@ private struct MapBuilder {
     mutating func cafeObjects(_ id: String, bank: ModelBank) throws {
         if id == "THR0006" {
             for name in ["IN1_HIDE", "IN_BLD1_"] {
-                try add(name, in: bank, transform: Transform(offset: [0,0,280]))
+                try add(name, in: bank, transform: Transform(offset: [0, 0, 280]))
             }
         } else {
             let objects: [(String, SIMD3<Float>, Float, Float)] = [
                 ("KNIFE_HI", [5.09, -1.01, 274.12], 32, 0),
                 ("FLASH_HI", [5.18, -1, 267.28], 111, -3),
                 ("MAP_HIDE", [5.24, -1, 267.21], 57, 0),
-                ("RADIO_HI", [2.31, -0.6, 273.95], 147, 0)
+                ("RADIO_HI", [2.31, -0.6, 273.95], 147, 0),
             ]
             for (name, position, yaw, pitch) in objects {
-                let y = simd_quatf(angle: yaw * .pi / 180, axis: [0,1,0])
-                let x = simd_quatf(angle: pitch * .pi / 180, axis: [1,0,0])
-                try add(name, in: bank, transform: Transform(basis: simd_float3x3(y*x), offset: position))
+                let y = simd_quatf(angle: yaw * .pi / 180, axis: [0, 1, 0])
+                let x = simd_quatf(angle: pitch * .pi / 180, axis: [1, 0, 0])
+                try add(name, in: bank, transform: Transform(basis: simd_float3x3(y * x), offset: position))
             }
         }
     }
@@ -263,56 +280,62 @@ private struct MapBuilder {
 
     mutating func add(_ name: String, in bank: ModelBank, transform: Transform) throws {
         guard let h = bank.headers[name] else { throw FormatError("Unknown map model \(name).") }
-        let d = bank.data, meshes = bank.base + bank.data.u32(h+12)
+        let d = bank.data, meshes = bank.base + bank.data.u32(h + 12)
         // LM ordering-table group 1 precedes the base surface, even when
         // both models share a TIM page and identical depth.
-        let priority = (d.u8(h+11) >> 1) & 7
+        let priority = (d.u8(h + 11) >> 1) & 7
         // The café posters use group 0 even where they sit flush against
         // the wall. Give them the same depth treatment as MAT_NEAR.
         let overlay = priority == 1 || Self.cafePosters.contains(name)
-        try d.check(meshes, d.u8(h+8)*24)
+        try d.check(meshes, d.u8(h + 8) * 24)
+        // Some café placements are stretched. Their inverse transpose keeps normals square to the surface.
+        let normalBasis = transform.basis.inverse.transpose
         count += 1
         guard count <= 4096 else { throw FormatError("Too many map objects.") }
-        for i in 0..<d.u8(h+8) {
-            let m = meshes + 24*i, faces = d.u8(m), vertices = d.u8(m+1)
-            let packets = bank.base + d.u32(m+4)
-            let xy = bank.base + d.u32(m+8), z = bank.base + d.u32(m+12)
-            try d.check(xy, vertices*4)
-            try d.check(z, vertices*2)
-            try d.check(packets, faces*20)
+        for i in 0..<d.u8(h + 8) {
+            let m = meshes + 24 * i, faces = d.u8(m), vertices = d.u8(m + 1)
+            let packets = bank.base + d.u32(m + 4)
+            let xy = bank.base + d.u32(m + 8), z = bank.base + d.u32(m + 12)
+            try d.check(xy, vertices * 4)
+            try d.check(z, vertices * 2)
+            try d.check(packets, faces * 20)
             var points = [SIMD3<Float>]()
             for j in 0..<vertices {
-                let v = SIMD3(Float(d.i16(xy+j*4)), Float(d.i16(xy+j*4+2)), Float(d.i16(z+j*2)))
-                points.append(transform.point(v / 256) * SIMD3<Float>(1,-1,-1))
+                let v = SIMD3(Float(d.i16(xy + j * 4)), Float(d.i16(xy + j * 4 + 2)), Float(d.i16(z + j * 2)))
+                points.append(transform.point(v / 256) * SIMD3<Float>(1, -1, -1))
+            }
+            let normals = try MeshNormals(d, header: m, base: bank.base).slots.map {
+                simd_normalize(normalBasis * $0) * SIMD3<Float>(1, -1, -1)
             }
             for j in 0..<faces {
-                let p = packets + j*20, material = d.u8(p+7) & 127
+                let p = packets + j * 20, material = d.u8(p + 7) & 127
                 if material == 127 { continue }
                 guard bank.textures.indices.contains(material) else { throw FormatError("Invalid map material.") }
                 let texture = bank.textures[material]
                 let index = try batch(texture)
                 let street = priority == 0 && (texture == "THR0001F" || texture == "THR2201F")
-                let palette = (d.u16(p+2) >> 6) & 511
-                let order = d[p+15] == 255 ? [2,1,0] : [2,1,0,1,2,3]
+                let palette = (d.u16(p + 2) >> 6) & 511
+                let order = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
                 corners += order.count
                 guard corners <= 1_000_000 else { throw FormatError("Too many map triangles.") }
                 for c in order {
-                    let v = d.u8(p+12+c), uv = p + [0,4,8,10][c]
+                    let v = d.u8(p + 12 + c), uv = p + [0, 4, 8, 10][c]
                     guard points.indices.contains(v) else { throw FormatError("Invalid vertex for \(name).") }
+                    let n = d.u8(p + MeshNormals.packetSlots + c)
+                    guard normals.indices.contains(n) else { throw FormatError("Invalid normal for \(name).") }
                     // One strip of the wreck uses U 247...255 on the second half
                     // of a PS1 texture page. THRB502H stores only the 128 px tile.
                     let u = texture == "THRB502H" ? d.u8(uv) & 127 : d.u8(uv)
-                    let coord = try batches[index].atlas.uv(u, d.u8(uv+1), palette)
+                    let coord = try batches[index].atlas.uv(u, d.u8(uv + 1), palette)
                     let position = street ? Self.streetEdge(points[v]) : points[v]
-                    let corner = MapScene.Corner(position: position, uv: coord)
-                    if overlay { batches[index].overlays.append(corner) }
-                    else { batches[index].corners.append(corner) }
+                    let corner = MapScene.Corner(position: position, normal: normals[n], uv: coord)
+                    if overlay { batches[index].overlays.append(corner) } else { batches[index].corners.append(corner) }
                 }
             }
         }
     }
 
     private static let cafePosters: Set<String> = [
-        "POS1_HID", "POS2_HID", "POS3_HID", "POS4_HID", "POS5_HID", "POS6_HID", "POS7_HID"
+        "POS1_HID", "POS2_HID", "POS3_HID", "POS4_HID", "POS5_HID", "POS6_HID", "POS7_HID",
     ]
 }

@@ -20,9 +20,10 @@ func idleBootContacts() throws {
 
     var maxSlip: Float = 0, upperMotion: Float = 0
     let head = try #require(start.indices.max { start[$0].y < start[$1].y })
-    let chest = try #require(start.indices.min {
-        simd_distance(start[$0], [0, 85, -35]) < simd_distance(start[$1], [0, 85, -35])
-    })
+    let chest = try #require(
+        start.indices.min {
+            simd_distance(start[$0], [0, 85, -35]) < simd_distance(start[$1], [0, 85, -35])
+        })
     var headPath = [SIMD3<Float>]()
     var chestHeight = [Float]()
     for frame in frames {

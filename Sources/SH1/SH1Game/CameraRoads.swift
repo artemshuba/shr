@@ -8,7 +8,7 @@ extension CameraZone.Region {
     func distance(to p: SIMD2<Float>, signed: Bool) -> Float {
         let d = simd_max(low - p, p - high)
         if signed && d.max() < 0 { return d.max() }
-        return max(0,d.x) + max(0,d.y)
+        return max(0, d.x) + max(0, d.y)
     }
 
     func containsNearby(_ p: SIMD2<Float>) -> Bool {
@@ -52,7 +52,9 @@ struct CameraRoads: Sendable {
                     guard d <= bestDistance else { continue }
                 } else if zone.priority.rawValue > best.priority.rawValue {
                     guard d <= 0 || d < bestDistance else { continue }
-                } else if bestDistance <= 0 || d >= bestDistance { continue }
+                } else if bestDistance <= 0 || d >= bestDistance {
+                    continue
+                }
             }
             best = zone
             bestDistance = d
@@ -67,7 +69,7 @@ struct CameraRoads: Sendable {
             if !entered {
                 let span = old.rail.high - old.rail.low
                 let along = span.x > span.y ? travel.x : travel.y
-                if bestDistance >= distance - margin || (distance < 0 && abs(along) > cos(Float.pi/9)) {
+                if bestDistance >= distance - margin || (distance < 0 && abs(along) > cos(Float.pi / 9)) {
                     return false
                 }
             }
@@ -82,8 +84,10 @@ struct CameraRoads: Sendable {
         guard zone.merge else { return zone.rail }
         var result = zone.rail
         var distance = Float.zero
-        for candidate in zones where candidate.merge && candidate.priority == zone.priority
-            && nearby(candidate, at: player) {
+        for candidate in zones
+        where candidate.merge && candidate.priority == zone.priority
+            && nearby(candidate, at: player)
+        {
             let d = candidate.rail.distance(to: point, signed: true)
             if d <= distance {
                 result = candidate.rail

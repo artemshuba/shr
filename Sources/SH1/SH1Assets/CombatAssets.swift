@@ -109,7 +109,7 @@ package struct Armament: Sendable {
     let weapon: Weapon
 
     private func layer(_ upper: PoseSample?, weight: Float, pitch: Float, yaw: Float) -> WeaponLayer? {
-        let keys = 0..<(568 + bank.count / 156)
+        let keys = 0..<(HeroAnimation.firstWeaponKey + bank.count / HeroAnimation.keySize)
         guard let upper, keys.contains(upper.frame), keys.contains(upper.next) else { return nil }
         return WeaponLayer(bank: bank, sample: upper, weight: weight, pitch: pitch, yaw: yaw)
     }
@@ -138,24 +138,57 @@ package struct Armament: Sendable {
         [(range * 15) >> 12, -((range * 75) >> 11), (range * 75) >> 13]
     }
 
-    package func anchors(hero: CharacterModel, locomotion: PoseSample, upper: PoseSample?,
-                         position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float,
-                         reach: Int? = nil) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
-        let bone = hero.motion.combatBone(10, bank: bank, lower: locomotion, upper: upper, position: position,
-                                          heading: CombatBone.angle(heading), pitch: CombatBone.angle(pitch),
-                                          yaw: CombatBone.angle(yaw))
+    package func anchors(
+        hero: CharacterModel, locomotion: PoseSample, upper: PoseSample?,
+        position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float,
+        reach: Int? = nil
+    ) -> (hand: SIMD3<Float>, tip: SIMD3<Float>) {
+        let bone = hero.motion.combatBone(
+            10, bank: bank, lower: locomotion, upper: upper, position: position,
+            heading: CombatBone.angle(heading), pitch: CombatBone.angle(pitch),
+            yaw: CombatBone.angle(yaw))
         return (bone.world(), bone.world(handOffset(reach: reach)))
     }
 
-    package func vertices(hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-                          upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
-                          mapBank: Data? = nil) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
-        guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == 568 else { return ([], []) }
-        let crossesBanks = max(locomotion.frame, locomotion.next) >= 568 && mapBank == nil
-        let layer = layer(upper ?? (crossesBanks ? locomotion : nil), weight: weight, pitch: pitch, yaw: yaw)
-        let pose = hero.skeleton(sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil,
-                                 upper: layer, mapBank: mapBank)
+    package func vertices(
+        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
+        mapBank: Data? = nil
+    ) -> (hero: [SIMD3<Float>], item: [SIMD3<Float>]) {
+        guard
+            let pose = skeleton(
+                hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper,
+                weight: weight, pitch: pitch, yaw: yaw, mapBank: mapBank)
+        else { return ([], []) }
         return (hero.vertices(pose: pose, weapon: weapon, running: running), model.vertices(pose: pose))
+    }
+
+    /// Harry's pose with the weapon, which hangs on the same joints. `nil` for another rig.
+    package func pose(
+        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
+        mapBank: Data? = nil
+    ) -> CharacterPose? {
+        skeleton(
+            hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper, weight: weight,
+            pitch: pitch, yaw: yaw, mapBank: mapBank
+        ).map {
+            CharacterPose($0, variants: hero.visibleHands(weapon: weapon, running: running))
+        }
+    }
+
+    private func skeleton(
+        hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?
+    ) -> [Transform]? {
+        guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == HeroAnimation.firstWeaponKey else {
+            return nil
+        }
+        let crossesBanks = max(locomotion.frame, locomotion.next) >= HeroAnimation.firstWeaponKey && mapBank == nil
+        let layer = layer(upper ?? (crossesBanks ? locomotion : nil), weight: weight, pitch: pitch, yaw: yaw)
+        return hero.skeleton(
+            sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil,
+            upper: layer, mapBank: mapBank)
     }
 }
 
@@ -196,10 +229,13 @@ package final class CombatAssets: Sendable {
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
 
-    package func footStrike(_ sample: PoseSample, position: SIMD3<Float>, heading: Float, weapon: Weapon? = nil) -> (foot: SIMD3<Float>, toe: SIMD3<Float>) {
-        let foot = hero.motion.combatBone(17, bank: weapon.map { self[$0].bank } ?? Data(), lower: sample, upper: nil, position: position,
-                                          heading: CombatBone.angle(heading), pitch: 0, yaw: 0)
-        return (foot.world(), foot.world([0,60,134]))
+    package func footStrike(_ sample: PoseSample, position: SIMD3<Float>, heading: Float, weapon: Weapon? = nil) -> (
+        foot: SIMD3<Float>, toe: SIMD3<Float>
+    ) {
+        let foot = hero.motion.combatBone(
+            17, bank: weapon.map { self[$0].bank } ?? Data(), lower: sample, upper: nil, position: position,
+            heading: CombatBone.angle(heading), pitch: 0, yaw: 0)
+        return (foot.world(), foot.world([0, 60, 134]))
     }
 
     package struct MotorAnchors: Sendable {
@@ -209,117 +245,92 @@ package final class CombatAssets: Sendable {
     // Player_CombatUpdate 7996–8028 and func_8006342C 2155–2175.
     // The starter cord joins the two hands. The exhaust has its own
     // local offset on the right hand, distinct from the attack tip.
-    package func motorAnchors(_ weapon: Weapon, lower: PoseSample, upper: PoseSample?, action: PoseSample?,
-                              position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float,
-                              reaction: HarryReaction = .torso) -> MotorAnchors {
+    package func motorAnchors(
+        _ weapon: Weapon, lower: PoseSample, upper: PoseSample?, action: PoseSample?,
+        position: SIMD3<Float>, heading: Float, pitch: Float, yaw: Float,
+        reaction: HarryReaction = .torso
+    ) -> MotorAnchors {
         let bank = action != nil ? self.bank(reaction) : self[weapon].bank
         func hand(_ bone: Int) -> CombatBone {
-            hero.motion.combatBone(bone, bank: bank, lower: action ?? lower, upper: action ?? upper,
-                                   position: position, heading: CombatBone.angle(heading),
-                                   pitch: CombatBone.angle(pitch), yaw: CombatBone.angle(yaw),
-                                   firstFrame: action == nil ? nil : OpeningTrack.firstMapFrame)
+            hero.motion.combatBone(
+                bone, bank: bank, lower: action ?? lower, upper: action ?? upper,
+                position: position, heading: CombatBone.angle(heading),
+                pitch: CombatBone.angle(pitch), yaw: CombatBone.angle(yaw),
+                firstFrame: action == nil ? nil : OpeningTrack.firstMapFrame)
         }
         let right = hand(10)
-        return MotorAnchors(right: right.world(), left: hand(6).world(),
-                            exhaust: right.world(weapon == .chainsaw ? [2,20,57] : [2,24,67]))
+        return MotorAnchors(
+            right: right.world(), left: hand(6).world(),
+            exhaust: right.world(weapon == .chainsaw ? [2, 20, 57] : [2, 24, 67]))
     }
 
-    package func deathPose(_ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
-                           reaction: HarryReaction = .torso) -> [SIMD3<Float>] {
-        hero.vertices(pose: hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false,
-                                          mapBank: bank(reaction)))
+    package func deathPositions(
+        _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
+        reaction: HarryReaction = .torso
+    ) -> [SIMD3<Float>] {
+        hero.vertices(pose: deathSkeleton(sample, from: from, blend: blend, reaction: reaction))
+    }
+
+    package func deathPose(
+        _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
+        reaction: HarryReaction = .torso
+    ) -> CharacterPose {
+        CharacterPose(
+            deathSkeleton(sample, from: from, blend: blend, reaction: reaction), variants: hero.visibleHands())
+    }
+
+    private func deathSkeleton(_ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction)
+        -> [Transform]
+    {
+        hero.skeleton(sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction))
     }
 
     package init(_ library: Library) throws {
-        let ambient = try library.file("SND/MAP200.VAB")
-        let sewer = try library.file("SND/MAP500.VAB")
-        let standard = try library.file("1ST/BASE.VAB")
-        cues = try Dictionary(uniqueKeysWithValues: CombatCue.allCases.map { cue in
-            let program = cue.program
-            let bank = cue.sewer ? sewer : (program >= 2 ? ambient : standard)
-            let sound = try MapSound(bank: bank, program: program, toneIndex: cue.tone.index, note: cue.tone.note)
-            return (cue, sound)
-        })
+        cues = try Self.loadCues(library)
         dog = try library.model("DOG")
         airScreamer = try library.model("BIRD")
         scratcher = try ScratcherAssets(library)
         creeper = try CreeperAssets(library)
         romper = try RomperAssets(library)
         guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
-              airScreamer.motion.scale == 2, airScreamer.motion.translations == 1 else {
+            airScreamer.motion.scale == 2, airScreamer.motion.translations == 1
+        else {
             throw FormatError("Unexpected BIRD skeleton or animation bank.")
         }
-        hero = try CharacterModel(name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
-                                  texture: library.file("CHARA/HERO.TIM"), motion: library.file("ANIM/HB_BASE.ANM"),
-                                  texturePath: "CHARA/HERO.TIM", motionPath: "ANIM/HB_BASE.ANM", combatHands: true)
+        hero = try CharacterModel(
+            name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
+            texture: library.file("CHARA/HERO.TIM"), motion: library.file("ANIM/HB_BASE.ANM"),
+            texturePath: "CHARA/HERO.TIM", motionPath: "ANIM/HB_BASE.ANM", combatHands: true)
         // PAL MAP0_S00 header has one more word than the named fields in
         // map.h. Verify both the status remap and the actual playback keys.
         let overlay = try library.file("VIN/MAP0_S00.BIN")
         var reactions = try library.file("ANIM/HB_M0S00.ANM")
         ceilings = try AirFrames.ceilings(overlay)
-        try overlay.check(0, 0x40)
-        let clips = Int(overlay.u32(0x38)) - MapEvent.overlayBase
-        let remap = Int(overlay.u32(0x3c)) - MapEvent.overlayBase
-        try overlay.check(clips, 12 * 16)
-        try overlay.check(remap, 40 * 8)
-        try reactions.check(0, (790 - OpeningTrack.firstMapFrame) * 156)
-        guard overlay.u16(remap + 10) == 202, overlay.u8(remap + 8) == 78,
-              overlay.u16(remap + 14) == 713,
-              overlay.u16(clips + 60) == 678, overlay.u16(clips + 62) == 713,
-              overlay.u32(clips + 56) == 10 * 4096 else {
-            throw FormatError("Unknown MAP0_S00 death animation.")
-        }
-        // The link into each active row has its own speed and target.
-        for (i, start) in [678, 718, 737, 758, 777].enumerated() {
-            let link = clips + (2 + 2*i) * 16
-            guard overlay.u32(link) == 0x800446e8, overlay.u32(link + 16) == 0x80044434,
-                  overlay.u32(link + 8) == 10 * 4096, overlay.u16(link + 14) == start else {
-                throw FormatError("Unknown MAP0_S00 damage transition.")
-            }
-        }
-        for (i, start) in [718, 737, 758, 777].enumerated() {
-            let record = clips + (5 + 2*i) * 16
-            guard (0..<40).contains(where: { overlay.u16(remap + $0*8 + 2) == 210 + i &&
-                                              overlay.u8(remap + $0*8) == 80 + 2*i &&
-                                              overlay.u16(remap + $0*8 + 6) == 732 + i*19 }),
-                  overlay.u16(record + 12) == start, overlay.u16(record + 14) == 732 + i*19,
-                  overlay.u32(record + 8) == 15 * 4096 else {
-                throw FormatError("Unknown MAP0_S00 torso damage animation.")
-            }
-        }
+        try Self.validateOpeningReactions(overlay, reactions: reactions)
         let enemy = try library.file("VIN/MAP2_S00.BIN")
         // The crash map lacks DamageHead (logical status 242).
         // Use the enemy map's native keys in otherwise unused space in
         // the practice reaction bank. A death link can cross both clips.
         let town = try library.file("ANIM/HB_M2S00.ANM")
-        try enemy.check(0,0x40)
-        let table = enemy.u32(0x3c) - MapEvent.overlayBase + 7 * 8
-        let head = enemy.u32(0x38) - MapEvent.overlayBase + (90 - 76) * 16
-        try enemy.check(table,8)
-        try enemy.check(head,32)
-        guard enemy.u8(table) == 90, enemy.u16(table+2) == 242,
-              enemy.u16(table+4) == 801, enemy.u16(table+6) == 815,
-              enemy.u32(head+8) == 10 * 4096, enemy.u16(head+14) == 801,
-              enemy.u32(head+24) == 15 * 4096,
-              enemy.u16(head+28) == 801, enemy.u16(head+30) == 815 else {
-            throw FormatError("Unknown MAP2_S00 head damage animation.")
-        }
-        let bytes = ((801 - OpeningTrack.firstMapFrame)*156)..<((816 - OpeningTrack.firstMapFrame)*156)
-        try reactions.check(bytes.lowerBound,bytes.count)
-        try town.check(bytes.lowerBound,bytes.count)
-        reactions.replaceSubrange(bytes,with: town[bytes])
+        try Self.validateHeadReaction(enemy)
+        let bytes = HeroAnimation.mapBytes(HeroAnimation.headReaction)
+        try reactions.check(bytes.lowerBound, bytes.count)
+        try town.check(bytes.lowerBound, bytes.count)
+        reactions.replaceSubrange(bytes, with: town[bytes])
         mapBank = reactions
-        let feet = ((801 - OpeningTrack.firstMapFrame)*156)..<((831 - OpeningTrack.firstMapFrame)*156)
-        try reactions.check(feet.lowerBound,feet.count)
-        reactions.replaceSubrange(feet,with: creeper.footClips)
+        let feet = HeroAnimation.mapBytes(HeroAnimation.footReactions)
+        try reactions.check(feet.lowerBound, feet.count)
+        reactions.replaceSubrange(feet, with: creeper.footClips)
         footBank = reactions
         try AirScreamerMotion.validate(enemy)
         airFrames = try AirFrames(enemy)
         dogCollision = try GroanerCollision(enemy)
         // EUR Groaner walking row and sharedData_800EEE3C_2_s00 entry 2.
+        try enemy.check(0x25830, 8)
         guard enemy.u32(0x25730) == 11 * 4096 + 2048,
-              enemy.u16(0x25734) == 371, enemy.u16(0x25736) == 396,
-              enemy.u32(0x25830) == 3 * 4096, enemy.u32(0x25834) == 4 * 4096 else {
+            enemy.u16(0x25734) == 371, enemy.u16(0x25736) == 396,
+            enemy.u32(0x25830) == 3 * 4096, enemy.u32(0x25834) == 4 * 4096
+        else {
             throw FormatError("Unknown MAP2_S00 Groaner walk or sight table.")
         }
         beamAtlas = try BeamAtlas(library.file("TIM/BG_ETC.TIM"))
@@ -329,11 +340,84 @@ package final class CombatAssets: Sendable {
         }
         let base = try library.file("ANIM/HB_BASE.ANM")
         let motion = try Motion(base)
-        guard motion.frames == 568, motion.stride == 156, motion.joints.count == 18,
-              motion.joints.dropFirst().allSatisfy({ $0.rotation >= 0 }), dog.frameCount >= 397 else {
+        guard motion.frames == HeroAnimation.firstWeaponKey, motion.stride == HeroAnimation.keySize,
+            motion.joints.count == 18,
+            motion.joints.dropFirst().allSatisfy({ $0.rotation >= 0 }), dog.frameCount >= 397
+        else {
             throw FormatError("Unexpected PAL combat rig.")
         }
-        weapons = try Weapon.allCases.map { weapon in
+        weapons = try Self.loadWeapons(library, base: base, motion: motion)
+    }
+
+    private static func loadCues(_ library: Library) throws -> [CombatCue: MapSound] {
+        let ambient = try library.file("SND/MAP200.VAB")
+        let sewer = try library.file("SND/MAP500.VAB")
+        let standard = try library.file("1ST/BASE.VAB")
+        return try Dictionary(
+            uniqueKeysWithValues: CombatCue.allCases.map { cue in
+                let program = cue.program
+                let bank = cue.sewer ? sewer : (program >= 2 ? ambient : standard)
+                let sound = try MapSound(bank: bank, program: program, toneIndex: cue.tone.index, note: cue.tone.note)
+                return (cue, sound)
+            })
+    }
+
+    private static func validateOpeningReactions(_ overlay: Data, reactions: Data) throws {
+        try overlay.check(0, 0x40)
+        let clips = Int(overlay.u32(0x38)) - MapEvent.overlayBase
+        let remap = Int(overlay.u32(0x3c)) - MapEvent.overlayBase
+        try overlay.check(clips, 12 * 16)
+        try overlay.check(remap, 40 * 8)
+        try reactions.check(0, (790 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
+        guard overlay.u16(remap + 10) == 202, overlay.u8(remap + 8) == 78,
+            overlay.u16(remap + 14) == 713,
+            overlay.u16(clips + 60) == 678, overlay.u16(clips + 62) == 713,
+            overlay.u32(clips + 56) == 10 * 4096
+        else {
+            throw FormatError("Unknown MAP0_S00 death animation.")
+        }
+        // The link into each active row has its own speed and target.
+        for (i, start) in [678, 718, 737, 758, 777].enumerated() {
+            let link = clips + (2 + 2 * i) * 16
+            guard overlay.u32(link) == 0x800446e8, overlay.u32(link + 16) == 0x80044434,
+                overlay.u32(link + 8) == 10 * 4096, overlay.u16(link + 14) == start
+            else {
+                throw FormatError("Unknown MAP0_S00 damage transition.")
+            }
+        }
+        for (i, start) in [718, 737, 758, 777].enumerated() {
+            let record = clips + (5 + 2 * i) * 16
+            guard
+                (0..<40).contains(where: {
+                    overlay.u16(remap + $0 * 8 + 2) == 210 + i && overlay.u8(remap + $0 * 8) == 80 + 2 * i
+                        && overlay.u16(remap + $0 * 8 + 6) == 732 + i * 19
+                }),
+                overlay.u16(record + 12) == start, overlay.u16(record + 14) == 732 + i * 19,
+                overlay.u32(record + 8) == 15 * 4096
+            else {
+                throw FormatError("Unknown MAP0_S00 torso damage animation.")
+            }
+        }
+    }
+
+    private static func validateHeadReaction(_ enemy: Data) throws {
+        try enemy.check(0, 0x40)
+        let table = enemy.u32(0x3c) - MapEvent.overlayBase + 7 * 8
+        let head = enemy.u32(0x38) - MapEvent.overlayBase + (90 - 76) * 16
+        try enemy.check(table, 8)
+        try enemy.check(head, 32)
+        guard enemy.u8(table) == 90, enemy.u16(table + 2) == 242,
+            enemy.u16(table + 4) == 801, enemy.u16(table + 6) == 815,
+            enemy.u32(head + 8) == 10 * 4096, enemy.u16(head + 14) == 801,
+            enemy.u32(head + 24) == 15 * 4096,
+            enemy.u16(head + 28) == 801, enemy.u16(head + 30) == 815
+        else {
+            throw FormatError("Unknown MAP2_S00 head damage animation.")
+        }
+    }
+
+    private static func loadWeapons(_ library: Library, base: Data, motion: Motion) throws -> [Armament] {
+        try Weapon.allCases.map { weapon in
             let name, suffix, sound: String
             let last: Int
             switch weapon {
@@ -349,34 +433,42 @@ package final class CombatAssets: Sendable {
             case .drill: (name, suffix, sound, last) = ("DRILL", "8", "DRILL", 640)
             case .blaster: (name, suffix, sound, last) = ("HPRGUN", "53", "HYPER", 579)
             }
-            let texture = switch weapon {
-            case .pipe, .katana, .blaster, .chainsaw, .drill: "ITEM/\(name).TIM"
-            default: "CHARA/HERO.TIM"
-            }
+            let texture =
+                switch weapon {
+                case .pipe, .katana, .blaster, .chainsaw, .drill: "ITEM/\(name).TIM"
+                default: "CHARA/HERO.TIM"
+                }
             let path = "ANIM/HB_WEP\(suffix).ANM"
             let keys = try library.file(path)
-            try keys.check(0, (last - 568 + 1) * motion.stride)
-            let item = try CharacterModel(name: name, geometry: library.file("ITEM/\(name).PLM"),
-                                          texture: library.file(texture), motion: base,
-                                          texturePath: texture, motionPath: path, attachment: 10)
+            try keys.check(0, (last - HeroAnimation.firstWeaponKey + 1) * motion.stride)
+            let item = try CharacterModel(
+                name: name, geometry: library.file("ITEM/\(name).PLM"),
+                texture: library.file(texture), motion: base,
+                texturePath: texture, motionPath: path, attachment: 10)
             let vab = try library.file("SND/\(sound).VAB")
             // g_Vab_InfoTable 20...23. Both gasoline banks use
             // tone 0 for contact. The drill has a separate startup voice.
-            let attackTone = switch weapon {
-            case .drill: 2
-            case .chainsaw: 1
-            default: weapon.fuelTones?.swing ?? 0
-            }
+            let attackTone =
+                switch weapon {
+                case .drill: 2
+                case .chainsaw: 1
+                default: weapon.fuelTones?.swing ?? 0
+                }
             let impactTone = weapon.isGasPowered ? 0 : (weapon.fuelTones?.impact ?? 3)
-            return try Armament(model: item, bank: keys,
-                                attackTone: MapSound(bank: vab, toneIndex: attackTone, note: 48 + attackTone,
-                                                     loopOnly: weapon == .drill),
-                                reload: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
-                                empty: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
-                                impactTone: weapon == .blaster ? nil : MapSound(bank: vab, toneIndex: impactTone,
-                                                                               note: 48 + impactTone),
-                                starter: weapon == .drill ? MapSound(bank: vab, toneIndex: 1, note: 49) : nil,
-                                weapon: weapon)
+            return try Armament(
+                model: item, bank: keys,
+                attackTone: MapSound(
+                    bank: vab, toneIndex: attackTone, note: 48 + attackTone,
+                    loopOnly: weapon == .drill),
+                reload: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
+                empty: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
+                impactTone: weapon == .blaster
+                    ? nil
+                    : MapSound(
+                        bank: vab, toneIndex: impactTone,
+                        note: 48 + impactTone),
+                starter: weapon == .drill ? MapSound(bank: vab, toneIndex: 1, note: 49) : nil,
+                weapon: weapon)
         }
     }
 }

@@ -114,8 +114,10 @@ struct EventDispatcher: Sendable {
 
     /// Selection never executes its target in the same tick. The opening area
     /// is lit and the current player has no combat or incapacitated states.
-    mutating func beginTick(at position: SIMD2<Float>, yaw: Float,
-                            playerBusy: Bool = false, worldLit: Bool = true) -> MapEvent? {
+    mutating func beginTick(
+        at position: SIMD2<Float>, yaw: Float,
+        playerBusy: Bool = false, worldLit: Bool = true
+    ) -> MapEvent? {
         defer { actionPending = false }
         switch state {
         case .gameplay:
@@ -151,7 +153,8 @@ struct EventDispatcher: Sendable {
     func next(at position: SIMD2<Float>, yaw: Float, action: Bool) -> MapEvent? {
         entries.first { event in
             guard !flags.contains(event.completeFlag),
-                  event.requiredFlag == 0 || flags.contains(event.requiredFlag) else { return false }
+                event.requiredFlag == 0 || flags.contains(event.requiredFlag)
+            else { return false }
             switch event.trigger {
             case .tick: return true
             case _ where event.activation == .button && !action: return false

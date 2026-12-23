@@ -12,7 +12,7 @@ struct ScratcherStrike {
             case .overhead:
                 .init(rawValue, 0...99, damage: 16, blood: 3, shock: 0, range: 409...1638, size: .zero)
             case .ground:
-                .init(rawValue, 8...15, damage: 16, blood: 4, shock: 0, range: 1638...5324, size: [1638,819,0])
+                .init(rawValue, 8...15, damage: 16, blood: 4, shock: 0, range: 1638...5324, size: [1638, 819, 0])
             }
         }
     }
@@ -22,17 +22,49 @@ struct ScratcherStrike {
     let aim: CombatAngles
     let offset: Int
 
-    func contact(_ sweep: inout MeleeSweep, eye: SIMD3<Float>, player: BodyVolume,
-                 collision: TownCollision) -> MeleeSweep.Impact? {
-        sweep.strike(kind.attack, offset: offset, origin: origin, angles: aim,
-                     eye: eye, target: player, collision: collision)
+    func contact(
+        _ sweep: inout MeleeSweep, eye: SIMD3<Float>, player: BodyVolume,
+        collision: TownCollision
+    ) -> MeleeSweep.Impact? {
+        sweep.strike(
+            kind.attack, offset: offset, origin: origin, angles: aim,
+            eye: eye, target: player, collision: collision)
+    }
+}
+
+/// PAL SLT controlState. The two strike states own the whole attack,
+/// including recovery. The animation key and timer distinguish its phases.
+/// Event entrances 1, 5, 14 and 16 are only used by rate and sound checks.
+enum ScratcherState: Int, Sendable {
+    case overheadWait = 1
+    case overheadIdle = 2
+    case overheadChase = 3
+    case overheadStrike = 4
+    case groundPatrol = 5
+    case groundIdle = 6
+    case groundChase = 7
+    case drop = 8
+    case overheadRecoil = 9
+    case groundRecoil = 10
+    case fallBack = 11
+    case collapse = 12
+    case death = 13
+    case triggeredEntry = 14
+    case groundStrike = 15
+    case waiting = 16
+
+    var canCall: Bool {
+        switch self {
+        case .overheadWait, .overheadIdle, .overheadChase, .groundPatrol, .groundIdle, .groundChase, .waiting: true
+        default: false
+        }
     }
 }
 
 /// Movement and attack controls share the heading, speed and recovery timer.
 /// Angles wrap once the controller has submitted its strike.
 struct ScratcherControl: Sendable {
-    var control: Int
+    var control: ScratcherState
     var clock: ScratcherPlayback
     var yaw: Int
     var speed = 0
@@ -41,12 +73,14 @@ struct ScratcherControl: Sendable {
 
     typealias Target = EnemyBearing
 
-    mutating func strike(from position: SIMD3<Int>, at player: SIMD3<Int>, delta: Int,
-                         random: inout CombatRandom) -> ScratcherStrike? {
+    mutating func strike(
+        from position: SIMD3<Int>, at player: SIMD3<Int>, delta: Int,
+        random: inout CombatRandom
+    ) -> ScratcherStrike? {
         let target = Target(player &- position, yaw: yaw)
         let key = clock.frame
         speed = 0
-        if control == 4 {
+        if control == .overheadStrike {
             if (98...103).contains(key) {
                 if abs(target.turn) > (delta >> 2) + 1 {
                     yaw += target.turn.signum() * (delta >> 1)
@@ -57,11 +91,12 @@ struct ScratcherControl: Sendable {
                 // of both the hanging model's root and its animated claws.
                 let origin = SIMD3(position.x, -5939, position.z)
                 let pitch = CombatAngles.angle(target.distance, player.y - 4505 - origin.y)
-                return ScratcherStrike(kind: .overhead, origin: origin,
-                                       aim: CombatAngles(yaw: yaw, pitch: pitch), offset: key - 98)
+                return ScratcherStrike(
+                    kind: .overhead, origin: origin,
+                    aim: CombatAngles(yaw: yaw, pitch: pitch), offset: key - 98)
             } else if clock.motion == .overheadIdle {
                 if target.distance > 24576 && random.rand16(.decision) & 15 == 0 {
-                    control = 3
+                    control = .overheadChase
                     timer = 0
                     locked = false
                     clock.link(.run)
@@ -69,7 +104,7 @@ struct ScratcherControl: Sendable {
                     timer += delta
                     if timer > 12288 && random.rand16(.decision) & 7 == 0 {
                         timer = 0
-                        control = 2
+                        control = .overheadIdle
                         locked = false
                     }
                 }
@@ -91,14 +126,15 @@ struct ScratcherControl: Sendable {
             if timer == 0 { locked = false }
             timer += delta
             if timer > 10240 || (timer > 3276 && random.rand16(.decision) & 31 == 0) {
-                control = 7
+                control = .groundChase
                 clock.link(.walk)
             }
         } else {
             timer = 0
         }
         guard clock.active, (124...130).contains(key) else { return nil }
-        return ScratcherStrike(kind: .ground, origin: position &- [0,3276,0],
-                               aim: CombatAngles(yaw: yaw, pitch: 1024), offset: key - 116)
+        return ScratcherStrike(
+            kind: .ground, origin: position &- [0, 3276, 0],
+            aim: CombatAngles(yaw: yaw, pitch: 1024), offset: key - 116)
     }
 }

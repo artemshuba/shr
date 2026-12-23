@@ -155,8 +155,7 @@ struct PlayerInjury: Sendable {
         guard let stage = pin?.stage else { return false }
         let hurt = pending != 0
         let cue = hurt && !cueActive
-        if hurt { cueActive = true }
-        else if stage == .held { cueActive = false }
+        if hurt { cueActive = true } else if stage == .held { cueActive = false }
         spend()
         if dead && stage != .held {
             pin = nil
@@ -175,12 +174,15 @@ struct PlayerInjury: Sendable {
 
     /// One update of the pin, after `advance(delta:)` has aged the protection
     /// written by the previous one.
-    mutating func struggle(_ step: CombatStep, captor: PlayerPin.Captor, placement: inout PlayerPin.Placement,
-                           pressed: Bool) -> PlayerPin.Outcome {
+    mutating func struggle(
+        _ step: CombatStep, captor: PlayerPin.Captor, placement: inout PlayerPin.Placement,
+        pressed: Bool
+    ) -> PlayerPin.Outcome {
         guard var pin else { return PlayerPin.Outcome() }
         let stage = pin.stage
-        let outcome = pin.advance(step, captor: captor, placement: &placement, pressed: pressed,
-                                  health: health, difficulty: difficulty)
+        let outcome = pin.advance(
+            step, captor: captor, placement: &placement, pressed: pressed,
+            health: health, difficulty: difficulty)
         // func_8007FD4C and the end of the release both clear the cue latch.
         if pin.stage != stage && stage != .landing { cueActive = false }
         if outcome.protects && protection == nil { protection = 0 }
@@ -226,7 +228,7 @@ struct FinisherPlayback: Sendable {
     let move: FinishingMove
     private(set) var playback: CombatPlayback
     private(set) var released = false
-    private(set) var box = SIMD2<Int>.zero // Q12 X/Z in game space
+    private(set) var box = SIMD2<Int>.zero  // Q12 X/Z in game space
     private let fromKey: Int
 
     init(_ move: FinishingMove, from key: Int) {
@@ -243,8 +245,10 @@ struct FinisherPlayback: Sendable {
     }
 
     // Lateral displacements in centimetres. The outer cylinder stays put.
-    private static let kick = [0,0,1,2,3,4,6,8,10,12,14,16,18,20,22,20,18,16,14,10,8,6,4,3,2,1,0,0]
-    private static let stomp = [0,0,1,3,5,7,9,11,13,15,17,18,17,15,12,8,4,0]
+    private static let kick = [
+        0, 0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 20, 18, 16, 14, 10, 8, 6, 4, 3, 2, 1, 0, 0,
+    ]
+    private static let stomp = [0, 0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 18, 17, 15, 12, 8, 4, 0]
 
     mutating func advance(_ time: CombatStep, heading: Int, bearing: Int) -> (yaw: Int, offset: Int?) {
         guard time.delta > 0 && !released else { return (heading, nil) }

@@ -6,8 +6,10 @@ import simd
 struct CameraAxis: Sendable {
     private var speed: Float = 0
 
-    mutating func advance(error: Float, acceleration: Float, maximum: Float,
-                          braking: Float, seconds dt: Float) -> Float {
+    mutating func advance(
+        error: Float, acceleration: Float, maximum: Float,
+        braking: Float, seconds dt: Float
+    ) -> Float {
         speed += (error >= 0 ? acceleration : -acceleration) * dt
         speed = speed.clamped(-maximum...maximum)
         let limit = error * braking
@@ -34,7 +36,7 @@ struct CameraMotion: Sendable {
         // drift independently. A 10 cm tolerance keeps a stationary eye still.
         let v = point - eye
         let distance = simd_length(v)
-        let forward: SIMD2<Float> = distance > 0 ? v / distance : [0,-1]
+        let forward: SIMD2<Float> = distance > 0 ? v / distance : [0, -1]
         let right = SIMD2(-forward.y, forward.x)
         let motion = (velocity + forward * (10 * dt)).limited(to: 6)
         let limit = max(0, distance - 0.1) * 4

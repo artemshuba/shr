@@ -12,11 +12,13 @@ func moveThroughOldTown() throws {
     let grid = TownCollision(map: try disc.map(.town))
     let hero = try disc.model("HERO")
     let start = TownPlayer(collision: grid)
-    #expect(abs(start.position.y - 38/256) < 0.001)
+    #expect(abs(start.position.y - 38 / 256) < 0.001)
     #expect(start.sample.frame == 503)
 
-    func move(_ from: TownPlayer, _ controls: Set<Control>, _ count: Int,
-              run: Bool = false, hz: Int = 60) -> TownPlayer {
+    func move(
+        _ from: TownPlayer, _ controls: Set<Control>, _ count: Int,
+        run: Bool = false, hz: Int = 60
+    ) -> TownPlayer {
         var result = from
         var clock = SimulationClock(hz: 120)
         for _ in 0..<count {
@@ -41,34 +43,34 @@ func moveThroughOldTown() throws {
     #expect((26...45).contains(run.sample.frame))
     for hz in [30, 75, 120] {
         let other = move(start, [.forward], 3 * hz, run: true, hz: hz)
-        #expect(simd_distance(other.position,run.position) < 0.001)
+        #expect(simd_distance(other.position, run.position) < 0.001)
         #expect(other.sample == run.sample)
     }
     #expect(move(start, [.forward], 480, run: true).speed == 5)
     let right = move(start, [.right], 20)
     #expect(right.yaw > 0 && right.action == .turnRight && right.position == start.position)
     #expect(move(start, [.left], 20).yaw < 0)
-    #expect(move(start, [.backward,.right], 30).yaw < 0)
+    #expect(move(start, [.backward, .right], 30).yaw < 0)
     #expect(move(start, [.backward], 30).position.z > start.position.z)
     #expect(move(start, [.stepLeft], 30).position.x < start.position.x)
     #expect(move(start, [.stepRight], 20, run: true).action == .runRight)
-    let flip = move(start, [.stepLeft,.stepRight], 60)
+    let flip = move(start, [.stepLeft, .stepRight], 60)
     #expect(abs(flip.yaw - Float.pi) < 0.001 && flip.position == start.position)
     #expect(move(flip, [.forward], 25).position.z > start.position.z)
 
     // Walk into the café wall, then along a ramp to the road.
-    var p = SIMD2<Float>(19.4,-54.4)
-    for _ in 0..<180 { p = grid.move(p,[0.05,0]) }
+    var p = SIMD2<Float>(19.4, -54.4)
+    for _ in 0..<180 { p = grid.move(p, [0.05, 0]) }
     #expect((21.85...22.0).contains(p.x))
-    let boom = grid.boomLength(from: [p.x,1.1,p.y], yaw: -.pi/2, pitch: 0.2, length: 3.65)
+    let boom = grid.boomLength(from: [p.x, 1.1, p.y], yaw: -.pi / 2, pitch: 0.2, length: 3.65)
     #expect(boom < 0.5)
-    p = [19.4,-61.5]
-    let ramp = try #require(grid.ground([16.42,-61.5]))
+    p = [19.4, -61.5]
+    let ramp = try #require(grid.ground([16.42, -61.5]))
     #expect(ramp > 0 && ramp < 0.148)
-    for _ in 0..<120 { p = grid.move(p,[-0.05,0]) }
+    for _ in 0..<120 { p = grid.move(p, [-0.05, 0]) }
     #expect(p.x < 14 && grid.ground(p) == 0)
-    #expect(grid.ground([5,-120.5]) == nil)
-    var tree = SIMD2<Float>(19.4,-53.52)
-    for _ in 0..<38 { tree = grid.move(tree,[-0.05,0]) }
-    #expect(simd_distance(tree, [17.51,-53.52]) > 0.3)
+    #expect(grid.ground([5, -120.5]) == nil)
+    var tree = SIMD2<Float>(19.4, -53.52)
+    for _ in 0..<38 { tree = grid.move(tree, [-0.05, 0]) }
+    #expect(simd_distance(tree, [17.51, -53.52]) > 0.3)
 }

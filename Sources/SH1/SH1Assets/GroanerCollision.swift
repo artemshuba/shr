@@ -14,10 +14,12 @@ package struct GroanerCollision: Sendable {
         try GroanerMotion.validate(overlay)
         let start = 0x25838
         try overlay.check(start, 301 * 20)
-        for (reference, row) in [(0x1db4c, 0), (0x1dae4, 30), (0x1d9ac, 43), (0x1cde0, 51), (0x1cf64, 54), (0x1cfc0, 65),
-                                 (0x1d0a8, 83), (0x1d18c, 101), (0x1d22c, 120), (0x1d23c, 156), (0x1d2e8, 186),
-                                 (0x1d38c, 217), (0x1d4b8, 229), (0x1d5b4, 238),
-                                 (0x1d654, 257), (0x1d760, 273), (0x1d90c, 287)] {
+        for (reference, row) in [
+            (0x1db4c, 0), (0x1dae4, 30), (0x1d9ac, 43), (0x1cde0, 51), (0x1cf64, 54), (0x1cfc0, 65),
+            (0x1d0a8, 83), (0x1d18c, 101), (0x1d22c, 120), (0x1d23c, 156), (0x1d2e8, 186),
+            (0x1d38c, 217), (0x1d4b8, 229), (0x1d5b4, 238),
+            (0x1d654, 257), (0x1d760, 273), (0x1d90c, 287),
+        ] {
             guard overlay.u16(reference) == 0x0ba8 + row * 20 else {
                 throw FormatError("Unknown MAP2_S00 Groaner collision layout.")
             }
@@ -56,7 +58,7 @@ package struct GroanerCollision: Sendable {
         case 214...243: return key - 214
         case 346...362:
             let i = key - 346
-            return 30 + i - [3,9,12,13].filter { i >= $0 }.count
+            return 30 + i - [3, 9, 12, 13].filter { i >= $0 }.count
         case 371...396:
             let i = key - 371
             if i < 9 { return 54 + min(i, 3) }
@@ -85,18 +87,19 @@ package struct GroanerCollision: Sendable {
 
         package static func active(_ key: Int, fraction: Int) -> Rows {
             let first = row(key)
-            let second: Int = switch key {
-            case 15, 130, 164, 243, 284, 362: first + 1
-            case 35, 36, 76, 77, 109, 110, 264, 317, 318: first
-            case 93: 217
-            case 190: 229
-            case 206: 51
-            case 328...331: key - 86
-            case 345: 238
-            case 370: 43
-            case 396: 54
-            default: row(key + 1)
-            }
+            let second: Int =
+                switch key {
+                case 15, 130, 164, 243, 284, 362: first + 1
+                case 35, 36, 76, 77, 109, 110, 264, 317, 318: first
+                case 93: 217
+                case 190: 229
+                case 206: 51
+                case 328...331: key - 86
+                case 345: 238
+                case 370: 43
+                case 396: 54
+                default: row(key + 1)
+                }
             return Rows(first, second, fraction)
         }
 
@@ -152,6 +155,6 @@ package struct GroanerCollision: Sendable {
     }
 
     package func shape(_ rows: Rows) -> Shape {
-        Shape(data,first: rows.first,second: rows.second,fraction: rows.alpha)
+        Shape(data, first: rows.first, second: rows.second, fraction: rows.alpha)
     }
 }

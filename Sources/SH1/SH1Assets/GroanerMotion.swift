@@ -64,12 +64,13 @@ package enum GroanerMotion: Int, CaseIterable, Sendable {
             let p = start + status * 16
             let next = t.next.map { $0.rawValue * 2 } ?? 255
             guard map.u32(p) == 0x800446e8, map.u8(p + 4) == status, map.u8(p + 6) == status + 1,
-                  map.u32(p + 8) == t.blendRate * 4096, map.u16(p + 12) == 65535,
-                  map.u16(p + 14) == t.keys.lowerBound,
-                  map.u32(p + 16) == (t.next == nil ? 0x8004457c : 0x80044434),
-                  map.u8(p + 20) == status + 1, map.u8(p + 22) == next,
-                  map.u32(p + 24) == t.rate, map.u16(p + 28) == t.keys.lowerBound,
-                  map.u16(p + 30) == t.keys.upperBound else {
+                map.u32(p + 8) == t.blendRate * 4096, map.u16(p + 12) == 65535,
+                map.u16(p + 14) == t.keys.lowerBound,
+                map.u32(p + 16) == (t.next == nil ? 0x8004457c : 0x80044434),
+                map.u8(p + 20) == status + 1, map.u8(p + 22) == next,
+                map.u32(p + 24) == t.rate, map.u16(p + 28) == t.keys.lowerBound,
+                map.u16(p + 30) == t.keys.upperBound
+            else {
                 throw FormatError("Unexpected Groaner animation pair \(motion.rawValue).")
             }
         }

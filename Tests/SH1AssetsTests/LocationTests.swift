@@ -5,24 +5,18 @@ import Testing
 @testable import SH1Assets
 
 @Test func rejectsBrokenChunks() {
-    #expect(throws: FormatError.self) { try MapChunk(Data([20,0,0,6])) }
-    var data = Data(repeating: 0, count: 128)
-    data[0] = 20
-    data[4] = 84
-    data[84] = 48
-    data[85] = 6
-    data[9] = 1
-    data[24] = 124
-    #expect(throws: FormatError.self) { try MapChunk(data) }
+    #expect(throws: FormatError.self) { try MapChunk(Data([20, 0, 0, 6])) }
+    let truncated = MapChunkFixture(bufferOffset: 176).encode()
+    #expect(throws: FormatError.self) { try MapChunk(truncated) }
 }
 
 @Test func invalidOpeningMessagePointers() {
-    var data = Data(repeating: 0, count: 160)
-    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(data) }
+    var overlay = AssetBytes(count: 160)
+    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(overlay.data) }
     // The table is in bounds but its first subtitle points outside the map.
-    data[0x34..<0x38] = Data([0xb0, 0xb3, 0x0c, 0x80])
-    data[0x80..<0x84] = Data([0xff, 0xff, 0xff, 0xff])
-    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(data) }
+    overlay.write(UInt32(0x800cb3b0), at: 0x34)
+    overlay.write(UInt32.max, at: 0x80)
+    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(overlay.data) }
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
@@ -33,7 +27,7 @@ func originalMaps() throws {
         let map = try library.map(location)
         try #require(map.cameraZones.count == 99)
         let street = map.cameraZones[26]
-        #expect(street.rail.low == [-8,-211] && street.rail.high == [16,18])
+        #expect(street.rail.low == [-8, -211] && street.rail.high == [16, 18])
         #expect(street.merge && street.limitSky && street.heights == 2.5...6)
         #expect(street.watchHeight == -0.5)
         let radio = map.cameraZones[75]
@@ -44,11 +38,12 @@ func originalMaps() throws {
         }
         #expect(abs(yaw + 57 * .pi / 128) < 0.0001)
         #expect(abs(pitch - 22 * .pi / 128) < 0.0001)
-        let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) = switch location {
-        case .opening: (11, 415, 18, 828, 43528, "THRB502H")
-        case .cafe: (2, 84, 7, 48, 4384, "THRCF1")
-        case .town: (9, 378, 15, 495, 37260, "THR1201F")
-        }
+        let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) =
+            switch location {
+            case .opening: (11, 415, 18, 828, 43528, "THRB502H")
+            case .cafe: (2, 84, 7, 48, 4384, "THRCF1")
+            case .town: (9, 378, 15, 495, 37260, "THR1201F")
+            }
         #expect(map.chunks == expected.chunks)
         #expect(map.instances == expected.objects)
         #expect(map.batches.count == expected.pages)
@@ -56,12 +51,13 @@ func originalMaps() throws {
         #expect(map.triangles == expected.triangles)
         let page = try #require(map.batches.first { $0.texture == expected.texture })
         #expect(!page.corners.isEmpty)
-        #expect(map.batches.allSatisfy { batch in
-            batch.corners.count.isMultiple(of: 3) && batch.overlays.count.isMultiple(of: 3) &&
-            (batch.corners + batch.overlays).allSatisfy {
-                (0...1).contains($0.uv.x) && (0...1).contains($0.uv.y)
-            }
-        })
+        #expect(
+            map.batches.allSatisfy { batch in
+                batch.corners.count.isMultiple(of: 3) && batch.overlays.count.isMultiple(of: 3)
+                    && (batch.corners + batch.overlays).allSatisfy {
+                        (0...1).contains($0.uv.x) && (0...1).contains($0.uv.y)
+                    }
+            })
         if location == .cafe {
             // MAT_NEAR shares the tile plane. Both POS7_HID prints flank
             // the pinball machine. They must survive batching as decals.
@@ -71,12 +67,14 @@ func originalMaps() throws {
             }
             #expect(mat.count == 6)
             let posters = decals.filter {
-                $0.z == -265 - 2/256 && (1.19...1.82).contains($0.y)
+                $0.z == -265 - 2 / 256 && (1.19...1.82).contains($0.y)
             }
             #expect(posters.filter { (2.47...2.96).contains($0.x) }.count == 6)
             #expect(posters.filter { (4.39...4.88).contains($0.x) }.count == 6)
             // Two notices on the back wall have no gap at all.
-            #expect(decals.filter { $0.x == 7 && (1.69...2).contains($0.y) && (-270.64 ... -269.66).contains($0.z) }.count == 12)
+            #expect(
+                decals.filter { $0.x == 7 && (1.69...2).contains($0.y) && (-270.64 ... -269.66).contains($0.z) }.count
+                    == 12)
         } else if location == .town {
             try checkBachmanSign(map)
             let glass = try #require(map.batches.first { $0.texture == "THR1202H" })
@@ -89,10 +87,10 @@ func originalMaps() throws {
             let pavement = try #require(map.batches.first { $0.texture == "THR0001F" })
             var before = false, after = false
             for i in stride(from: 0, to: pavement.corners.count, by: 3) {
-                let p = pavement.corners[i..<i+3].map(\.position)
+                let p = pavement.corners[i..<i + 3].map(\.position)
                 guard p.allSatisfy({ $0.y == 38 / 256 && (-11 ... -8).contains($0.x) }) else { continue }
                 let z = p.map(\.z)
-                let lo = z.min()!, hi = z.max()!
+                let lo = try #require(z.min()), hi = try #require(z.max())
                 #expect(!(lo < -24 && hi > -24))
                 if hi == -24 && lo < -24 { before = true }
                 if lo == -24 && hi > -24 { after = true }
@@ -103,36 +101,13 @@ func originalMaps() throws {
 }
 
 @Test func signedOriginsAndFixedPointTransforms() throws {
-    var bytes = Data(repeating: 0, count: 180)
-    func write(_ p: Int, _ value: Int, width: Int = 4) {
-        for i in 0..<width { bytes[p+i] = UInt8(truncatingIfNeeded: value >> (8*i)) }
-    }
-    bytes[0] = 20
-    bytes[2] = 255
-    bytes[3] = 6
-    write(4, 160)
-    bytes[8] = 1
-    bytes[9] = 1
-    write(20, 84)
-    write(24, 100)
-    bytes[84] = 1
-    bytes[88] = 65
-    bytes[100] = 1
-    write(112, 124)
-    // Quarter turn around Y, translation (-1, 0, 3) m.
-    write(132, 4096, width: 2)
-    write(136, 4096, width: 2)
-    write(140, -4096, width: 2)
-    write(148, -256)
-    write(156, 768)
-    write(160, 0x630)
-    let chunk = try MapChunk(bytes)
+    let chunk = try MapChunk(MapChunkFixture().encode())
     let instance = try #require(chunk.instances.first)
     #expect(instance.external)
     #expect(instance.name == "A")
     #expect(instance.transform.point([1, 2, 3]) == SIMD3<Float>(-38, 2, 242))
-    bytes[124] = 1
-    #expect(throws: FormatError.self) { try MapChunk(bytes) }
+    let unknownModel = MapChunkFixture(modelIndex: 1).encode()
+    #expect(throws: FormatError.self) { try MapChunk(unknownModel) }
 }
 
 // THR0002 has two coincident quads for the wide part of the Bachman Rd sign.
@@ -143,13 +118,15 @@ private func checkBachmanSign(_ map: MapScene) throws {
     let backing = try batch.atlas.uv(160, 161, 11)
     var west = [MapScene.Corner](), east = [MapScene.Corner]()
     for i in stride(from: 0, to: batch.corners.count, by: 3) {
-        let triangle = batch.corners[i..<i+3]
-        guard triangle.allSatisfy({ corner in
-            let p = corner.position
-            return p.x == 4213/256 && (2.3...2.63).contains(p.y) && (-105.28 ... -104.31).contains(p.z)
-        }) else { continue }
+        let triangle = batch.corners[i..<i + 3]
+        guard
+            triangle.allSatisfy({ corner in
+                let p = corner.position
+                return p.x == 4213 / 256 && (2.3...2.63).contains(p.y) && (-105.28 ... -104.31).contains(p.z)
+            })
+        else { continue }
         let p = triangle.map(\.position)
-        let normal = simd_cross(p[1]-p[0], p[2]-p[0])
+        let normal = simd_cross(p[1] - p[0], p[2] - p[0])
         if normal.x < 0 { west += triangle }
         if normal.x > 0 { east += triangle }
     }
@@ -158,29 +135,98 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(east.contains { $0.uv == backing })
 }
 
+@Test func cameraRoadFieldsAndBounds() throws {
+    let road = 0x3d0
+    var map = AssetBytes(count: road + 2 * 24)
+    map.write(UInt8(0b1101_1010), at: road + 16)  // Merge, require enemy, limit sky, allow front, entry cut.
+    map.write(UInt8(0b010_010_11), at: road + 17)  // Distance, event, outdoor.
+    map.write(Int8(-16), at: road + 18)
+    map.write(Int8(32), at: road + 19)
+    map.write(Int8(-24), at: road + 20)
+    map.write(UInt8(0x20), at: road + 21)  // Fixed camera
+    map.write(Int8(-32), at: road + 22)
+    map.write(Int8(64), at: road + 23)
+    map.write(UInt8(1), at: road + 24 + 16)  // End of table
+    let zones = try CameraZone.decode(map.data)
+    try #require(zones.count == 1)
+    let zone = zones[0]
+    #expect(zone.merge && zone.limitSky && zone.requiresEnemy && !zone.excludesEnemy)
+    #expect(zone.cutOnEntry && !zone.cutOnExit && !zone.excludeFront)
+    #expect(zone.size == .outdoor && zone.elevation == .distance && zone.priority == .event)
+    #expect(zone.heights == -2...1 && zone.watchHeight == 1.5)
+    guard case .fixed(let yaw, let pitch) = zone.view else {
+        Issue.record("Expected a fixed camera.")
+        return
+    }
+    #expect(yaw == .pi / 2 && pitch == .pi / 4)
+    #expect(throws: FormatError.self) { try CameraZone.decode(map.data.dropLast()) }
+    map.write(UInt8(0x1c), at: road + 17)  // Priority 7 is undefined.
+    #expect(throws: FormatError.self) { try CameraZone.decode(map.data) }
+}
+
+@Test func collisionEdgeReferencesAndPackedDirection() throws {
+    let header = 0x54
+    let vertices = 48, floor = vertices + 12, edge = floor + 12
+    var map = AssetBytes(count: header + edge + 10)
+    map.write(UInt8(2), at: header + 8)  // Two vertices, one floor and one edge.
+    map.write(UInt8(1), at: header + 9)
+    map.write(UInt8(1), at: header + 10)
+    map.write(UInt32(vertices), at: header + 12)
+    map.write(UInt32(floor), at: header + 16)
+    map.write(UInt32(edge), at: header + 20)
+    map.write(Int16(-256), at: header + vertices + 6)
+    map.write(UInt8(3), at: header + floor + 6)  // Solid material
+    map.write(UInt16(0xbfff), at: header + edge)  // Trigger high bits 10, axis -1
+    map.write(UInt16(0x4002), at: header + edge + 2)  // Trigger low bits 01, axis 2
+    map.write(UInt8(1), at: header + edge + 7)
+    map.write(UInt8.max, at: header + edge + 9)  // Open right side
+    let grid = try IPDRayGrid(map.data)
+    let shape = try #require(grid.shapes.first)
+    #expect(shape.end.x == -256 && shape.material == 3 && shape.solid)
+    #expect(shape.trigger == 9 && shape.split?.axis == [-1, 2])
+    map.write(UInt8(1), at: header + edge + 9)  // Missing second floor
+    #expect(throws: FormatError.self) { try IPDRayGrid(map.data) }
+    map.write(UInt8.max, at: header + edge + 9)
+    map.write(UInt8(2), at: header + edge + 7)  // Missing third vertex
+    #expect(throws: FormatError.self) { try IPDRayGrid(map.data) }
+}
+
 @Test func rejectsTruncatedStreetCollision() {
     #expect(throws: FormatError.self) { try IPDRayGrid(Data(count: 0x54)) }
-    var bytes = Data(count: 0x80)
-    bytes[0x54+10] = 1
-    #expect(throws: FormatError.self) { try IPDRayGrid(bytes) }
+    let gridOffset = 0x54
+    let headerSize = 0x30
+    var truncated = AssetBytes(count: gridOffset + headerSize)
+    // The header fits, but the only polygon starts exactly at EOF.
+    truncated.write(UInt8(1), at: gridOffset + 10)
+    truncated.write(UInt32(headerSize), at: gridOffset + 20)
+    #expect(throws: FormatError.self) { try IPDRayGrid(truncated.data) }
 }
 
 @Test func openingRejectsTruncatedTracks() {
-    #expect(throws: FormatError.self) { try OpeningTrack(dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data()) }
-    var data = Data(repeating: 0, count: 44)
-    data[24] = 255
-    #expect(throws: FormatError.self) { try OpeningTrack(dms: data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data()) }
+    #expect(throws: FormatError.self) {
+        try OpeningTrack(dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data())
+    }
+    var header = AssetBytes(count: 44)
+    header.write(UInt32(255), at: 24)  // HERO track points beyond the file
+    #expect(throws: FormatError.self) {
+        try OpeningTrack(
+            dms: header.data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data())
+    }
 }
 
 @Test func rejectsMalformedCameraTables() {
-    var bytes = Data(repeating: 0, count: 0x3d0 + 48)
-    #expect(throws: FormatError.self) { try CameraZone.decode(bytes) }
-    bytes[0x3d0+24+16] = 1
-    bytes[0x3d0+21] = 0xf0
-    #expect(throws: FormatError.self) { try CameraZone.decode(bytes) }
-    bytes[0x3d0+21] = 0
-    bytes[0x3d0] = 1
-    #expect(throws: FormatError.self) { try CameraZone.decode(bytes) }
+    let table = 0x3d0
+    let rowSize = 24
+    let flags = 16
+    let view = 21
+    var overlay = AssetBytes(count: table + 2 * rowSize)
+    #expect(throws: FormatError.self) { try CameraZone.decode(overlay.data) }
+    overlay.write(UInt8(1), at: table + rowSize + flags)  // End marker
+    overlay.write(UInt8(0xf0), at: table + view)  // Unknown camera mode
+    #expect(throws: FormatError.self) { try CameraZone.decode(overlay.data) }
+    overlay.write(UInt8(0), at: table + view)
+    overlay.write(UInt8(1), at: table)  // Inverted trigger bounds
+    #expect(throws: FormatError.self) { try CameraZone.decode(overlay.data) }
 }
 
 @Test func truncatedOpeningEventsAndSound() {
@@ -194,19 +240,21 @@ func openingMedia() throws {
     let map = try Library(url: URL(fileURLWithPath: path)).map(.opening)
     let media = try #require(map.media)
     #expect(media.frames.count == 119)
-    #expect(media.voices.map(\.count) == [55,28,27].map { 44 + $0 * 2016 * 4 })
+    #expect(media.voices.map(\.count) == [55, 28, 27].map { 44 + $0 * 2016 * 4 })
     // FFmpeg 7.1 psxstr -> rgb24. Mean red in each 52-line band,
     // allowing two levels for IDCT, chroma and RGB rounding differences.
-    let checks: [Int: [Double]] = [0: [222.5,218.4,217.7,211.2], 45: [213.1,211.9,211.9,196.6],
-                                   90: [142.9,171.5,179.7,159.1], 118: [254,254,254,254]]
+    let checks: [Int: [Double]] = [
+        0: [222.5, 218.4, 217.7, 211.2], 45: [213.1, 211.9, 211.9, 196.6],
+        90: [142.9, 171.5, 179.7, 159.1], 118: [254, 254, 254, 254],
+    ]
     for (index, frame) in media.frames.enumerated() {
         let pixels = try MDEC.decode(frame)
-        #expect(pixels.count == 320*208*4)
+        #expect(pixels.count == 320 * 208 * 4)
         if let means = checks[index] {
             for band in 0..<4 {
-                let start = band*16640*4
-                let red = stride(from: start, to: start+16640*4, by: 4).reduce(0) { $0 + Int(pixels[$1]) }
-                #expect(abs(Double(red)/16640 - means[band]) < 2)
+                let start = band * 16640 * 4
+                let red = stride(from: start, to: start + 16640 * 4, by: 4).reduce(0) { $0 + Int(pixels[$1]) }
+                #expect(abs(Double(red) / 16640 - means[band]) < 2)
             }
         }
     }
@@ -214,5 +262,5 @@ func openingMedia() throws {
 
 @Test func invalidMovieData() {
     #expect(throws: FormatError.self) { try MDEC.decode(Data()) }
-    #expect(throws: FormatError.self) { try MDEC.decode(Data([0,0,0,56,1,0,2,0,0,0])) }
+    #expect(throws: FormatError.self) { try MDEC.decode(Data([0, 0, 0, 56, 1, 0, 2, 0, 0, 0])) }
 }

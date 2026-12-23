@@ -8,8 +8,10 @@ package struct BlasterBeam: Sendable {
     let contact: CombatRay.Object?
     let origin, vector, end, player: ParticlePoint
 
-    init(muzzle: SIMD3<Float>, player: SIMD3<Float>, yaw: Int, pitch: Int, color: BlasterColor,
-         trace: CombatTrace) {
+    init(
+        muzzle: SIMD3<Float>, player: SIMD3<Float>, yaw: Int, pitch: Int, color: BlasterColor,
+        trace: CombatTrace
+    ) {
         self.color = color
         self.player = ParticlePoint(particle: player)
         origin = CombatRay.position(muzzle) &<< 4
@@ -17,9 +19,11 @@ package struct BlasterBeam: Sendable {
         // afterwards loses up to fourteen units on either lateral axis.
         let range = GunAttack.blaster.range
         let horizontal = range * CombatAngles.sine(pitch)
-        vector = [(horizontal * CombatAngles.sine(yaw)) >> 12,
-                  range * CombatAngles.sine(pitch + 1024),
-                  (horizontal * CombatAngles.sine(yaw + 1024)) >> 12]
+        vector = [
+            (horizontal * CombatAngles.sine(yaw)) >> 12,
+            range * CombatAngles.sine(pitch + 1024),
+            (horizontal * CombatAngles.sine(yaw + 1024)) >> 12,
+        ]
         let hit = trace.contact(from: origin.rendered, along: vector.rendered)
         contact = hit?.object
         count = hit.map { min(16, 1 + ($0.distance >> 8)) } ?? 16

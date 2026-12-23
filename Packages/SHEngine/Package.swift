@@ -12,11 +12,13 @@ let package = Package(
     targets: [
         .target(name: "SHCore"),
         .target(name: "SHRendering", dependencies: [
-            "SHCore", .product(name: "AtomicBase", package: "Atomic")
+            "SHCore", .product(name: "AtomicBase", package: "Atomic"),
+            .product(name: "AtomicAnimation", package: "Atomic"),
+            .product(name: "AtomicAnimationCore", package: "Atomic")
         ]),
         .testTarget(name: "SHCoreTests", dependencies: ["SHCore"]),
         .testTarget(name: "SHRenderingTests", dependencies: [
-            "SHRendering", .product(name: "AtomicBase", package: "Atomic")
+            "SHCore", "SHRendering", .product(name: "AtomicBase", package: "Atomic")
         ])
     ]
 )

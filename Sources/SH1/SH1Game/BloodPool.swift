@@ -31,14 +31,14 @@ enum BloodLayout: Int, Sendable, CaseIterable {
     // local axes. Allocation walks each range in reverse order.
     var scatter: [(along: Int, start: Int, across: Int, left: Int)] {
         switch self {
-        case .groanerFront: [(768,-848,704,192), (1760,-64,480,-144)]
-        case .groanerRight: [(832,160,864,-144), (1760,-1376,352,-64)]
-        case .groanerLeft: [(928,112,800,-752), (1952,-1552,352,-272)]
-        case .scratcher: [(3264,-624,256,-16), (1216,128,448,-256), (1024,-704,608,-352)]
-        case .air: [(448,3392,384,112), (1440,496,2866,-1328), (2720,-1360,512,-240)]
-        case .creeperFront: [(1440,-368,352,-224)]
-        case .creeperBack: [(1568,-896,320,-208)]
-        case .romper: [(1408,384,544,-528), (1408,-640,544,-480)]
+        case .groanerFront: [(768, -848, 704, 192), (1760, -64, 480, -144)]
+        case .groanerRight: [(832, 160, 864, -144), (1760, -1376, 352, -64)]
+        case .groanerLeft: [(928, 112, 800, -752), (1952, -1552, 352, -272)]
+        case .scratcher: [(3264, -624, 256, -16), (1216, 128, 448, -256), (1024, -704, 608, -352)]
+        case .air: [(448, 3392, 384, 112), (1440, 496, 2866, -1328), (2720, -1360, 512, -240)]
+        case .creeperFront: [(1440, -368, 352, -224)]
+        case .creeperBack: [(1568, -896, 320, -208)]
+        case .romper: [(1408, 384, 544, -528), (1408, -640, 544, -480)]
         }
     }
 }
@@ -69,8 +69,10 @@ extension CombatEffects {
 
         // func_80062708 tests the incoming age. Keep the extra hidden
         // tick at the end of the delay and the final dry-weather overshoot.
-        mutating func advance(delta: Int, eye: SIMD2<Int>, rain: Bool,
-                              surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom) -> Bool {
+        mutating func advance(
+            delta: Int, eye: SIMD2<Int>, rain: Bool,
+            surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
+        ) -> Bool {
             if waiting {
                 time += delta
                 if time > 10240 {
@@ -80,21 +82,21 @@ extension CombatEffects {
                 return false
             }
             sample = time
-            if rain { time = min(45 * 4096, time + delta) }
-            else if time < 20480 { time += delta }
+            if rain { time = min(45 * 4096, time + delta) } else if time < 20480 { time += delta }
             let x = position.x, z = position.z
-            guard abs(eye.x-x) + abs(eye.y-z) <= 20 * 4096 else { return false }
+            guard abs(eye.x - x) + abs(eye.y - z) <= 20 * 4096 else { return false }
             if sample >= 20480 {
                 radius = limit
             } else {
                 radius = sample * limit / 20480
                 let d = (radius >> 1) << 4
-                let offsets: [SIMD2<Int>] = random.rand16(.poolProbe) & 1 != 0
-                    ? [[-d,0],[d,0],[0,-d],[0,d]]
-                    : [[-d,-d],[d,-d],[-d,d],[d,d]]
+                let offsets: [SIMD2<Int>] =
+                    random.rand16(.poolProbe) & 1 != 0
+                    ? [[-d, 0], [d, 0], [0, -d], [0, d]]
+                    : [[-d, -d], [d, -d], [-d, d], [d, d]]
                 var stopped = false
                 for offset in offsets {
-                    let floor = surface(SIMD2(x,z) &+ offset)
+                    let floor = surface(SIMD2(x, z) &+ offset)
                     if !floor.acceptsBlood || abs(floor.height - position.y) > 614 { stopped = true }
                 }
                 if stopped {
@@ -105,7 +107,7 @@ extension CombatEffects {
             return radius > 1
         }
 
-        package var intensity: Int { max(32, 160 - (max(0,sample - 20480) >> 10)) }
+        package var intensity: Int { max(32, 160 - (max(0, sample - 20480) >> 10)) }
 
         // Five Q8 vertices per side. Rounding the step independently
         // leaves the far edge two units short for odd radii.
@@ -116,8 +118,9 @@ extension CombatEffects {
         }
 
         package func tile(_ x: Int, _ z: Int) -> CombatTile {
-            CombatTile(kind: .stain, column: 28 + x, row: pattern * 4 + z,
-                       orientation: 0, intensity: intensity, palette: layout.source.palette, side: 8)
+            CombatTile(
+                kind: .stain, column: 28 + x, row: pattern * 4 + z,
+                orientation: 0, intensity: intensity, palette: layout.source.palette, side: 8)
         }
     }
 }

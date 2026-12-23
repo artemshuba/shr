@@ -11,8 +11,9 @@ package struct BeamAtlas: Sendable {
         let block = 8 + data.u32(8)
         try data.check(block, 12)
         guard data.u32(0) == 16, data.u32(4) == 8,
-              data.u16(block+8) == 64, data.u16(block+10) == 128,
-              data.u32(block) == 12 + 128*128 else {
+            data.u16(block + 8) == 64, data.u16(block + 10) == 128,
+            data.u32(block) == 12 + 128 * 128
+        else {
             throw FormatError("Unexpected BG_ETC beam page.")
         }
         let base = block + 12
@@ -26,7 +27,7 @@ package struct BeamAtlas: Sendable {
                 let pair = data.u8(base + v * 128 + (x >> 1))
                 let index = (pair >> (4 * (x & 1))) & 15
                 let color = data.u16(base + clut * 128 + index * 2)
-                for shift in [0,5,10] {
+                for shift in [0, 5, 10] {
                     pixels.append(UInt8(((color >> shift) & 31) * 255 / 31))
                 }
                 pixels.append(color == 0 ? 0 : 255)

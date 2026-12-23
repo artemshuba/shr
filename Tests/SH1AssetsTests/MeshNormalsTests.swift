@@ -1,0 +1,102 @@
+import Foundation
+import SHCore
+import simd
+import Testing
+@testable import SH1Assets
+
+/// A mesh header followed by its normal records.
+private struct NormalFixture {
+    static let headerSize = 24
+    var records: [(x: Int8, y: Int8, z: Int8, run: UInt8)]
+
+    func data(base: Int = 0) -> Data {
+        var bytes = Data(repeating: 0, count: base + Self.headerSize)
+        bytes[base + 2] = UInt8(records.count)
+        // The pointer to the records is relative to the file, not to the header.
+        bytes[base + 16] = UInt8(Self.headerSize)
+        for record in records {
+            bytes.append(contentsOf: [
+                UInt8(bitPattern: record.x), UInt8(bitPattern: record.y),
+                UInt8(bitPattern: record.z), record.run,
+            ])
+        }
+        return bytes
+    }
+}
+
+/// How the corners' normals lie against the faces they are drawn on.
+private struct Facing {
+    /// Some packets repeat a point. Rounding gives those slivers an area and a meaningless direction,
+    /// far below this one, in square metres.
+    private static let smallestArea: Float = 1e-6
+
+    private(set) var outward = 0, inward = 0
+
+    var share: Double { Double(outward) / Double(max(1, outward + inward)) }
+
+    mutating func add(normals: [SIMD3<Float>], positions: [SIMD3<Float>]) {
+        for start in stride(from: 0, to: positions.count, by: 3) {
+            let p = positions[start..<start + 3].map { $0 }
+            let face = simd_cross(p[1] - p[0], p[2] - p[0])
+            guard simd_length(face) / 2 > Self.smallestArea else { continue }
+
+            for normal in normals[start..<start + 3] {
+                if simd_dot(normal, face) > 0 { outward += 1 } else { inward += 1 }
+            }
+        }
+    }
+}
+
+private func isUnit(_ normal: SIMD3<Float>) -> Bool { abs(simd_length(normal) - 1) < 0.001 }
+
+@Test func normalRunsFillConsecutiveSlots() throws {
+    let fixture = NormalFixture(records: [(0, 127, 0, 2), (-127, 0, 0, 0), (0, 0, -64, 1)])
+    let expected: [SIMD3<Float>] = [[0, -1, 0], [0, -1, 0], [0, 0, 1]]
+
+    #expect(try MeshNormals(fixture.data(), header: 0).slots == expected)
+    #expect(try MeshNormals(fixture.data(base: 40), header: 40, base: 40).slots == expected)
+}
+
+@Test func rejectsBrokenNormals() {
+    let whole = NormalFixture(records: [(0, 127, 0, 1)]).data()
+    #expect(throws: FormatError.self) { try MeshNormals(whole.dropLast(), header: 0) }
+
+    let empty = NormalFixture(records: [(0, 0, 0, 1)]).data()
+    #expect(throws: FormatError.self) { try MeshNormals(empty, header: 0) }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil), arguments: Location.allCases)
+func mapNormalsFaceOutward(location: Location) throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let map = try Library(url: URL(fileURLWithPath: path)).map(location, loadStory: false)
+    var facing = Facing()
+    for corners in map.batches.flatMap({ [$0.corners, $0.overlays] }) {
+        #expect(corners.allSatisfy { isUnit($0.normal) })
+        facing.add(normals: corners.map(\.normal), positions: corners.map(\.position))
+    }
+    // The disc smooths some normals around sharp edges, past the plane of a thin face.
+    #expect(facing.share > 0.995, "\(facing)")
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func characterNormalsFollowTheirJoints() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let library = try Library(url: URL(fileURLWithPath: path))
+    for name in library.names {
+        let model = try library.model(name)
+        #expect(model.points.allSatisfy { isUnit($0.normal) }, "\(name)")
+    }
+
+    // Idle and a running stride. Seams between limbs fold, so some faces turn away from their normals.
+    let hero = try library.model("HERO")
+    for frame in [503, 34] {
+        let pose = hero.motion.pose(PoseSample(frame: frame))
+        let unitsPerMetre: Float = 256
+        let positions = hero.points.map { pose[$0.joint].point($0.local) / unitsPerMetre }
+        var posed = Facing(), unposed = Facing()
+        posed.add(normals: hero.points.map { pose[$0.joint].basis * $0.normal }, positions: positions)
+        unposed.add(normals: hero.points.map(\.normal), positions: positions)
+        #expect(posed.share > 0.9, "\(posed)")
+        #expect(unposed.share < 0.8, "Without their joints' rotation the normals would not fit: \(unposed)")
+    }
+}

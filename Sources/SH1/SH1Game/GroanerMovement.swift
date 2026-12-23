@@ -27,24 +27,26 @@ struct GroanerMovement: Sendable {
     static func rotate(_ point: SIMD2<Float>, by angle: Int) -> SIMD2<Float> {
         let s = CombatAngles.sine(angle), c = CombatAngles.sine(angle + 1024)
         let x = q(point.x), z = q(point.y)
-        return [metres((x*c + z*s) >> 12), -metres((z*c - x*s) >> 12)]
+        return [metres((x * c + z * s) >> 12), -metres((z * c - x * s) >> 12)]
     }
 
     static func offset(_ distance: Int, along heading: Int) -> SIMD2<Int> {
-        [(distance * CombatAngles.sine(heading)) >> 12, (distance * CombatAngles.sine(heading+1024)) >> 12]
+        [(distance * CombatAngles.sine(heading)) >> 12, (distance * CombatAngles.sine(heading + 1024)) >> 12]
     }
 
     mutating func approach(_ target: Int, acceleration: Int, delta: Int) {
         let amount = (delta * acceleration) >> 12
-        if speed > target { speed = max(target, speed - amount) }
-        else { speed = min(target, speed + amount) }
+        if speed > target { speed = max(target, speed - amount) } else { speed = min(target, speed + amount) }
     }
 
     mutating func steer(to target: Int, passes: Int, delta: Int) {
         let threshold = (delta >> 3) + 1
         for _ in 0..<passes {
             let error = Self.signed(target - yaw)
-            if abs(error) <= threshold { yaw = target; break }
+            if abs(error) <= threshold {
+                yaw = target
+                break
+            }
             yaw += error.signum() * (delta >> 2)
         }
     }
@@ -53,8 +55,10 @@ struct GroanerMovement: Sendable {
 
     /// Groaner_ControlJumpAttack. A link into the jump already launches
     /// the dog but only active playback receives half gravity.
-    mutating func jump(_ time: CombatStep, motion: GroanerMotion, key: Int, bearing: Int,
-                       distance: Int, height: Int, innerRadius: Int) {
+    mutating func jump(
+        _ time: CombatStep, motion: GroanerMotion, key: Int, bearing: Int,
+        distance: Int, height: Int, innerRadius: Int
+    ) {
         if motion == .windup || (214...222).contains(key) {
             steer(to: bearing, passes: 2, delta: time.delta)
             heading = yaw

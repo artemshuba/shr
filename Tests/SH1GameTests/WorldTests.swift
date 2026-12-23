@@ -6,7 +6,9 @@ import Testing
 @testable import SH1Game
 
 @Test func freeCameraHandlesIdleAndConflictingInput() {
-    let empty = MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: [], foliage: nil, location: .cafe, batches: [], instances: 0)
+    let empty = MapScene(
+        opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: [], foliage: nil, location: .cafe,
+        batches: [], instances: 0)
     var world = World(map: empty)
     world.controlHarry(false)
     let start = world.camera.position
@@ -33,12 +35,11 @@ func cameraModesAndReset() throws {
     world.look(horizontal: 0.6, vertical: 0)
     for second in 1...3 {
         for _ in 0..<60 {
-            world.advance(seconds: 1/60, controls: [.forward], running: false)
-            automatic.advance(seconds: 1/60, controls: [.forward], running: false)
+            world.advance(seconds: 1 / 60, controls: [.forward], running: false)
+            automatic.advance(seconds: 1 / 60, controls: [.forward], running: false)
         }
         let offset = world.camera.yaw - automatic.camera.yaw
-        if second == 1 { #expect(abs(offset + 0.6) < 0.001) }
-        else { #expect(abs(offset) < 0.01) }
+        if second == 1 { #expect(abs(offset + 0.6) < 0.001) } else { #expect(abs(offset) < 0.01) }
     }
     #expect(world.camera.position == automatic.camera.position)
     let moved = try #require(world.visiblePlayer?.position)
@@ -68,7 +69,7 @@ func cafeControlAndCamera() throws {
     let disc = try Library(url: URL(fileURLWithPath: path))
     var world = World(map: try disc.map(.cafe))
     func step(_ count: Int, _ controls: Set<Control>, run: Bool = false) {
-        for _ in 0..<count { world.advance(seconds: 1/60, controls: controls, running: run) }
+        for _ in 0..<count { world.advance(seconds: 1 / 60, controls: controls, running: run) }
     }
     let spawn = try #require(world.visiblePlayer)
     #expect(spawn.position == [1.91015625, 0, -270.0625])
@@ -156,7 +157,7 @@ func presentationFollowsUnevenFramesBetweenFixedSteps() throws {
     var world = World(map: try disc.map(.opening))
     world.finishForExploration()
     for _ in 0..<90 {
-        world.advance(seconds: 1/60, controls: [.forward], running: false)
+        world.advance(seconds: 1 / 60, controls: [.forward], running: false)
     }
     // Alternate zero and two simulation steps per frame, crossing a walk loop.
     for i in 0..<160 {

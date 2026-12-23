@@ -10,15 +10,15 @@ package enum AirScreamerMotion: Int, CaseIterable, Sendable {
     case injuredFall, injuredHover, takeOff, standing, launch, walk, stunned, steadyHover
 
     package enum Rate: Equatable, Sendable {
-        case fixed(Int)   // Q12 keys per second
+        case fixed(Int)  // Q12 keys per second
         case pose, movement
 
         fileprivate func matches(_ data: Data, at row: Int) -> Bool {
             let value = data.u32(row + 8)
             switch self {
-            case .fixed(let speed): return data.u8(row+5) == 0 && value == speed
-            case .pose: return data.u8(row+5) == 1 && value == 0x800e3bc4
-            case .movement: return data.u8(row+5) == 1 && value == 0x800e3c80
+            case .fixed(let speed): return data.u8(row + 5) == 0 && value == speed
+            case .pose: return data.u8(row + 5) == 1 && value == 0x800e3bc4
+            case .movement: return data.u8(row + 5) == 1 && value == 0x800e3c80
             }
         }
     }
@@ -75,19 +75,21 @@ package enum AirScreamerMotion: Int, CaseIterable, Sendable {
         let start = 0x1390, table = 0x253d8
         try map.check(0, 0x254f4)
         guard map.u32(0x1a0) == 0x800d3c58, map.u32(0x1a4) == map.u32(0x1a0),
-              map.u32(start) == 0x800446e8, map.u32(start+16) == 0x8004457c,
-              map.u32(start+12) == 0xffffffff, map.u32(start+28) == 0xffffffff else {
+            map.u32(start) == 0x800446e8, map.u32(start + 16) == 0x8004457c,
+            map.u32(start + 12) == 0xffffffff, map.u32(start + 28) == 0xffffffff
+        else {
             throw FormatError("Unexpected MAP2_S00 Air Screamer header.")
         }
         for motion in allCases {
             let t = motion.track, status = 2 * motion.rawValue
             let row = start + status * 16
             let next = t.next.map { $0.rawValue * 2 } ?? 255
-            guard map.u32(row) == 0x800446e8, map.u8(row+4) == status, map.u8(row+6) == status+1,
-                  t.link.matches(map, at: row), map.u16(row+12) == 65535, map.u16(row+14) == t.keys.lowerBound,
-                  map.u32(row+16) == (t.next == nil ? 0x8004457c : 0x80044434),
-                  map.u8(row+20) == status+1, map.u8(row+22) == next, t.rate.matches(map, at: row+16),
-                  map.u16(row+28) == t.keys.lowerBound, map.u16(row+30) == t.keys.upperBound else {
+            guard map.u32(row) == 0x800446e8, map.u8(row + 4) == status, map.u8(row + 6) == status + 1,
+                t.link.matches(map, at: row), map.u16(row + 12) == 65535, map.u16(row + 14) == t.keys.lowerBound,
+                map.u32(row + 16) == (t.next == nil ? 0x8004457c : 0x80044434),
+                map.u8(row + 20) == status + 1, map.u8(row + 22) == next, t.rate.matches(map, at: row + 16),
+                map.u16(row + 28) == t.keys.lowerBound, map.u16(row + 30) == t.keys.upperBound
+            else {
                 throw FormatError("Unexpected Air Screamer animation pair \(motion.rawValue).")
             }
         }
@@ -96,16 +98,18 @@ package enum AirScreamerMotion: Int, CaseIterable, Sendable {
         // eight-byte return stubs in the street overlay.
         var previous = 0
         for i in 0..<52 {
-            let offset = map.u32(table + 4*i) - MapEvent.overlayBase
+            let offset = map.u32(table + 4 * i) - MapEvent.overlayBase
             guard offset > previous, (0xa178...0x128bc).contains(offset), offset.isMultiple(of: 4),
-                  i < 46 || (map.u32(offset) == 0x03e00008 && map.u32(offset+4) == 0) else {
+                i < 46 || (map.u32(offset) == 0x03e00008 && map.u32(offset + 4) == 0)
+            else {
                 throw FormatError("Unexpected Air Screamer control slot \(i).")
             }
             previous = offset
         }
         for axis in 0..<3 {
-            guard map.u32(0x254d8 + axis*4) == AirPose.Scale.large.rawValue,
-                  map.u32(0x254e8 + axis*4) == AirPose.Scale.small.rawValue else {
+            guard map.u32(0x254d8 + axis * 4) == AirPose.Scale.large.rawValue,
+                map.u32(0x254e8 + axis * 4) == AirPose.Scale.small.rawValue
+            else {
                 throw FormatError("Unexpected Air Screamer scale vector.")
             }
         }
@@ -124,26 +128,26 @@ package struct AirScreamerPoint: Sendable {
         self.offset = offset
     }
 
-    package static let head = Self(10, [0,0,-51])
-    package static let beak = [Self(11, [0,10,-25]), Self(11, [0,30,-76])]
-    package static let claw8 = [Self(8), Self(8, [0,0,64])]
-    package static let claw5 = [Self(5), Self(5, [0,0,-64])]
-    package static let body = [1,3,6,4,7,9,12,14,16].map { Self($0) }
+    package static let head = Self(10, [0, 0, -51])
+    package static let beak = [Self(11, [0, 10, -25]), Self(11, [0, 30, -76])]
+    package static let claw8 = [Self(8), Self(8, [0, 0, 64])]
+    package static let claw5 = [Self(5), Self(5, [0, 0, -64])]
+    package static let body = [1, 3, 6, 4, 7, 9, 12, 14, 16].map { Self($0) }
 
     fileprivate static func validate(_ map: Data) throws {
         var offset = 0x12e8
-        for (i, points) in [[head],beak,claw8,claw5,body].enumerated() {
-            guard map.u32(0x20d8 + i*4) == MapEvent.overlayBase + offset else {
+        for (i, points) in [[head], beak, claw8, claw5, body].enumerated() {
+            guard map.u32(0x20d8 + i * 4) == MapEvent.overlayBase + offset else {
                 throw FormatError("Unexpected Air Screamer point list \(i).")
             }
             for point in points {
-                let v = SIMD3(map.i16(offset), map.i16(offset+2), map.i16(offset+4))
-                guard map.i16(offset+6) == point.joint, v == point.offset else {
+                let v = SIMD3(map.i16(offset), map.i16(offset + 2), map.i16(offset + 4))
+                guard map.i16(offset + 6) == point.joint, v == point.offset else {
                     throw FormatError("Unexpected Air Screamer joint \(point.joint).")
                 }
                 offset += 8
             }
-            guard map.i16(offset+6) == -1 else { throw FormatError("Unterminated Air Screamer point list.") }
+            guard map.i16(offset + 6) == -1 else { throw FormatError("Unterminated Air Screamer point list.") }
             offset += 8
         }
     }
@@ -167,7 +171,6 @@ package struct AirFrames: Sendable {
         }
     }
 
-
     package struct Ceiling: Sendable {
         package let x, z: ClosedRange<Int>
         package let height: Int
@@ -179,7 +182,7 @@ package struct AirFrames: Sendable {
         try overlay.check(start, 177 * 4)
         var result: [Ceiling] = []
         for i in 0...176 {
-            let word = overlay.u32(start + 4*i)
+            let word = overlay.u32(start + 4 * i)
             if word & 1 != 0 {
                 guard i == 176 else { throw FormatError("Incomplete street trigger list.") }
                 return result
@@ -217,9 +220,10 @@ package struct AirFrames: Sendable {
         sounds = try (0..<11).map { i in
             let row = 0x2078 + i * 4
             guard let cue = CombatCue(rawValue: data.u16(row)),
-                  cue.rawValue == [1313,1316,1376,1377,1378,1379,1380,1381,1382,1383,1316][i],
-                  data.u16(row + 2) <= 255 else { throw FormatError("Invalid BIRD sound record.") }
-            return Sound(cue: cue,volume: data.u8(row + 2))
+                cue.rawValue == [1313, 1316, 1376, 1377, 1378, 1379, 1380, 1381, 1382, 1383, 1316][i],
+                data.u16(row + 2) <= 255
+            else { throw FormatError("Invalid BIRD sound record.") }
+            return Sound(cue: cue, volume: data.u8(row + 2))
         }
         glide = (0..<48).map { data.u8(0x254a8 + $0) }
         guard glide.allSatisfy({ (8...10).contains($0) }) else { throw FormatError("Invalid BIRD glide table.") }
@@ -242,7 +246,8 @@ package struct AirFrames: Sendable {
                 let base = start + index * 4
                 let bottom = data.i16(base), radius = data.i16(base + 2)
                 guard (-4096...0).contains(bottom), (0...4096).contains(radius),
-                      (index == 0) == (radius == 0) else { throw FormatError("Invalid BIRD collision preset.") }
+                    (index == 0) == (radius == 0)
+                else { throw FormatError("Invalid BIRD collision preset.") }
                 return Preset(bottom: bottom, radius: radius)
             }
         }

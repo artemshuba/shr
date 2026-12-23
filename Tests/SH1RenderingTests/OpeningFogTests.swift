@@ -24,610 +24,689 @@ func openingSubtitleBitmaps() throws {
     let ramp = OpeningFog.ramp
     #expect(ramp.count == 128)
     #expect(ramp == ramp.sorted())
-    #expect([0,8,16,24,32,48,64,80,96,108,110,111,127].map { ramp[$0] }
-            == [0,5,49,84,105,151,194,225,244,253,254,255,255])
+    #expect(
+        [0, 8, 16, 24, 32, 48, 64, 80, 96, 108, 110, 111, 127].map { ramp[$0] }
+            == [0, 5, 49, 84, 105, 151, 194, 225, 244, 253, 254, 255, 255])
     let sky = (OpeningFog.background * Float(255)).rounded(.toNearestOrAwayFromZero)
-    #expect(sky == SIMD3<Float>(107,99,115))
+    #expect(sky == SIMD3<Float>(107, 99, 115))
 }
 
 #if canImport(AVFAudio)
-import AVFAudio
+    import AVFAudio
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
-func openingFootstepAudio() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let map = try disc.map(.opening)
-    let track = try #require(map.opening)
-    let media = try #require(map.media)
-    let gate = try AVAudioPlayer(data: track.alley.wave)
-    #expect(gate.duration > 0 && gate.numberOfChannels == 1)
-    #expect(track.alley.samples.contains { $0 != 0 })
-    for (wave, sectors) in zip(media.voices, [55,28,27]) {
-        let voice = try AVAudioPlayer(data: wave)
-        #expect(voice.numberOfChannels == 2)
-        #expect(abs(voice.duration - Double(sectors * 2016) / 37800) < 0.001)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+    func openingFootstepAudio() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+        let disc = try Library(url: URL(fileURLWithPath: path))
+        let map = try disc.map(.opening)
+        let track = try #require(map.opening)
+        let media = try #require(map.media)
+        let gate = try AVAudioPlayer(data: track.alley.wave)
+        #expect(gate.duration > 0 && gate.numberOfChannels == 1)
+        #expect(track.alley.samples.contains { $0 != 0 })
+        for (wave, sectors) in zip(media.voices, [55, 28, 27]) {
+            let voice = try AVAudioPlayer(data: wave)
+            #expect(voice.numberOfChannels == 2)
+            #expect(abs(voice.duration - Double(sectors * 2016) / 37800) < 0.001)
+        }
+        let loop = track.ambience
+        #expect(loop.samples.count == (992 - 3) * 28)
+        #expect(loop.sampleRate == 1680)
+        let ambience = try AVAudioPlayer(data: loop.wave)
+        #expect(abs(ambience.duration - 989 * 28 / 1680.0) < 0.001)
+        // BASE.VAB tone 7 uses sample 5 with an end flag on block 54.
+        // Sd_SfxWithPitchPlay and PitchTbl (EUR ae9ba34f), rounded Hz.
+        let concrete = track.concrete
+        #expect(concrete.samples.count == 55 * 28)
+        #expect(concrete.samples.contains { $0 > 1000 })
+        for (pitch, hz) in [(-16, 8161), (0, 8463), (1, 8010), (15, 8269)] {
+            let voice = try AVAudioPlayer(data: concrete.concreteWave(pitch: pitch))
+            #expect(abs(voice.duration - 1540.0 / Double(hz)) < 0.001)
+        }
+        let clip = track.footstep
+        #expect(clip.samples.count == 92 * 28)
+        #expect(clip.samples.contains { $0 > 1000 })
+        let player = try AVAudioPlayer(data: clip.wave)
+        #expect(player.numberOfChannels == 1)
+        #expect(abs(player.duration - Double(clip.samples.count) / Double(clip.sampleRate)) < 0.001)
     }
-    let loop = track.ambience
-    #expect(loop.samples.count == (992 - 3) * 28)
-    #expect(loop.sampleRate == 1680)
-    let ambience = try AVAudioPlayer(data: loop.wave)
-    #expect(abs(ambience.duration - 989 * 28 / 1680.0) < 0.001)
-    // BASE.VAB tone 7 uses sample 5 with an end flag on block 54.
-    // Sd_SfxWithPitchPlay and PitchTbl (EUR ae9ba34f), rounded Hz.
-    let concrete = track.concrete
-    #expect(concrete.samples.count == 55 * 28)
-    #expect(concrete.samples.contains { $0 > 1000 })
-    for (pitch, hz) in [(-16, 8161), (0, 8463), (1, 8010), (15, 8269)] {
-        let voice = try AVAudioPlayer(data: concrete.concreteWave(pitch: pitch))
-        #expect(abs(voice.duration - 1540.0 / Double(hz)) < 0.001)
-    }
-    let clip = track.footstep
-    #expect(clip.samples.count == 92 * 28)
-    #expect(clip.samples.contains { $0 > 1000 })
-    let player = try AVAudioPlayer(data: clip.wave)
-    #expect(player.numberOfChannels == 1)
-    #expect(abs(player.duration - Double(clip.samples.count) / Double(clip.sampleRate)) < 0.001)
-}
 #endif
 
 #if canImport(Metal)
-import Metal
-import SH1Game
+    import Metal
+    import SH1Game
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatParticleFrame() async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let resources = try CombatAssets(disc)
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
-    let stage = try Stage { _ in }
-    stage.install(world)
-    try #require(stage.hasCombatPalette == true)
-    world.combatKey(.attack, down: true)
-    for _ in 0..<140 {
-        world.advance(seconds: 1.0/120, controls: [], running: false)
-        if world.combat?.effects.flash != nil { break }
-    }
-    let flash = try #require(world.combat?.effects.flash)
-    var pose = world.camera
-    // Keep the muzzle in the viewport regardless of road camera changes.
-    pose.position = flash.muzzle + [0.8,0,0]
-    pose.yaw = -.pi / 2
-    pose.pitch = 0
-    stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
-                 combat: world.combat)
-    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
-    let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
-    func image(_ visible: Bool) async throws -> [UInt8] {
-        effects.isVisible = visible
-        let shot = await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0)
-        return try #require(shot).rgba8Pixels
-    }
-    let active = try await image(true)
-    let base = try await image(false)
-    let repeatFrame = try await image(true)
-    let samples = stride(from: 0, to: base.count, by: 4)
-    let brighter = samples.filter { Int(active[$0]) > Int(base[$0]) + 16 }.count
-    #expect(brighter > 10)
-    #expect(active.elementsEqual(repeatFrame))
-}
-
-// ae9ba34 EUR env_effects.c 1339–1379, 1747–1784, 2438–2469,
-// 2548–2588. PAL BLD.TIM at (240,144), (240,176), (208,9) and (16,16)
-// contains indices 1/0/0/0. RGB555 in CLUT 3/4/0/0 is (22,22,18),
-// (11,11,11), (2,12,12) and (2,12,12). CLUT 2 is (16,16,16).
-// Expected colours use the GPU's floor(texel * shade / 128), saturating
-// separately in ordering-table order. Unmasked destinations, no dither.
-// func_80055A90 at camera Z = 4 m gives a veil of (5,5,6), preset 1.
-// Exact 5-bit display RGB after the sRGB render-target round trip.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatPaletteReadback() throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let atlas = try CombatAssets(disc).effects
-    let device = try #require(MTLCreateSystemDefaultDevice())
-    let queue = try #require(device.makeCommandQueue())
-    let source = """
-    #include <metal_stdlib>
-    using namespace metal;
-    \(CombatPalette.kernel)
-
-    vertex float4 test_vertex(uint i [[vertex_id]]) {
-        return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1);
-    }
-    fragment float4 test_fragment(float4 in [[position]], float4 base [[color(0)]],
-                                  texture2d<float> atlas [[texture(0)]]) {
-        // The extra four samples address CLUT 6 directly. The last
-        // two are the same type 3 texel through CLUTs 6 and 0.
-        uint2 coords[] = { uint2(1008,144), uint2(240,432), uint2(208,9), uint2(16,16),
-                           uint2(720,265), uint2(528,272), uint2(752,272), uint2(240,16) };
-        int intensity[] = {48,48,249,128,249,128,160,160};
-        int kinds[] = {0,1,2,3,2,3,3,3};
-        int which = (int(in.x) & 3) + ((int(in.x) & 8) >> 1);
-        float3 rgb = combat_composite(atlas, coords[which], kinds[which], intensity[which], 4.0f,
-                                      (int(in.x) & 4) != 0, base.rgb);
-        return float4(rgb,1);
-    }
-    """
-    let library = try device.makeLibrary(source: source, options: nil)
-    let pipeline = MTLRenderPipelineDescriptor()
-    pipeline.vertexFunction = library.makeFunction(name: "test_vertex")
-    pipeline.fragmentFunction = library.makeFunction(name: "test_fragment")
-    pipeline.colorAttachments[0].pixelFormat = .rgba8Unorm_srgb
-    let state = try device.makeRenderPipelineState(descriptor: pipeline)
-    let input = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: atlas.atlasWidth,
-                                                         height: atlas.atlasHeight, mipmapped: false)
-    input.storageMode = .shared
-    let texture = try #require(device.makeTexture(descriptor: input))
-    atlas.rgba.withUnsafeBytes { bytes in
-        texture.replace(region: MTLRegionMake2D(0,0,input.width,input.height), mipmapLevel: 0,
-                        withBytes: bytes.baseAddress!, bytesPerRow: input.width*4)
-    }
-    let output = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: 16,
-                                                          height: 1, mipmapped: false)
-    output.usage = .renderTarget
-    output.storageMode = .shared
-    let target = try #require(device.makeTexture(descriptor: output))
-    func read(_ r: Double, _ g: Double, _ b: Double) throws -> [[Int]] {
-        func linear(_ x: Double) -> Double { pow((x/31+0.055)/1.055, 2.4) }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = target
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].clearColor = MTLClearColorMake(linear(r),linear(g),linear(b),1)
-        pass.colorAttachments[0].storeAction = .store
-        let buffer = try #require(queue.makeCommandBuffer())
-        let encoder = try #require(buffer.makeRenderCommandEncoder(descriptor: pass))
-        encoder.setRenderPipelineState(state)
-        encoder.setFragmentTexture(texture, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        buffer.commit()
-        buffer.waitUntilCompleted()
-        try #require(buffer.status == .completed)
-        var bytes = [UInt8](repeating: 0, count: 64)
-        target.getBytes(&bytes, bytesPerRow: 64, from: MTLRegionMake2D(0,0,16,1), mipmapLevel: 0)
-        return stride(from: 0, to: 64, by: 4).map { offset in
-            bytes[offset..<(offset+3)].map { (Int($0)*31 + 127)/255 }
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatParticleFrame() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+        let disc = try Library(url: URL(fileURLWithPath: path))
+        let resources = try CombatAssets(disc)
+        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let stage = try Stage { _ in }
+        stage.install(world)
+        try #require(stage.hasCombatPalette == true)
+        world.combatKey(.attack, down: true)
+        for _ in 0..<140 {
+            world.advance(seconds: 1.0 / 120, controls: [], running: false)
+            if world.combat?.effects.flash != nil { break }
         }
-    }
-    let dark = try read(3,6,9)
-    let bright = try read(24,27,30)
-    #expect(Array(dark.prefix(8)) == [[11,14,11],[6,10,13],[0,0,0],[2,0,0],[11,14,11],[10,13,17],[6,5,6],[5,5,6]])
-    #expect(Array(bright.prefix(8)) == [[31,31,31],[27,31,31],[21,4,7],[23,15,18],[31,31,31],[31,31,31],[27,18,17],[23,20,23]])
-    // CLUT 6 index zero is (8,8,31). With subtractive tpage 0x4b
-    // this removes more blue than red or green, even on a bright floor.
-    #expect(Array(dark.suffix(8)) == [[0,0,0],[0,0,0],[0,0,0],[1,0,0],[5,5,6],[5,5,6],[5,5,6],[5,5,6]])
-    #expect(Array(bright.suffix(8)) == [[10,12,0],[17,19,0],[15,17,0],[22,12,14],
-                                        [21,22,6],[20,23,11],[19,22,6],[23,19,21]])
-}
-#endif
-
-#if canImport(Metal)
-import simd
-
-// PAL BG_ETC.TIM page 12. The line uses nibble 11 with eight embedded
-// CLUTs at (768,104...111). The end cap indexes (768,96) separately.
-// ae9ba34 EUR Particle_HyperBlasterBeamDraw, regular map variant.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatBeamFrame() async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let resources = try CombatAssets(disc)
-    let atlas = resources.beamAtlas.rgba
-    func pixel(_ x: Int, _ y: Int) -> [UInt8] {
-        let start = (16*y+x)*4
-        return Array(atlas[start..<start+4])
-    }
-    #expect(pixel(3,0) == [0,0,0,0] && pixel(3,1) == [222,222,222,255])
-    for (row, value) in [6,5,5,4,4,3,2,2].enumerated() {
-        let byte = UInt8(value * 255 / 31)
-        for column in 10...13 {
-            #expect(pixel(column,row) == [byte,byte,UInt8((value + 2) * 255 / 31),255])
-        }
-    }
-
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
-    let stage = try Stage { _ in }
-    stage.install(world)
-    try #require(stage.hasCombatPalette == true)
-    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
-    let sight = try #require(map.children.first { $0.name == "Hyper Blaster sight" })
-    func image(_ visible: Bool) async throws -> [UInt8] {
-        sight.isVisible = visible
-        let shot = await stage.output.renderImage(size: CGSize(width: 640, height: 360), shaderTime: 0)
-        return try #require(shot).rgba8Pixels
-    }
-    for color in BlasterColor.allCases {
-        var rules = try #require(world.combat?.status.rules)
-        rules.blasterColor = color
-        world.reset(combatRules: rules)
-        world.combatKey(.select(.blaster), down: true)
-        world.combatKey(.aim, down: true)
-        for _ in 0..<62 { world.advance(seconds: 1.0/120, controls: [], running: false) }
-        let beam = try #require(world.combat?.effects.beam)
-        let a = beam.point(0), b = beam.point(1)
-        let side = simd_normalize(SIMD3<Float>(a.z-b.z,0,b.x-a.x))
+        let flash = try #require(world.combat?.effects.flash)
         var pose = world.camera
-        pose.yaw = atan2(-side.x,side.z)
+        // Keep the muzzle in the viewport regardless of road camera changes.
+        pose.position = flash.muzzle + [0.8, 0, 0]
+        pose.yaw = -.pi / 2
         pose.pitch = 0
-        for distance: Float in [0.01,0.5,1.25,4.125,7.875,8.0] {
-            let vertices = BeamMesh.vertices(beam, eye: side * distance, origin: a, yaw: pose.yaw,
-                                             pitch: 0, fov: world.defaultFOV)
-            if distance < 1/32 || distance >= 255/32 {
-                #expect(vertices.isEmpty)
-                continue
-            }
-            try #require(vertices.count == beam.count * 6 + 3)
-            let line = try #require(vertices.first { $0.uv.x > 0.5 })
-            #expect(line.uv.y * 8 == Float(Int(distance)) + 0.5)
-            let cap = vertices.filter { $0.uv.x < 0.5 }
-            #expect(cap.count == 3 && cap[0].uv.x * 16 == 3.5 && cap[0].uv.y * 8 == 0.5)
-            let end = beam.point(beam.count) - a + side / 256
-            let p = cap[0].position
-            #expect(simd_distance(end, [p.x,p.y,p.z]) < 0.0001)
+        stage.render(
+            camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+            combat: world.combat)
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
+        func image(_ visible: Bool) async throws -> [UInt8] {
+            effects.isVisible = visible
+            let shot = await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0)
+            return try #require(shot).rgba8Pixels
         }
-        pose.position = (a+b)*0.5 + side * 1.25
-        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
-                     combat: world.combat)
         let active = try await image(true)
         let base = try await image(false)
-        let replay = try await image(true)
-        func bright(_ component: Int) -> Int {
-            stride(from: component, to: base.count, by: 4).filter { Int(active[$0]) > Int(base[$0])+16 }.count
-        }
-        #expect((bright(0) > 10) == (color != .green))
-        #expect((bright(1) > 10) == (color != .red))
-        #expect(bright(2) == 0)
-        #expect(active.elementsEqual(replay))
+        let repeatFrame = try await image(true)
+        let samples = stride(from: 0, to: base.count, by: 4)
+        let brighter = samples.filter { Int(active[$0]) > Int(base[$0]) + 16 }.count
+        #expect(brighter > 10)
+        #expect(active.elementsEqual(repeatFrame))
     }
-}
+
+    // ae9ba34 EUR env_effects.c 1339–1379, 1747–1784, 2438–2469,
+    // 2548–2588. PAL BLD.TIM at (240,144), (240,176), (208,9) and (16,16)
+    // contains indices 1/0/0/0. RGB555 in CLUT 3/4/0/0 is (22,22,18),
+    // (11,11,11), (2,12,12) and (2,12,12). CLUT 2 is (16,16,16).
+    // Expected colours use the GPU's floor(texel * shade / 128), saturating
+    // separately in ordering-table order. Unmasked destinations, no dither.
+    // func_80055A90 at camera Z = 4 m gives a veil of (5,5,6), preset 1.
+    // Exact 5-bit display RGB after the sRGB render-target round trip.
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatPaletteReadback() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+        let disc = try Library(url: URL(fileURLWithPath: path))
+        let atlas = try CombatAssets(disc).effects
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let source = """
+            #include <metal_stdlib>
+            using namespace metal;
+            \(CombatPalette.kernel)
+
+            vertex float4 test_vertex(uint i [[vertex_id]]) {
+                return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1);
+            }
+            fragment float4 test_fragment(float4 in [[position]], float4 base [[color(0)]],
+                                          texture2d<float> atlas [[texture(0)]]) {
+                // The extra four samples address CLUT 6 directly. The last
+                // two are the same type 3 texel through CLUTs 6 and 0.
+                uint2 coords[] = { uint2(1008,144), uint2(240,432), uint2(208,9), uint2(16,16),
+                                   uint2(720,265), uint2(528,272), uint2(752,272), uint2(240,16) };
+                int intensity[] = {48,48,249,128,249,128,160,160};
+                int kinds[] = {0,1,2,3,2,3,3,3};
+                int which = (int(in.x) & 3) + ((int(in.x) & 8) >> 1);
+                float3 rgb = combat_composite(atlas, coords[which], kinds[which], intensity[which], 4.0f,
+                                              (int(in.x) & 4) != 0, base.rgb);
+                return float4(rgb,1);
+            }
+            """
+        let library = try device.makeLibrary(source: source, options: nil)
+        let pipeline = MTLRenderPipelineDescriptor()
+        pipeline.vertexFunction = library.makeFunction(name: "test_vertex")
+        pipeline.fragmentFunction = library.makeFunction(name: "test_fragment")
+        pipeline.colorAttachments[0].pixelFormat = .rgba8Unorm_srgb
+        let state = try device.makeRenderPipelineState(descriptor: pipeline)
+        let input = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: atlas.atlasWidth,
+            height: atlas.atlasHeight, mipmapped: false)
+        input.storageMode = .shared
+        let texture = try #require(device.makeTexture(descriptor: input))
+        try atlas.rgba.withUnsafeBytes { bytes in
+            let address = try #require(bytes.baseAddress)
+            texture.replace(
+                region: MTLRegionMake2D(0, 0, input.width, input.height), mipmapLevel: 0,
+                withBytes: address, bytesPerRow: input.width * 4)
+        }
+        let output = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm_srgb, width: 16,
+            height: 1, mipmapped: false)
+        output.usage = .renderTarget
+        output.storageMode = .shared
+        let target = try #require(device.makeTexture(descriptor: output))
+        func read(_ r: Double, _ g: Double, _ b: Double) throws -> [[Int]] {
+            func linear(_ x: Double) -> Double { pow((x / 31 + 0.055) / 1.055, 2.4) }
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = target
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColorMake(linear(r), linear(g), linear(b), 1)
+            pass.colorAttachments[0].storeAction = .store
+            let buffer = try #require(queue.makeCommandBuffer())
+            let encoder = try #require(buffer.makeRenderCommandEncoder(descriptor: pass))
+            encoder.setRenderPipelineState(state)
+            encoder.setFragmentTexture(texture, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            try #require(buffer.status == .completed)
+            var bytes = [UInt8](repeating: 0, count: 64)
+            target.getBytes(&bytes, bytesPerRow: 64, from: MTLRegionMake2D(0, 0, 16, 1), mipmapLevel: 0)
+            return stride(from: 0, to: 64, by: 4).map { offset in
+                bytes[offset..<(offset + 3)].map { (Int($0) * 31 + 127) / 255 }
+            }
+        }
+        let dark = try read(3, 6, 9)
+        let bright = try read(24, 27, 30)
+        #expect(
+            Array(dark.prefix(8)) == [
+                [11, 14, 11], [6, 10, 13], [0, 0, 0], [2, 0, 0], [11, 14, 11], [10, 13, 17], [6, 5, 6], [5, 5, 6],
+            ])
+        #expect(
+            Array(bright.prefix(8)) == [
+                [31, 31, 31], [27, 31, 31], [21, 4, 7], [23, 15, 18], [31, 31, 31], [31, 31, 31], [27, 18, 17],
+                [23, 20, 23],
+            ])
+        // CLUT 6 index zero is (8,8,31). With subtractive tpage 0x4b
+        // this removes more blue than red or green, even on a bright floor.
+        #expect(
+            Array(dark.suffix(8)) == [
+                [0, 0, 0], [0, 0, 0], [0, 0, 0], [1, 0, 0], [5, 5, 6], [5, 5, 6], [5, 5, 6], [5, 5, 6],
+            ])
+        #expect(
+            Array(bright.suffix(8)) == [
+                [10, 12, 0], [17, 19, 0], [15, 17, 0], [22, 12, 14],
+                [21, 22, 6], [20, 23, 11], [19, 22, 6], [23, 19, 21],
+            ])
+    }
 #endif
 
 #if canImport(Metal)
-// ae9ba34 EUR Particle_BeamDraw, regular daylight map. The FT4 uses
-// the right-hand depth, rows 104–108 and no additive blend.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatStarterCordFrame() async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let resources = try CombatAssets(disc)
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
-    let stage = try Stage { _ in }
-    stage.install(world)
-    try #require(stage.hasCombatPalette == true)
-    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
-    let cord = try #require(map.children.first { $0.name == "Starter cord" })
-    let smoke = try #require(map.children.first { $0.name == "Weapon and contact particles" })
-    func image(wire: Bool, exhaust: Bool) async throws -> [UInt8] {
-        cord.isVisible = wire
-        smoke.isVisible = exhaust
-        let shot = await stage.output.renderImage(size: CGSize(width: 640, height: 360), shaderTime: 0)
-        return try #require(shot).rgba8Pixels
-    }
+    import simd
 
-    for weapon in [Weapon.chainsaw, .drill] {
-        world.reset()
-        world.combatKey(.select(weapon), down: true)
-        world.combatKey(.aim, down: true)
-        for _ in 1...88 { world.advance(seconds: 1.0/120, controls: [], running: false) }
-        let line = try #require(world.combat?.effects.starterCord)
-        let sprites = try #require(world.combat?.effects.sprites)
-        #expect(!sprites.isEmpty && sprites.allSatisfy(\.smoke))
-        let a = line.right, b = line.left
-        for bucket in [0,24,32,63,64,127,158,159] {
-            let vertices = BeamMesh.vertices(line, eye: [0,0,Float(bucket)/32], origin: a, yaw: 0,
-                                             pitch: 0, fov: world.defaultFOV)
-            if bucket == 0 || bucket == 159 {
-                #expect(vertices.isEmpty)
-                continue
-            }
-            try #require(vertices.count == 6)
-            #expect(vertices[0].uv.x * 16 == 10.5 && vertices[5].uv.x * 16 == 13.5)
-            #expect(vertices.allSatisfy { $0.uv.y * 8 == Float(bucket >> 5) + 0.5 })
-            let end = vertices[1].position
-            #expect(simd_distance(b-a, [end.x,end.y,end.z]) < 0.0001)
+    // PAL BG_ETC.TIM page 12. The line uses nibble 11 with eight embedded
+    // CLUTs at (768,104...111). The end cap indexes (768,96) separately.
+    // ae9ba34 EUR Particle_HyperBlasterBeamDraw, regular map variant.
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatBeamFrame() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+        let disc = try Library(url: URL(fileURLWithPath: path))
+        let resources = try CombatAssets(disc)
+        let atlas = resources.beamAtlas.rgba
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+            let start = (16 * y + x) * 4
+            return Array(atlas[start..<start + 4])
         }
-        let side = simd_normalize(SIMD3<Float>(a.z-b.z,0,b.x-a.x))
-        var pose = world.camera
-        pose.yaw = atan2(-side.x,side.z)
-        pose.pitch = 0
-        pose.position = (a+b)*0.5 + side * 1.25
-        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
-                     combat: world.combat)
-        let base = try await image(wire: false, exhaust: false)
-        let starter = try await image(wire: true, exhaust: false)
-        let running = try await image(wire: false, exhaust: true)
-        let repeatFrame = try await image(wire: true, exhaust: false)
-        let pixels = stride(from: 0, to: base.count, by: 4)
-        let changed = pixels.filter { abs(Int(starter[$0]) - Int(base[$0])) > 2 }
-        #expect(changed.count > 5)
-        // 1.25 m selects row 105. Its (5,5,7) texel at full white
-        // modulates to (9,9,13), independent of the scene underneath.
-        let colours = changed.map { i in starter[i..<(i+3)].map { (Int($0) * 31 + 127) / 255 } }
-        #expect(colours.contains([9,9,13]))
-        #expect(pixels.filter { Int(running[$0]) > Int(base[$0])+2 }.count > 5)
-        #expect(starter.elementsEqual(repeatFrame))
-        for _ in 1...65 { world.advance(seconds: 1.0/120, controls: [], running: false) }
-        #expect(world.combat?.effects.starterCord == nil)
-        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
-                     combat: world.combat)
-        let released = try await image(wire: true, exhaust: true)
-        let hidden = try await image(wire: false, exhaust: true)
-        #expect(released.elementsEqual(hidden))
+        #expect(pixel(3, 0) == [0, 0, 0, 0] && pixel(3, 1) == [222, 222, 222, 255])
+        for (row, value) in [6, 5, 5, 4, 4, 3, 2, 2].enumerated() {
+            let byte = UInt8(value * 255 / 31)
+            for column in 10...13 {
+                #expect(pixel(column, row) == [byte, byte, UInt8((value + 2) * 255 / 31), 255])
+            }
+        }
+
+        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let stage = try Stage { _ in }
+        stage.install(world)
+        try #require(stage.hasCombatPalette == true)
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let sight = try #require(map.children.first { $0.name == "Hyper Blaster sight" })
+        func image(_ visible: Bool) async throws -> [UInt8] {
+            sight.isVisible = visible
+            let shot = await stage.output.renderImage(size: CGSize(width: 640, height: 360), shaderTime: 0)
+            return try #require(shot).rgba8Pixels
+        }
+        for color in BlasterColor.allCases {
+            var rules = try #require(world.combat?.status.rules)
+            rules.blasterColor = color
+            world.reset(combatRules: rules)
+            world.combatKey(.select(.blaster), down: true)
+            world.combatKey(.aim, down: true)
+            for _ in 0..<62 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+            let beam = try #require(world.combat?.effects.beam)
+            let a = beam.point(0), b = beam.point(1)
+            let side = simd_normalize(SIMD3<Float>(a.z - b.z, 0, b.x - a.x))
+            var pose = world.camera
+            pose.yaw = atan2(-side.x, side.z)
+            pose.pitch = 0
+            for distance: Float in [0.01, 0.5, 1.25, 4.125, 7.875, 8.0] {
+                let vertices = BeamMesh.vertices(
+                    beam, eye: side * distance, origin: a, yaw: pose.yaw,
+                    pitch: 0, fov: world.defaultFOV)
+                if distance < 1 / 32 || distance >= 255 / 32 {
+                    #expect(vertices.isEmpty)
+                    continue
+                }
+                try #require(vertices.count == beam.count * 6 + 3)
+                let line = try #require(vertices.first { $0.uv.x > 0.5 })
+                #expect(line.uv.y * 8 == Float(Int(distance)) + 0.5)
+                let cap = vertices.filter { $0.uv.x < 0.5 }
+                #expect(cap.count == 3 && cap[0].uv.x * 16 == 3.5 && cap[0].uv.y * 8 == 0.5)
+                let end = beam.point(beam.count) - a + side / 256
+                let p = cap[0].position
+                #expect(simd_distance(end, [p.x, p.y, p.z]) < 0.0001)
+            }
+            pose.position = (a + b) * 0.5 + side * 1.25
+            stage.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+            let active = try await image(true)
+            let base = try await image(false)
+            let replay = try await image(true)
+            func bright(_ component: Int) -> Int {
+                stride(from: component, to: base.count, by: 4).filter { Int(active[$0]) > Int(base[$0]) + 16 }.count
+            }
+            #expect((bright(0) > 10) == (color != .green))
+            #expect((bright(1) > 10) == (color != .red))
+            #expect(bright(2) == 0)
+            #expect(active.elementsEqual(replay))
+        }
     }
-}
 #endif
 
 #if canImport(Metal)
-import simd
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatAirFrame() async throws {
-    try await checkEnemyFrames([.ground,.hover,.glide])
-}
+    // ae9ba34 EUR Particle_BeamDraw, regular daylight map. The FT4 uses
+    // the right-hand depth, rows 104–108 and no additive blend.
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatStarterCordFrame() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+        let disc = try Library(url: URL(fileURLWithPath: path))
+        let resources = try CombatAssets(disc)
+        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let stage = try Stage { _ in }
+        stage.install(world)
+        try #require(stage.hasCombatPalette == true)
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let cord = try #require(map.children.first { $0.name == "Starter cord" })
+        let smoke = try #require(map.children.first { $0.name == "Weapon and contact particles" })
+        func image(wire: Bool, exhaust: Bool) async throws -> [UInt8] {
+            cord.isVisible = wire
+            smoke.isVisible = exhaust
+            let shot = await stage.output.renderImage(size: CGSize(width: 640, height: 360), shaderTime: 0)
+            return try #require(shot).rgba8Pixels
+        }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatScratcherFrame() async throws {
-    try await checkEnemyFrames([.scratcherCeiling,.scratcherGround])
-}
+        for weapon in [Weapon.chainsaw, .drill] {
+            world.reset()
+            world.combatKey(.select(weapon), down: true)
+            world.combatKey(.aim, down: true)
+            for _ in 1...88 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+            let line = try #require(world.combat?.effects.starterCord)
+            let sprites = try #require(world.combat?.effects.sprites)
+            #expect(!sprites.isEmpty && sprites.allSatisfy(\.smoke))
+            let a = line.right, b = line.left
+            for bucket in [0, 24, 32, 63, 64, 127, 158, 159] {
+                let vertices = BeamMesh.vertices(
+                    line, eye: [0, 0, Float(bucket) / 32], origin: a, yaw: 0,
+                    pitch: 0, fov: world.defaultFOV)
+                if bucket == 0 || bucket == 159 {
+                    #expect(vertices.isEmpty)
+                    continue
+                }
+                try #require(vertices.count == 6)
+                #expect(vertices[0].uv.x * 16 == 10.5 && vertices[5].uv.x * 16 == 13.5)
+                #expect(vertices.allSatisfy { $0.uv.y * 8 == Float(bucket >> 5) + 0.5 })
+                let end = vertices[1].position
+                #expect(simd_distance(b - a, [end.x, end.y, end.z]) < 0.0001)
+            }
+            let side = simd_normalize(SIMD3<Float>(a.z - b.z, 0, b.x - a.x))
+            var pose = world.camera
+            pose.yaw = atan2(-side.x, side.z)
+            pose.pitch = 0
+            pose.position = (a + b) * 0.5 + side * 1.25
+            stage.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+            let base = try await image(wire: false, exhaust: false)
+            let starter = try await image(wire: true, exhaust: false)
+            let running = try await image(wire: false, exhaust: true)
+            let repeatFrame = try await image(wire: true, exhaust: false)
+            let pixels = stride(from: 0, to: base.count, by: 4)
+            let changed = pixels.filter { abs(Int(starter[$0]) - Int(base[$0])) > 2 }
+            #expect(changed.count > 5)
+            // 1.25 m selects row 105. Its (5,5,7) texel at full white
+            // modulates to (9,9,13), independent of the scene underneath.
+            let colours = changed.map { i in starter[i..<(i + 3)].map { (Int($0) * 31 + 127) / 255 } }
+            #expect(colours.contains([9, 9, 13]))
+            #expect(pixels.filter { Int(running[$0]) > Int(base[$0]) + 2 }.count > 5)
+            #expect(starter.elementsEqual(repeatFrame))
+            for _ in 1...65 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+            #expect(world.combat?.effects.starterCord == nil)
+            stage.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+            let released = try await image(wire: true, exhaust: true)
+            let hidden = try await image(wire: false, exhaust: true)
+            #expect(released.elementsEqual(hidden))
+        }
+    }
+#endif
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatCreeperFrame() async throws {
-    try await checkEnemyFrames([.creepers])
-}
+#if canImport(Metal)
+    import simd
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatAirFrame() async throws {
+        try await checkEnemyFrames([.ground, .hover, .glide])
+    }
 
-@MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let resources = try CombatAssets(disc)
-    var world = World(map: try disc.map(.opening,loadStory: false),combatAssets: resources)
-    let stage = try Stage { _ in }
-    stage.install(world)
-    var pose = world.camera
-    func render() {
-        stage.render(camera: pose,fov: world.defaultFOV,player: world.visiblePlayer,hero: resources.hero,
-                     combat: world.combat)
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatScratcherFrame() async throws {
+        try await checkEnemyFrames([.scratcherCeiling, .scratcherGround])
     }
-    render()
-    #expect(stage.visibleEnemies == 2)
-    // The enemy nodes follow Harry, his weapon and the opening NPC.
-    let actors = stage.output.scene.root.children.filter { $0.name == "Character" }
-    try #require(actors.count == 5)
-    var slot = actors[3]
-    func image(_ visible: Bool) async throws -> [UInt8] {
-        slot.isVisible = visible
-        let shot = await stage.output.renderImage(size: CGSize(width: 320,height: 180),shaderTime: 0)
-        return try #require(shot).rgba8Pixels
+
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatCreeperFrame() async throws {
+        try await checkEnemyFrames([.creepers])
     }
-    func bird() throws -> AirScreamer {
-        guard case .air(let bird) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
-        return bird
-    }
-    func silhouette() async throws -> Set<Int> {
-        let without = try await image(false)
-        let withEnemy = try await image(true)
-        var pixels = Set<Int>()
-        for i in stride(from: 0,to: without.count,by: 4) {
-            if without[i] != withEnemy[i] || without[i+1] != withEnemy[i+1] || without[i+2] != withEnemy[i+2] {
-                pixels.insert(i/4)
+
+    @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
+        let fixture = try EnemyFrameFixture()
+        for preset in presets {
+            fixture.reset(preset)
+            switch preset {
+            case .creepers: try await fixture.checkCreepers()
+            case .scratcherGround, .scratcherCeiling:
+                try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
+            default: try await fixture.checkAirScreamer(hovering: preset == .hover)
             }
         }
-        return pixels
+        try await fixture.checkRemoval()
     }
-    var rules = try #require(world.combat?.status.rules)
-    for preset in presets {
-        rules.opponents = preset
-        world.reset(combatRules: rules)
-        if preset == .creepers {
+
+    /// Keep a single installed stage and its original nodes across restarts.
+    /// Reinstalling the scene here would hide stale textures and unused slots.
+    @MainActor private final class EnemyFrameFixture {
+        private let resources: CombatAssets
+        private var world: World
+        private let stage: Stage
+        private var rules: CombatRules
+        private lazy var pose = world.camera
+        // Character slots 0...2 are Harry, his weapon and the opening NPC.
+        private lazy var actors = stage.output.scene.root.children.filter { $0.name == "Character" }
+        private var slot = 3
+
+        init() throws {
+            let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+            let disc = try Library(url: URL(fileURLWithPath: path))
+            resources = try CombatAssets(disc)
+            let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+            stage = try Stage { _ in }
+            self.world = world
+            rules = try #require(world.combat?.status.rules)
+            stage.install(world)
+            render()
+            #expect(stage.visibleEnemies == 2)
+            try #require(actors.count == 5)
+        }
+
+        func reset(_ preset: CombatOpponents) {
+            rules.opponents = preset
+            world.reset(combatRules: rules)
+        }
+
+        private func render() {
+            stage.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+        }
+
+        private func image(_ visible: Bool) async throws -> [UInt8] {
+            actors[slot].isVisible = visible
+            let shot = await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0)
+            return try #require(shot).rgba8Pixels
+        }
+
+        private func bird() throws -> AirScreamer {
+            guard case .air(let bird) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
+            return bird
+        }
+
+        private func silhouette() async throws -> Set<Int> {
+            let without = try await image(false)
+            let withEnemy = try await image(true)
+            var pixels = Set<Int>()
+            for i in stride(from: 0, to: without.count, by: 4) {
+                if without[i] != withEnemy[i] || without[i + 1] != withEnemy[i + 1]
+                    || without[i + 2] != withEnemy[i + 2]
+                {
+                    pixels.insert(i / 4)
+                }
+            }
+            return pixels
+        }
+
+        func checkCreepers() async throws {
             let player = try #require(world.visiblePlayer)
-            for i in [1,0] {
+            for i in [1, 0] {
                 guard case .creeper(let actor) = world.combat?.enemies[i] else { throw EnemyFrameError.noActor }
                 let vertices = actor.pose.positions(model: resources.creeper.model)
-                let center = vertices.reduce(SIMD3<Float>.zero,+) / Float(vertices.count)
+                let center = vertices.reduce(SIMD3<Float>.zero, +) / Float(vertices.count)
                 #expect(center.y > 0 && center.y < 0.4)
-                slot = actors[3+i]
-                pose.position = center + [0,0.3,-1.7]
+                slot = 3 + i
+                pose.position = center + [0, 0.3, -1.7]
                 pose.yaw = .pi
-                pose.pitch = atan2(0.3,1.7)
+                pose.pitch = atan2(0.3, 1.7)
                 render()
                 #expect(stage.visibleEnemies == 2)
                 let mask = try await silhouette()
-                #expect(mask.count > 120 && mask.contains { abs(($0 % 320)-160) < 20 && abs(($0 / 320)-90) < 20 })
+                #expect(
+                    mask.count > 120 && mask.contains { abs(($0 % 320) - 160) < 20 && abs(($0 / 320) - 90) < 20 })
                 if i == 1 { continue }
                 let close = pose
                 // Place Harry on the ray to this actor, then hide Harry.
                 let delta = center - player.position
-                pose.position = player.position - 0.3 * delta + [0,1.0,0]
-                pose.yaw = atan2(delta.x,-delta.z)
-                pose.pitch = atan2(pose.position.y-center.y,1.3*sqrt(delta.x*delta.x + delta.z*delta.z))
+                pose.position = player.position - 0.3 * delta + [0, 1.0, 0]
+                pose.yaw = atan2(delta.x, -delta.z)
+                pose.pitch = atan2(pose.position.y - center.y, 1.3 * sqrt(delta.x * delta.x + delta.z * delta.z))
                 render()
                 let occluded = try await silhouette()
-                stage.render(camera: pose,fov: world.defaultFOV,player: nil,hero: resources.hero,combat: world.combat)
+                stage.render(
+                    camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
                 let exposed = try await silhouette()
                 #expect(exposed.count > 25 && exposed.subtracting(occluded).count > 20)
                 pose = close
-                for _ in 0..<72 { world.advance(seconds: 1.0/120,controls: [],running: false) }
+                for _ in 0..<72 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
                 render()
                 let moved = try await silhouette()
                 #expect(moved.count > 80 && mask.symmetricDifference(moved).count > 50)
-                rules.opponents = .ground
-                world.reset(combatRules: rules)
+                reset(.ground)
                 render()
                 #expect(stage.visibleEnemies == 1)
-                slot = actors[4]
+                slot = 4
                 let cleared = try await silhouette()
                 #expect(cleared.isEmpty)
-                slot = actors[3]
+                slot = 3
                 let swapped = try await silhouette()
                 #expect(swapped.count > 100 && mask.symmetricDifference(swapped).count > 50)
             }
-            continue
         }
-        if preset == .scratcherGround || preset == .scratcherCeiling {
-            let overhead = preset == .scratcherCeiling
+
+        func checkScratcher(overhead: Bool) async throws {
             guard case .scratcher(let actor) = world.combat?.enemies.first else { throw EnemyFrameError.noActor }
             let model = resources.scratcher.model
             let initial = actor.pose.positions(model: model)
-            let center = initial.reduce(SIMD3<Float>.zero,+) / Float(initial.count)
+            let center = initial.reduce(SIMD3<Float>.zero, +) / Float(initial.count)
             #expect(overhead ? center.y > 2.7 : center.y < 1)
-            pose.position = center + [3,0,0]
+            pose.position = center + [3, 0, 0]
             pose.yaw = -.pi / 2
             pose.pitch = 0
             render()
             #expect(stage.visibleEnemies == 1)
             let mask = try await silhouette()
-            #expect(mask.count > 200 && mask.contains { abs(($0 % 320)-160) < 24 && abs(($0 / 320)-90) < 24 })
+            #expect(mask.count > 200 && mask.contains { abs(($0 % 320) - 160) < 24 && abs(($0 / 320) - 90) < 24 })
             if !overhead {
                 // With Harry between the camera and SLT, the depth pass
                 // must remove at least part of the Scratcher silhouette.
                 let player = try #require(world.visiblePlayer)
-                pose.position = player.position + [0,0.68,-1.2]
+                pose.position = player.position + [0, 0.68, -1.2]
                 pose.yaw = .pi
                 render()
                 let occluded = try await silhouette()
-                stage.render(camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
+                stage.render(
+                    camera: pose, fov: world.defaultFOV, player: nil, hero: resources.hero, combat: world.combat)
                 let exposed = try await silhouette()
                 #expect(exposed.count > 200 && exposed.subtracting(occluded).count > 100)
-                pose.position = center + [3,0,0]
+                pose.position = center + [3, 0, 0]
                 pose.yaw = -.pi / 2
             }
-            for _ in 0..<72 { world.advance(seconds: 1.0/120,controls: [],running: false) }
+            for _ in 0..<72 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
             render()
             let moved = try await silhouette()
             #expect(moved.count > 100 && mask.symmetricDifference(moved).count > 50)
             // A different model in the same slot must replace both UVs
             // and texture before the next Scratcher restart.
-            rules.opponents = .hover
-            world.reset(combatRules: rules)
-            pose.position = try bird().position + [3,0.5,0]
+            reset(.hover)
+            pose.position = try bird().position + [3, 0.5, 0]
             render()
             let swapped = try await silhouette()
             #expect(swapped.count > 200 && mask.symmetricDifference(swapped).count > 100)
-            continue
         }
-        let first = try bird()
-        pose.position = first.position + [3,0.5,0]
-        pose.yaw = -.pi / 2
-        pose.pitch = 0
-        render()
-        #expect(stage.visibleEnemies == 1)
-        let mask = try await silhouette()
-        #expect(mask.count > 200)
-        #expect(mask.contains { abs(($0 % 320)-160) < 32 && abs(($0 / 320)-90) < 70 })
-        let model = resources.airScreamer
-        let initial = first.pose.positions(model: model)
-        #expect(initial.count == model.uvs.count)
-        for _ in 0..<18 { world.advance(seconds: 1.0/120,controls: [],running: false) }
-        let next = try bird()
-        render()
-        let current = try await silhouette()
-        #expect(current.count > 200 && mask.symmetricDifference(current).count > 50)
-        let v = next.pose.positions(model: model)
-        let origin = next.position - first.position
-        #expect(zip(v,initial).contains { length($0.0 - $0.1 - origin) > 0.02 })
-        let firstNeck = first.pose[AirScreamerPoint.beak[1]] &- first.pose[AirScreamerPoint.body[0]]
-        let nextNeck = next.pose[AirScreamerPoint.beak[1]] &- next.pose[AirScreamerPoint.body[0]]
-        #expect(firstNeck != nextNeck)
-        if preset == .hover {
-            // Strike the airborne actor. The same slot must still render on the ground.
-            world.combatKey(.select(.shotgun),down: true)
-            world.combatKey(.aim,down: true)
-            for i in 0..<290 {
-                if i == 42 { world.combatKey(.attack,down: true) }
-                world.advance(seconds: 1.0/120,controls: [],running: false)
-            }
-            let fallen = try bird()
-            #expect(fallen.position.y < 0.1 && world.combat?.status.enemies == 0)
-            pose.position = fallen.position + [3,0.3,0]
+
+        func checkAirScreamer(hovering: Bool) async throws {
+            let first = try bird()
+            pose.position = first.position + [3, 0.5, 0]
+            pose.yaw = -.pi / 2
+            pose.pitch = 0
             render()
-            let grounded = try await silhouette()
-            #expect(grounded.count > 50)
+            #expect(stage.visibleEnemies == 1)
+            let mask = try await silhouette()
+            #expect(mask.count > 200)
+            #expect(mask.contains { abs(($0 % 320) - 160) < 32 && abs(($0 / 320) - 90) < 70 })
+            let model = resources.airScreamer
+            let initial = first.pose.positions(model: model)
+            #expect(initial.count == model.uvs.count)
+            for _ in 0..<18 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+            let next = try bird()
+            render()
+            let current = try await silhouette()
+            #expect(current.count > 200 && mask.symmetricDifference(current).count > 50)
+            let v = next.pose.positions(model: model)
+            let origin = next.position - first.position
+            #expect(zip(v, initial).contains { length($0.0 - $0.1 - origin) > 0.02 })
+            let firstNeck = first.pose[AirScreamerPoint.beak[1]] &- first.pose[AirScreamerPoint.body[0]]
+            let nextNeck = next.pose[AirScreamerPoint.beak[1]] &- next.pose[AirScreamerPoint.body[0]]
+            #expect(firstNeck != nextNeck)
+            if hovering {
+                // Strike the airborne actor. The same slot must still render on the ground.
+                world.combatKey(.select(.shotgun), down: true)
+                world.combatKey(.aim, down: true)
+                for i in 0..<290 {
+                    if i == 42 { world.combatKey(.attack, down: true) }
+                    world.advance(seconds: 1.0 / 120, controls: [], running: false)
+                }
+                let fallen = try bird()
+                #expect(fallen.position.y < 0.1 && world.combat?.status.enemies == 0)
+                pose.position = fallen.position + [3, 0.3, 0]
+                render()
+                let grounded = try await silhouette()
+                #expect(grounded.count > 50)
+            }
+        }
+
+        func checkRemoval() async throws {
+            reset(.groaners)
+            render()
+            #expect(stage.visibleEnemies == 2)
+            stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero)
+            #expect(stage.visibleEnemies == 0)
+            let removed = try await silhouette()
+            #expect(removed.isEmpty)
         }
     }
-    rules.opponents = .groaners
-    world.reset(combatRules: rules)
-    render()
-    #expect(stage.visibleEnemies == 2)
-    stage.render(camera: pose,fov: world.defaultFOV,player: world.visiblePlayer,hero: resources.hero)
-    #expect(stage.visibleEnemies == 0)
-    let removed = try await silhouette()
-    #expect(removed.isEmpty)
-}
-private enum EnemyFrameError: Error { case noActor }
+
+    private enum EnemyFrameError: Error { case noActor }
 #endif
 
 #if canImport(Metal)
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
-               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
-@MainActor func combatPoolFrame() async throws {
-    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
-    let disc = try Library(url: URL(fileURLWithPath: path))
-    let resources = try CombatAssets(disc)
-    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
-    let stage = try Stage { _ in }
-    stage.install(world)
-    try #require(stage.hasCombatPalette == true)
-    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
-    let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
-    var pose = world.camera
-    func render() {
-        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
-                     combat: world.combat)
-        // Isolate the material on the pavement, even under a corpse.
-        for child in stage.output.scene.root.children where child.name == "Character" { child.isVisible = false }
-    }
-    func image(_ visible: Bool) async throws -> [UInt8] {
-        effects.isVisible = visible
-        let shot = await stage.output.renderImage(size: CGSize(width: 320,height: 180), shaderTime: 0)
-        return try #require(shot).rgba8Pixels
-    }
-    for kind in [CombatOpponents.hover,.scratcherCeiling] {
-        var rules = try #require(world.combat?.status.rules)
-        rules.opponents = kind
-        world.reset(combatRules: rules)
-        world.combatKey(.select(.rifle),down: true)
-        world.combatKey(.aim,down: true)
-        for t in 0..<1200 {
-            if t == 60 { world.combatKey(.attack,down: true) }
-            if t == 360 {
-                world.combatKey(.attack,down: false)
-                world.combatKey(.aim,down: false)
-            }
-            world.advance(seconds: 1.0/120, controls: [], running: false)
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SH_DISC"] != nil
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+    @MainActor func combatPoolFrame() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+        let disc = try Library(url: URL(fileURLWithPath: path))
+        let resources = try CombatAssets(disc)
+        var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+        let stage = try Stage { _ in }
+        stage.install(world)
+        try #require(stage.hasCombatPalette == true)
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
+        var pose = world.camera
+        func render() {
+            stage.render(
+                camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                combat: world.combat)
+            // Isolate the material on the pavement, even under a corpse.
+            for child in stage.output.scene.root.children where child.name == "Character" { child.isVisible = false }
         }
-        let fx = try #require(world.combat?.effects)
-        try #require(fx.pools.count == 3 && fx.sprites.isEmpty && fx.flash == nil)
-        let pool = try #require(fx.pools.first)
-        #expect(pool.tile(0,0).palette == (kind == .hover ? 0 : 6))
-        pose.position = pool.vertex(2,2) + [0,1.2,0.12]
-        pose.yaw = 0
-        pose.pitch = atan2(1.2,0.12)
-        render()
-        let withPool = try await image(true)
-        let clean = try await image(false)
-        var covered = 0
-        // Inside the central part of the 4 × 4 grid.
-        for y in 72..<108 {
-            for x in 142..<178 {
-                let i = (320*y+x)*4
-                if Int(clean[i+2]) - Int(withPool[i+2]) >= 8 { covered += 1 }
-            }
+        func image(_ visible: Bool) async throws -> [UInt8] {
+            effects.isVisible = visible
+            let shot = await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0)
+            return try #require(shot).rgba8Pixels
         }
-        #expect(covered > 200)
-        let repeatFrame = try await image(true)
-        #expect(repeatFrame.elementsEqual(withPool))
-        world.reset()
-        render()
-        let cleared = try await image(true)
-        let hidden = try await image(false)
-        #expect(cleared.elementsEqual(hidden) && world.combat?.effects.pools.isEmpty == true)
+        for kind in [CombatOpponents.hover, .scratcherCeiling] {
+            var rules = try #require(world.combat?.status.rules)
+            rules.opponents = kind
+            world.reset(combatRules: rules)
+            world.combatKey(.select(.rifle), down: true)
+            world.combatKey(.aim, down: true)
+            for t in 0..<1200 {
+                if t == 60 { world.combatKey(.attack, down: true) }
+                if t == 360 {
+                    world.combatKey(.attack, down: false)
+                    world.combatKey(.aim, down: false)
+                }
+                world.advance(seconds: 1.0 / 120, controls: [], running: false)
+            }
+            let fx = try #require(world.combat?.effects)
+            try #require(fx.pools.count == 3 && fx.sprites.isEmpty && fx.flash == nil)
+            let pool = try #require(fx.pools.first)
+            #expect(pool.tile(0, 0).palette == (kind == .hover ? 0 : 6))
+            pose.position = pool.vertex(2, 2) + [0, 1.2, 0.12]
+            pose.yaw = 0
+            pose.pitch = atan2(1.2, 0.12)
+            render()
+            let withPool = try await image(true)
+            let clean = try await image(false)
+            var covered = 0
+            // Inside the central part of the 4 × 4 grid.
+            for y in 72..<108 {
+                for x in 142..<178 {
+                    let i = (320 * y + x) * 4
+                    if Int(clean[i + 2]) - Int(withPool[i + 2]) >= 8 { covered += 1 }
+                }
+            }
+            #expect(covered > 200)
+            let repeatFrame = try await image(true)
+            #expect(repeatFrame.elementsEqual(withPool))
+            world.reset()
+            render()
+            let cleared = try await image(true)
+            let hidden = try await image(false)
+            #expect(cleared.elementsEqual(hidden) && world.combat?.effects.pools.isEmpty == true)
+        }
     }
-}
 #endif

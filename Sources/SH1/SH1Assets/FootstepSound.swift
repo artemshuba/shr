@@ -21,7 +21,8 @@ package struct MapSound: Sendable {
         let tone = 0x820 + program * 512 + toneIndex * 32
         let sizes = 0x820 + programs * 512
         try bank.check(sizes, 512)
-        guard bank.starts(with: "pBAV".utf8), (1...128).contains(programs), bank.u8(32 + 16 * program) > toneIndex else {
+        guard bank.starts(with: "pBAV".utf8), (1...128).contains(programs), bank.u8(32 + 16 * program) > toneIndex
+        else {
             throw FormatError("Invalid VAB header.")
         }
         let sound = bank.u16(tone + 22)
@@ -36,13 +37,13 @@ package struct MapSound: Sendable {
         switch cue {
         case nil:
             sampleRate = Self.rate(noteOffset)
-        case .footstep, .alley: // g_Vab_InfoTable[73,74], 1353 and 1354.
+        case .footstep, .alley:  // g_Vab_InfoTable[73,74], 1353 and 1354.
             let semitones = (cue == .footstep ? 5.0 : 51.0) - Double(center) + Double(shift) / 128
             sampleRate = Int((44100 * pow(2, semitones / 12)).rounded())
-        case .concrete: // 1311, BASE.VAB program 0, tone 7, note 5.
+        case .concrete:  // 1311, BASE.VAB program 0, tone 7, note 5.
             guard center == 35, shift == 57 else { throw FormatError("Unexpected concrete footstep tone.") }
             sampleRate = Self.concreteRate(fine: 0)
-        case .ambience: // 1361, Note2Pitch(61, 0, 118, 55) = PitchTbl[3][55] >> 5.
+        case .ambience:  // 1361, Note2Pitch(61, 0, 118, 55) = PitchTbl[3][55] >> 5.
             guard center == 118, shift == 55 else { throw FormatError("Unexpected ambient tone.") }
             sampleRate = (44100 * 156 + 2048) / 4096
         }
@@ -138,7 +139,7 @@ extension MapSound {
         append(UInt16(16))
         data.append(contentsOf: "data".utf8)
         append(bytes)
-        samples.withUnsafeBytes { data.append(contentsOf: $0) } // Little-endian PCM on supported hosts.
+        samples.withUnsafeBytes { data.append(contentsOf: $0) }  // Little-endian PCM on supported hosts.
         return data
     }
 }

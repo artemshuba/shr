@@ -8,8 +8,10 @@ extension MeleeSweep {
         let window, range: ClosedRange<Int>
         let size: SIMD3<Int>
 
-        init(_ id: Int, _ window: ClosedRange<Int>, damage: Int, blood: Int, shock: Int,
-             range: ClosedRange<Int>, size: SIMD3<Int>) {
+        init(
+            _ id: Int, _ window: ClosedRange<Int>, damage: Int, blood: Int, shock: Int,
+            range: ClosedRange<Int>, size: SIMD3<Int>
+        ) {
             rawValue = id
             self.window = window
             self.damage = damage
@@ -23,20 +25,27 @@ extension MeleeSweep {
             (range.lowerBound, range.upperBound - range.lowerBound, size)
         }
 
-        static let light = Self(1, 7...11, damage: 70, blood: 3, shock: 4096,
-                                range: -409...4096, size: [1638,2048,1228])
-        static let heavy = Self(11, 12...18, damage: 90, blood: 4, shock: 4096,
-                                range: -409...4096, size: [1638,819,1228])
-        static let chained = Self(21, 5...8, damage: 50, blood: 3, shock: 4096,
-                                  range: -409...4096, size: [1638,2048,1228])
-        static let drill = Self(2, 4...10, damage: 200, blood: 1, shock: 4096,
-                                range: 2457...4096, size: [2048,2048,1228])
-        static let kick = Self(8, 13...20, damage: 100, blood: 2, shock: 1024,
-                               range: 0...2048, size: [819,1228,1638])
-        static let stomp = Self(9, 8...13, damage: 100, blood: 3, shock: 0,
-                                range: 0...409, size: [819,1228,1638])
-        static let bite = Self(43, 8...10, damage: 10, blood: 2, shock: 1024,
-                               range: 409...1638, size: [1228,1228,0])
+        static let light = Self(
+            1, 7...11, damage: 70, blood: 3, shock: 4096,
+            range: -409...4096, size: [1638, 2048, 1228])
+        static let heavy = Self(
+            11, 12...18, damage: 90, blood: 4, shock: 4096,
+            range: -409...4096, size: [1638, 819, 1228])
+        static let chained = Self(
+            21, 5...8, damage: 50, blood: 3, shock: 4096,
+            range: -409...4096, size: [1638, 2048, 1228])
+        static let drill = Self(
+            2, 4...10, damage: 200, blood: 1, shock: 4096,
+            range: 2457...4096, size: [2048, 2048, 1228])
+        static let kick = Self(
+            8, 13...20, damage: 100, blood: 2, shock: 1024,
+            range: 0...2048, size: [819, 1228, 1638])
+        static let stomp = Self(
+            9, 8...13, damage: 100, blood: 3, shock: 0,
+            range: 0...409, size: [819, 1228, 1638])
+        static let bite = Self(
+            43, 8...10, damage: 10, blood: 2, shock: 1024,
+            range: 409...1638, size: [1228, 1228, 0])
     }
 }
 
@@ -71,12 +80,21 @@ struct MeleeWeapon: Sendable {
     // Rows 50...63 and Player_CombatAnimUpdate 2766–2769.
     static let chainsaw = Self(
         ready: Clip(568...583, 15), lower: Clip(638...649, -35), chain: 624..<630,
-        light: Swing(619...637, 14, .init(5, 6...11, damage: 250, blood: 2, shock: 1024,
-                                         range: 409...4096, size: [2048,2048,1638])),
-        heavy: Swing(584...602, 16, .init(15, 6...15, damage: 250, blood: 2, shock: 1024,
-                                         range: 409...4096, size: [2048,2048,1638])),
-        follow: Swing(603...618, 14, .init(25, 4...9, damage: 250, blood: 2, shock: 1024,
-                                          range: 409...4096, size: [2048,2048,1638])))
+        light: Swing(
+            619...637, 14,
+            .init(
+                5, 6...11, damage: 250, blood: 2, shock: 1024,
+                range: 409...4096, size: [2048, 2048, 1638])),
+        heavy: Swing(
+            584...602, 16,
+            .init(
+                15, 6...15, damage: 250, blood: 2, shock: 1024,
+                range: 409...4096, size: [2048, 2048, 1638])),
+        follow: Swing(
+            603...618, 14,
+            .init(
+                25, 4...9, damage: 250, blood: 2, shock: 1024,
+                range: 409...4096, size: [2048, 2048, 1638])))
 
     static let pipe = Self(
         ready: Clip(568...579, 45), lower: Clip(568...579, -40), chain: 642..<648,
@@ -85,39 +103,75 @@ struct MeleeWeapon: Sendable {
 
     static let knife = Self(
         ready: Clip(568...575, 30), lower: Clip(568...577, -40), chain: 613..<619,
-        light: Swing(613...629, 16, .init(0, 3...6, damage: 130, blood: 2, shock: 0,
-                                         range: 409...1638, size: [2048,2048,819])),
-        heavy: Swing(581...595, 20, .init(10, 0...4, damage: 120, blood: 2, shock: 0,
-                                         range: 819...2048, size: [1228,1228,819])),
-        follow: Swing(596...611, 16, .init(20, 1...5, damage: 130, blood: 2, shock: 0,
-                                          range: 409...1638, size: [1638,1638,819])))
+        light: Swing(
+            613...629, 16,
+            .init(
+                0, 3...6, damage: 130, blood: 2, shock: 0,
+                range: 409...1638, size: [2048, 2048, 819])),
+        heavy: Swing(
+            581...595, 20,
+            .init(
+                10, 0...4, damage: 120, blood: 2, shock: 0,
+                range: 819...2048, size: [1228, 1228, 819])),
+        follow: Swing(
+            596...611, 16,
+            .init(
+                20, 1...5, damage: 130, blood: 2, shock: 0,
+                range: 409...1638, size: [1638, 1638, 819])))
 
     static let hammer = Self(
         ready: Clip(568...579, 40), lower: Clip(568...579, -35), chain: 642..<648,
-        light: Swing(637...659, 18, .init(4, 7...11, damage: 280, blood: 3, shock: 4096,
-                                         range: 819...4915, size: [1638,2048,1228])),
-        heavy: Swing(584...613, 22, .init(14, 12...18, damage: 360, blood: 4, shock: 5120,
-                                         range: 819...4915, size: [1638,819,1228])),
-        follow: Swing(614...634, 16, .init(24, 4...8, damage: 200, blood: 3, shock: 4096,
-                                          range: 819...4915, size: [1638,2048,1228])))
+        light: Swing(
+            637...659, 18,
+            .init(
+                4, 7...11, damage: 280, blood: 3, shock: 4096,
+                range: 819...4915, size: [1638, 2048, 1228])),
+        heavy: Swing(
+            584...613, 22,
+            .init(
+                14, 12...18, damage: 360, blood: 4, shock: 5120,
+                range: 819...4915, size: [1638, 819, 1228])),
+        follow: Swing(
+            614...634, 16,
+            .init(
+                24, 4...8, damage: 200, blood: 3, shock: 4096,
+                range: 819...4915, size: [1638, 2048, 1228])))
 
     static let axe = Self(
         ready: Clip(568...577, 25), lower: Clip(568...577, -35), chain: 618..<625,
-        light: Swing(616...635, 20, .init(7, 6...9, damage: 240, blood: 2, shock: 0,
-                                         range: 1638...1638, size: [1228,1638,2048])),
-        heavy: Swing(579...598, 20, .init(17, 6...10, damage: 270, blood: 2, shock: 0,
-                                         range: 1638...1638, size: [1638,1638,2048])),
-        follow: Swing(599...615, 18, .init(27, 2...6, damage: 160, blood: 2, shock: 0,
-                                          range: 1638...1638, size: [1228,1638,2048])))
+        light: Swing(
+            616...635, 20,
+            .init(
+                7, 6...9, damage: 240, blood: 2, shock: 0,
+                range: 1638...1638, size: [1228, 1638, 2048])),
+        heavy: Swing(
+            579...598, 20,
+            .init(
+                17, 6...10, damage: 270, blood: 2, shock: 0,
+                range: 1638...1638, size: [1638, 1638, 2048])),
+        follow: Swing(
+            599...615, 18,
+            .init(
+                27, 2...6, damage: 160, blood: 2, shock: 0,
+                range: 1638...1638, size: [1228, 1638, 2048])))
 
     static let katana = Self(
         ready: Clip(568...579, 30), lower: Clip(568...579, -35), chain: 612..<619,
-        light: Swing(615...625, 16, .init(6, 0...6, damage: 1000, blood: 2, shock: 0,
-                                         range: 409...4915, size: [1638,1638,1638])),
-        heavy: Swing(580...597, 25, .init(16, 7...13, damage: 1000, blood: 2, shock: 0,
-                                         range: 409...4915, size: [1638,1638,1638])),
-        follow: Swing(598...611, 16, .init(26, 2...7, damage: 1000, blood: 2, shock: 0,
-                                          range: 409...4915, size: [1638,1638,1638])))
+        light: Swing(
+            615...625, 16,
+            .init(
+                6, 0...6, damage: 1000, blood: 2, shock: 0,
+                range: 409...4915, size: [1638, 1638, 1638])),
+        heavy: Swing(
+            580...597, 25,
+            .init(
+                16, 7...13, damage: 1000, blood: 2, shock: 0,
+                range: 409...4915, size: [1638, 1638, 1638])),
+        follow: Swing(
+            598...611, 16,
+            .init(
+                26, 2...7, damage: 1000, blood: 2, shock: 0,
+                range: 409...4915, size: [1638, 1638, 1638])))
 }
 
 extension Weapon {

@@ -58,7 +58,10 @@ struct LocationView: View {
                 runtime.requestRender()
             }
             .onChange(of: navigating, initial: true) { monitorMovement(navigating) }
-            .onDisappear { monitorMovement(false); session.stopMotor() }
+            .onDisappear {
+                monitorMovement(false)
+                session.stopMotor()
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 session.stopMoving()
             }
@@ -102,13 +105,14 @@ struct LocationView: View {
         let bindings: [Int: SHCore.Control] = [
             kVK_ANSI_W: .forward, kVK_ANSI_A: .left, kVK_ANSI_S: .backward,
             kVK_ANSI_D: .right, kVK_ANSI_Q: .stepLeft, kVK_ANSI_E: .stepRight,
-            kVK_ANSI_F: .farView
+            kVK_ANSI_F: .farView,
         ]
         var combat: [Int: CombatKey] = [
-            kVK_ANSI_Z: .aim, kVK_Space: .attack, kVK_ANSI_R: .reload
+            kVK_ANSI_Z: .aim, kVK_Space: .attack, kVK_ANSI_R: .reload,
         ]
         for (code, _, weapon) in combatWeapons { combat[code] = .select(weapon) }
-        movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak session, weak host] event in
+        movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
+            [weak session, weak host] event in
             guard let session else { return event }
             if event.type == .flagsChanged {
                 session.running = event.modifierFlags.contains(.shift)
@@ -120,16 +124,18 @@ struct LocationView: View {
                     return event
                 }
                 guard event.window?.isKeyWindow == true, !(event.window?.firstResponder is NSTextView),
-                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-                      host?.loading == false else { return event }
+                    event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                    host?.loading == false
+                else { return event }
                 if !event.isARepeat { session.combatKey(key, down: true) }
                 return nil
             }
             let skip = session.inCutscene && event.keyCode == kVK_Space
             let interact = session.controlling && event.keyCode == kVK_Return
-            if (skip || interact) && event.type == .keyDown &&
-                event.window?.isKeyWindow == true && !(event.window?.firstResponder is NSTextView) &&
-                event.modifierFlags.intersection([.command, .control, .option]).isEmpty && host?.loading == false {
+            if (skip || interact) && event.type == .keyDown && event.window?.isKeyWindow == true
+                && !(event.window?.firstResponder is NSTextView)
+                && event.modifierFlags.intersection([.command, .control, .option]).isEmpty && host?.loading == false
+            {
                 if !event.isARepeat {
                     if skip { session.skipCutscene() } else { session.interact() }
                 }
@@ -143,8 +149,9 @@ struct LocationView: View {
                 return nil
             }
             guard event.window?.isKeyWindow == true, !(event.window?.firstResponder is NSTextView),
-                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-                  host?.loading == false else { return event }
+                event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                host?.loading == false
+            else { return event }
             session.running = event.modifierFlags.contains(.shift)
             if !event.isARepeat { session.key(key, down: true) }
             return nil
@@ -156,7 +163,7 @@ private let combatWeapons: [(code: Int, key: String, weapon: Weapon)] = [
     (kVK_ANSI_1, "1", .handgun), (kVK_ANSI_2, "2", .shotgun), (kVK_ANSI_3, "3", .pipe),
     (kVK_ANSI_4, "4", .rifle), (kVK_ANSI_5, "5", .knife), (kVK_ANSI_6, "6", .hammer),
     (kVK_ANSI_7, "7", .axe), (kVK_ANSI_8, "8", .katana), (kVK_ANSI_9, "9", .blaster),
-    (kVK_ANSI_0, "0", .chainsaw), (kVK_ANSI_Minus, "-", .drill)
+    (kVK_ANSI_0, "0", .chainsaw), (kVK_ANSI_Minus, "-", .drill),
 ]
 
 private struct CombatHUD: View {
@@ -174,7 +181,9 @@ private struct CombatHUD: View {
 
     private var controls: String {
         if status.weapon == .drill { return "Z  Start / ready    W / S  Up / down    Space  Thrust    ⌘R  Restart" }
-        if status.weapon == .chainsaw { return "Z  Start / ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart" }
+        if status.weapon == .chainsaw {
+            return "Z  Start / ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart"
+        }
         if status.weapon.isMelee { return "Z  Ready    Space  Tap / hold    Tap again  Combo    ⌘R  Restart" }
         if status.weapon == .blaster { return "Z  Aim    Space  Attack    ⌘R  Restart" }
         return "Z  Aim    Space  Attack    R  Reload    ⌘R  Restart"

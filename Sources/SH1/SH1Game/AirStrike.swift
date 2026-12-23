@@ -3,13 +3,9 @@ import SH1Assets
 enum AirAttack: Int, CaseIterable, Sendable {
     case standBite = 40, hoverBite, scratch
 
-    var control: Int {
-        switch self {
-        case .standBite: 12
-        case .hoverBite: 25
-        case .scratch: 40
-        }
-    }
+    // air_screamer.c controls 12, 25 and 40 compare keyframeIdx directly.
+    // This bound is in whole keys even though 8192 also represents 2 in Q12.
+    private static let attackKeyLimit = 8192
 
     var approach: AirScreamerMotion {
         switch self {
@@ -30,11 +26,13 @@ enum AirAttack: Int, CaseIterable, Sendable {
     // weapon_data.c, attack IDs 40–42. The terminal check is inclusive.
     var attack: MeleeSweep.Attack {
         if self == .scratch {
-            return .init(rawValue, 10...18, damage: 10, blood: 3, shock: 0,
-                         range: 0...1228, size: [819,1228,819])
+            return .init(
+                rawValue, 10...18, damage: 10, blood: 3, shock: 0,
+                range: 0...1228, size: [819, 1228, 819])
         }
-        return .init(rawValue, 2...9, damage: self == .standBite ? 22 : 18, blood: 4, shock: 0,
-                     range: 0...1228, size: .zero)
+        return .init(
+            rawValue, 2...9, damage: self == .standBite ? 22 : 18, blood: 4, shock: 0,
+            range: 0...1228, size: .zero)
     }
 
     struct Line {
@@ -73,7 +71,7 @@ enum AirAttack: Int, CaseIterable, Sendable {
                 clock.link(motion)
             }
         case 2:
-            if clock.active && clock.motion == motion && clock.key < 8192 { step = 3 }
+            if clock.active && clock.motion == motion && clock.key < Self.attackKeyLimit { step = 3 }
         case 3:
             if ready { return .missed }
             if hit {
@@ -88,16 +86,15 @@ enum AirAttack: Int, CaseIterable, Sendable {
     }
 
     // Controls 12, 25 and 40 branch only after the damage check.
-    func resume(_ result: Exit, mode: inout Int, random: inout CombatRandom) -> Int {
+    func resume(_ result: Exit, mode: inout Int, random: inout CombatRandom) -> AirControl {
         if result == .stay { return control }
         if self == .scratch {
             if mode == 5 && result == .connected {
                 mode = 1
-                return 42
+                return .glideEvade
             }
-            return 39
+            return .glideWithdraw
         }
-        let follow = self == .standBite ? 11 : 24
         let retreat: Bool
         if mode == 3 {
             mode = 2
@@ -105,7 +102,7 @@ enum AirAttack: Int, CaseIterable, Sendable {
         } else {
             retreat = result == .connected || random.randomQ12(.decision) < 2048
         }
-        return retreat ? follow : follow - 1
+        return retreat ? withdraw : pursue
     }
 }
 
@@ -114,13 +111,16 @@ struct AirStrike: Sendable {
     private(set) var hit = false
     var finished: Bool { sweep.finished }
 
-    mutating func update(_ kind: AirAttack, clock: AirPlayback, pose: AirPose, eye: SIMD3<Float>,
-                         target: BodyVolume, collision: TownCollision) -> MeleeSweep.Impact? {
+    mutating func update(
+        _ kind: AirAttack, clock: AirPlayback, pose: AirPose, eye: SIMD3<Float>,
+        target: BodyVolume, collision: TownCollision
+    ) -> MeleeSweep.Impact? {
         guard clock.active, clock.motion == kind.motion else { return nil }
         let offset = clock.key - kind.motion.track.keys.lowerBound
         let line = kind.line(pose)
-        let contact = sweep.strike(kind.attack, offset: offset, origin: line.start, angles: line.aim,
-                                   eye: eye, target: target, collision: collision)
+        let contact = sweep.strike(
+            kind.attack, offset: offset, origin: line.start, angles: line.aim,
+            eye: eye, target: target, collision: collision)
         hit = contact != nil
         return contact
     }

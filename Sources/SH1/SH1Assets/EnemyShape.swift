@@ -19,7 +19,7 @@ package struct EnemyShape: Sendable {
         aim = -q(6)
         outerRadius = outer.map { Float($0) / 4096 } ?? q(8)
         radius = q(10)
-        offset = [q(12),q(14)]
-        cylinder = [q(16),q(18)]
+        offset = [q(12), q(14)]
+        cylinder = [q(16), q(18)]
     }
 }

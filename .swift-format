@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "indentation": { "spaces": 4 },
+  "lineLength": 120,
+  "spacesAroundRangeFormationOperators": false,
+  "rules": {
+    "GroupNumericLiterals": false,
+    "NeverForceUnwrap": true,
+    "NeverUseForceTry": true,
+    "NoAccessLevelOnExtensionDeclaration": false,
+    "OneCasePerLine": false,
+    "OneVariableDeclarationPerLine": false,
+    "OrderedImports": false,
+    "UseLetInEveryBoundCaseVariable": false,
+    "UseSynthesizedInitializer": false
+  }
+}

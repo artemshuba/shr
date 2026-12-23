@@ -27,7 +27,7 @@ package enum CombatActor: Sendable {
         }
     }
 
-    var point: SIMD2<Float> { [position.x,position.z] }
+    var point: SIMD2<Float> { [position.x, position.z] }
     var heading: Int {
         switch self {
         case .groaner(let dog): dog.movement.yaw
@@ -85,16 +85,16 @@ package enum CombatActor: Sendable {
     mutating func hit(damageQ12: Int, attack: Int, heading: Float, impulse: SIMD3<Float>) {
         switch self {
         case .groaner(var dog):
-            dog.hit(damageQ12: damageQ12,heading: heading,impulse: impulse)
+            dog.hit(damageQ12: damageQ12, heading: heading, impulse: impulse)
             self = .groaner(dog)
         case .air(var bird):
-            bird.hit(damageQ12,attack: attack,impulse: impulse)
+            bird.hit(damageQ12, attack: attack, impulse: impulse)
             self = .air(bird)
         case .scratcher(var actor):
             actor.hit(damageQ12, impulse: impulse)
             self = .scratcher(actor)
         case .creeper(var actor):
-            actor.hit(damageQ12,impulse: impulse)
+            actor.hit(damageQ12, impulse: impulse)
             self = .creeper(actor)
         case .romper(var actor):
             // JACK never reads the push of a hit.
@@ -129,9 +129,10 @@ extension CombatRig {
 extension AirField {
     init(_ player: TownPlayer, collision: TownCollision, assets: CombatAssets, difficulty: CombatDifficulty) {
         let p = CombatSpace.native(player.position)
-        self.init(player: p,yaw: GroanerMovement.units(player.yaw),heading: GroanerMovement.units(player.travelHeading),
-                  speed: GroanerMovement.q(player.speed),difficulty: difficulty,collision: collision,
-                  ceilings: AirCeilings(assets.ceilings,around: p))
+        self.init(
+            player: p, yaw: GroanerMovement.units(player.yaw), heading: GroanerMovement.units(player.travelHeading),
+            speed: GroanerMovement.q(player.speed), difficulty: difficulty, collision: collision,
+            ceilings: AirCeilings(assets.ceilings, around: p))
     }
 }
 
@@ -145,52 +146,66 @@ extension CombatOpponents {
         }
     }
 
-    func spawn(spawns: [SIMD2<Float>], stats: GroanerStats?, player: TownPlayer?, rig: CombatRig,
-                   collision: TownCollision, rules: CombatRules, random: inout CombatRandom) -> [CombatActor] {
+    func spawn(
+        spawns: [SIMD2<Float>], stats: GroanerStats?, player: TownPlayer?, rig: CombatRig,
+        collision: TownCollision, rules: CombatRules, random: inout CombatRandom
+    ) -> [CombatActor] {
         defer { random.actor = nil }
         if self == .creepers || self == .rompers, let assets = rig.assets, let player {
-            return pair(before: player,rules: rules,assets: assets,collision: collision,random: &random)
+            return pair(before: player, rules: rules, assets: assets, collision: collision, random: &random)
         }
         if (self == .scratcherCeiling || self == .scratcherGround), let assets = rig.assets, let player {
             let yaw = GroanerMovement.units(player.yaw)
-            let p = CombatSpace.native(player.position) &+ AirField.offset(8192,yaw)
+            let p = CombatSpace.native(player.position) &+ AirField.offset(8192, yaw)
             random.actor = 0
-            return [.scratcher(HangedScratcher(overhead: self == .scratcherCeiling, at: p, yaw: (yaw+2048) & 4095,
-                                               difficulty: rules.difficulty, assets: assets.scratcher, random: &random))]
+            return [
+                .scratcher(
+                    HangedScratcher(
+                        overhead: self == .scratcherCeiling, at: p, yaw: (yaw + 2048) & 4095,
+                        difficulty: rules.difficulty, assets: assets.scratcher, random: &random))
+            ]
         }
         if let approach, let assets = rig.assets, let player {
-            let field = AirField(player,collision: collision,assets: assets,difficulty: rules.difficulty)
-            var p = field.player &+ AirField.offset(approach == .scratch ? 12288 : 8192,field.yaw)
+            let field = AirField(player, collision: collision, assets: assets, difficulty: rules.difficulty)
+            var p = field.player &+ AirField.offset(approach == .scratch ? 12288 : 8192, field.yaw)
             p.y = approach == .standBite ? field.floor(p) : field.player.y - 6553
             random.actor = 0
-            let bird = AirScreamer(approach,at: p,yaw: (field.yaw + 2048) & 4095,
-                                   field: field,assets: assets,random: &random)
+            let bird = AirScreamer(
+                approach, at: p, yaw: (field.yaw + 2048) & 4095,
+                field: field, assets: assets, random: &random)
             return [.air(bird)]
         }
         return spawns.enumerated().map { i, point in
             random.actor = i
-            return .groaner(Groaner(point,collision: collision,stats: stats ?? GroanerStats(random: &random,rules: rules)))
+            return .groaner(
+                Groaner(point, collision: collision, stats: stats ?? GroanerStats(random: &random, rules: rules)))
         }
     }
 
     /// Two actors 3 m ahead and 0.75 m to each side, facing Harry. MAP5_S00
     /// uses step 3 for the first two Creepers, so both can call and reply.
-    private func pair(before player: TownPlayer, rules: CombatRules, assets: CombatAssets,
-                      collision: TownCollision, random: inout CombatRandom) -> [CombatActor] {
+    private func pair(
+        before player: TownPlayer, rules: CombatRules, assets: CombatAssets,
+        collision: TownCollision, random: inout CombatRandom
+    ) -> [CombatActor] {
         let yaw = GroanerMovement.units(player.yaw)
         let origin = CombatSpace.native(player.position)
-        let mid = origin &+ AirField.offset(12288,yaw)
-        return [3072,-3072].enumerated().map { i, side in
-            var p = mid &+ AirField.offset(side,yaw + 1024)
-            p.y = collision.streetSurface([p.x,p.z]).height
-            let facing = EnemyBearing(origin &- p,yaw: 0).heading
+        let mid = origin &+ AirField.offset(12288, yaw)
+        return [3072, -3072].enumerated().map { i, side in
+            var p = mid &+ AirField.offset(side, yaw + 1024)
+            p.y = collision.streetSurface([p.x, p.z]).height
+            let facing = EnemyBearing(origin &- p, yaw: 0).heading
             random.actor = i
             guard self == .rompers else {
-                return .creeper(Creeper(at: p,yaw: facing,difficulty: rules.difficulty,
-                                        assets: assets.creeper,random: &random))
+                return .creeper(
+                    Creeper(
+                        at: p, yaw: facing, difficulty: rules.difficulty,
+                        assets: assets.creeper, random: &random))
             }
-            return .romper(Romper(at: p,yaw: facing,difficulty: rules.difficulty,
-                                  assets: assets.romper,random: &random))
+            return .romper(
+                Romper(
+                    at: p, yaw: facing, difficulty: rules.difficulty,
+                    assets: assets.romper, random: &random))
         }
     }
 }

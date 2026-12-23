@@ -5,10 +5,23 @@ import SH1Assets
 struct PlayerFootsteps: Sendable {
     typealias Motion = PlayerLocomotion.Motion
 
+    private static let runKeys = (first: 31, second: 41)
+
+    static func isRunContact(_ key: Int) -> Bool {
+        key == runKeys.first || key == runKeys.second
+    }
+
     struct Frame: Sendable {
         let motion: Motion
         let status, key: Int
         var armed = false
+
+        // Stopping checks the incoming animation status even after the motor
+        // has selected a new motion. Only the exhausted link counts here.
+        var endsMovement: Bool {
+            status == Motion.idle.activeStatus || status == Motion.exhausted.linkStatus
+                || status == WeaponTrack.readyStatus
+        }
     }
 
     struct Request: Equatable {
@@ -50,13 +63,15 @@ struct PlayerFootsteps: Sendable {
     // Player_FootstepSfxPlay checks keyframe1 first and returns as soon
     // as it fires. The other latch can survive that update, even on wrap.
     private mutating func crossed(_ key: Int, _ a: Int, _ b: Int) -> Bool {
-        if key < b { second = false }
-        else if !second {
+        if key < b {
+            second = false
+        } else if !second {
             second = true
             return true
         }
-        if key < a { first = false }
-        else if !first {
+        if key < a {
+            first = false
+        } else if !first {
             first = true
             return true
         }
@@ -69,72 +84,102 @@ struct PlayerFootsteps: Sendable {
         var quiet = false
         switch frame.motion {
         case .idle, .exhausted, .turnLeft, .turnRight:
-            if moving && (frame.status == 53 || frame.status == 54 || frame.status == 57) {
+            if moving && frame.endsMovement {
                 moving = false
-                return Request(cue,24,low,low+16)
+                return Request(cue, 24, low, low + 16)
             }
             if k == 246 && !first {
                 first = true
-                return Request(cue,128,high,high+32)
+                return Request(cue, 128, high, high + 32)
             }
             quiet = true
-            if frame.motion == .turnLeft { (a,b,pitch) = (187,191,low) }
-            else if frame.motion == .turnRight { (a,b,pitch) = (204,200,low) }
-            else { return nil }
+            if frame.motion == .turnLeft {
+                (a, b, pitch) = (187, 191, low)
+            } else if frame.motion == .turnRight {
+                (a, b, pitch) = (204, 200, low)
+            } else {
+                return nil
+            }
         case .look: return nil
-        case .back: moving = true; (a,b,pitch) = (52,63,low)
-        case .walk: moving = true; (a,b,pitch) = (18,6,low)
-        case .run: moving = true; (a,b,pitch) = (31,41,high)
+        case .back:
+            moving = true
+            (a, b, pitch) = (52, 63, low)
+        case .walk:
+            moving = true
+            (a, b, pitch) = (18, 6, low)
+        case .run:
+            moving = true
+            (a, b, pitch) = (Self.runKeys.first, Self.runKeys.second, high)
         case .stepLeft, .stepRight:
             guard !frame.armed else { return nil }
             moving = true
             quiet = true
-            (a,b,pitch) = frame.motion == .stepLeft ? (93,83,low) : (118,108,low)
-        case .runRight: moving = true; (a,b,pitch) = (145,139,high)
-        case .runLeft: moving = true; (a,b,pitch) = (131,125,high)
-        case .wallRight: moving = false; (a,b,pitch) = (k < 152 ? 151 : 156,154,high)
-        case .wallLeft: moving = false; (a,b,pitch) = (164,k < 162 ? 161 : 166,high)
-        case .stopLeft: moving = false; (a,b,pitch) = (k < 323 ? 322 : 327,324,high)
-        case .stopRight: moving = false; (a,b,pitch) = (353,k < 352 ? 351 : 356,high)
-        case .stumble: moving = false; (a,b,pitch) = (k < 172 ? 171 : 176,174,high)
+            (a, b, pitch) = frame.motion == .stepLeft ? (93, 83, low) : (118, 108, low)
+        case .runRight:
+            moving = true
+            (a, b, pitch) = (145, 139, high)
+        case .runLeft:
+            moving = true
+            (a, b, pitch) = (131, 125, high)
+        case .wallRight:
+            moving = false
+            (a, b, pitch) = (k < 152 ? 151 : 156, 154, high)
+        case .wallLeft:
+            moving = false
+            (a, b, pitch) = (164, k < 162 ? 161 : 166, high)
+        case .stopLeft:
+            moving = false
+            (a, b, pitch) = (k < 323 ? 322 : 327, 324, high)
+        case .stopRight:
+            moving = false
+            (a, b, pitch) = (353, k < 352 ? 351 : 356, high)
+        case .stumble:
+            moving = false
+            (a, b, pitch) = (k < 172 ? 171 : 176, 174, high)
         case .stumbleLeft:
             moving = false
-            (a,b,pitch) = k < 344 ? (k < 338 ? 337 : 343,341,low) : (356,346,high)
+            (a, b, pitch) = k < 344 ? (k < 338 ? 337 : 343, 341, low) : (356, 346, high)
         case .stumbleRight:
             moving = false
-            (a,b,pitch) = k < 373 ? (k < 367 ? 366 : 372,370,low) : (385,375,high)
-        case .quickLeft: moving = false; (a,b,pitch) = (222,224,low)
-        case .quickRight: moving = false; (a,b,pitch) = (209,211,low)
+            (a, b, pitch) = k < 373 ? (k < 367 ? 366 : 372, 370, low) : (385, 375, high)
+        case .quickLeft:
+            moving = false
+            (a, b, pitch) = (222, 224, low)
+        case .quickRight:
+            moving = false
+            (a, b, pitch) = (209, 211, low)
         case .jumpBack:
             moving = false
             if k < 243 { first = false }
             guard grounded else { return nil }
-            (a,b,pitch) = (243,245,high)
+            (a, b, pitch) = (243, 245, high)
         }
-        guard frame.status == 2 * frame.motion.rawValue + 1, crossed(k,a,b) else { return nil }
+        guard frame.status == 2 * frame.motion.rawValue + 1, crossed(k, a, b) else { return nil }
         if frame.motion.running { runStepCount += 1 }
-        if pitch >= 32 { return Request(cue,128,pitch,pitch+64) }
-        return quiet ? Request(cue,24,pitch,pitch) : Request(cue,64,pitch,pitch+16)
+        if pitch >= 32 { return Request(cue, 128, pitch, pitch + 64) }
+        return quiet ? Request(cue, 24, pitch, pitch) : Request(cue, 64, pitch, pitch + 16)
     }
 
     // func_80071620 uses one flag across the upper-body sounds.
     private mutating func upper(_ frame: Frame, wall: Int) -> Request? {
         let threshold: Int
-        switch (frame.motion,frame.status) {
-        case (.stumble,23): threshold = 173
-        case (.stumbleLeft,39): threshold = 340
-        case (.stumbleRight,43): threshold = 369
-        case (.exhausted,55) where !frame.armed: threshold = 551
+        switch (frame.motion, frame.status) {
+        case (.stumble, 23): threshold = 173
+        case (.stumbleLeft, 39): threshold = 340
+        case (.stumbleRight, 43): threshold = 369
+        case (.exhausted, 55) where !frame.armed: threshold = 551
         default: return nil
         }
         defer { sfxActive = frame.key >= threshold }
         guard !sfxActive && frame.key >= threshold else { return nil }
-        if threshold == 551 { return Request(.breath,64,nil,0) }
-        return Request(wall == 10 ? .stumbleMetal : .stumble,128,nil,64)
+        if threshold == 551 { return Request(.breath, 64, nil, 0) }
+        return Request(wall == 10 ? .stumbleMetal : .stumble, 128, nil, 64)
     }
 
-    mutating func advance(_ frame: Frame, material: Int, wall: Int = 0, grounded: Bool = true,
-                          random: inout CombatRandom) -> [Request] {
+    mutating func advance(
+        _ frame: Frame, material: Int, wall: Int = 0, grounded: Bool = true,
+        random: inout CombatRandom
+    ) -> [Request] {
         if previous != frame.motion { runStepCount = 0 }
         previous = frame.motion
         let cue = Self.sound(on: material)
