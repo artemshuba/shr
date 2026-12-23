@@ -88,7 +88,7 @@ func effectsMatchTheOriginalPlayer() throws {
         [370_301_744, 361_839_930],
         [364_042_243, 343_876_967],
     ]
-    var script = EffectScript(sounds: try #require(try TestDisc.map(.opening).opening).sounds)
+    let script = EffectScript(sounds: try #require(try TestDisc.map(.opening).opening).sounds)
     let (sums, _) = try songSums(seconds: 30, flags: EffectScript.flags) { chip, frame in
         script.play(frame, on: &chip)
     }
@@ -278,7 +278,6 @@ private struct Playback {
 /// The effects of the reference run.
 private struct EffectScript {
     let sounds: StorySounds
-    private var ambience, wheel, rain: Int?
 
     init(sounds: StorySounds) {
         self.sounds = sounds
@@ -289,28 +288,27 @@ private struct EffectScript {
         return Set([1, 3] + starts.filter { $0.key <= time }.values)
     }
 
-    mutating func play(_ frame: Int, on chip: inout SoundChip) {
+    func play(_ frame: Int, on chip: inout SoundChip) {
         let single: [Int: (StorySounds.Cue, Int, Int)] = [
             0: (.ambience, 47, 47), 300: (.alley, 107, 107), 350: (.lockedDoor, 60, 30), 400: (.lighter, 50, 70),
             450: (.darkness, 40, 40), 550: (.darkness, 50, 50),
         ]
         if let (cue, left, right) = single[frame], let effect = sounds[cue] {
-            let voice = chip.play(effect, left: left, right: right)
-            if cue == .ambience { ambience = voice }
+            chip.play(effect, id: cue.rawValue, left: left, right: right)
         }
-        if frame == 600, let ambience, let effect = sounds[.wheel] {
-            chip.release(voice: ambience)
-            wheel = chip.play(effect, left: 127, right: 127)
+        if frame == 600, let effect = sounds[.wheel] {
+            chip.release(StorySounds.Cue.ambience.rawValue)
+            chip.play(effect, id: StorySounds.Cue.wheel.rawValue, left: 127, right: 127)
         }
-        if let wheel {
+        if frame >= 600 {
             let level = 20 + (frame - 600) % 12
-            chip.setVolume(ofVoice: wheel, left: level, right: level / 2)
+            chip.update(StorySounds.Cue.wheel.rawValue, left: level, right: level / 2)
         }
         if frame == 500, let effect = sounds[.rain] {
-            rain = chip.play(effect, left: 127, right: 127)
-        } else if let rain {
+            chip.play(effect, id: StorySounds.Cue.rain.rawValue, left: 127, right: 127)
+        } else if frame > 500 {
             let level = min(72, (frame - 500) / 4)
-            chip.setVolume(ofVoice: rain, left: level, right: level * 3 / 4)
+            chip.update(StorySounds.Cue.rain.rawValue, left: level, right: level * 3 / 4)
         }
         if frame >= 250 { step(frame, on: &chip) }
     }

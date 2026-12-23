@@ -130,7 +130,7 @@ extension GasWeapon {
             let mix = CombatMix(
                 source: player, volume: Self.gain(level), pitch: nil,
                 trim: channel == .contact ? -50 : 0, player: player, camera: camera)
-            active.append(GasVoice(channel: channel, mix: mix, pitchDelta: channel == .drill ? 2 * pitch : 0))
+            active.append(GasVoice(channel: channel, mix: mix, pitchChange: channel == .drill ? 2 * pitch : 0))
         }
         emit(weapon == .chainsaw ? .saw : .pull, engine)
         emit(.drill, drill)
@@ -143,23 +143,17 @@ package struct GasVoice: Equatable, Sendable {
     package enum Channel: Int, CaseIterable, Sendable {
         case contact = 1300, saw, pull, drill
 
-        package func tone(in item: Armament) -> MapSound? {
+        func effect(in item: Armament) -> SoundEffect? {
             switch self {
-            case .contact: item.impactTone
+            case .contact: item.impact
             case .pull: item.starter
-            case .saw, .drill: item.attackTone
+            case .saw, .drill: item.attack
             }
         }
     }
 
     package let channel: Channel
     package let mix: CombatMix
-    let pitchDelta: Int
-
-    // Sd_SfxAttributesUpdate supplies twice the signed pitch change
-    // in SPU pitch units. The same change affects pitch and duration.
-    package func rate(sampleRate: Int) -> Float {
-        let base = max(1, (sampleRate * 4096 + 22050) / 44100)
-        return Float(base + pitchDelta) / Float(base)
-    }
+    /// Sd_SfxAttributesUpdate adds twice the signed change to the pitch of the voice.
+    let pitchChange: Int
 }

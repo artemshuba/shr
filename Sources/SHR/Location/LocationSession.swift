@@ -16,6 +16,7 @@ final class LocationSession {
     let map: MapScene
     private let hero: CharacterModel
     private let sound: SoundOutput
+    private let chip: ChipAudio?
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
     @ObservationIgnored private var movieFrames = [CGImage]()
@@ -82,13 +83,10 @@ final class LocationSession {
         didSet {
             guard isPaused != oldValue else { return }
 
-            if isPaused {
-                stopMoving()
-                combatAudio.pauseMotor()
-            }
+            if isPaused { stopMoving() }
             gate.isPaused = isPaused
             sound.isPaused = isPaused
-            storyAudio.isPaused = isPaused
+            chip?.isPaused = isPaused
         }
     }
     var isRunning: Bool { held.contains(.run) || runningOn }
@@ -159,8 +157,10 @@ final class LocationSession {
         self.stage = stage
         map = world.map
         sound = SoundOutput(onFailure: onSoundFailure)
-        storyAudio = StoryAudio(map: world.map, output: sound)
-        combatAudio = CombatAudio(output: sound)
+        let chip = ChipAudio(map: world.map, output: sound)
+        self.chip = chip
+        storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
+        combatAudio = CombatAudio(chip: chip)
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =
@@ -249,9 +249,9 @@ final class LocationSession {
 
     func reset(combatRules: CombatRules? = nil) {
         stopMoving()
+        combatAudio.stop()
         if controlling { storyAudio.stop() }
         storyAudio.stopVoice()
-        combatAudio.stop()
         world.reset(combatRules: combatRules)
         combatStatus = world.combat?.status
         prepareNight()

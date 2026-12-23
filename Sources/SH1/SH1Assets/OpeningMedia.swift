@@ -53,7 +53,7 @@ package struct OpeningMedia: Sendable {
                 }
                 try decoder.append(s)
                 if s.u8(2) & 0x80 != 0 {
-                    return MapSound.pcmWave(decoder.samples, rate: 37800, channels: 2)
+                    return PCMWave.data(decoder.samples, rate: 37800, channels: 2)
                 }
             }
             throw FormatError("Missing XA end marker.")

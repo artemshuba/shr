@@ -41,4 +41,14 @@ extension MapMusic {
             score: MusicScore(library.file("SND/B.KDT")), bank: SoundBank(library.file("SND/B.VAB")),
             channelLayers: crashSiteLayers, reverbDepth: crashSiteReverb)
     }
+
+    /// The reverb of MAP0_S00 without its song, for Combat Test.
+    package static let silentCrashSite = MapMusic(silentWithReverb: crashSiteReverb)
+
+    private init(silentWithReverb depth: Int) {
+        score = MusicScore(tracks: [])
+        bank = SoundBank(volume: 0, pan: 0, programs: [], samples: [])
+        channelLayers = [Int](repeating: 0, count: Self.channelCount)
+        reverbDepth = depth
+    }
 }

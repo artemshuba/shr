@@ -233,7 +233,7 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(throws: FormatError.self) { try MapEvent.decodeCrashSite(Data(repeating: 0, count: 48)) }
     let bank = Data(repeating: 0, count: 256)
     #expect(throws: FormatError.self) { try StorySounds(map: bank, base: bank) }
-    #expect(throws: FormatError.self) { try MapSound(bank: bank, toneIndex: 2, note: 5) }
+    #expect(throws: FormatError.self) { try SoundBank(bank) }
 }
 
 @Test(.needsDisc)

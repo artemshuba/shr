@@ -81,60 +81,60 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         }
     }
 
-    var tone: (index: Int, note: Int) {
+    var note: Int {
         switch self {
-        case .concrete: (7, 5)
-        case .grass: (8, 15)
-        case .floor4: (9, 25)
-        case .stumble: (10, 58)
-        case .floor8: (13, 15)
-        case .floor9: (12, 95)
-        case .metal: (5, 5)
-        case .stumbleMetal: (13, 60)
-        case .finish: (14, 62)
-        case .collapse: (0, 48)
-        case .ground: (1, 49)
-        case .breath: (2, 50)
-        case .wound: (9, 57)
-        case .bite: (10, 58)
-        case .beak: (12, 60)
+        case .concrete: 5
+        case .grass: 15
+        case .floor4: 25
+        case .stumble: 58
+        case .floor8: 15
+        case .floor9: 95
+        case .metal: 5
+        case .stumbleMetal: 60
+        case .finish: 62
+        case .collapse: 48
+        case .ground: 49
+        case .breath: 50
+        case .wound: 57
+        case .bite: 58
+        case .beak: 60
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab,
             .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab:
-            (id - 1362, id - 1314)
-        case .airCry, .nightCry: (0, 48)
-        case .airPain, .nightPain: (1, 49)
-        case .airCall, .nightCall: (2, 50)
-        case .airAttack, .nightAttack: (3, 51)
-        case .airDeath, .nightDeath: (4, 55)
-        case .airHoverWing, .nightHoverWing: (5, 52)
-        case .airGlideWing, .nightGlideWing: (6, 54)
-        case .airTransition, .nightTransition: (7, 53)
-        case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath: (rawValue - 1391, rawValue - 1343)
-        case .jackStep: (14, 15)
-        case .growl: (0, 48)
-        case .hurt: (3, 51)
-        case .chase: (4, 52)
-        case .leap: (6, 54)
-        case .step: (8, 25)
-        case .fall: (9, 56)
-        case .bugBite, .bugHurt, .bugChirp, .bugCall: (rawValue - 1424, rawValue - 1424 + 48)
-        case .larvalFright: (7, 55)
-        case .puppetDrag: (6, 35)
+            id - 1314
+        case .airCry, .nightCry: 48
+        case .airPain, .nightPain: 49
+        case .airCall, .nightCall: 50
+        case .airAttack, .nightAttack: 51
+        case .airDeath, .nightDeath: 55
+        case .airHoverWing, .nightHoverWing: 52
+        case .airGlideWing, .nightGlideWing: 54
+        case .airTransition, .nightTransition: 53
+        case .jackPain, .jackHold, .jackDrain, .jackLeap, .jackBreath: rawValue - 1343
+        case .jackStep: 15
+        case .growl: 48
+        case .hurt: 51
+        case .chase: 52
+        case .leap: 54
+        case .step: 25
+        case .fall: 56
+        case .bugBite, .bugHurt, .bugChirp, .bugCall: rawValue - 1424 + 48
+        case .larvalFright: 55
+        case .puppetDrag: 35
         case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot,
             .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot, .puppetStep:
-            (id - 1506, id < 1512 ? id - 1458 : id - 1459)
-        case .clawStep: (0, 35)
-        case .clawGround: (1, 48)
-        case .clawHurt: (2, 49)
-        case .clawLanding: (3, 51)
-        case .clawSplash: (4, 52)
-        case .clawCall: (3, 50)
-        case .clawOverhead: (4, 51)
+            id < 1512 ? id - 1458 : id - 1459
+        case .clawStep: 35
+        case .clawGround: 48
+        case .clawHurt: 49
+        case .clawLanding: 51
+        case .clawSplash: 52
+        case .clawCall: 50
+        case .clawOverhead: 51
         }
     }
 
-    func sound(in bank: Data) throws -> MapSound {
-        try MapSound(bank: bank, program: program, toneIndex: tone.index, note: tone.note)
+    func sound(in bank: SoundBank) throws -> SoundEffect {
+        try bank.effect(program: program, note: note)
     }
 }
 
@@ -168,11 +168,9 @@ struct WeaponLayer {
 package struct Armament: Sendable {
     package let model: CharacterModel
     let bank: Data
-    package let attackTone: MapSound
-    package let reload, empty: Data?
-    package let impactTone, starter: MapSound?
-    package var attack: Data { attackTone.wave }
-    package var impact: Data? { impactTone?.wave }
+    package let attack: SoundEffect
+    /// Gas tools have no `reload` and `empty`, and only the drill has a `starter`.
+    package let reload, empty, impact, starter: SoundEffect?
     let weapon: Weapon
 
     private func layer(_ upper: PoseSample?, weight: Float, pitch: Float, yaw: Float) -> WeaponLayer? {
@@ -263,7 +261,7 @@ package final class CombatAssets: Sendable {
     package let larvalStalker: LarvalStalkerAssets
     package let nurse, doctor: PuppetAssets
     package let hero: CharacterModel
-    package let cues: [CombatCue: MapSound]
+    package let cues: [CombatCue: SoundEffect]
     /// Only combat damage uses this bank. The opening's independent
     /// story playback keeps the entire original HB_M0S00 track.
     package let mapBank: Data
@@ -419,9 +417,9 @@ package final class CombatAssets: Sendable {
         weapons = try Self.loadWeapons(library, base: base, motion: motion)
     }
 
-    private static func loadCues(_ library: Library) throws -> [CombatCue: MapSound] {
+    private static func loadCues(_ library: Library) throws -> [CombatCue: SoundEffect] {
         let banks = try Dictionary(
-            uniqueKeysWithValues: CombatCue.Bank.allCases.map { ($0, try library.file($0.rawValue)) })
+            uniqueKeysWithValues: CombatCue.Bank.allCases.map { ($0, try SoundBank(library.file($0.rawValue))) })
         return try Dictionary(
             uniqueKeysWithValues: CombatCue.allCases.map { cue in
                 guard let bank = banks[cue.bank] else { throw FormatError("Missing sound bank for \(cue).") }
@@ -483,6 +481,9 @@ package final class CombatAssets: Sendable {
         }
     }
 
+    /// The note of tone 0 in every weapon's VAB.
+    private static let firstNote = 48
+
     private static func loadWeapons(_ library: Library, base: Data, motion: Motion) throws -> [Armament] {
         try Weapon.allCases.map { weapon in
             let name, suffix, sound: String
@@ -512,7 +513,8 @@ package final class CombatAssets: Sendable {
                 name: name, geometry: library.file("ITEM/\(name).PLM"),
                 texture: library.file(texture), motion: base,
                 texturePath: texture, motionPath: path, attachment: 10)
-            let vab = try library.file("SND/\(sound).VAB")
+            let vab = try SoundBank(library.file("SND/\(sound).VAB"))
+            func effect(_ tone: Int) throws -> SoundEffect { try vab.effect(program: 0, note: firstNote + tone) }
             // g_Vab_InfoTable 20...23. Both gasoline banks use
             // tone 0 for contact. The drill has a separate startup voice.
             let attackTone =
@@ -523,18 +525,10 @@ package final class CombatAssets: Sendable {
                 }
             let impactTone = weapon.isGasPowered ? 0 : (weapon.fuelTones?.impact ?? 3)
             return try Armament(
-                model: item, bank: keys,
-                attackTone: MapSound(
-                    bank: vab, toneIndex: attackTone, note: 48 + attackTone,
-                    loopOnly: weapon == .drill),
-                reload: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 1, note: 49).wave,
-                empty: !weapon.hasMagazine ? nil : MapSound(bank: vab, toneIndex: 2, note: 50).wave,
-                impactTone: weapon == .blaster
-                    ? nil
-                    : MapSound(
-                        bank: vab, toneIndex: impactTone,
-                        note: 48 + impactTone),
-                starter: weapon == .drill ? MapSound(bank: vab, toneIndex: 1, note: 49) : nil,
+                model: item, bank: keys, attack: effect(attackTone),
+                reload: weapon.hasMagazine ? effect(1) : nil, empty: weapon.hasMagazine ? effect(2) : nil,
+                impact: weapon == .blaster ? nil : effect(impactTone),
+                starter: weapon == .drill ? effect(1) : nil,
                 weapon: weapon)
         }
     }

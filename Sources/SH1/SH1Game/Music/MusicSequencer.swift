@@ -70,7 +70,7 @@ struct MusicSequencer: Sendable {
     ///
     /// Returns the voice, or nil when the original drops the sound because every voice is busy.
     mutating func play(
-        _ effect: SoundEffect, left: Int, right: Int, fine: Int, on voices: inout [SoundVoice]
+        _ effect: SoundEffect, id: Int?, left: Int, right: Int, fine: Int, on voices: inout [SoundVoice]
     ) -> Int? {
         let tone = effect.tone, pitch = (effect.note << 7) + fine
         guard tone.notes.contains(pitch >> 7),
@@ -82,23 +82,38 @@ struct MusicSequencer: Sendable {
         notes[index] = MusicVoice()
         notes[index].channel = Self.effectChannel
         notes[index].note = pitch >> 7
+        notes[index].effect = id
+        notes[index].pitch = MusicVoice.pitch(fine: pitch, tone: tone)
         notes[index].state = .playing
 
         voices[index].left = (effect.left * left) >> 7
         voices[index].right = (effect.right * right) >> 7
-        voices[index].pitch = MusicVoice.pitch(fine: pitch, tone: tone)
+        voices[index].pitch = notes[index].pitch
         voices[index].hasReverb = tone.hasReverb
         voices[index].keyOn(effect.sample, attackDecay: tone.attackDecay, sustainRelease: tone.sustainRelease)
         return index
     }
 
-    /// `SdVoKeyOff`.
-    mutating func release(voice index: Int, on voices: inout [SoundVoice]) {
-        guard notes[index].channel == Self.effectChannel, notes[index].state != .free else { return }
+    /// `SdVoKeyOff`. It stops every voice that plays the effect.
+    mutating func release(_ id: Int, on voices: inout [SoundVoice]) {
+        for index in notes.indices where isPlaying(id, on: index) {
+            voices[index].keyOff()
+            notes[index].note = 0
+            notes[index].state = .free
+        }
+    }
 
-        voices[index].keyOff()
-        notes[index].note = 0
-        notes[index].state = .free
+    /// `Sd_SfxAttributesUpdate` with volumes in the units of ``SoundVoice``. A sound that found no voice stays silent.
+    mutating func update(_ id: Int, left: Int, right: Int, pitchChange: Int, on voices: inout [SoundVoice]) {
+        guard let index = notes.indices.last(where: { isPlaying(id, on: $0) }) else { return }
+
+        voices[index].left = left
+        voices[index].right = right
+        voices[index].pitch = notes[index].pitch + pitchChange
+    }
+
+    private func isPlaying(_ id: Int, on index: Int) -> Bool {
+        notes[index].channel == Self.effectChannel && notes[index].effect == id && notes[index].state != .free
     }
 
     // MARK: - Score
@@ -158,6 +173,7 @@ struct MusicSequencer: Sendable {
 
             cut(&voices[index])
             notes[index].channel = channel
+            notes[index].effect = nil
             notes[index].note = note
             notes[index].velocity = velocity
             notes[index].program = program

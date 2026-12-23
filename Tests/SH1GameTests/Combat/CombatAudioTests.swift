@@ -155,19 +155,25 @@ import Testing
     }
 }
 
-// SLES-01514. Independently enumerated VAB program/tone sample indices
-// from sd_dat.c, accumulated signed samples after integer ADPCM filtering
+// SLES-01514. `SdVoKeyOn` picks the tone by the note in sd_dat.c and ignores the tone index
+// there, which differs for 1380, 1381 and 1383. Independently enumerated samples, accumulated signed samples after integer ADPCM filtering
 // through the first end flag. Counts, totals and rates, no bank data.
 @Test(.needsDisc)
 func combatPCM() throws {
     let assets = try TestDisc.combatAssets()
-    func check(_ wave: Data, _ count: Int, _ sum: Int, _ rate: Int) {
-        #expect(wave.count == 44 + count * 2)
-        #expect(Int(wave.u32(24)) == rate && Int(wave.u32(28)) == rate * 2)
-        let total = stride(from: 44, to: wave.count, by: 2).reduce(0) { n, i in
-            n + Int(Int16(bitPattern: UInt16(wave.u16(i))))
+    func check(_ effect: SoundEffect?, _ count: Int, _ sum: Int, _ rate: Int, fine: Int = 0) throws {
+        let effect = try #require(effect), sample = effect.sample
+        var history = VoiceSample.History(), total = 0
+        var block = [Int32](repeating: 0, count: VoiceSample.samplesPerBlock)
+        for index in 0..<sample.blockCount {
+            sample.decode(block: index, history: &history, into: &block, at: 0)
+            total += block.reduce(0) { $0 + Int($1) }
         }
-        #expect(total == sum)
+        #expect(sample.blockCount * VoiceSample.samplesPerBlock == count && total == sum)
+
+        // The SPU plays at most four times faster than 44.1 kHz.
+        let pitch = min(0x3fff, MusicVoice.pitch(fine: effect.note * 128 + fine, tone: effect.tone))
+        #expect((44100 * pitch + 2048) / 4096 == rate)
     }
     let cues: [(CombatCue, Int, Int, Int)] = [
         (.growl, 12208, -147166, 10993), (.hurt, 9800, 148028, 10993), (.chase, 3108, 31017, 9421),
@@ -175,8 +181,8 @@ func combatPCM() throws {
         (.collapse, 4844, -947, 11671), (.ground, 5544, 497557, 11671), (.breath, 14000, -15088, 11671),
         (.bite, 2800, 22028, 11671), (.beak, 3472, 6250, 11671),
         (.airCry, 16968, 60646, 8990), (.airPain, 5376, 122939, 8990), (.airCall, 4648, -23736, 8990),
-        (.airAttack, 7812, 24809, 8990), (.airDeath, 6356, 22636, 10691), (.airHoverWing, 3052, -6596, 10691),
-        (.airGlideWing, 6356, 22636, 23353), (.airTransition, 7812, 24809, 22050),
+        (.airAttack, 7812, 24809, 8990), (.airDeath, 7812, 24809, 24742), (.airHoverWing, 6356, 22636, 8990),
+        (.airGlideWing, 6356, 22636, 23353), (.airTransition, 3052, -6596, 11337),
         (.concrete, 1540, 1983, 7989), (.finish, 4228, -412597, 11639),
         (.grass, 3556, 258364, 9948), (.floor4, 5908, -65245, 10993), (.stumble, 4564, -10261, 19068),
         (.floor9, 3304, 25602, 8398), (.stumbleMetal, 4508, 3929, 15127),
@@ -203,9 +209,9 @@ func combatPCM() throws {
         // PAL SND/MAP402.VAB sector 27487, program 2. MAP600 holds the same samples. The outdoor bird never asks
         // for the first one, whose note lies above the highest pitch of the SPU, 0x3fff.
         (.nightCry, 7252, 30434, 176389), (.nightPain, 7252, 30434, 14707), (.nightCall, 4480, -15922, 11994),
-        (.nightAttack, 7084, -14529, 14255), (.nightDeath, 11004, 188421, 14707),
-        (.nightHoverWing, 3052, -6596, 9270), (.nightGlideWing, 11004, 188421, 23353),
-        (.nightTransition, 5180, -128159, 11671),
+        (.nightAttack, 7084, -14529, 14255), (.nightDeath, 5180, -128159, 13103),
+        (.nightHoverWing, 11004, 188421, 12371), (.nightGlideWing, 11004, 188421, 23353),
+        (.nightTransition, 3052, -6596, 9819),
         // PAL SND/MAP303.VAB sector 27095, program 3. MAP304 has the same tones.
         (.nurseTriumph, 9828, -114460, 12780), (.nurseMoan, 15008, 443660, 14352), (.nurseGroan, 11284, 90135, 14352),
         (.nurseCut, 5768, 4793, 9895), (.nurseBruise, 7448, -265865, 10476), (.nurseShot, 7196, -188252, 10476),
@@ -215,41 +221,38 @@ func combatPCM() throws {
         (.doctorShot, 9828, -121249, 12123), (.puppetStep, 3108, 122561, 12123),
     ]
     for (cue, count, sum, rate) in cues {
-        let sample = try #require(assets.cues[cue])
-        check(sample.wave, count, sum, rate)
+        try check(assets.cues[cue], count, sum, rate)
     }
-    let paw = try #require(assets.cues[.step])
-    check(paw.wave(fine: 186), 1792, -338890, 17410)
-    check(assets[.chainsaw].attack, 19096, -58368, 13458)
-    check(try #require(assets[.drill].starter).wave, 15540, -4989, 14492)
-    // DRILL tone 2 repeats at block 1. Its leading 28 zero samples
-    // initialize the predictors but aren't part of the repeated loop.
-    check(assets[.drill].attack, 5124, -2512, 13491)
+    try check(assets.cues[.step], 1792, -338890, 17410, fine: 186)
+    try check(assets[.chainsaw].attack, 19096, -58368, 13458)
+    try check(assets[.drill].starter, 15540, -4989, 14492)
+    // DRILL tone 2 repeats at block 1, after 28 zero samples.
+    try check(assets[.drill].attack, 5152, -2512, 13491)
     for w in [Weapon.chainsaw, .drill] {
-        check(try #require(assets[w].impact), 22232, 68873, 22416)
+        try check(assets[w].impact, 22232, 68873, 22416)
     }
-    check(assets[.blaster].attack, 30212, -2555188, 33969)
-    check(assets[.handgun].attack, 9800, -218817, 15127)
-    check(try #require(assets[.handgun].impact), 6776, -13145, 11897)
-    check(assets[.shotgun].attack, 16688, -78133, 25452)
-    check(try #require(assets[.shotgun].impact), 6776, -13145, 17991)
+    try check(assets[.blaster].attack, 30212, -2555188, 33969)
+    try check(assets[.handgun].attack, 9800, -218817, 15127)
+    try check(assets[.handgun].impact, 6776, -13145, 11897)
+    try check(assets[.shotgun].attack, 16688, -78133, 25452)
+    try check(assets[.shotgun].impact, 6776, -13145, 17991)
     // PAL SND/RIFEL.VAB sector 29350, program 0. Tones 0...3
     // reference samples 4, 1, 2 and 3. Notes 48...51 in sd_dat.c.
-    check(assets[.rifle].attack, 17864, 70539, 14277)
-    check(try #require(assets[.rifle].reload), 9492, 81239, 20198)
-    check(try #require(assets[.rifle].empty), 7868, 30857, 20198)
-    check(try #require(assets[.rifle].impact), 6776, -13145, 15127)
-    check(assets[.pipe].attack, 3528, 33916, 8473)
-    check(try #require(assets[.pipe].impact), 6944, -181532, 13889)
+    try check(assets[.rifle].attack, 17864, 70539, 14277)
+    try check(assets[.rifle].reload, 9492, 81239, 20198)
+    try check(assets[.rifle].empty, 7868, 30857, 20198)
+    try check(assets[.rifle].impact, 6776, -13145, 15127)
+    try check(assets[.pipe].attack, 3528, 33916, 8473)
+    try check(assets[.pipe].impact, 6944, -181532, 13889)
     // PAL SND/FUEL.VAB program 0, notes 48–53, tones 0–5.
-    check(assets[.knife].attack, 1988, -18308, 10993)
-    check(try #require(assets[.knife].impact), 7784, 703872, 14147)
-    check(assets[.hammer].attack, 3528, 33916, 8473)
-    check(try #require(assets[.hammer].impact), 6944, -181532, 13889)
-    check(assets[.axe].attack, 4900, 978431, 11230)
-    check(try #require(assets[.axe].impact), 6944, -181532, 13889)
-    check(assets[.katana].attack, 8036, 147790, 13867)
-    check(try #require(assets[.katana].impact), 7784, 703872, 14147)
+    try check(assets[.knife].attack, 1988, -18308, 10993)
+    try check(assets[.knife].impact, 7784, 703872, 14147)
+    try check(assets[.hammer].attack, 3528, 33916, 8473)
+    try check(assets[.hammer].impact, 6944, -181532, 13889)
+    try check(assets[.axe].attack, 4900, 978431, 11230)
+    try check(assets[.axe].impact, 6944, -181532, 13889)
+    try check(assets[.katana].attack, 8036, 147790, 13867)
+    try check(assets[.katana].impact, 7784, 703872, 14147)
 }
 
 // ae9ba34 EUR. Record only the deterministic calls in a practice room
