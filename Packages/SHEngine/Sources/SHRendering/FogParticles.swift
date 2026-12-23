@@ -90,9 +90,13 @@ public final class FogParticles {
     }
 
     public func attach(to camera: Node, tint: SIMD3<Float>) {
+        setTint(tint)
+        camera.addChild(node)
+    }
+
+    public func setTint(_ tint: SIMD3<Float>) {
         // All patches in a scene share one tint, so their alpha blends commute.
         material.parameters.vector0 = SIMD4(tint, 1)
-        camera.addChild(node)
     }
 
     /// Stratify the seeds to keep neighbouring streets similarly populated.

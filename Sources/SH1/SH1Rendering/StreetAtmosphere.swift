@@ -33,23 +33,19 @@ enum StreetAtmosphere {
     private static let cubeSize = 64
 
     /// What `StreetAir.metal` reads. Its sky repeats ``radiance(toward:)``.
-    static var airParameters: [SIMD4<Float>] {
+    static func airParameters(under light: OpeningLight) -> [SIMD4<Float>] {
         [
-            SIMD4(haze, fogDensity), SIMD4(zenith, fogStart), SIMD4(sunSide.x, sunBias, sunSide.y, 0),
+            SIMD4(haze(under: light), fogDensity), SIMD4(zenith * light.gain, fogStart),
+            SIMD4(sunSide.x, sunBias, sunSide.y, 0),
             SIMD4(skyBand.lowerBound, skyBand.upperBound, 0, 0),
         ]
     }
 
-    /// The fog color of the original, in linear light.
-    private static let haze: SIMD3<Float> = {
-        let rgb = OpeningFog.background
-        func linear(_ value: Float) -> Float { pow((value + 0.055) / 1.055, 2.4) }
-        return SIMD3(linear(rgb.x), linear(rgb.y), linear(rgb.z)) * hazeLight
-    }()
+    private static let haze = haze(under: .street)
 
     private static let zenith: SIMD3<Float> = {
-        let luminance = simd_dot(haze, [0.2126, 0.7152, 0.0722])
-        return simd_mix(haze, daylight * luminance, SIMD3(repeating: zenithNeutrality)) * zenithLight
+        let level = simd_dot(haze, OpeningLight.luminance)
+        return simd_mix(haze, daylight * level, SIMD3(repeating: zenithNeutrality)) * zenithLight
     }()
 
     private static let sunSide = simd_normalize(SIMD2(LitStreet.towardSky.x, LitStreet.towardSky.z))
@@ -66,6 +62,18 @@ enum StreetAtmosphere {
         scene.renderSettings.fog = RendererFogSettings(
             isEnabled: enabled, color: color, density: fogDensity, startDistance: fogStart, maxOpacity: 1)
     }
+
+    /// Follows the darkness of the alley. The sky map stays, and only its strength changes.
+    @MainActor static func setLight(_ light: OpeningLight, in scene: Scene, renderer: MetalRenderer) {
+        let haze = haze(under: light)
+        let color = Vector3(haze.x, haze.y, haze.z)
+        scene.environment.background = .color(color, colorEncoding: .linear)
+        scene.renderSettings.fog.color = color
+        renderer.environmentIntensity = simd_dot(light.gain, OpeningLight.luminance)
+    }
+
+    /// The fog color of the original, in linear light.
+    private static func haze(under light: OpeningLight) -> SIMD3<Float> { light.linearBackground * hazeLight }
 
     /// The linear light that comes from `direction`, which is a unit vector.
     private static func radiance(toward direction: SIMD3<Float>) -> SIMD3<Float> {

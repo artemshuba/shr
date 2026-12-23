@@ -17,6 +17,9 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
 
+    /// Harry's steps on the floors of MAP0_S00. All of them come from the standard bank.
+    static let footsteps: [CombatCue] = [.concrete, .grass, .floor4, .metal, .floor8, .floor9]
+
     /// The VAB that the cue's own map loads. The outdoor maps share programs
     /// 2 and 3, but only MAP2_S02 has JACK's tones (g_AmbienceTaskLoad).
     enum Bank: String, CaseIterable {
@@ -94,6 +97,10 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .clawCall: (3, 50)
         case .clawOverhead: (4, 51)
         }
+    }
+
+    func sound(in bank: Data) throws -> MapSound {
+        try MapSound(bank: bank, program: program, toneIndex: tone.index, note: tone.note)
     }
 }
 
@@ -384,9 +391,7 @@ package final class CombatAssets: Sendable {
         return try Dictionary(
             uniqueKeysWithValues: CombatCue.allCases.map { cue in
                 guard let bank = banks[cue.bank] else { throw FormatError("Missing sound bank for \(cue).") }
-                let sound = try MapSound(
-                    bank: bank, program: cue.program, toneIndex: cue.tone.index, note: cue.tone.note)
-                return (cue, sound)
+                return (cue, try cue.sound(in: bank))
             })
     }
 

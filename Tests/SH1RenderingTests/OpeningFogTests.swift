@@ -56,11 +56,12 @@ func openingSubtitleBitmaps() throws {
         #expect(abs(ambience.duration - 989 * 28 / 1680.0) < 0.001)
         // BASE.VAB tone 7 uses sample 5 with an end flag on block 54.
         // Sd_SfxWithPitchPlay and PitchTbl (EUR ae9ba34f), rounded Hz.
-        let concrete = track.concrete
+        let concrete = try #require(track.steps[.concrete])
         #expect(concrete.samples.count == 55 * 28)
         #expect(concrete.samples.contains { $0 > 1000 })
-        for (pitch, hz) in [(-16, 8161), (0, 8463), (1, 8010), (15, 8269)] {
-            let voice = try AVAudioPlayer(data: concrete.concreteWave(pitch: pitch))
+        // The fractions of pitches -16, 0, 1 and 15.
+        for (fine, hz) in [(47, 8161), (127, 8463), (5, 8010), (75, 8269)] {
+            let voice = try AVAudioPlayer(data: concrete.wave(fine: fine))
             #expect(abs(voice.duration - 1540.0 / Double(hz)) < 0.001)
         }
         let clip = track.footstep

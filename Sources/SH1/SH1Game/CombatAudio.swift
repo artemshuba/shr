@@ -61,6 +61,7 @@ package struct CombatSound: Sendable, Equatable {
 package struct CombatMix: Equatable, Sendable {
     let volume, balance: Int
     package let left, right, fine: Int
+    package var isAudible: Bool { max(left, right) > 0 }
 
     // Math_Pow2Neg, including the unusual entry at index one.
     static let curve: [Int] = [

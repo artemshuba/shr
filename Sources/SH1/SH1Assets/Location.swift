@@ -102,7 +102,8 @@ extension Library {
             ? try OpeningTrack(
                 dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"),
                 overlay: overlay, font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"),
-                baseBank: file("1ST/BASE.VAB")) : nil
+                baseBank: file("1ST/BASE.VAB"), sprites: file("TIM/BG_ETC.TIM"),
+                flame: file("TIM/FLAME.TIM")) : nil
         let cheryl = loadStory && location == .opening ? try model("SRL") : nil
         if let cheryl, cheryl.frameCount < 56 { throw FormatError("Missing SRL animation frames.") }
         return MapScene(

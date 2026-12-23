@@ -1,0 +1,107 @@
+import AtomicBase
+import Foundation
+import SHRendering
+import simd
+
+/// The light and fog of MAP0_S00 at one moment, ready for the shaders. The transition of func_800DCC54.
+struct OpeningLight: Equatable {
+    static let street = OpeningLight(darkness: 0)
+    /// The share of each linear channel in the brightness of a color.
+    static let luminance = SIMD3<Float>(0.2126, 0.7152, 0.0722)
+
+    /// The default brightness setting of 3 as WorldEnv_Update adds it, 8 × 3 + 4.
+    private static let screenBrightness = 28
+    /// The mean loss of the 4x4 dither when the PS1 truncates a pass to RGB555, and its brightest level.
+    private static let ditherLoss: Float = 4
+    private static let white: Float = 248
+    /// The 8-bit color of a surface by which ``gain`` compares two lights.
+    private static let midtone: Float = 0.5
+
+    /// The share of ``lift`` that Enhanced loses with the darkness around the lighter.
+    private static let nightDepth: Float = 0.7
+
+    /// What the texture color is multiplied by. The lamp's levels come on top.
+    let tint: SIMD3<Float>
+    /// The 8-bit fog color.
+    let fog: SIMD3<Float>
+    /// How much more slowly than in the street the fog grows with depth, as an offset from 1.
+    let rampOffset: Float
+    /// What the brightness setting adds to every pixel, in 8-bit levels.
+    let lift: Float
+    /// The strength of the snow and rain sprites, where 128 keeps their color.
+    let snow, rain: Float
+    /// Set once the lighter gives light.
+    var lamp: LighterLamp?
+
+    /// - Parameters:
+    ///   - darkness: From the street at 0 to the dark alley at 1.
+    ///   - lighter: How far the light of the lighter has replaced the darkness, from 0 to 1.
+    init(darkness: Float, lighter: Float = 0) {
+        func weight(_ share: Float) -> Int { Int((simd_clamp(share, 0, 1) * 4096).rounded()) }
+        let isLit = lighter > 0
+        let preset =
+            isLit
+            ? EnvironmentPreset.lighter(weight: weight(lighter))
+            : EnvironmentPreset.street.blended(with: .dark, weight: weight(darkness))
+
+        // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
+        // then the light-mode-none path applies the world intensity.
+        // The spot path keeps it apart, as the lowest level of a surface.
+        func level(_ tint: Int) -> Float { Float(isLit ? tint >> 5 : ((tint >> 5) * preset.light) >> 12) }
+        lamp = isLit ? LighterLamp(preset) : nil
+        tint = SIMD3(level(preset.tint.x), level(preset.tint.y), level(preset.tint.z)) / 128
+        fog = SIMD3(Float(preset.fog.x), Float(preset.fog.y), Float(preset.fog.z))
+        let step = OpeningFog.rampStep(distance: preset.distance)
+        rampOffset = preset.hasFog ? step / OpeningFog.rampStep(distance: EnvironmentPreset.street.distance) - 1 : -1
+        lift = max(0, Float((Self.screenBrightness * preset.brightness) >> 12) - Self.ditherLoss)
+        snow = Float(preset.snow)
+        rain = Float(preset.rain)
+    }
+
+    /// The display color where the fog is full.
+    var background: SIMD3<Float> {
+        (simd_max(fog - Self.ditherLoss, .zero) + lift) / Self.white
+    }
+
+    /// The haze of Enhanced, in linear light.
+    var linearBackground: SIMD3<Float> {
+        Self.linear((simd_max(fog - Self.ditherLoss, .zero) + enhancedLift) / Self.white)
+    }
+
+    /// The lights of Enhanced fall off to black. With all of ``lift``, the haze behind a wall would be brighter than
+    /// the wall.
+    private var enhancedLift: Float {
+        guard let lamp else { return lift }
+        let night = 1 - lamp.base / Float(EnvironmentPreset.dark.light >> 5)
+        return lift * (1 - Self.nightDepth * night)
+    }
+
+    var backgroundLuminance: Float { simd_dot(linearBackground, Self.luminance) }
+
+    /// For lights and materials of Enhanced: how a midtone surface changes from the street, in linear light.
+    var gain: SIMD3<Float> {
+        func shade(_ light: OpeningLight) -> SIMD3<Float> {
+            Self.linear(Self.midtone * light.tint * light.reach + light.enhancedLift / Self.white)
+        }
+        return self == .street ? .one : shade(self) / shade(.street)
+    }
+
+    /// The share of ``tint`` that reaches everything, also without the lamp.
+    private var reach: Float { lamp.map { $0.base / 128 } ?? 1 }
+
+    /// Sets the light on a material of ``OpeningFog`` or ``LitStreet``.
+    @MainActor func apply(to material: ShaderMaterial, enhanced: Bool = false) {
+        material.parameters.vector0 = SIMD4(fog, material.parameters.vector0.w)
+        material.parameters.vector1 = SIMD4(tint, material.parameters.vector1.w)
+        material.parameters.vector14 = SIMD4(rampOffset, enhanced ? enhancedLift : lift, 0, 0)
+        material.parameters.vector2 = SIMD4(lamp?.position ?? .zero, reach)
+        material.parameters.vector15 = lamp.map { SIMD4($0.direction * $0.intensity, $0.levelMax) } ?? .zero
+    }
+
+    static func linear(_ color: SIMD3<Float>) -> SIMD3<Float> {
+        func decode(_ value: Float) -> Float {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return SIMD3(decode(color.x), decode(color.y), decode(color.z))
+    }
+}

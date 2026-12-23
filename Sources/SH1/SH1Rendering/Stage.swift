@@ -4,6 +4,7 @@ import SHCore
 import SHRendering
 import SH1Assets
 import SH1Game
+import simd
 
 @MainActor
 package final class Stage {
@@ -14,6 +15,8 @@ package final class Stage {
 
     /// Characters have no soft edges, only holes.
     private static let cutout: Float = 0.4
+    /// The plain Enhanced look, in linear light.
+    private static let ambientLight = SIMD3<Float>(0.70, 0.71, 0.88)
 
     private let harry: CharacterMesh
     private let item: CharacterMesh
@@ -89,6 +92,12 @@ package final class Stage {
     private var hasImpactShader = false
     private var streetBatches: [MapScene.Batch] = []
     private var snow: Snowfall?
+    private var rain: Rainfall?
+    private var flame: LighterSprite?
+    private var fire: LighterFire?
+    private var flameMotion = FlameMotion()
+    /// The light of the opening street, which fades in the alley.
+    private var light = OpeningLight.street
     private var opening: OpeningTrack?
     private var mapNode: Node?
     // Keep the café's 270 m disc offset out of the view-projection transform.
@@ -104,6 +113,8 @@ package final class Stage {
         scene.renderSettings.shadow.isEnabled = false
         if let metal = runtime.renderer as? MetalRenderer {
             try OpeningFog.register(on: metal)
+            try Rainfall.register(on: metal)
+            try LighterFire.register(on: metal)
         }
     }
 
@@ -129,6 +140,7 @@ package final class Stage {
         let street = OpeningFog.material(original, image: image, enabled: fogMode != .off, actor: true)
         street.shaderID = streetShader
         if lightingMode == .enhanced { street.baked = Self.litActor(original) }
+        applyLight(to: street)
         character.install(model.skin, material: street)
     }
 
@@ -155,6 +167,7 @@ package final class Stage {
         equipped = nil
         enemies.forEach { $0.clear() }
         enemyModels.removeAll()
+        light = .street
         combatAssets = world.combatAssets
         cherylModel = map.cheryl
         // Anchor once at the idle sole, preserving vertical motion thereafter.
@@ -184,6 +197,10 @@ package final class Stage {
             CombatParticles(parent: root, atlas: $0.effects, programmable: hasCombatPalette == true)
         }
         snow = map.location == .opening ? Snowfall(parent: root) : nil
+        rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
+        flame = map.opening.map { LighterSprite(parent: root, picture: $0.flame) }
+        fire = map.opening != nil ? LighterFire(parent: root) : nil
+        flameMotion = FlameMotion()
         scene.root.addChild(root)
         mapNode = root
         mapBackground = .color(environment.background)
@@ -332,8 +349,7 @@ package final class Stage {
                 try fog.prepareStreet(barriers: streetBarriers, origin: renderOrigin)
                 self.streetBarriers = nil
             }
-            let tint: SIMD3<Float> = opening != nil ? [0.35, 0.35, 0.39] : [0.57, 0.60, 0.63]
-            fog.attach(to: camera, tint: tint)
+            fog.attach(to: camera, tint: cloudTint)
         } else {
             particles?.detach()
         }
@@ -356,6 +372,14 @@ package final class Stage {
         runtime.requestRender()
     }
 
+    /// The clouds of the opening keep their distance from the fog behind them when it grows dark.
+    private var cloudTint: SIMD3<Float> {
+        guard opening != nil else { return [0.57, 0.60, 0.63] }
+
+        // One factor for all channels, or the violet of the street's fog would leave the clouds brown.
+        return [0.35, 0.35, 0.39] * (light.backgroundLuminance / OpeningLight.street.backgroundLuminance)
+    }
+
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
 
     private func clearLighting() {
@@ -372,7 +396,10 @@ package final class Stage {
 
         air.remove()
         self.air = nil
-        (runtime.renderer as? MetalRenderer)?.setEnvironmentTexture(nil, sourceURL: nil)
+        if let metal = runtime.renderer as? MetalRenderer {
+            metal.setEnvironmentTexture(nil, sourceURL: nil)
+            metal.environmentIntensity = 1
+        }
         if let mapBackground { scene.environment.background = mapBackground }
     }
 
@@ -432,10 +459,13 @@ package final class Stage {
     private func lightScene() throws {
         let enhanced = lightingMode == .enhanced
         scene.renderSettings.fog = MapEnvironment.openingFog(enabled: enhanced && fogMode != .off)
-        guard lightingMode != .original else { return }
+        guard lightingMode != .original else {
+            if light != .street { applyLight() }
+            return
+        }
 
         if enhanced {
-            scene.environment.ambientLight = .color(Vector3(0.70, 0.71, 0.88))
+            setAmbientLight()
         }
         if enhanced, overcastSky, let metal = runtime.renderer as? MetalRenderer {
             try StreetAtmosphere.apply(to: scene, renderer: metal, fog: fogMode != .off)
@@ -447,6 +477,63 @@ package final class Stage {
         let sun = air != nil ? StreetAtmosphere.sunLight : enhanced ? StreetLights.enhancedSun : 1
         lights = StreetLights(parent: scene.root, sun: sun)
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
+        if light != .street { applyLight() }
+    }
+
+    private func setAmbientLight() {
+        let color = Self.ambientLight * light.gain
+        scene.environment.ambientLight = .color(Vector3(color.x, color.y, color.z))
+    }
+
+    /// Follows the darkness of the alley and Harry's lighter. The world has none anywhere else.
+    private func setLight(darkness: Float, lighter: Lighter, pose: CharacterPose?, placement: simd_float4x4) {
+        guard opening != nil else { return }
+
+        var next = OpeningLight(darkness: darkness, lighter: lighter.light)
+        if let pose { next.lamp?.follow(pose, placement: placement) }
+        guard next != light else { return }
+
+        light = next
+        applyLight()
+    }
+
+    private func applyLight() {
+        for draw in openingMaterials {
+            applyLight(to: draw.shader)
+            // The crowns of the trees keep their painted light in Enhanced too.
+            guard !draw.enhanced.lightingEnabled else { continue }
+            draw.enhanced.colorEncoding = .linear
+            draw.enhanced.color = Vector3(light.gain.x, light.gain.y, light.gain.z)
+        }
+        for mesh in [harry, cherylActor, item] {
+            if let material = mesh.material as? ShaderMaterial { applyLight(to: material) }
+        }
+        if let litter { applyLight(to: litter.material) }
+        particles?.setTint(cloudTint)
+        lights?.dim(light.gain)
+        applyLightToScene()
+    }
+
+    private func applyLight(to material: ShaderMaterial) {
+        light.apply(to: material, enhanced: lightingMode == .enhanced)
+    }
+
+    private func applyLightToScene() {
+        let color = light.background
+        mapBackground = .color(Vector3(color.x, color.y, color.z))
+        if let air, let metal = runtime.renderer as? MetalRenderer {
+            air.setLight(light)
+            StreetAtmosphere.setLight(light, in: scene, renderer: metal)
+            return
+        }
+
+        if let mapBackground { scene.environment.background = mapBackground }
+        let haze = MapEnvironment.openingFog(enabled: true, under: light).color
+        scene.renderSettings.fog.color = haze
+        guard lightingMode == .enhanced else { return }
+
+        scene.environment.background = .color(haze, colorEncoding: .linear)
+        setAmbientLight()
     }
 
     private func registerAirShader() throws {
@@ -526,6 +613,7 @@ package final class Stage {
                     batches: streetBatches, foliage: streetFoliage, papers: streetPapers, origin: renderOrigin,
                     fog: fogMode != .off)
             light(litter.material)
+            applyLight(to: litter.material)
             litter.show(in: mapNode)
             self.litter = litter
         } else {
@@ -571,8 +659,89 @@ package final class Stage {
         at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0
     ) {
         if !actor.isVisible { installActor(model, mesh: actor) }
-        if let pose { actor.pose(pose.joints, variants: pose.variants) }
+        if let pose {
+            actor.pose(pose.joints, variants: pose.variants)
+            if opening != nil, let material = actor.material as? ShaderMaterial, material.shaderID == OpeningFog.id {
+                BoneOrigins.apply(pose.joints, to: material)
+            }
+        }
         actor.place(at: position + [0, height, 0] - renderOrigin, yaw: yaw)
+    }
+
+    /// Returns the pose that Harry shows.
+    private func updateHarry(
+        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, hero: CharacterModel
+    ) -> CharacterPose? {
+        guard let player, mapNode != nil else {
+            if harry.isVisible { harry.clear() }
+            return nil
+        }
+
+        let hero = combatAssets?.hero ?? hero
+        let pose: CharacterPose?
+        if let combat, let weapon, let arm = combatAssets?[weapon] {
+            let running = player.action == .run || player.action == .runLeft || player.action == .runRight
+            let action = combat.fullBody
+            pose = arm.pose(
+                hero: hero, locomotion: action ?? player.sample,
+                from: action == nil ? player.previous : combat.actionFrom,
+                blend: action == nil ? player.blend : combat.actionBlend,
+                upper: combat.actionUpper ?? (action == nil ? combat.torsoPose : nil),
+                weight: action == nil ? 1 : 1 - combat.actionBlend,
+                pitch: combat.pitch, yaw: combat.twist,
+                running: running && combat.overlay == nil && action == nil,
+                mapBank: combat.reacting ? combatAssets?.bank(combat.reaction) : nil)
+            updateActor(
+                item, model: arm.model, pose: pose, at: player.position,
+                yaw: player.yaw, height: HeroStance.originHeight)
+        } else if let combat, let fall = combat.fall, let combatAssets {
+            pose = combatAssets.deathPose(
+                fall, from: combat.actionFrom, blend: combat.actionBlend,
+                reaction: combat.reaction)
+        } else {
+            pose = hero.pose(
+                sample: player.sample, from: player.previous, blend: player.blend,
+                stabilizeIdle: true, opening: opening, headYaw: player.headYaw,
+                raisesLighter: player.carriesLighter)
+        }
+        updateActor(
+            harry, model: hero, pose: pose, at: player.position,
+            yaw: player.yaw, height: HeroStance.originHeight)
+
+        return pose
+    }
+
+    /// From Harry's own space to the renderer's, as ``CharacterMesh/place(at:yaw:)`` puts him there.
+    private func harryPlacement(_ player: TownPlayer) -> simd_float4x4 {
+        let origin = player.position + [0, HeroStance.originHeight, 0] - renderOrigin
+        var placement = simd_float4x4(simd_quatf(angle: -player.yaw, axis: [0, 1, 0]))
+        placement.columns.3 = SIMD4(origin, 1)
+        return placement
+    }
+
+    /// Only Enhanced draws a new flame. The others keep the sprite, but no light with shadows follows its jumps.
+    /// - Parameter camera: In the renderer's space.
+    private func updateFlame(
+        _ lighter: Lighter, pose: CharacterPose?, placement: simd_float4x4, time: Double, camera: CameraPose
+    ) {
+        let isEnhanced = lightingMode == .enhanced
+        flame?.update(
+            isEnhanced ? nil : lighter.flame, pose: pose, placement: placement, eye: camera.position, yaw: camera.yaw,
+            pitch: camera.pitch)
+
+        let hand = lighter.flame.flatMap { _ in pose }.map { pose in
+            let point = pose.joints[LighterSprite.hand] * SIMD4(LighterFlame.rest, 1)
+            return SIMD3(point.x, point.y, point.z)
+        }
+        flameMotion.follow(hand, placement: placement, time: time)
+        lights?.updateLighter(flameMotion, share: lighter.light)
+        if isEnhanced {
+            fire?.update(
+                flameMotion, share: lighter.light, time: time, eye: camera.position, yaw: camera.yaw,
+                pitch: camera.pitch)
+        } else {
+            fire?.hide()
+        }
     }
 
     private func updateEnemies(_ combat: CombatScene?) {
@@ -600,7 +769,9 @@ package final class Stage {
 
     package func render(
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
-        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil
+        sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
+        weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [],
+        lighter: Lighter = Lighter()
     ) {
         updateEnemies(combat)
         let weapon = player != nil && combat?.fall == nil ? combat?.weapon : nil
@@ -608,39 +779,9 @@ package final class Stage {
             item.clear()
             equipped = weapon
         }
-        if let player, mapNode != nil {
-            let hero = combatAssets?.hero ?? hero
-            let pose: CharacterPose?
-            if let combat, let weapon, let arm = combatAssets?[weapon] {
-                let running = player.action == .run || player.action == .runLeft || player.action == .runRight
-                let action = combat.fullBody
-                pose = arm.pose(
-                    hero: hero, locomotion: action ?? player.sample,
-                    from: action == nil ? player.previous : combat.actionFrom,
-                    blend: action == nil ? player.blend : combat.actionBlend,
-                    upper: combat.actionUpper ?? (action == nil ? combat.torsoPose : nil),
-                    weight: action == nil ? 1 : 1 - combat.actionBlend,
-                    pitch: combat.pitch, yaw: combat.twist,
-                    running: running && combat.overlay == nil && action == nil,
-                    mapBank: combat.reacting ? combatAssets?.bank(combat.reaction) : nil)
-                updateActor(
-                    item, model: arm.model, pose: pose, at: player.position,
-                    yaw: player.yaw, height: HeroStance.originHeight)
-            } else if let combat, let fall = combat.fall, let combatAssets {
-                pose = combatAssets.deathPose(
-                    fall, from: combat.actionFrom, blend: combat.actionBlend,
-                    reaction: combat.reaction)
-            } else {
-                pose = hero.pose(
-                    sample: player.sample, from: player.previous, blend: player.blend,
-                    stabilizeIdle: true, opening: opening, headYaw: player.headYaw)
-            }
-            updateActor(
-                harry, model: hero, pose: pose, at: player.position,
-                yaw: player.yaw, height: HeroStance.originHeight)
-        } else if harry.isVisible {
-            harry.clear()
-        }
+        let harryPose = updateHarry(player, combat: combat, weapon: weapon, hero: hero)
+        let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
+        setLight(darkness: darkness, lighter: lighter, pose: harryPose, placement: placement)
         if let cheryl, let model = cherylModel, mapNode != nil {
             let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
@@ -651,6 +792,9 @@ package final class Stage {
         }
         let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
         lights?.update(combat?.effects.flash, origin: renderOrigin)
+        updateFlame(
+            lighter, pose: harryPose, placement: placement, time: sceneTime,
+            camera: CameraPose(position: p, yaw: yaw, pitch: pitch))
         if let combat {
             combatParticles?.update(
                 combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)
@@ -664,6 +808,10 @@ package final class Stage {
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, eye: p,
             origin: renderOrigin, yaw: yaw, pitch: pitch, fov: fov)
+        snow?.setWeather(share: Float(weather.flakes) / Float(StreetWeather.particleCount), strength: light.snow)
+        rain?.update(
+            drops, camera: pose, origin: renderOrigin, fov: fov, splashShift: weather.splashShift, light: light,
+            isLit: lighter.isBurning)
         snow?.update(eye: p, yaw: yaw, pitch: pitch, fov: fov, time: Float(sceneTime))
         if let (layer, part) = foliage, lastAngles != SIMD2(yaw, pitch) {
             lastAngles = SIMD2(yaw, pitch)

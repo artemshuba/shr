@@ -20,6 +20,7 @@ final class StreetAir {
     }
 
     private let node = Node(name: "Street air")
+    private let material: ShaderMaterial
 
     static func register(on renderer: MetalRenderer) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
@@ -32,6 +33,9 @@ final class StreetAir {
     }
 
     init(camera: Node) {
+        material = ShaderMaterial(
+            shaderID: Self.id, parameters: ShaderMaterialParameters(StreetAtmosphere.airParameters(under: .street)),
+            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
         let corners: [Vector2] = [
             Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1),
         ]
@@ -40,12 +44,14 @@ final class StreetAir {
                 vertices: corners.map {
                     Vertex(position: Vector3($0.x, $0.y, -Self.distance), color: Vector3(1, 1, 1), uv: $0)
                 }))
-        part.material = ShaderMaterial(
-            shaderID: Self.id, parameters: ShaderMaterialParameters(StreetAtmosphere.airParameters),
-            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+        part.material = material
         part.castsShadows = false
         node.addComponent(part)
         camera.addChild(node)
+    }
+
+    func setLight(_ light: OpeningLight) {
+        material.parameters = ShaderMaterialParameters(StreetAtmosphere.airParameters(under: light))
     }
 
     func remove() { node.removeFromParent() }

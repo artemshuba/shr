@@ -39,7 +39,20 @@ package struct MapEvent: Sendable {
         return slot
     }
 
+    /// Whether the action button reaches this row in the dark. Event_Update passes over everything there except doors
+    /// between rooms, other maps and parameters up to 1.
+    package var worksInDark: Bool {
+        switch target {
+        case .room, .map, .setFlag: true
+        case .message(let id): id <= Self.lastDarkParameter
+        case .callback(let slot): slot.rawValue <= Self.lastDarkParameter
+        case .movie(let id): id <= Self.lastDarkParameter
+        }
+    }
+
     static let overlayBase = 0x800cb370
+
+    private static let lastDarkParameter = 1
 
     /// Rows up to the terminator, the whole MAP0_S00 table.
     private static let rowCount = 71

@@ -10,8 +10,13 @@ final class Snowfall {
         let start: SIMD3<Float>
         let speed, phase: Float
     }
+    /// Preset 1's snow color, which is painted into the sprite.
+    private static let streetStrength = Float(EnvironmentPreset.street.snow)
+
     private let flakes: [Flake]
+    private var falling = 0
     private let part: MeshComponent
+    private let material: TextureMaterial
 
     init(parent: Node) {
         var seed: UInt32 = 1514
@@ -24,6 +29,7 @@ final class Snowfall {
                 start: [20 * unit(), 8 * unit(), 20 * unit()], speed: 0.62 + 0.58 * unit(),
                 phase: unit() * 2 * .pi)
         }
+        falling = flakes.count
         var rgba = [UInt8]()
         for y in 0..<16 {
             for x in 0..<16 {
@@ -42,12 +48,25 @@ final class Snowfall {
                 }))
         part.castsShadows = false
         let texture = TextureAsset(width: 16, height: 16, bytes: rgba)
-        part.material = TextureMaterial(
+        material = TextureMaterial(
             diffuse: .generated(texture), lightingEnabled: false,
             blendMode: .additive, cullMode: .none)
+        material.colorEncoding = .linear
+        part.material = material
         let node = Node(name: "Snow")
         node.addComponent(part)
         parent.addChild(node)
+    }
+
+    /// - Parameters:
+    ///   - share: How many of the flakes still fall, from 0 to 1.
+    ///   - strength: Their color, where the street has 48.
+    func setWeather(share: Float, strength: Float) {
+        falling = Int((Float(flakes.count) * share).rounded(.up))
+        let color = pow(strength / Self.streetStrength, 2.2)
+        guard material.color.x != color else { return }
+
+        material.color = Vector3(color, color, color)
     }
 
     func update(eye: SIMD3<Float>, yaw: Float, pitch: Float, fov: Float, time: Float) {
@@ -69,7 +88,7 @@ final class Snowfall {
                 // depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep the size stable during lens cuts.
                 let depth = max(0, simd_dot(p - eye, forward))
                 let pixels: Float = depth < 2 ? 4 : (depth < 8 ? 3 : 1)
-                let radius = depth > 1 ? depth * halfPixel * pixels * fade : 0
+                let radius = depth > 1 && i < falling ? depth * halfPixel * pixels * fade : 0
                 let x = right * radius, y = up * radius
                 let a = p - x + y, b = p + x + y, c = p - x - y, d = p + x - y
                 let k = i * 6

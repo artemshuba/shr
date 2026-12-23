@@ -71,6 +71,7 @@ final class LocationSession {
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
+    private(set) var isFramed = false
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
     /// Set by the host while the game is not in front. The view still redraws the
@@ -453,10 +454,10 @@ final class LocationSession {
         if combatStatus != status { combatStatus = status }
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
+        if isFramed != world.isFramed { isFramed = world.isFramed }
         let playing = world.inCutscene
         if playing != inCutscene {
             stopMoving()
-            storyAudio.stopSteps()
             inCutscene = playing
         }
         let line = world.subtitle
@@ -468,7 +469,9 @@ final class LocationSession {
         let frame = world.presentation
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
-            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat)
+            player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
+            weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops,
+            lighter: world.lighter)
     }
 
     private func makeSubtitle(_ line: String) -> CGImage? {

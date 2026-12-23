@@ -50,6 +50,13 @@ struct TownCollision: Sendable {
         isAlley(point) ? alleyGround(point) : grid.ground(point)
     }
 
+    /// The floor type of the authored surface, 0 where there is none.
+    func material(at point: SIMD2<Float>) -> Int { surface(at: point).material }
+
+    private func surface(at point: SIMD2<Float>) -> CombatMove {
+        streetSurface(SIMD2(GroanerMovement.q(point.x), GroanerMovement.q(-point.y)))
+    }
+
     /// The rooms behind the gate have steps and no road texture to recognize the ground by.
     /// They follow the authored collision surfaces instead, as Combat Test does.
     private func isAlley(_ point: SIMD2<Float>) -> Bool {
@@ -57,7 +64,7 @@ struct TownCollision: Sendable {
     }
 
     private func alleyGround(_ point: SIMD2<Float>) -> Float? {
-        let surface = streetSurface(SIMD2(GroanerMovement.q(point.x), GroanerMovement.q(-point.y)))
+        let surface = surface(at: point)
         return surface.material == 0 ? nil : -GroanerMovement.metres(surface.height)
     }
 

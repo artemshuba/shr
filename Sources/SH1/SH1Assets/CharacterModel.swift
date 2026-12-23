@@ -133,20 +133,21 @@ public struct CharacterModel: Sendable {
     /// The pose ``positions(sample:from:blend:stabilizeIdle:opening:headYaw:)`` measures.
     package func pose(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0
+        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0, raisesLighter: Bool = false
     ) -> CharacterPose {
         CharacterPose(
             skeleton(
                 sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
-                opening: opening, headYaw: headYaw), variants: visibleHands())
+                opening: opening, headYaw: headYaw, raisesLighter: raisesLighter),
+            variants: visibleHands(raisesLighter: raisesLighter))
     }
 
     /// The two hands shown with `weapon`. Player_AnimUpdate Switch0/Switch1, WorldGfx_CharaMeshSwap.
-    func visibleHands(weapon: Weapon? = nil, running: Bool = false) -> Set<Int> {
+    func visibleHands(weapon: Weapon? = nil, running: Bool = false, raisesLighter: Bool = false) -> Set<Int> {
         let left = running ? 18 : 17
         let right =
             switch weapon {
-            case nil: 19
+            case nil: raisesLighter ? 20 : 19
             case .pipe, .knife, .axe, .hammer, .katana, .chainsaw, .drill: 20
             case .handgun, .shotgun, .blaster: 21
             case .rifle: 22
@@ -175,12 +176,12 @@ public struct CharacterModel: Sendable {
     func skeleton(
         sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
         opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
-        mapBank: Data? = nil
+        mapBank: Data? = nil, raisesLighter: Bool = false
     ) -> [Transform] {
         var pose = motion.pose(
             sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
             opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
-            mapBank: mapBank)
+            mapBank: mapBank, raisesLighter: raisesLighter)
         if stabilizeIdle {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
         }

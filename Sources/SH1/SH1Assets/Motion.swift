@@ -150,14 +150,14 @@ struct Motion: Sendable {
     func pose(
         _ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
         rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
-        mapBank: Data? = nil, groanerFlex: Float = 0
+        mapBank: Data? = nil, groanerFlex: Float = 0, raisesLighter: Bool = false
     ) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
         }
         func sampleJoint(_ joint: Joint, _ pose: PoseSample) -> Transform {
-            let search = OpeningTrack.searchFrames.contains(pose.frame) && OpeningTrack.searchFrames.contains(pose.next)
-            if let bank = mapBank ?? (search ? opening?.animation : nil), stride == HeroAnimation.keySize,
+            let isScripted = OpeningTrack.isScripted(pose.frame) && OpeningTrack.isScripted(pose.next)
+            if let bank = mapBank ?? (isScripted ? opening?.animation : nil), stride == HeroAnimation.keySize,
                 min(pose.frame, pose.next) >= OpeningTrack.firstMapFrame,
                 max(pose.frame, pose.next) - OpeningTrack.firstMapFrame < bank.count / stride
             {
@@ -214,6 +214,7 @@ struct Motion: Sendable {
             if i == 2, headYaw != 0 {
                 transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: headYaw, axis: [0, 1, 0]))
             }
+            if raisesLighter, let turn = LighterArm.turns[i] { transform.basis = transform.basis * turn }
             world[i] = Transform(
                 basis: parent.basis * transform.basis,
                 offset: parent.point(transform.offset))

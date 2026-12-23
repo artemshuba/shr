@@ -15,22 +15,36 @@ package struct World: Sendable {
         case spotted(CherylScene)
         case pursuit(PursuitScene)
         case message(MessageScene)
+        case lighter(LighterScene)
         case lockedDoor(LockedDoorScene)
         case room(RoomChange)
     }
 
     private static let hz = 120
+    /// The gap where Cheryl disappears. func_800DC8D8.
+    private static let alleySource = SIMD3<Float>(-57, 1, -47)
+    /// Metres above the ground for the rattle of a locked door. func_800D9610.
+    private static let doorSoundHeight: Float = 1.2
+    /// Entry 1356 of the sound table has no trim.
+    private static let lighterTrim = 0
     private var script: ActiveScript?
     private var pursuit = CherylPursuit()
     private var confirmPrompt = false
-    package private(set) var alleySoundPan: Float?
+    /// Cheryl vanishing at the end of the alley.
+    package private(set) var alleyCue: CombatMix?
     package private(set) var doorCue: DoorCue?
+    /// Harry striking the lighter.
+    package private(set) var lighterCue: CombatMix?
     private(set) var events = EventDispatcher([])
     var activeEvent: MapEvent? { events.current }
     package var opening: OpeningScene? {
         if case let .opening(scene) = script { return scene }
         return nil
     }
+    /// Callbacks that wait for their scenes. The rows stay out of the scan, so that the doors around them still work.
+    private static let missingScenes: Set<MapEvent.Callback> = [.nightmare]
+    /// How far the light of the street has given way to the dark one, from 0 to 1.
+    package var darknessWeight: Float { darkness.weight }
     package var spottedCheryl: Bool { events.flags.contains(4) }
     package var movieFrame: Int? {
         guard case let .movie(ticks) = script else { return nil }
@@ -51,8 +65,15 @@ package struct World: Sendable {
     private var revealing = false
     package var blackOpacity: Double { Double(black) / 4095 }
     package private(set) var openingAmbience = false
+    private var darkness = Darkness()
+    package private(set) var darknessCue: Darkness.Cue?
+    package private(set) var weather = StreetWeather()
+    private var rain = RainField()
+    package private(set) var lighter = Lighter()
     package private(set) var cheryl: OpeningCheryl?
     package var borderOpacity: Double { opening != nil ? 1 : lens.shade }
+    /// Text moves up while the black bars of a scene cover the lower edge.
+    package var isFramed: Bool { opening != nil || lens.isFramed }
 
     package func fieldOfView(gameplay: Float) -> Float {
         opening?.fov ?? lens.fov(gameplay: gameplay)
@@ -66,18 +87,22 @@ package struct World: Sendable {
         case let .spotted(scene): scene.subtitle
         case let .pursuit(scene): scene.subtitle
         case let .message(scene): scene.subtitle
+        case let .lighter(scene): scene.subtitle
         case .movie, .lockedDoor, .room, nil: nil
         }
     }
-    // The 100 ms display delta cap permits at most one walking contact.
-    private var lastRunKey: Int?
-    package private(set) var harryFootstepPan: Float?
-    package private(set) var footstepPan: Float?
+    private var feet = PlayerFootsteps()
+    private var random = CombatRandom()
+    /// Footsteps since the last display update, in simulation order.
+    package private(set) var footsteps: [StoryFootstep] = []
     private var clock = SimulationClock(hz: World.hz)
     package var sceneTime: Double { clock.elapsed }
     package var visiblePlayer: TownPlayer? {
         guard controlling else { return nil }
         return opening?.actor(player) ?? player
+    }
+    package var raindrops: [RainDrop] {
+        weather.drops > 0 ? rain.drops(at: weather.pictureFraction) : []
     }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
@@ -171,8 +196,14 @@ package struct World: Sendable {
         eventClock = EventClock(hz: World.hz)
         skipRequested = false
         confirmPrompt = false
-        alleySoundPan = nil
+        alleyCue = nil
         doorCue = nil
+        lighterCue = nil
+        darkness = Darkness()
+        darknessCue = nil
+        weather = StreetWeather()
+        rain = RainField()
+        lighter = Lighter()
         pursuit = CherylPursuit()
         let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
         let settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
@@ -182,15 +213,15 @@ package struct World: Sendable {
         encounter?.scene.arms.ammunition.unlimited = unlimited
         openingAmbience = encounter != nil
         voiceCue = nil
-        lastRunKey = nil
+        feet = PlayerFootsteps()
         cheryl = nil
         revealing = false
         black = map.opening == nil || encounter != nil ? 0 : 4095
-        events = EventDispatcher(encounter == nil ? map.opening?.events ?? [] : [])
+        let rows = encounter == nil ? map.opening?.events ?? [] : []
+        events = EventDispatcher(rows.filter { $0.callback.map(Self.missingScenes.contains) != true })
         script = nil
         confirmPrompt = false
-        harryFootstepPan = nil
-        footstepPan = nil
+        footsteps = []
         // Prime the first image without committing the callback's entry flag.
         _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
         prepareSelection()
@@ -215,6 +246,8 @@ package struct World: Sendable {
         case .callback(.deadEnd):
             script = .message(MessageScene(track.pages(from: OpeningTrack.deadEndMessage), stopsFirst: true))
             return
+        case .callback(.darkness):
+            script = .lighter(LighterScene(track))
         case .callback(.lockedDoor):
             script = .lockedDoor(LockedDoorScene())
             return
@@ -252,6 +285,7 @@ package struct World: Sendable {
         switch script {
         case .pursuit(let scene): scene.subtitle != nil
         case .message(let scene): scene.subtitle != nil
+        case .lighter(let scene): scene.subtitle != nil
         default: false
         }
     }
@@ -259,8 +293,6 @@ package struct World: Sendable {
     private mutating func completeEvent() {
         script = nil
         confirmPrompt = false
-        harryFootstepPan = nil
-        footstepPan = nil
         events.returnToGameplay(at: player.groundPosition, yaw: player.yaw)
         prepareSelection()
     }
@@ -270,10 +302,13 @@ package struct World: Sendable {
             skipRequested = true
             return
         }
-        if case .message = script {
+        switch script {
+        case .message, .lighter:
             confirmPrompt = awaitsConfirmation
             return
+        default: break
         }
+
         if movieFrame != nil {
             // The movie player returns to the queued callback on skip.
             _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
@@ -309,7 +344,7 @@ package struct World: Sendable {
                     let done = scene.tick(
                         raw: raw, confirm: true, player: &player, child: &cheryl,
                         events: &events, collision: collision)
-                    updatePursuit(raw: effective, eye: eye)
+                    updatePursuit(raw: effective, eye: eye, scripted: true)
                     if done {
                         completed = true
                         break
@@ -319,6 +354,16 @@ package struct World: Sendable {
                 guard completed else {
                     script = .pursuit(scene)
                     return
+                }
+            case .lighter(var scene):
+                var timer = EventClock(hz: Self.hz)
+                for _ in 0..<(Self.hz * 30) {
+                    let raw = timer.tick()
+                    let done = scene.tick(
+                        raw: raw, confirm: true, isFramed: true, player: &player, lighter: &lighter, events: &events,
+                        collision: collision)
+                    updateDarkness(raw: raw, pace: .callback)
+                    if done { break }
                 }
             case let .footsteps(scene):
                 scene.skip(player: &player, collision: collision)
@@ -334,6 +379,9 @@ package struct World: Sendable {
             }
             completeEvent()
         }
+
+        feet = PlayerFootsteps()
+        footsteps = []
         startFollowing()
     }
 
@@ -392,19 +440,54 @@ package struct World: Sendable {
     private mutating func enter(_ entry: RoomEntry) {
         script = nil
         cheryl = nil
-        lastRunKey = nil
+        feet = PlayerFootsteps()
         pursuit.releaseCamera()
         player.place(at: entry.position, facing: entry.yaw, collision: collision)
         events.enterRoom()
         startFollowing()
     }
 
-    private mutating func updatePursuit(raw: Int, eye: CameraPose) {
+    private mutating func updatePursuit(raw: Int, eye: CameraPose, scripted: Bool) {
         pursuit.update(
             raw: raw, player: player, child: &cheryl, events: &events,
             eye: eye, projection: lens.projection, collision: collision)
-        if let pan = pursuit.contact { footstepPan = pan }
-        if let pan = pursuit.exitSound { alleySoundPan = pan }
+        if let point = pursuit.contact { stepCheryl(at: point, running: true, eye: eye, scripted: scripted) }
+        if pursuit.vanished {
+            alleyCue = CombatMix(storySoundAt: Self.alleySource, player: player.position, camera: eye)
+        }
+    }
+
+    /// g_Player_DisableControl. A map callback moves both actors itself.
+    private var isScripted: Bool {
+        if case .callback = activeEvent?.target { return true }
+        return false
+    }
+
+    /// WorldEnv_IsWorldLit. The new light of the lighter counts from the moment its flame appears.
+    private var isLit: Bool { !darkness.isDark || lighter.flame != nil }
+
+    private var darknessPace: Darkness.Pace {
+        switch activeEvent?.target {
+        case .callback: .callback
+        case .message: .frozen
+        default: .gameplay
+        }
+    }
+
+    /// The rest of Map_WorldObjectsUpdate, after the event of the tick.
+    private mutating func updateDarkness(raw: Int, pace: Darkness.Pace) {
+        guard let path = map.opening?.darknessPath else { return }
+
+        let cue = darkness.update(raw: raw, pace: pace, at: player.groundPosition, path: path, events: &events)
+        if let cue { darknessCue = cue }
+        if cue == .deepens { weather.startRain() }
+        lighter.update(
+            raw: pace == .frozen ? 0 : raw, flickers: events.flags.contains(LighterScene.litFlag), random: &random)
+        let eye = eventCamera ?? manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
+        let height = player.position.y
+        weather.advance(raw: pace == .frozen ? 0 : raw) { weather in
+            rain.step(weather, camera: eye) { collision.ground($0) ?? height }
+        }
     }
 
     // Main gameplay updates the road camera before player control and
@@ -481,11 +564,12 @@ package struct World: Sendable {
     package mutating func advance(
         seconds: Double, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool
     ) {
-        harryFootstepPan = nil
-        footstepPan = nil
+        footsteps = []
         voiceCue = nil
-        alleySoundPan = nil
+        alleyCue = nil
         doorCue = nil
+        lighterCue = nil
+        darknessCue = nil
         encounter?.scene.clearSounds()
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
@@ -525,10 +609,12 @@ package struct World: Sendable {
                 ? manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
                 : roadCamera.pose)
         let before = player
-        let scripted = events.beginTick(at: player.groundPosition, yaw: player.yaw) != nil
+        let scripted =
+            events.beginTick(at: player.groundPosition, yaw: player.yaw, worldLit: isLit) != nil
         assert(scripted == (script != nil))
         let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
-        panRunContact(scripted: scripted)
+        let pace = darknessPace, moved = isScripted
+        stepHarry(scripted: moved, eye: lastEye)
 
         var effective = raw
         var cinematic = true
@@ -550,6 +636,8 @@ package struct World: Sendable {
         case .message(let scene):
             cinematic = false
             advanceMessage(scene, raw: raw)
+        case .lighter(let scene):
+            advanceLighter(scene, raw: raw, eye: lastEye)
         case .lockedDoor(let scene):
             cinematic = false
             advanceLockedDoor(scene, raw: raw)
@@ -565,7 +653,10 @@ package struct World: Sendable {
             prepareSelection()
         }
 
-        if spottedCheryl { updatePursuit(raw: effective, eye: lastEye) }
+        if spottedCheryl {
+            updatePursuit(raw: effective, eye: lastEye, scripted: moved)
+            updateDarkness(raw: effective, pace: pace)
+        }
         lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
         if let eye = eventCamera {
             camera = eye
@@ -591,24 +682,38 @@ package struct World: Sendable {
             collision: collision)
     }
 
-    // MAP0_S00 player control, active run status 7.
-    private mutating func panRunContact(scripted: Bool) {
-        guard scripted, player.action == .run else {
-            lastRunKey = nil
-            return
+    /// Reads the pose before this tick moves it, as the original player control does.
+    private mutating func stepHarry(scripted: Bool, eye: CameraPose) {
+        let steps = feet.advance(
+            player.footing(scripted: scripted), material: collision.material(at: player.groundPosition),
+            random: &random)
+        for step in steps {
+            footsteps.append(
+                StoryFootstep(
+                    .harry(step.cue), at: player.position, volume: step.gain, pitch: step.pitch,
+                    player: player.position, camera: eye))
         }
-
-        let key = player.sample.frame
-        if PlayerFootsteps.isRunContact(key) && lastRunKey != key {
-            harryFootstepPan = pan(to: player.position, from: eventCamera ?? roadCamera.pose)
-        }
-
-        lastRunKey = key
     }
 
-    private func pan(to point: SIMD3<Float>, from eye: CameraPose) -> Float {
-        let delta = point - eye.position
-        return sin(atan2(delta.x, -delta.z) - eye.yaw)
+    /// Cheryl_ControlUpdate. Her steps fade with the distance only while Harry is free to chase her.
+    private mutating func stepCheryl(at point: SIMD3<Float>, running: Bool, eye: CameraPose, scripted: Bool) {
+        let pitch = PlayerFootsteps.pitches(on: collision.material(at: [point.x, point.z]), random: &random)
+        let volume =
+            scripted ? StoryFootstep.sceneVolume : StoryFootstep.chaseVolume(from: point, to: player.position)
+        footsteps.append(
+            StoryFootstep(
+                .cheryl, at: point, volume: volume, pitch: running ? pitch.high : pitch.low,
+                player: player.position, camera: eye))
+    }
+
+    /// Cheryl_DistantFootstepSfxPlay. Nobody is there: the sound only shows the way.
+    private mutating func stepInDistance(eye: CameraPose) {
+        let way = simd_normalize(FootstepsScene.source - player.groundPosition) * StoryFootstep.distantRange
+        footsteps.append(
+            StoryFootstep(
+                .cheryl, at: [player.position.x + way.x, 0, player.position.z + way.y],
+                volume: StoryFootstep.distantVolume + random.rand16(.footsteps) % 32,
+                pitch: random.rand16(.footsteps) % 32 - 16, player: player.position, camera: eye))
     }
 
     private mutating func advanceMovie(_ ticks: Int) {
@@ -626,7 +731,10 @@ package struct World: Sendable {
         let done = scene.tick(raw: raw, seconds: clock.step, player: &player, collision: collision)
         cheryl = scene.cheryl
         if let cue = scene.voice { voiceCue = cue }
-        if scene.footstep { footstepPan = pan(to: scene.cheryl.position, from: scene.camera ?? camera) }
+        if scene.footstep {
+            stepCheryl(
+                at: scene.cheryl.position, running: scene.cheryl.isRunning, eye: scene.camera ?? camera, scripted: true)
+        }
 
         if done {
             events.setFlag(4)
@@ -662,12 +770,26 @@ package struct World: Sendable {
         if done { completeEvent() } else { script = .message(scene) }
     }
 
+    private mutating func advanceLighter(_ incoming: LighterScene, raw: Int, eye: CameraPose) {
+        var scene = incoming
+        let done = scene.tick(
+            raw: raw, confirm: confirmPrompt, isFramed: lens.shade == 1, player: &player, lighter: &lighter,
+            events: &events, collision: collision)
+        confirmPrompt = false
+        if scene.strikes {
+            lighterCue = CombatMix(
+                storySoundAt: player.position, trim: Self.lighterTrim, player: player.position, camera: eye)
+        }
+        if done { completeEvent() } else { script = .lighter(scene) }
+    }
+
     private mutating func advanceLockedDoor(_ incoming: LockedDoorScene, raw: Int) {
         var scene = incoming
         let done = scene.tick(raw: raw, player: &player, collision: collision)
         if scene.rattles, case let .facing(center, _, _) = activeEvent?.trigger {
-            let door = SIMD3(center.x, player.position.y, center.y)
-            doorCue = .isLocked(pan: pan(to: door, from: eventCamera ?? roadCamera.pose))
+            let door = SIMD3(center.x, Self.doorSoundHeight, center.y)
+            doorCue = .isLocked(
+                CombatMix(storySoundAt: door, player: player.position, camera: eventCamera ?? roadCamera.pose))
         }
 
         if done { completeEvent() } else { script = .lockedDoor(scene) }
@@ -695,11 +817,7 @@ package struct World: Sendable {
         var scene = incoming
         cheryl?.advance(raw: raw)
         let done = scene.advance(clock.step, raw: raw, player: &player, collision: collision)
-        if scene.playStep {
-            let direction = (FootstepsScene.source - player.groundPosition).yaw
-            footstepPan = sin(direction - camera.yaw)
-        }
-
+        if scene.playStep { stepInDistance(eye: camera) }
         if done { completeEvent() } else { script = .footsteps(scene) }
     }
 
@@ -709,11 +827,11 @@ package struct World: Sendable {
         // though player control and world movement are frozen.
         let effect = shot.tick(raw: raw, effective: raw, skip: skipRequested)
         if shot.footstep {
-            // Vc_StereoBalanceGet, using the camera right axis in renderer coordinates.
-            let key = shot.key
-            let right = SIMD3<Float>(cos(shot.camera.yaw), 0, sin(shot.camera.yaw))
-            let direction = simd_normalize(key.position - key.eye)
-            harryFootstepPan = simd_dot(right, direction).clamped(-1...1)
+            // The whole walk is on concrete, floor type 1.
+            let point = shot.key.position, pitch = PlayerFootsteps.pitches(on: 1, random: &random).low
+            footsteps.append(
+                StoryFootstep(
+                    .harry(.concrete), at: point, volume: 64, pitch: pitch, player: point, camera: shot.camera))
         }
         skipRequested = false
         switch effect {
