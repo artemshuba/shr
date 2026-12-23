@@ -137,6 +137,7 @@ package final class CombatAssets: Sendable {
     package let cues: [CombatCue: MapSound]
     package let mapBank: Data
     package let airFrames: AirFrames
+    package let ceilings: [AirFrames.Ceiling]
     package let dogCollision: GroanerCollision
     package let effects: Atlas
     package let beamAtlas: BeamAtlas
@@ -195,6 +196,7 @@ package final class CombatAssets: Sendable {
         // map.h. Verify both the status remap and the actual playback keys.
         let overlay = try library.file("VIN/MAP0_S00.BIN")
         mapBank = try library.file("ANIM/HB_M0S00.ANM")
+        ceilings = try AirFrames.ceilings(overlay)
         try overlay.check(0, 0x40)
         let clips = Int(overlay.u32(0x38)) - MapEvent.overlayBase
         let remap = Int(overlay.u32(0x3c)) - MapEvent.overlayBase

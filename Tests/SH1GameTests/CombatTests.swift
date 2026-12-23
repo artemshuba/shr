@@ -6616,3 +6616,186 @@ func combatAirHull() throws {
         #expect(result.position.x == (floor < -2048 ? 0 : 128))
     }
 }
+
+@Test func combatAirDamage() {
+    // EUR AirScreamer_Init 780–818 and AirScreamer_DamageTake 902–1006.
+    // Original C, outdoor branch, Rng_RandQ12 seed 1514, dt 163.
+    let hp = [1466880,1748280,2029680]
+    for (i,difficulty) in CombatDifficulty.allCases.enumerated() {
+        var random = CombatRandom(recording: true)
+        let life = AirHealth(difficulty: difficulty, random: &random)
+        #expect(life.value == hp[i])
+        #expect(random.seed == (difficulty == .normal ? 3533995073 : 2594449580))
+        #expect(random.draws?.count == (difficulty == .normal ? 1 : 2))
+    }
+    // HP, variant, attack, pending damage, multiplier, yaw difference,
+    // active row, resulting Q12 HP and response.
+    let rows = [
+        [390,0,1,1,4096,1365,47,1597439,0], [390,0,1,1,4096,1366,47,1597439,2],
+        [390,0,1,81920,4096,0,47,1515520,0], [390,0,1,81921,4096,0,47,1515519,1],
+        [390,0,0,1,4096,0,47,1597439,1], [390,0,32,409600,4915,0,47,1105940,1],
+        [390,0,33,1433600,2457,0,47,737490,1], [125,0,32,20480,4096,0,47,491520,3],
+        [125,0,32,20481,4096,0,47,491519,4], [126,0,32,20481,4096,0,47,495615,0],
+        [2,0,32,123,4915,0,43,6415,3], [390,3,1,122880,4096,0,47,1413120,0],
+        [390,3,4,122881,4096,0,47,1413119,1], [390,3,11,122881,4096,0,47,1474559,0],
+        [390,3,34,720891,4096,0,47,1236995,1]
+    ]
+    for row in rows {
+        var life = AirHealth(row[0] * 4096)
+        life.contact(row[3], attack: row[2])
+        let response = life.take(row[4], heading: row[5], injured: row[6] == 43, delta: 163, large: row[1] == 3)
+        #expect(life.value == row[7] && response.rawValue == row[8] && life.pending == 0)
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirSteering() throws {
+    // EUR MAP2_S00 sharedFunc_800DF358, 800D5C90 and 800E0514 feeding
+    // 800D6EC4. Actor at origin, constant target (-1040,436,2222),
+    // dt 163, host atan2. No translation or floor correction in this trace.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let frames = try AirFrames(Library(url: URL(fileURLWithPath: path)).file("VIN/MAP2_S00.BIN"))
+    let checkpoints = [
+        [1,0,3759,-9296,228,0,0,-10,202,0,0,-245],
+        [1,8,0,3480,104,0,0,-247,-455,0,0,-292],
+        [1,20,0,22644,3972,0,0,-91,-455,0,0,247],
+        [1,35,0,46599,3826,0,0,-5,127,0,0,-156],
+        [2,0,3596,-10241,224,0,0,-10,121,0,0,-245],
+        [2,8,0,-5025,47,0,0,-233,-625,0,0,-202],
+        [2,20,0,0,3843,0,0,-29,-625,0,0,332],
+        [2,35,0,0,3808,0,0,-10,-493,0,0,0],
+        [3,0,5226,-9997,228,8,8,-10,202,217,217,-245],
+        [3,8,11746,-2829,104,124,-75,-247,-466,-222,0,-292],
+        [3,20,16384,0,3972,-3,-75,-91,-466,0,0,247],
+        [3,35,16384,0,3826,-3,57,-5,127,0,285,-156]
+    ]
+    for (i, kind) in AirAttack.allCases.enumerated() {
+        var movement = AirMovement(yaw: 220)
+        movement.yawSpeed = 420
+        movement.forward = 4411
+        movement.fall = -10893
+        for tick in 0..<36 {
+            let angle = AimOffset.wrap(CombatAngles.angle(-1040,2222) - movement.yaw)
+            let drive = AirDrive.strike(kind, angle: angle, rise: 436, frames: frames)
+            movement.steer(drive, gliding: kind == .scratch, delta: 163)
+            guard let expected = checkpoints.first(where: { $0[0] == i+1 && $0[1] == tick }) else { continue }
+            let actual = [i+1,tick,movement.forward,movement.fall,movement.yaw,movement.pitch,movement.roll,
+                          movement.bend,movement.yawSpeed,movement.pitchSpeed,movement.rollSpeed,movement.bendSpeed]
+            #expect(actual == expected)
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirPursuit() throws {
+    // AirScreamer_Control_10/23/38. The open fixture puts Harry at
+    // the origin facing the attacker. Positive Y is down in native space.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let collision = try combatStreet()
+    var field = AirField(player: .zero,yaw: 2048,collision: collision,ceilings: AirCeilings([],around: .zero))
+    var random = CombatRandom()
+    func make(_ k: AirAttack, z: Int, y: Int? = nil) -> AirScreamer {
+        let p: SIMD3<Int> = [0,y ?? (k == .standBite ? 0 : -6553),z]
+        return AirScreamer(k,at: p,yaw: 0,field: field,assets: assets,random: &random)
+    }
+    func entry(_ k: AirAttack, z: Int, y: Int? = nil) -> Int {
+        var bird = make(k,z: z,y: y)
+        _ = bird.advance(field,delta: 163,random: &random)
+        return bird.control
+    }
+    #expect(entry(.standBite,z: -3500) == 12)
+    #expect(entry(.standBite,z: -3900) == 10)
+    #expect(entry(.hoverBite,z: -3300) == 25)
+    #expect(entry(.hoverBite,z: -3300,y: -5600) == 23)
+    #expect(entry(.hoverBite,z: -3300,y: -10000) == 23)
+    // 4 m/s, d = [1.4,2.2] m, allowed time strictly inside [0.35,0.55] seconds.
+    #expect(entry(.scratch,z: -5650) == 38)
+    #expect(entry(.scratch,z: -7300) == 40)
+    // Q12_SQUARE then SquareRoot12. Adjacent Z values index entries
+    // 77/78 (8984/9042), bracketing the upper limit at 2246/2260.
+    #expect(entry(.scratch,z: -9043) == 40)
+    #expect(entry(.scratch,z: -9044) == 38)
+    field.canAttack = false
+    #expect(entry(.standBite,z: -3500) == 11)
+    #expect(entry(.hoverBite,z: -3300) == 24)
+    #expect(entry(.scratch,z: -7300) == 38)
+    field.canAttack = true
+    for kind in AirAttack.allCases {
+        var bird = make(kind,z: kind == .scratch ? -12288 : -8192)
+        var connected = false
+        for t in 0..<240 {
+            let contact = bird.advance(field,delta: ((t+1)*4096)/120 - (t*4096)/120,random: &random)
+            if let contact {
+                #expect(contact.kind == kind)
+                #expect(contact.hit.mask == 1)
+                #expect(bird.control == kind.control)
+                #expect(bird.strike.hit)
+                #expect(bird.advance(field,delta: 34,random: &random) == nil)
+                #expect(bird.control == kind.control - 1)
+                connected = true
+                break
+            }
+        }
+        #expect(connected)
+    }
+
+    // A solid wall masks sight without erasing the last known point.
+    let wall = StreetBarrier(start: [-3,1],end: [3,1],radius: 0,height: 3)
+    let hidden = AirField(player: .zero,collision: try combatStreet(walls: [wall]),ceilings: field.ceilings)
+    for kind in AirAttack.allCases {
+        var bird = make(kind,z: -12288)
+        _ = bird.advance(hidden,delta: 163,random: &random)
+        #expect(!bird.sense.visible)
+        #expect(bird.control == kind.control + 1)
+        _ = bird.advance(field,delta: 163,random: &random)
+        #expect(bird.sense.visible)
+        #expect(bird.control == kind.control - 2)
+    }
+    #expect(assets.ceilings.count == 176)
+    for zone in assets.ceilings {
+        let point: SIMD3<Int> = [(zone.x.lowerBound + zone.x.upperBound)/2,0,(zone.z.lowerBound + zone.z.upperBound)/2]
+        let hit = AirCeilings([zone],around: point).query(point)
+        #expect(hit.distance == 0 && hit.height == zone.height)
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirRecovery() throws {
+    // Controls 16/29/44, 17/32/45 and 2. Stun and death enter
+    // the same fall. Only the living body accepts a grounded finisher.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let field = AirField(player: .zero,yaw: 2048,collision: try combatStreet(),ceilings: AirCeilings([],around: .zero))
+    for (k,recoil,fall) in [(AirAttack.standBite,16,17),(.hoverBite,29,32),(.scratch,44,45)] {
+        var random = CombatRandom()
+        let p: SIMD3<Int> = [0,k == .standBite ? 0 : -6553,k == .scratch ? -12288 : -8192]
+        var bird = AirScreamer(k,at: p,yaw: 0,field: field,assets: assets,random: &random)
+        let hp = bird.healthQ12
+        bird.hit(50*4096,attack: 30,impulse: .zero)
+        #expect(bird.healthQ12 == hp)
+        _ = bird.advance(field,delta: 34,random: &random)
+        #expect(bird.control == recoil && bird.healthQ12 == hp - 50*4096)
+        var dead = bird
+        // At the 0.6 multiplier, two numbers isolate the <=120 HP and <=0 cases.
+        bird.hit((bird.hp - 80)*6827,attack: 30,impulse: .zero)
+        dead.hit(1000*4096,attack: 30,impulse: .zero)
+        _ = bird.advance(field,delta: 34,random: &random)
+        _ = dead.advance(field,delta: 34,random: &random)
+        #expect(bird.control == fall && bird.hp == 80)
+        #expect(dead.control == fall && dead.hp == 0)
+        for t in 0..<540 {
+            let delta = ((t+1)*4096)/120 - (t*4096)/120
+            _ = bird.advance(field,delta: delta,random: &random)
+            _ = dead.advance(field,delta: delta,random: &random)
+        }
+        #expect(bird.control == 2 && bird.lowAimPriority && bird.clock.motion == .stunned)
+        #expect(bird.positionQ12.y == 0)
+        #expect(dead.healthQ12 == -1 && !dead.lowAimPriority)
+        bird.hit(1000*4096,attack: 3,impulse: .zero)
+        _ = bird.advance(field,delta: 34,random: &random)
+        #expect(bird.clock.motion == .death && bird.healthQ12 == 0)
+        for _ in 0..<75 { _ = bird.advance(field,delta: 163,random: &random) }
+        #expect(bird.healthQ12 == -1)
+    }
+}

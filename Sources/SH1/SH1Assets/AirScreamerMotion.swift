@@ -167,11 +167,57 @@ package struct AirFrames: Sendable {
         }
     }
 
+
+    package struct Ceiling: Sendable {
+        package let x, z: ClosedRange<Int>
+        package let height: Int
+    }
+
+    package static func ceilings(_ overlay: Data) throws -> [Ceiling] {
+        // MAP0_S00 header has one additional word before the trigger list.
+        let start = 0xd30
+        try overlay.check(start, 177 * 4)
+        var result: [Ceiling] = []
+        for i in 0...176 {
+            let word = overlay.u32(start + 4*i)
+            if word & 1 != 0 {
+                guard i == 176 else { throw FormatError("Incomplete street trigger list.") }
+                return result
+            }
+            func signed(_ shift: Int) -> Int { ((((word >> shift) + 512) & 1023) - 512) << 12 }
+            let x = signed(1), z = signed(11)
+            let width = ((word >> 21) & 15) << 12, depth = ((word >> 25) & 15) << 12
+            result.append(Ceiling(x: x...(x + width), z: z...(z + depth), height: -6144 - (word >> 29) * 2048))
+        }
+        throw FormatError("Unterminated street trigger list.")
+    }
+
+    private let glide: [Int]
+    package func glideSpeed(angle: Int, speed: Int, turn: Int) -> Int {
+        let bank = abs(angle) <= 512 ? 0 : (abs(angle) <= 1536 ? 1 : 2)
+        return glide[bank * 16 + (speed & 3) * 4 + (turn & 3)]
+    }
+
+    package struct Drive: Sendable {
+        package let speed, acceleration: Int
+    }
+    package let drive: [Drive]
     private let keys: [Key]
     private let next, current: [Preset]
 
     init(_ data: Data) throws {
-        try data.check(0, 0x2114)
+        try data.check(0, 0x254d8)
+        glide = (0..<48).map { data.u8(0x254a8 + $0) }
+        guard glide.allSatisfy({ (8...10).contains($0) }) else { throw FormatError("Invalid BIRD glide table.") }
+        drive = try (0..<39).map { index in
+            let row = 0x1710 + index * 8
+            let speed = Int(Int32(truncatingIfNeeded: data.u32(row)))
+            let acceleration = data.u32(row + 4)
+            guard abs(speed) <= 81920, (1...40960).contains(acceleration) else {
+                throw FormatError("Invalid BIRD motion profile.")
+            }
+            return Drive(speed: speed, acceleration: acceleration)
+        }
         keys = try (0..<524).map { index in
             let flags = data.u32(0x1848 + index * 4)
             guard flags <= 255 else { throw FormatError("Invalid BIRD frame flags.") }
