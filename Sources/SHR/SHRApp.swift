@@ -8,11 +8,11 @@ import SH1Rendering
 @main
 struct SHRApp: App {
     @State private var session = Session()
-    private let isBundled = Bundle.main.bundleURL.pathExtension == "app"
+    private static let isBundled = Bundle.main.bundleURL.pathExtension == "app"
 
     init() {
         // The SwiftPM executable runs without an app bundle.
-        if !isBundled {
+        if !Self.isBundled {
             NSApplication.shared.setActivationPolicy(.regular)
         }
     }
@@ -24,7 +24,7 @@ struct SHRApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear {
                     // WindowServer rejects activation before the first window exists.
-                    if !isBundled {
+                    if !Self.isBundled {
                         DispatchQueue.main.async {
                             NSApp.windows.first(where: { $0.canBecomeMain })?.orderFrontRegardless()
                             NSApp.activate()
@@ -108,11 +108,11 @@ struct SHRApp: App {
                                 do { try game.setFog(mode) } catch { session.error = error.localizedDescription }
                             })
                     ) {
-                        Text("Original").tag(FogMode.original)
+                        Text(game.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
                         if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
                         Text("Off").tag(FogMode.off)
                     }.pickerStyle(.menu)
-                    if game.stage.supportsDynamicLighting {
+                    if game.stage.supportsEnhancedLighting {
                         Picker(
                             "Lighting",
                             selection: Binding(
@@ -124,7 +124,8 @@ struct SHRApp: App {
                                 })
                         ) {
                             Text("Original").tag(LightingMode.original)
-                            Text("Dynamic").tag(LightingMode.dynamic)
+                            if game.stage.supportsDynamicLighting { Text("Dynamic").tag(LightingMode.dynamic) }
+                            Text("Enhanced").tag(LightingMode.enhanced)
                         }.pickerStyle(.menu)
                         Picker("Shadows", selection: Bindable(game).shadows) {
                             Text("Soft").tag(ShadowStyle.soft)
@@ -132,6 +133,18 @@ struct SHRApp: App {
                         }
                         .pickerStyle(.menu)
                         .disabled(game.lighting == .original)
+                    }
+                    ForEach(game.lighting == .enhanced ? [] : game.stage.surfaceNames, id: \.self) { name in
+                        Picker(
+                            name,
+                            selection: Binding(
+                                get: { game.surfaceModes[name] ?? .original },
+                                set: { game.setSurfaceMode($0, for: name) })
+                        ) {
+                            Text("Original").tag(LayeredMaterial.Mode.original)
+                            Text("Upscaled").tag(LayeredMaterial.Mode.upscaled)
+                            if game.stage.hasWear(name) { Text("Layered").tag(LayeredMaterial.Mode.layered) }
+                        }.pickerStyle(.menu)
                     }
                     if game.stage.supportsSurfaceImpacts {
                         Toggle(
@@ -158,14 +171,8 @@ struct SHRApp: App {
         }
     }
 
-    private func startupDisc() -> URL? {
-        let files = FileManager.default
-        if let arg = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/") }) {
-            return files.fileExists(atPath: arg) ? URL(fileURLWithPath: arg) : nil
-        }
-
-        // Resolve a project-local image before probing a saved path in a
-        // protected folder. Even a file existence check can prompt on macOS.
+    static var projectRoots: [URL] {
+        // The disc and optional local textures share the same search roots.
         var roots: [URL]
         if isBundled {
             roots = [Bundle.main.bundleURL.deletingLastPathComponent()]
@@ -179,8 +186,19 @@ struct SHRApp: App {
         if let root = ProcessInfo.processInfo.environment["SHR_PROJECT_ROOT"], root.hasPrefix("/") {
             roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
         }
+        return roots
+    }
+
+    private func startupDisc() -> URL? {
+        let files = FileManager.default
+        if let arg = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/") }) {
+            return files.fileExists(atPath: arg) ? URL(fileURLWithPath: arg) : nil
+        }
+
+        // Prefer a local image before probing a saved path in a protected folder.
+        // Even a file existence check can prompt on macOS.
         let last = UserDefaults.standard.string(forKey: "lastDisc").map { URL(fileURLWithPath: $0) }
-        for root in roots {
+        for root in Self.projectRoots {
             let folder = root.appendingPathComponent("LocalDiscs", isDirectory: true)
             let images =
                 (try? files.contentsOfDirectory(

@@ -27,6 +27,13 @@ final class LocationSession {
     private(set) var controlling: Bool
     private(set) var combatStatus: CombatStatus?
     private(set) var keys = Set<Control>()
+    private(set) var surfaceModes = [String: LayeredMaterial.Mode]()
+
+    func setSurfaceMode(_ mode: LayeredMaterial.Mode, for name: String) {
+        stage.setSurfaceMode(mode, for: name)
+        surfaceModes[name] = mode
+    }
+
     var enhanced: Bool {
         didSet { stage.setEnhancedTextures(enhanced) }
     }
@@ -92,7 +99,12 @@ final class LocationSession {
         combatAudio = CombatAudio(output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
-        stage.install(world)
+        let materials =
+            map.location == .opening
+            ? SHRApp.projectRoots.lazy.map { $0.appending(path: "Art/Street/Local") }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+            : nil
+        stage.install(world, materialDirectory: materials)
         enhanced = stage.hasEnhancedTextures
         if enhanced { stage.setEnhancedTextures(true) }
         if world.openingAmbience { storyAudio.playAmbience() }

@@ -2,7 +2,7 @@ import AtomicBase
 import SH1Game
 import simd
 
-/// The lights of ``LightingMode/dynamic``: the overcast sky, and the muzzle flash while it is on screen.
+/// The shared lights of Dynamic and Enhanced: the overcast sky, and the muzzle flash while it is on screen.
 @MainActor
 final class StreetLights {
     /// Warm powder light, linear RGB.
@@ -17,8 +17,8 @@ final class StreetLights {
     private let flash = Node(name: "Muzzle flash light")
     private let flashLight: LightComponent
 
-    init(parent: Node) {
-        let skyLight = LightComponent(type: .directional)
+    init(parent: Node, enhanced: Bool) {
+        let skyLight = LightComponent(type: .directional, intensity: enhanced ? 1.65 : 1)
         skyLight.castsShadows = true
         sky.addComponent(skyLight)
         let direction = LitStreet.towardSky

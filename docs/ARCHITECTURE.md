@@ -7,16 +7,20 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 | Target | Responsibility |
 | --- | --- |
 | SHEngine / SHCore | World clock, playback and blending, timeline, control axes, camera interpolation and collision queries |
-| SHEngine / SHRendering | Atomic runtime, camera submission, character meshes and layered fog |
+| SHEngine / SHRendering | Atomic runtime, camera submission, character meshes, layered materials and fog |
 | SH1 / SH1Assets | Read PAL sectors and decode models, animation banks, textures, maps, camera zones and obstacles |
 | SH1 / SH1Game | Harry, scene events, MAP0 camera rules and selection of walkable surfaces |
-| SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow and optional café details |
+| SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow, [street material assignments](STREET_MATERIALS.md) and optional café details |
 | SH1TestSupport | The disc gate that the test targets share |
 | SHR | macOS window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
 
 The two SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
+
+## Opening renderer
+
+[Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
 ## Combat
 

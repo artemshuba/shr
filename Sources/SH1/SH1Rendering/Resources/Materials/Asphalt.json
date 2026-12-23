@@ -1,0 +1,26 @@
+{
+    "sheet": "Asphalt.png",
+    "projection": "xz",
+    "detailMeters": 1.65,
+    "midpoint": 112,
+    "strength": 1.40,
+    "protectedStrength": 0.38,
+    "pbr": {
+        "meters": 4.8,
+        "grainMillimeters": 4,
+        "crackMillimeters": 12,
+        "dryRoughness": 0.86,
+        "wetRoughness": 0.42
+    },
+    "wear": {
+        "meters": 12,
+        "strength": 1.4,
+        "fractureStrength": 0.60,
+        "desaturation": 0.62,
+        "detailStrength": 1.85,
+        "reliefStrength": 0.32,
+        "moistureMeters": 19,
+        "darkening": 0.30,
+        "sheen": 0.17
+    }
+}

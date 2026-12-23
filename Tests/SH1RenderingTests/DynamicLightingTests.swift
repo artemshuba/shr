@@ -1,4 +1,5 @@
 import AtomicBase
+import CoreImage
 import Foundation
 import Metal
 import SH1Assets
@@ -51,6 +52,175 @@ import simd
     street.stage.install(World(map: map))
     #expect(!street.stage.supportsDynamicLighting)
     #expect(throws: LitStreet.LightingError.self) { try street.stage.setLighting(.dynamic) }
+}
+
+/// Synthetic scans make the switch test independent of the local artwork.
+private func materialFixture() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    return directory
+}
+
+private func writeSheet(_ file: URL, width: Int) throws {
+    let image = CIImage(color: CIColor(red: 0.8, green: 0.8, blue: 0.8))
+        .cropped(to: CGRect(x: 0, y: 0, width: width, height: 64))
+    try CIContext().writePNGRepresentation(
+        of: image, to: file, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+}
+
+@Test func asphaltRequiresTwoSquareScans() throws {
+    let directory = try materialFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "Asphalt.png")
+    try writeSheet(file, width: 64)
+    #expect(StreetMaterials(directory: directory)["THR0001F", 4] == nil)
+    try writeSheet(file, width: 128)
+    let materials = StreetMaterials(directory: directory)
+    #expect(materials["THR0001F", 4]?.surface.hasWear == true)
+    #expect(materials["THR0001F", 0] == nil)
+}
+
+@Test(.needsDisc, .needsMetal)
+@MainActor func streetMaterialsShareOnePage() async throws {
+    let directory = try materialFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
+    try writeSheet(directory.appending(path: "stone.png"), width: 64)
+    let table = """
+        [
+            {"page":"THR0001F", "palette":4, "material":"Asphalt"},
+            {"page":"THR0001F", "palette":0, "material":"Stone"},
+            {"page":"THR0001F", "palette":1, "material":"Missing"}
+        ]
+        """
+    let stone = """
+        {"sheet":"stone.png", "projection":"xz", "detailMeters":2, "midpoint":112, "strength":1}
+        """
+    try table.write(to: directory.appending(path: "Opening.json"), atomically: true, encoding: .utf8)
+    try stone.write(to: directory.appending(path: "Stone.json"), atomically: true, encoding: .utf8)
+
+    let disc = try TestDisc.library()
+    let map = try disc.map(.opening, loadStory: false)
+    let page = try #require(map.batches.first { $0.texture == "THR0001F" })
+    let groups = StreetMaterials(directory: directory).groups(page.corners, batch: page)
+    // PAL packets from all eleven sectors. The other four palettes share one draw.
+    #expect(groups.count == 3)
+    #expect(groups.first { $0.0?.name == "Stone" }?.1.count == 2614 * 3)
+    #expect(groups.first { $0.0?.name == "Asphalt" }?.1.count == 11198 * 3)
+    #expect(groups.reduce(0) { $0 + $1.1.count } == page.corners.count)
+
+    let assets = try CombatAssets(disc)
+    let world = World(map: map, combatAssets: assets)
+    let stage = try Stage { _ in }
+    let street = LitScene(stage: stage, world: world, hero: assets.hero)
+    stage.install(world, materialDirectory: directory)
+    #expect(stage.surfaceNames == ["Asphalt", "Stone"])
+    #expect(!stage.hasWear("Stone"))
+    let baseline = try await street.picture(.original)
+    stage.setSurfaceMode(.upscaled, for: "Stone")
+    let detail = try await street.picture(.original)
+    #expect(!detail.pixels.elementsEqual(baseline.pixels))
+    #expect(detail.road == baseline.road)
+    stage.setSurfaceMode(.layered, for: "Asphalt")
+    #expect(try await street.picture(.original).road > detail.road + 3)
+    stage.setSurfaceMode(.original, for: "Asphalt")
+    #expect(try await street.picture(.original).pixels.elementsEqual(detail.pixels))
+}
+
+@Test(.needsDisc, .needsMetal)
+@MainActor func asphaltSwitchesWithStreetLighting() async throws {
+    let disc = try TestDisc.library()
+    let resources = try CombatAssets(disc)
+    let map = try disc.map(.opening, loadStory: false)
+    let world = World(map: map, combatAssets: resources)
+    let stage = try Stage { _ in }
+    let street = LitScene(stage: stage, world: world, hero: resources.hero)
+    #expect(stage.surfaceNames.isEmpty)
+    let plain = try await street.picture(.original)
+    let directory = try materialFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
+    stage.install(world, materialDirectory: directory)
+    try #require(stage.hasWear("Asphalt"))
+    #expect(try await street.picture(.original).pixels == plain.pixels)
+
+    for lighting in [LightingMode.original, .dynamic] {
+        let baseline = try await street.picture(lighting)
+        stage.setSurfaceMode(.upscaled, for: "Asphalt")
+        let fine = try await street.picture(lighting)
+        #expect(fine.road > baseline.road + 3)
+        stage.setSurfaceMode(.layered, for: "Asphalt")
+        let worn = try await street.picture(lighting)
+        #expect(abs(worn.road - fine.road) > 1)
+        // The sky and façades stay identical. Fog can change independently.
+        let top = Picture.width * 4 * (Picture.height / 3)
+        #expect(worn.pixels.prefix(top).elementsEqual(baseline.pixels.prefix(top)))
+        try stage.setFog(.layered)
+        let haze = try await street.picture(lighting)
+        #expect(!haze.pixels.elementsEqual(worn.pixels))
+        try stage.setFog(.off)
+        #expect(try await street.picture(lighting).road != worn.road)
+        try stage.setFog(.original)
+        #expect(try await street.picture(lighting).pixels == worn.pixels)
+        stage.setSurfaceMode(.original, for: "Asphalt")
+        #expect(try await street.picture(lighting).pixels == baseline.pixels)
+    }
+    stage.setSurfaceMode(.layered, for: "Asphalt")
+    stage.install(world)
+    #expect(stage.surfaceNames.isEmpty)
+    #expect(try await street.picture(.original).pixels == plain.pixels)
+}
+
+/// Switching pipelines must restore both the selected artwork and the fog implementation.
+@Test(.needsDisc, .needsMetal)
+@MainActor func enhancedStreetRestoresPALAndDynamicLighting() async throws {
+    let directory = try materialFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
+    for channel in ["Color", "Normal", "Height", "ORM"] {
+        try writeSheet(directory.appending(path: "Asphalt-\(channel).png"), width: 64)
+    }
+    let disc = try TestDisc.library()
+    let resources = try CombatAssets(disc)
+    let map = try disc.map(.opening, loadStory: false)
+    let world = World(map: map, combatAssets: resources)
+    let stage = try Stage { _ in }
+    let street = LitScene(stage: stage, world: world, hero: resources.hero)
+    stage.install(world, materialDirectory: directory)
+    stage.setSurfaceMode(.upscaled, for: "Asphalt")
+    let original = try await street.picture(.original)
+    let dynamic = try await street.picture(.dynamic)
+    let enhanced = try await street.picture(.enhanced)
+    #expect(stage.output.scene.renderSettings.fog.isEnabled)
+    #expect(stage.output.scene.renderSettings.shadow.isEnabled)
+    #expect(abs(enhanced.road - dynamic.road) > 1)
+    try stage.setFog(.off)
+    #expect(!stage.output.scene.renderSettings.fog.isEnabled)
+    let clear = try await street.picture(.enhanced)
+    #expect(!clear.pixels.elementsEqual(enhanced.pixels))
+    _ = try await street.picture(.original)
+    #expect(!stage.output.scene.renderSettings.fog.isEnabled)
+    #expect(try await street.picture(.enhanced).pixels.elementsEqual(clear.pixels))
+    try stage.setFog(.layered)
+    let drifting = try await street.picture(.enhanced)
+    #expect(!drifting.pixels.elementsEqual(enhanced.pixels))
+    try stage.setFog(.original)
+    #expect(try await street.picture(.dynamic).pixels.elementsEqual(dynamic.pixels))
+    #expect(!stage.output.scene.renderSettings.fog.isEnabled)
+    #expect(try await street.picture(.original).pixels.elementsEqual(original.pixels))
+    #expect(!stage.output.scene.renderSettings.shadow.isEnabled)
+
+    _ = try await street.picture(.enhanced)
+    try street.fire()
+    #expect(try await street.picture(.enhanced).road > enhanced.road)
+    stage.install(World(map: map))
+    #expect(!stage.output.scene.renderSettings.fog.isEnabled)
+    #expect(!stage.output.scene.renderSettings.shadow.isEnabled)
+    #expect(!stage.supportsDynamicLighting)
+    try stage.setLighting(.enhanced)
+    #expect(stage.output.scene.renderSettings.fog.isEnabled)
+    try stage.setLighting(.original)
+    #expect(!stage.output.scene.renderSettings.fog.isEnabled)
 }
 
 private struct Picture {
