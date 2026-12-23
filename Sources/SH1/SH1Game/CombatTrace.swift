@@ -55,7 +55,7 @@ struct BodyVolume: Sendable {
 }
 
 /// player_control.c, EUR. Distances are Q12 metres and one turn is 4096.
-struct AimRules: Sendable {
+struct AimRules: Equatable, Sendable {
     var extraAutoAiming = true // settings_reset.c
     var dark = false
 

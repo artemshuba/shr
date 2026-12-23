@@ -32,10 +32,18 @@ struct CombatPlayback: Sendable {
     }
 }
 
-/// MAP0_S00, Normal. An NPC writes damage at contact. Only the next
+/// An NPC writes damage at contact. Only the next
 /// nonzero Player_Update may spend it. CharaFlag_Unk4 gates a new jump,
 /// not damage already delivered by another attack.
 struct PlayerInjury: Sendable {
+    let difficulty: CombatDifficulty
+    let location: Location
+
+    init(difficulty: CombatDifficulty = .normal, location: Location = .opening) {
+        self.difficulty = difficulty
+        self.location = location
+    }
+
     private(set) var health = 100 * 4096
     private(set) var pending = 0
     private(set) var attacker: Int?
@@ -70,7 +78,7 @@ struct PlayerInjury: Sendable {
     mutating func receive(heading: Int, changingGait: Bool) -> Bool {
         guard pending != 0, !dead, !changingGait || reacting else { return false }
         let first = !reacting
-        health -= 2 * pending
+        health -= difficulty.damage(pending, at: location)
         pending = 0
         attacker = nil
         if health < 0 { health = -1 }
@@ -89,7 +97,7 @@ struct PlayerInjury: Sendable {
         guard delta > 0 else { return nil }
         if let protection {
             let elapsed = protection + delta
-            self.protection = elapsed > 10240 ? nil : elapsed
+            self.protection = elapsed > difficulty.protection ? nil : elapsed
         }
         guard let current = animation else { return nil }
         var cue: CombatCue?

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SH1Assets
+import SH1Game
 import SHRendering
 
 @main
@@ -48,7 +49,19 @@ struct SHRApp: App {
                 Button("Combat Test") { session.select(.opening, combat: true) }
                     .keyboardShortcut("b")
                     .disabled(session.game == nil || session.loading || session.game?.combatStatus != nil)
-                if let game = session.game, game.combatStatus != nil {
+                if let game = session.game, let status = game.combatStatus {
+                    Menu("Restart Combat") {
+                        Picker("Difficulty", selection: game.restartOption(\.difficulty, in: status.rules)) {
+                            Text("Easy").tag(CombatDifficulty.easy)
+                            Text("Normal").tag(CombatDifficulty.normal)
+                            Text("Hard").tag(CombatDifficulty.hard)
+                        }
+                        .pickerStyle(.inline)
+                        Divider()
+                        Toggle("Later Town Speed", isOn: game.restartOption(\.laterTown, in: status.rules))
+                        Toggle("Extra Auto Aiming", isOn: game.restartOption(\.extraAutoAiming, in: status.rules))
+                    }
+                    .disabled(session.loading || !game.controlling)
                     Toggle("Unlimited Reserve Ammo", isOn: Binding(
                         get: { game.combatStatus?.unlimited ?? true },
                         set: { game.setUnlimitedAmmunition($0) }
@@ -122,5 +135,15 @@ struct SHRApp: App {
         }
         guard let last, files.fileExists(atPath: last.path) else { return nil }
         return last
+    }
+}
+
+private extension LocationSession {
+    func restartOption<Value>(_ field: WritableKeyPath<CombatRules, Value>, in settings: CombatRules) -> Binding<Value> {
+        Binding(get: { (self.combatStatus?.rules ?? settings)[keyPath: field] }, set: { value in
+            guard self.controlling, var rules = self.combatStatus?.rules else { return }
+            rules[keyPath: field] = value
+            self.reset(combatRules: rules)
+        })
     }
 }

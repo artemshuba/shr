@@ -4,7 +4,7 @@ struct CombatRandom: Sendable {
     enum Caller: Sendable {
         case sample, spawn, footsteps, flash, smokeSpawn, smokeUpdate
         case spread, radius, angle, damage, blood, replacement, drop, landing
-        case floor, patrol, steering, decision, voice, pitch
+        case floor, enemyState, patrol, steering, decision, voice, pitch
     }
 
     struct Draw: Equatable, Sendable {

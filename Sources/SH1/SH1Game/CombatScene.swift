@@ -8,6 +8,7 @@ package enum CombatKey: Sendable {
 }
 
 package struct CombatStatus: Equatable, Sendable {
+    package let rules: CombatRules
     package let weapon: Weapon
     package let rounds, reserve: Int?
     package let unlimited: Bool
@@ -51,7 +52,11 @@ package struct CombatScene: Sendable {
     private(set) var flex = PlayerFlex()
     package var twist: Float { Float(flex.yaw) * .pi / 2048 }
     package var pitch: Float { Float(flex.pitch) * .pi / 2048 }
-    var aimRules = AimRules()
+    private(set) var rules: CombatRules
+    var aimRules: AimRules {
+        get { rules.aim }
+        set { rules.aim = newValue }
+    }
     private var targetPitch = 1024
     private var lastPlayerPosition: SIMD3<Float>?
     private var lastEnemyPosition: SIMD3<Float>?
@@ -67,7 +72,7 @@ package struct CombatScene: Sendable {
     package private(set) var dogs: [Groaner]
     package private(set) var weapon = Weapon.handgun
     private(set) var phase = Phase.lowered
-    var injury = PlayerInjury()
+    var injury: PlayerInjury
     var hp: Int { injury.hp }
     private var presentationTime = 0.0
     var ammunition = CombatAmmunition()
@@ -92,12 +97,14 @@ package struct CombatScene: Sendable {
     private var rounds: Int { ammunition[weapon].loaded }
 
     init(collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5,-146], [-8,-143]],
-         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom()) {
+         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom(), rules: CombatRules = CombatRules()) {
+        self.rules = rules
+        injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         self.rig = rig
         var stream = random
         dogs = spawns.enumerated().map { i, point in
             stream.actor = i
-            return Groaner(point, collision: collision, stats: stats ?? GroanerStats(random: &stream))
+            return Groaner(point, collision: collision, stats: stats ?? GroanerStats(random: &stream, rules: rules))
         }
         stream.actor = nil
         self.random = stream
@@ -116,7 +123,7 @@ package struct CombatScene: Sendable {
     }
 
     package var status: CombatStatus {
-        CombatStatus(weapon: weapon, rounds: weapon == .pipe ? nil : rounds,
+        CombatStatus(rules: rules, weapon: weapon, rounds: weapon == .pipe ? nil : rounds,
                      reserve: weapon == .pipe || ammunition.unlimited ? nil : ammunition[weapon].reserve,
                      unlimited: ammunition.unlimited, hp: hp,
                      enemies: dogs.filter { $0.hp > 0 }.count,
@@ -773,7 +780,8 @@ package struct CombatScene: Sendable {
             let bite = dogs[i].advance(step, towards: player.position, awake: awake, canAttack: canAttack,
                                        collision: collision, random: &random, actors: obstacles, noise: Int(noise),
                                        targeted: target == i || finisher?.slot == i, cylinder: cylinder,
-                                       playerCylinder: .harry(player.position, box: finisher?.box ?? .zero))
+                                       playerCylinder: .harry(player.position, box: finisher?.box ?? .zero),
+                                       difficulty: rules.difficulty)
             if let bite {
                 injury.contact(random.damageQ12(MeleeSweep.Attack.bite.damage), from: i)
                 effects.hit(at: bite, size: MeleeSweep.Attack.bite.bloodSize, owner: -1, anchor: player.position + [0,1.1,0], camera: listener, surface: collision.bloodSurface, random: &random)

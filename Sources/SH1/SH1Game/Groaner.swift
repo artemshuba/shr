@@ -26,16 +26,26 @@ struct CombatClip {
     }
 }
 
-/// Normal difficulty, MAP2_S00 before event 134. Rng_Rand16 actually
+/// MAP2_S00 Groaner_Init. Rng_Rand16 actually
 /// yields 15 bits, so the Q12 health bonus is less than eight hit points.
 struct GroanerStats: Sendable {
     let healthQ12: Int
     let speedQ12: Int
 
-    init(random: inout CombatRandom) {
+    init(random: inout CombatRandom, rules: CombatRules = CombatRules()) {
         let base = 210 * 4096 + random.rand16(.spawn) % (70 * 4096)
-        healthQ12 = random.rand16(.spawn) % 8 == 0 ? base * 2 : base
-        speedQ12 = ((3840 + random.rand16(.spawn) % 512) * 3276) >> 12
+        switch rules.difficulty {
+        case .easy: healthQ12 = base
+        case .normal: healthQ12 = random.rand16(.spawn) % 8 == 0 ? base * 2 : base
+        case .hard: healthQ12 = random.rand16(.spawn) % 4 == 0 ? base * 2 : base
+        }
+        let speed = 3840 + random.rand16(.spawn) % 512
+        if rules.difficulty == .hard {
+            speedQ12 = speed + (speed >> 3)
+        } else {
+            let adjusted = rules.difficulty == .easy ? speed - (speed >> 4) : speed
+            speedQ12 = (adjusted * (rules.laterTown ? 3686 : 3276)) >> 12
+        }
     }
 
     init(healthQ12: Int, speedQ12: Int) {
@@ -58,6 +68,7 @@ package struct Groaner: Sendable {
     private(set) var phase = Phase.idle
     private(set) var side = Side.front
     private var firstUpdate = true
+    private(set) var removedOnReentry = false
     private(set) var navigation = GroanerNavigation()
     private(set) var hasDetectedPlayer = false
     private(set) var playback = GroanerPlayback()
@@ -172,7 +183,7 @@ package struct Groaner: Sendable {
     mutating func advance(_ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
                           collision: TownCollision, random: inout CombatRandom, actors: [ActorCylinder] = [],
                           noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
-                          playerCylinder: ActorCylinder? = nil) -> SIMD3<Float>? {
+                          playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
@@ -183,6 +194,11 @@ package struct Groaner: Sendable {
                16384 + random.rand16(.floor) % 12288 < GroanerMovement.q(-position.y) {
                 hit(damageQ12: 1000 * 4096, heading: 0)
             }
+        }
+        // The player can hit multiple slots in one update. Spend the save
+        // draw in NPC order, after the floor check and before navigation.
+        if firstUpdate && phase == .fall && difficulty.removesEnemy(random: &random) {
+            removedOnReentry = true
         }
         var previousYaw = movement.yaw
         let target = SIMD2(player.x, player.z)

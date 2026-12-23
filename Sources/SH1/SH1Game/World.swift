@@ -120,7 +120,7 @@ package struct World: Sendable {
         restart()
     }
 
-    private mutating func restart() {
+    private mutating func restart(rules: CombatRules? = nil) {
         previousStep = nil
         lens = EventLens()
         clock = SimulationClock(hz: World.hz)
@@ -131,7 +131,8 @@ package struct World: Sendable {
         alleySoundPan = nil
         pursuit = CherylPursuit()
         let unlimited = combat?.ammunition.unlimited ?? true
-        combat = combatAssets.map { CombatScene(collision: collision, rig: CombatRig($0)) }
+        let settings = rules ?? combat?.rules ?? CombatRules()
+        combat = combatAssets.map { CombatScene(collision: collision, rig: CombatRig($0), rules: settings) }
         combat?.ammunition.unlimited = unlimited
         openingAmbience = combat != nil
         voiceCue = nil
@@ -255,10 +256,10 @@ package struct World: Sendable {
         startFollowing()
     }
 
-    package mutating func reset() {
+    package mutating func reset(combatRules: CombatRules? = nil) {
         if controlling {
             player = TownPlayer(collision: collision, opening: map.opening)
-            restart()
+            restart(rules: combatRules)
         } else {
             camera = switch map.location {
             case .cafe: CameraPose(position: [3.4, 1.55, -265.9], yaw: 0.08, pitch: 0.12)

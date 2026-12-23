@@ -724,8 +724,31 @@ func combatCrashSite() throws {
     let world = try World(map: map, combatAssets: CombatAssets(disc))
     try checkStreetCamera(world, map: map)
     checkStreetMovement(world, map: map)
+    checkCombatRestart(world)
     try checkStreetExchange(world)
     checkStreetRetreat(world)
+}
+
+private func checkCombatRestart(_ original: World) {
+    var world = original
+    world.setUnlimitedAmmunition(false)
+    for (mode, seed) in [(CombatDifficulty.easy,UInt32(3052196542)), (.hard,2817757344), (.normal,2817757344)] {
+        var settings = CombatRules(difficulty: mode, laterTown: mode != .normal)
+        settings.extraAutoAiming = mode == .normal
+        world.reset(combatRules: settings)
+        #expect(world.combat?.status.rules == settings)
+        #expect(world.combat?.injury.difficulty == mode)
+        #expect(world.combat?.random.seed == seed)
+        world.combatKey(.aim, down: true)
+        world.advance(seconds: 0.3, controls: [], running: false)
+        world.reset()
+        #expect(world.combat?.status.rules == settings)
+        #expect(world.combat?.status.reserve == 15)
+        #expect(world.combat?.aimRules.extraAutoAiming == settings.extraAutoAiming)
+        #expect(world.combat?.random.seed == seed)
+        #expect(world.combat?.phase == .lowered)
+        #expect(world.combat?.dogs.map { $0.healthQ12 } == (mode == .easy ? [887122,875490] : [887122,883446]))
+    }
 }
 
 private func checkStreetMovement(_ world: World, map: MapScene) {
@@ -4724,5 +4747,89 @@ func combatPALBindings() throws {
         f.advance(8, controls: [.forward])
         #expect(f.player.action == .walk && f.player.speed > 0)
         #expect(f.scene.status.rounds == 14 && f.scene.target == nil)
+    }
+}
+
+// ae9ba34 EUR. Isolated Groaner_Init (MAP2_S00), Rng_Rand16,
+// Savegame_EnemyStateUpdate and player_control.c 7373–7391, 8159–8172.
+// Two successive slots. Only event 134 and mapIdx are supplied. No
+// control, voice or FX calls between spawn and the two save decisions.
+@Test func combatDifficulty() {
+    func pair(_ mode: CombatDifficulty, seed: UInt32, early: [Int], later: [Int],
+              afterSpawn: UInt32, remaining: Int, afterFalls: UInt32) {
+        for flag in [false, true] {
+            var random = CombatRandom(seed: seed, recording: true)
+            let rules = CombatRules(difficulty: mode, laterTown: flag)
+            let a = GroanerStats(random: &random, rules: rules)
+            let b = GroanerStats(random: &random, rules: rules)
+            #expect(a.healthQ12 == early[0] && b.healthQ12 == early[2])
+            #expect([a.speedQ12, b.speedQ12] == (flag ? later : [early[1], early[3]]))
+            #expect(random.seed == afterSpawn)
+            #expect(random.draws?.count == (mode == .easy ? 4 : 6))
+            var mask = 3
+            if mode.removesEnemy(random: &random) { mask &= ~1 }
+            if mode.removesEnemy(random: &random) { mask &= ~2 }
+            #expect(mask == remaining)
+            #expect(random.seed == afterFalls)
+        }
+    }
+    pair(.easy, seed: 1514, early: [887122,3132,875490,3064], later: [3524,3447],
+         afterSpawn: 3052196542, remaining: 0, afterFalls: 3052196542)
+    pair(.normal, seed: 1514, early: [887122,3456,883446,3475], later: [3889,3910],
+         afterSpawn: 2817757344, remaining: 0, afterFalls: 2817757344)
+    pair(.hard, seed: 1514, early: [887122,4862,883446,4888], later: [4862,4888],
+         afterSpawn: 2817757344, remaining: 1, afterFalls: 2987664082)
+    // 3 doubles only on Hard. 7 doubles the second slot on both modes.
+    pair(.normal, seed: 3, early: [867933,3445,885683,3216], later: [3876,3619],
+         afterSpawn: 3714889393, remaining: 0, afterFalls: 3714889393)
+    pair(.hard, seed: 3, early: [1735866,4846,885683,4524], later: [4846,4524],
+         afterSpawn: 3714889393, remaining: 0, afterFalls: 1668571147)
+    pair(.normal, seed: 7, early: [867984,3152,1781070,3386], later: [3547,3810],
+         afterSpawn: 3675562389, remaining: 0, afterFalls: 3675562389)
+    pair(.hard, seed: 7, early: [867984,4434,1781070,4763], later: [4434,4763],
+         afterSpawn: 3675562389, remaining: 2, afterFalls: 228089999)
+
+    for (mode, gate, town) in [(CombatDifficulty.easy,20480,3752), (.normal,10240,5003), (.hard,7372,7504)] {
+        for location in [Location.opening, .town] {
+            var injury = PlayerInjury(difficulty: mode, location: location)
+            injury.contact(5003, from: 0)
+            #expect(injury.receive(heading: 0, changingGait: false) == true)
+            #expect(injury.health == 409600 - (location == .opening ? 10006 : town))
+            for _ in 1...28 { _ = injury.advance(delta: 164) }
+            #expect(!injury.reacting && injury.protection == 4428)
+            _ = injury.advance(delta: gate - 4429)
+            #expect(injury.protection == gate - 1)
+            _ = injury.advance(delta: 1)
+            #expect(injury.protection == gate)
+            _ = injury.advance(delta: 0)
+            #expect(injury.protection == gate)
+            _ = injury.advance(delta: 1)
+            #expect(injury.protection == nil)
+        }
+    }
+}
+
+// ae9ba34 sharedFunc_800E33DC_2_s00, npc_main.c:20–26. Seeds
+// produce 1227, 1228 and 1229 on the first Rng_RandQ12 respectively.
+@Test func combatFallPersistence() {
+    let arena = RangeFixture(distance: 6).collision
+    for (seed, removed) in [(3951,false), (1369,true), (2573,true)] {
+        var random = CombatRandom(seed: UInt32(seed), recording: true)
+        random.actor = 1
+        var dog = Groaner([0,0], collision: arena, stats: GroanerStats(healthQ12: 210*4096, speedQ12: 4096))
+        func step(_ count: Int) {
+            dog.advance(CombatStep(vCount: count), towards: [0,0,6], awake: true, canAttack: true,
+                        collision: arena, random: &random, difficulty: .hard)
+        }
+        dog.hit(damageQ12: 110 * 4096, heading: 0)
+        step(0)
+        #expect(dog.phase == .fall && !dog.removedOnReentry && random.draws?.count == 0)
+        step(625)
+        #expect(dog.hp == 100 && dog.removedOnReentry == removed)
+        #expect(random.draws?.first?.caller == .enemyState && random.draws?.first?.actor == 1)
+        dog.hit(damageQ12: 100 * 4096, heading: 0)
+        for _ in 1...120 { step(625) }
+        #expect(dog.hp == 0 && dog.removedOnReentry == removed)
+        #expect(random.draws?.filter { $0.caller == .enemyState }.count == 1)
     }
 }

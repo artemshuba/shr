@@ -1,0 +1,41 @@
+import SH1Assets
+
+/// Savegame values in bodyprog/game.h. Durations use the player's Q12 clock.
+package enum CombatDifficulty: Int, CaseIterable, Sendable {
+    case easy = -1, normal, hard
+
+    var protection: Int {
+        switch self {
+        case .easy: 20480
+        case .normal: 10240
+        case .hard: 7372
+        }
+    }
+
+    /// Player_ReceiveDamage applies the opening map override before the difficulty switch.
+    func damage(_ amount: Int, at location: Location) -> Int {
+        if location == .opening { return amount * 2 }
+        switch self {
+        case .easy: return (amount * 3) >> 2
+        case .normal: return amount
+        case .hard: return (amount * 6) >> 2
+        }
+    }
+
+    /// Savegame_EnemyStateUpdate runs on entry into a fall, including a nonfatal one.
+    func removesEnemy(random: inout CombatRandom) -> Bool {
+        self != .hard || random.randomQ12(.enemyState) >= 1228
+    }
+}
+
+/// Settings used when creating the practice encounter. The later town option
+/// supplies event 134 to Groaner_Init without advancing the story save.
+package struct CombatRules: Equatable, Sendable {
+    package var difficulty: CombatDifficulty = .normal
+    package var laterTown = false
+    var aim = AimRules()
+    package var extraAutoAiming: Bool {
+        get { aim.extraAutoAiming }
+        set { aim.extraAutoAiming = newValue }
+    }
+}

@@ -147,7 +147,7 @@ final class LocationSession {
         movieFrames.removeAll()
     }
 
-    func reset() {
+    func reset(combatRules: CombatRules? = nil) {
         stopMoving()
         if controlling {
             harryStep?.stop()
@@ -157,7 +157,8 @@ final class LocationSession {
         }
         voice?.stop()
         spatialAudio.removeAll()
-        world.reset()
+        world.reset(combatRules: combatRules)
+        combatStatus = world.combat?.status
         if controlling && world.openingAmbience { ambience?.play() }
         try? setFog(.original)
         fov = world.defaultFOV
