@@ -73,13 +73,8 @@ package final class Stage {
     private var mapBackground: SceneBackground?
     private var lights: StreetLights?
     private var hasLitStreet = false
-    /// An enhancement for the combat test's street.
-    package var supportsSurfaceImpacts: Bool { supportsDynamicLighting }
-    var bulletMarks: Int { impacts?.marks.count ?? 0 }
-    private var impacts: SurfaceImpacts?
-    private var hasImpactShader = false
     /// The mods that the current location can use, by title.
-    package var modTitles: [String] { opening != nil && runtime.renderer is MetalRenderer ? mods.titles : [] }
+    package var modTitles: [String] { supportsEnhancedLighting ? mods.titles(combat: combatAssets != nil) : [] }
     package func modNeedsEnhancedLighting(_ title: String) -> Bool { mods.needsEnhancedLighting(title) }
     private var mods: StreetMods
     /// The map of the opening street.
@@ -136,7 +131,6 @@ package final class Stage {
         clearOutdoorFog()
         clearLighting()
         shadowStyle = .soft
-        clearSurfaceImpacts()
         mods.clear()
         street = map.opening != nil ? map : nil
         variants.removeAll()
@@ -336,7 +330,6 @@ package final class Stage {
                 scene.renderSettings.fog.isEnabled = lightingMode == .enhanced && enabled
                 sky?.setFog(enabled)
                 for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
-                impacts?.setFog(enabled)
                 mods.setFog(enabled)
                 for mesh in [harry, cherylActor, item] + enemies {
                     (mesh.material as? ShaderMaterial)?.parameters.vector0.w = enabled ? 1 : 0
@@ -391,7 +384,7 @@ package final class Stage {
         try lightScene()
         let enhanced = mode == .enhanced
         for draw in openingMaterials { light(draw) }
-        for material in [impacts?.marks.material].compactMap({ $0 }) + mods.materials { light(material) }
+        for material in mods.materials { light(material) }
         for mesh in [harry, cherylActor, item] + enemies {
             guard let shader = mesh.material as? ShaderMaterial, let original = shader.nonRasterFallback else {
                 continue
@@ -456,32 +449,6 @@ package final class Stage {
         runtime.requestRender()
     }
 
-    /// Lets the street answer stray bullets. ``install(_:materialDirectory:)`` turns this off again.
-    package func setSurfaceImpacts(_ enabled: Bool, combat: CombatScene?) throws {
-        guard enabled != (impacts != nil) else { return }
-        if enabled {
-            guard supportsSurfaceImpacts, let street, let mapNode, let metal = runtime.renderer as? MetalRenderer else {
-                throw SurfaceImpacts.ImpactError.unavailable
-            }
-            if !hasImpactShader {
-                try ImpactShader.register(on: metal)
-                hasImpactShader = true
-            }
-            let impacts = SurfaceImpacts(
-                parent: mapNode, batches: street.batches, fog: fogMode != .off, after: combat?.strayShots)
-            light(impacts.marks.material)
-            self.impacts = impacts
-        } else {
-            clearSurfaceImpacts()
-        }
-        runtime.requestRender()
-    }
-
-    private func clearSurfaceImpacts() {
-        impacts?.remove()
-        impacts = nil
-    }
-
     /// Turns a mod on or off. ``install(_:materialDirectory:)`` turns all of them off again.
     /// - Parameter title: One of ``modTitles``.
     package func setMod(_ title: String, enabled: Bool) throws {
@@ -518,13 +485,12 @@ package final class Stage {
         if supportsLayeredFog { settings.fog = .layered }
         if supportsEnhancedLighting { settings.lighting = .enhanced }
         for name in surfaceNames { settings[surface: name] = hasWear(name) ? .layered : .upscaled }
-        settings.surfaceImpacts = supportsSurfaceImpacts
         for title in modTitles { settings[mod: title] = true }
         settings.enhancedTextures = hasEnhancedTextures
         return settings
     }
 
-    /// Marks and mods take the street's lighting.
+    /// Mods take the street's lighting.
     private func light(_ material: ShaderMaterial) {
         material.shaderID = streetShader
         material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map(Self.litTexture) : nil
@@ -627,8 +593,8 @@ package final class Stage {
         lights?.update(combat?.effects.flash, origin: renderOrigin)
         if let combat {
             combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
-            impacts?.update(combat.strayShots, view: view, origin: renderOrigin)
         }
+        mods.update(StreetFrame(view: view, strayShots: combat?.strayShots))
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
         snow?.update(view: view, fov: fov, time: Float(sceneTime))

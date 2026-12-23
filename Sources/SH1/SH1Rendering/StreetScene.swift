@@ -15,11 +15,28 @@ import SH1Assets
     let renderer: MetalRenderer
     package var device: MTLDevice { renderer.device }
 
+    /// The source of a mod's own shader: Atomic's header, the functions of the street's shader, then `code`.
+    ///
+    /// `opening_fog` returns the original fog between 0 and 1, and `opening_linear` turns a mix of two colors of the
+    /// original into linear light. Both suit a ``material(shader:)``, whose `vector0` holds the fog color in `xyz`.
+    package static func shaderSource(_ code: String) throws -> String {
+        try OpeningFog.source(header: ShaderMaterialSourceSupport.shaderMaterialHeader(), code: code)
+    }
+
     /// A material that takes the lighting and fog of the street once it is listed in ``StreetAddition/materials``.
     /// - Parameters:
     ///   - original: The unlit look.
     ///   - image: The picture of `original`.
     package func material(_ original: TextureMaterial, image: TextureAsset) -> ShaderMaterial {
         OpeningFog.material(original, image: image, enabled: true)
+    }
+
+    /// A transparent, unlit material with a shader of the mod. It takes the fog of the street once it is listed in
+    /// ``StreetAddition/fogMaterials``.
+    /// - Parameter id: From ``StreetMod/registerShaders(on:)``.
+    package func material(shader id: String) -> ShaderMaterial {
+        ShaderMaterial(
+            shaderID: id, parameters: ShaderMaterialParameters([SIMD4(OpeningFog.color, 1)]),
+            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
     }
 }

@@ -24,7 +24,7 @@ import Foundation
     /// Part of the street's shaders.
     let layer: SurfaceLayer?
     private let mods: [any StreetMod]
-    /// By title. Kept while an option is off, since building one can take a moment.
+    /// By title. Kept while an option is off, since building one can take a moment. Those with an update start anew.
     private var additions = [String: StreetAddition]()
     private var shown = Set<String>()
     private var withShaders = Set<String>()
@@ -43,6 +43,9 @@ import Foundation
         layer = layers.first?.1
     }
 
+    /// The options of a location with or without combat.
+    func titles(combat: Bool) -> [String] { mods.filter { combat || !$0.needsCombat }.map(\.title) }
+
     func needsEnhancedLighting(_ title: String) -> Bool {
         mods.contains { $0.title == title && $0.needsEnhancedLighting }
     }
@@ -51,6 +54,11 @@ import Foundation
 
     func setFog(_ enabled: Bool) {
         for addition in additions.values { addition.setFog(enabled) }
+    }
+
+    /// Runs the updates of the mods that are on, in the order of the list.
+    func update(_ frame: StreetFrame) {
+        for title in titles where shown.contains(title) { additions[title]?.update?(frame) }
     }
 
     /// Adds the objects of a mod to the scene.
@@ -69,9 +77,11 @@ import Foundation
     }
 
     mutating func hide(_ title: String) -> StreetAddition? {
-        additions[title]?.node?.removeFromParent()
+        let addition = additions[title]
+        addition?.node?.removeFromParent()
         shown.remove(title)
-        return additions[title]
+        if addition?.update != nil { additions[title] = nil }
+        return addition
     }
 
     /// Forgets the location.

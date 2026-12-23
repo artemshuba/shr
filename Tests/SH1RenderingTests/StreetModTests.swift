@@ -44,7 +44,7 @@ private struct PaintMod: StreetMod {
     let mods = try StreetMods([])
     #expect(mods.titles.isEmpty && mods.layer == nil && mods.materials.isEmpty)
 
-    for fragment in ["OpeningFog", "LitStreet", "Impact"] {
+    for fragment in ["OpeningFog", "LitStreet"] {
         let plain = try OpeningFog.source(header: "", fragment: fragment, layer: mods.layer)
         #expect(!plain.contains("#define STREET_LAYER"))
         let painted = try OpeningFog.source(header: "", fragment: fragment, layer: PaintMod().surfaceLayer())
@@ -135,4 +135,56 @@ private struct SkyMod: StreetMod {
     #expect(fog.density == 2 && fog.isEnabled && screens == ["Thick"])
     try stage.setLighting(.original)
     #expect(fog.density == original.density && !fog.isEnabled && screens.isEmpty)
+}
+
+/// Counts the frames it sees.
+private struct FrameMod: StreetMod {
+    @MainActor final class Log {
+        var frames = [Int?](), built = 0
+    }
+
+    let title = "Frames"
+    let needsCombat = true
+    let log: Log
+
+    func addition(to street: StreetScene) throws -> StreetAddition {
+        log.built += 1
+        return StreetAddition(update: { [log] in log.frames.append($0.strayShots?.shots.count) })
+    }
+}
+
+/// An update runs once per frame, only while its option is on, and a location without combat does not offer the option.
+@Test(.needsDisc, .needsMetal)
+@MainActor func aModFollowsTheCombat() throws {
+    let disc = try TestDisc.library()
+    let resources = try CombatAssets(disc)
+    let world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let log = FrameMod.Log()
+    let stage = try Stage(mods: [FrameMod(log: log), PaintMod()]) { _ in }
+    func render() {
+        stage.render(
+            camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+            combat: world.combat)
+    }
+
+    stage.install(world)
+    #expect(stage.modTitles == ["Frames", "Paint"])
+    render()
+    #expect(log.frames.isEmpty && log.built == 0)
+    try stage.setMod("Frames", enabled: true)
+    for _ in 0..<2 { render() }
+    #expect(log.frames == [0, 0])
+
+    // Off, it sees nothing. On again, it starts anew.
+    try stage.setMod("Frames", enabled: false)
+    render()
+    #expect(log.frames.count == 2 && log.built == 1)
+    try stage.setMod("Frames", enabled: true)
+    render()
+    #expect(log.frames.count == 3 && log.built == 2)
+
+    stage.install(World(map: world.map))
+    #expect(stage.modTitles == ["Paint"])
+    #expect(stage.settings(for: .enhanced)[mod: "Paint"] && !stage.settings(for: .enhanced)[mod: "Frames"])
+    #expect(throws: StreetMods.ModError.self) { try stage.setMod("Frames", enabled: true) }
 }

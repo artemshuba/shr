@@ -150,9 +150,6 @@ struct SHRApp: App {
                             if game.stage.hasWear(name) { Text("Layered").tag(LayeredMaterial.Mode.layered) }
                         }.pickerStyle(.menu)
                     }
-                    if game.stage.supportsSurfaceImpacts {
-                        Toggle("Surface Impacts", isOn: graphicsBinding(\.surfaceImpacts, in: game))
-                    }
                     ForEach(game.stage.modTitles, id: \.self) { title in
                         Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
                             .disabled(

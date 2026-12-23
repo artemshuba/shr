@@ -113,10 +113,6 @@ final class LocationSession {
             stage.setSurfaceMode(settings[surface: name], for: name)
             graphics[surface: name] = settings[surface: name]
         }
-        if settings.surfaceImpacts != graphics.surfaceImpacts {
-            try stage.setSurfaceImpacts(settings.surfaceImpacts, combat: world.combat)
-            graphics.surfaceImpacts = settings.surfaceImpacts
-        }
         for title in stage.modTitles where settings[mod: title] != graphics[mod: title] {
             try stage.setMod(title, enabled: settings[mod: title])
             graphics[mod: title] = settings[mod: title]

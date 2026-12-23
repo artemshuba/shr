@@ -37,18 +37,25 @@ enum OpeningFog {
     /// Atomic supplies the ABI at runtime. Both lighting paths use the same material
     /// code and PAL ramp, compiled only when the corresponding shader is registered.
     static func source(header: String, fragment: String, layer: SurfaceLayer? = nil) throws -> String {
-        func shader(_ name: String) throws -> String {
-            guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
-            else { throw CocoaError(.fileNoSuchFile) }
-            return try String(contentsOf: file, encoding: .utf8)
-        }
+        try source(header: header, code: shader(fragment), layer: layer)
+    }
+
+    /// - Parameter code: Follows the functions of the street and can call them.
+    static func source(header: String, code: String, layer: SurfaceLayer? = nil) throws -> String {
         let values = ramp.map(String.init).joined(separator: ",")
         return try [
             header, LayeredMaterial.shaderSource(), "constant uchar depthRamp[128] = {\(values)};",
             // StreetSurface.metal calls this function. Without a mod, nothing of it reaches the shader.
             layer.map { $0.source + "\n#define STREET_LAYER \($0.function)" } ?? "",
-            shader("StreetSurface"), shader(fragment),
+            shader("StreetSurface"), code,
         ].joined(separator: "\n")
+    }
+
+    private static func shader(_ name: String) throws -> String {
+        guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
+        else { throw CocoaError(.fileNoSuchFile) }
+
+        return try String(contentsOf: file, encoding: .utf8)
     }
 
     /// - Parameter actor: Whether ``LitStreet`` shades it as a body. The original look ignores this.
