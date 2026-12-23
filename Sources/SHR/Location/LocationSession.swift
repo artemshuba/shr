@@ -462,7 +462,7 @@ final class LocationSession {
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
-            weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops,
+            weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
             lighter: world.lighter)
     }
 

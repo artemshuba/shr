@@ -69,6 +69,8 @@ package struct World: Sendable {
     package private(set) var darknessCue: Darkness.Cue?
     package private(set) var weather = StreetWeather()
     private var rain = RainField()
+    /// `nil` where it never snows.
+    private var snow: SnowField?
     package private(set) var lighter = Lighter()
     package private(set) var cheryl: OpeningCheryl?
     package var borderOpacity: Double { opening != nil ? 1 : lens.shade }
@@ -104,6 +106,7 @@ package struct World: Sendable {
     package var raindrops: [RainDrop] {
         weather.drops > 0 ? rain.drops(at: weather.pictureFraction) : []
     }
+    package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
         return PALCamera.fov()
@@ -203,6 +206,7 @@ package struct World: Sendable {
         darknessCue = nil
         weather = StreetWeather()
         rain = RainField()
+        snow = map.location == .opening ? SnowField() : nil
         lighter = Lighter()
         pursuit = CherylPursuit()
         let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
@@ -490,6 +494,14 @@ package struct World: Sendable {
         }
     }
 
+    /// A message holds the snow, as everything else.
+    private mutating func updateSnow(seconds: Double) {
+        guard darknessPace != .frozen else { return }
+
+        let height = player.position.y
+        snow?.advance(seconds: seconds, weather: weather, camera: camera) { collision.ground($0) ?? height }
+    }
+
     // Main gameplay updates the road camera before player control and
     // NPCs. Both the view and this tick's spatial cues use that snapshot.
     private mutating func advanceCombat(
@@ -594,6 +606,7 @@ package struct World: Sendable {
         } else {
             moveFreeCamera(delta: delta, controls: stick.steer(controls), strength: stick.strength)
         }
+        updateSnow(seconds: delta)
     }
 
     /// Event selection reads the previous pose. A movie or a scripted camera

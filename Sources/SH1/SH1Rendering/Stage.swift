@@ -726,7 +726,7 @@ package final class Stage {
     package func render(
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
-        weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [],
+        weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
         lighter: Lighter = Lighter()
     ) {
         updateEnemies(combat)
@@ -756,8 +756,7 @@ package final class Stage {
         mods.update(StreetFrame(view: view, strayShots: combat?.strayShots))
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
-        snow?.setWeather(share: Float(weather.flakes) / Float(StreetWeather.particleCount), strength: light.snow)
-        snow?.update(view: view, fov: fov, time: Float(sceneTime))
+        snow?.update(flakes, view: view, origin: renderOrigin, fov: fov, strength: light.snow)
         rain?.update(
             drops, view: CameraView(pose), origin: renderOrigin, fov: fov, splashShift: weather.splashShift,
             light: light, isLit: lighter.isBurning)
