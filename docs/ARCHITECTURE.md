@@ -24,7 +24,7 @@ Each location loads a new World off the main thread. Session owns a single stage
 
 - [WeaponController](../Sources/SH1/SH1Game/WeaponController.swift) is Harry's armed upper body: buttons, weapon phases, animation rows, aiming and attacks. Entering a phase replaces its [WeaponAction](../Sources/SH1/SH1Game/WeaponAction.swift), so a phase never sees what the previous one latched.
 - [CombatEnemyGroup](../Sources/SH1/SH1Game/CombatEnemyGroup.swift) holds the enemies in stable slots and applies their strikes to Harry in slot order.
-- [CombatField](../Sources/SH1/SH1Game/CombatField.swift) is what both sides write to: random draws, effects, sounds and the noise that enemies hear.
+- [CombatField](../Sources/SH1/SH1Game/CombatField.swift) is what both sides write to: random draws, effects, sounds, missed bullets and the noise that enemies hear.
 
 The order of updates and random draws is observable in the original. Keep it when moving code between these types.
 

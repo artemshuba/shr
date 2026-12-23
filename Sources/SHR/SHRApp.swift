@@ -126,6 +126,23 @@ struct SHRApp: App {
                             Text("Original").tag(LightingMode.original)
                             Text("Dynamic").tag(LightingMode.dynamic)
                         }.pickerStyle(.menu)
+                        Picker("Shadows", selection: Bindable(game).shadows) {
+                            Text("Soft").tag(ShadowStyle.soft)
+                            Text("Hard").tag(ShadowStyle.hard)
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(game.lighting == .original)
+                    }
+                    if game.stage.supportsSurfaceImpacts {
+                        Toggle(
+                            "Surface Impacts",
+                            isOn: Binding(
+                                get: { game.surfaceImpacts },
+                                set: { enabled in
+                                    do { try game.setSurfaceImpacts(enabled) } catch {
+                                        session.error = error.localizedDescription
+                                    }
+                                }))
                     }
                     if game.stage.hasEnhancedTextures {
                         Toggle("Enhanced Textures", isOn: Bindable(game).enhanced)

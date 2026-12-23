@@ -25,7 +25,8 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 - Hold **F** to look ahead in tracking shots. Drag to orbit outdoors or pan inside the café. Mouse offsets return to the automatic shot during movement. Fixed shots next to the counter and radio keep their authored angles when F is held.
 - Switch to **Game → Free Camera** to fly with WASD, Q/E for down/up and drag to turn. Returning to Harry preserves his position.
 - **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 keeps its indoor haze and offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and fog. In Harry mode it also returns Harry to the starting point.
-- **Graphics → Lighting** appears in Combat Test and defaults to **Original**. **Dynamic** is a prototype: soft shadows from the overcast sky, shading on characters and muzzle flashes that light the street.
+- **Graphics → Lighting** appears in Combat Test and defaults to **Original**. **Dynamic** is a prototype: shadows from the overcast sky, shading on characters and muzzle flashes that light the street. **Graphics → Shadows** then chooses **Soft** (default) or **Hard** edges.
+- **Graphics → Surface Impacts** appears in Combat Test and starts off. Bullets that miss then raise dust and chips from walls and roads, sparks from metal and splinters from trees, and leave marks. Beyond 512 marks, the oldest shrink away. The original shows nothing there.
 - **Graphics → Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
 - **File → Save Frame** (⌘S) saves a 1280 × 800 PNG without overlays.
 

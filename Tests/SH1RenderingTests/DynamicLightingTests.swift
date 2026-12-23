@@ -29,6 +29,15 @@ import simd
     #expect(shaded.darkerPixels(than: original) > 100)
     #expect(try await street.picture(.original).pixels == original.pixels)
 
+    // Hard edges leave fewer half-dark pixels between the light and the shadow. Soft ones come back unchanged.
+    street.stage.setShadows(.hard)
+    let hard = try await street.picture(.dynamic)
+    #expect(abs(hard.road - original.road) < rounding)
+    #expect(hard.darkerPixels(than: original) > 100)
+    #expect(hard.shadowEdge(from: original) < shaded.shadowEdge(from: original) * 0.8)
+    street.stage.setShadows(.soft)
+    #expect(try await street.picture(.dynamic).pixels == shaded.pixels)
+
     // Firing: the flash reaches the road, only with dynamic lighting and only while it is drawn.
     try street.fire()
     let before = try await street.picture(.original)
@@ -64,6 +73,22 @@ private struct Picture {
         /// Summed over the three channels, clear of rounding.
         let visibleStep = 24
         return (0..<Self.width * Self.height).filter { brightness($0) < other.brightness($0) - visibleStep }.count
+    }
+
+    /// The share of the pixels shaded at all that are only slightly darker than in `other`, around Harry's feet.
+    func shadowEdge(from other: Picture) -> Double {
+        /// The ground between Harry and the open road.
+        let columns = 300..<370, rows = 230..<260
+        var slight = 0, shaded = 0
+        for y in rows {
+            for x in columns {
+                let before = Double(other.brightness(y * Self.width + x))
+                let loss = 1 - Double(brightness(y * Self.width + x)) / max(1, before)
+                if loss > 0.03 { shaded += 1 }
+                if loss > 0.03 && loss < 0.25 { slight += 1 }
+            }
+        }
+        return Double(slight) / Double(max(1, shaded))
     }
 
     private func brightness(_ pixel: Int) -> Int { pixels[pixel * 4..<pixel * 4 + 3].reduce(0) { $0 + Int($1) } }

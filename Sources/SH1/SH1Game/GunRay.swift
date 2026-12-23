@@ -107,7 +107,8 @@ extension CombatRandom {
     mutating func fire(
         weapon: Weapon, ray: GunRay, aimTime: Int, target: ShotTarget?,
         trace: CombatTrace, dark: Bool = false, blaster: BlasterColor = .red,
-        onImpact: (Int, SIMD3<Float>, inout CombatRandom) -> Void = { _, _, _ in }
+        onImpact: (Int, SIMD3<Float>, inout CombatRandom) -> Void = { _, _, _ in },
+        onMiss: (SIMD3<Float>) -> Void = { _ in }
     )
         -> [ShotContact]
     {
@@ -136,6 +137,8 @@ extension CombatRandom {
                         impulse: push.rendered))
                 // Combat_HitApply spawns particles before the next pellet draws its radius.
                 onImpact(hit.index, hit.point, &self)
+            } else {
+                onMiss(delta)
             }
         }
         return hits

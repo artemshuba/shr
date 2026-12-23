@@ -33,6 +33,8 @@ public struct MapScene: Sendable {
         public let atlas: Atlas
         public fileprivate(set) var corners = [Corner]()
         public fileprivate(set) var overlays = [Corner]()
+        /// One per triangle of ``corners`` and ``overlays``.
+        package fileprivate(set) var surfaces = [MapSurface](), overlaySurfaces = [MapSurface]()
     }
 
     public struct Sprite: Sendable {
@@ -318,6 +320,12 @@ private struct MapBuilder {
                 let order = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
                 corners += order.count
                 guard corners <= 1_000_000 else { throw FormatError("Too many map triangles.") }
+                let surfaces = repeatElement(MapSurface(model: name, texture: texture), count: order.count / 3)
+                if overlay {
+                    batches[index].overlaySurfaces += surfaces
+                } else {
+                    batches[index].surfaces += surfaces
+                }
                 for c in order {
                     let v = d.u8(p + 12 + c), uv = p + [0, 4, 8, 10][c]
                     guard points.indices.contains(v) else { throw FormatError("Invalid vertex for \(name).") }

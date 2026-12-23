@@ -12,6 +12,7 @@ package struct CombatScene: Sendable {
     package var weapon: Weapon { arms.weapon }
     package var sounds: [CombatSound] { field.sounds }
     package var effects: CombatEffects { field.effects }
+    package var strayShots: StrayShots { field.strayShots }
     package var gasVoices: [GasVoice] {
         arms.gas.voices(weapon, player: field.listener.player, camera: field.listener.camera)
     }
@@ -155,6 +156,7 @@ package struct CombatScene: Sendable {
     }
 
     private mutating func beginFrame(_ step: CombatStep, player: TownPlayer, camera: CameraPose?) {
+        field.strayShots.advance(step)
         field.effects.beam = nil
         field.effects.starterCord = nil
         if let attack = arms.gasAttack { arms.gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }

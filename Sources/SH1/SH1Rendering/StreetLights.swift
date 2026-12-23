@@ -48,6 +48,14 @@ final class StreetLights {
         flashLight.intensity = Self.flashIntensity * effect.brightness
     }
 
-    /// Shadows as soft as fog leaves them. The filter radius counts texels of the nearest cascade.
-    static let shadows = RendererShadowSettings(strength: 1, softness: 4, cascadeCount: 3)
+    /// The settings of both lights' shadows.
+    static func shadows(_ style: ShadowStyle) -> RendererShadowSettings {
+        // The filter radius in texels of the nearest cascade. At 0 Atomic only smooths the edge itself, and ``LitStreet`` narrows it.
+        let softness: Float =
+            switch style {
+            case .soft: 4
+            case .hard: 0
+            }
+        return RendererShadowSettings(strength: 1, softness: softness, cascadeCount: 3)
+    }
 }

@@ -138,6 +138,7 @@ extension WeaponController {
             ShotTarget(from: player.position, to: enemies[$0].position, fallen: trace.flagged.contains($0))
         }
         let camera = field.listener.camera
+        var misses = [SIMD3<Float>]()
         let hits = field.random.fire(
             weapon: weapon, ray: ray, aimTime: aim.time, target: victim, trace: trace,
             dark: rules.aim.dark, blaster: rules.blasterColor
@@ -146,6 +147,12 @@ extension WeaponController {
                 at: point, size: gun.bloodSize, owner: slot, blood: enemies[slot].blood,
                 anchor: trace.bodies[slot]?.center ?? point,
                 camera: camera, surface: trace.collision.bloodSurface, random: &stream)
+        } onMiss: { delta in
+            misses.append(delta)
+        }
+        // The laser carries no bullet that could chip a wall.
+        if weapon != .blaster {
+            for delta in misses { field.strayShots.add(delta, from: ray.origin, weapon: weapon) }
         }
 
         // Combat_HitApply accumulates every pellet before the enemy
