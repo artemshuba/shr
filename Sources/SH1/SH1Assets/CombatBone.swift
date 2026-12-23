@@ -63,10 +63,11 @@ package struct CombatBone: Sendable {
 extension Motion {
     // HB_BASE frame 568 continues in the equipped bank. Link rows can
     // straddle the two files, including the hips during a change of gait.
-    func combatLocal(_ index: Int, _ sample: PoseSample, bank: Data) -> CombatBone {
+    func combatLocal(_ index: Int, _ sample: PoseSample, bank: Data, firstFrame: Int? = nil) -> CombatBone {
         func key(_ frame: Int) -> (data: Data, base: Int) {
-            if frame >= frames, frame - frames < bank.count / stride {
-                return (bank, (frame - frames) * stride)
+            let base = firstFrame ?? frames
+            if frame >= base, frame - base < bank.count / stride {
+                return (bank, (frame - base) * stride)
             }
             return (data, start + max(0, min(frames - 1, frame)) * stride)
         }
@@ -95,7 +96,7 @@ extension Motion {
     /// Anim_BonesUpdate copies the hips translation to the torso after
     /// either mask. Compose only the ancestors used by this contact.
     func combatBone(_ index: Int, bank: Data, lower: PoseSample, upper: PoseSample?,
-                    position: SIMD3<Float>, heading: Int, pitch: Int, yaw: Int) -> CombatBone {
+                    position: SIMD3<Float>, heading: Int, pitch: Int, yaw: Int, firstFrame: Int? = nil) -> CombatBone {
         var root = CombatBone.rotation(pitch: 0, yaw: heading)
         let q = (position * SIMD3<Float>(1,-1,-1) * 4096).rounded(.toNearestOrAwayFromZero)
         root.offset = SIMD3<Int>(q) &>> 4
@@ -107,9 +108,9 @@ extension Motion {
         }
         for i in order where path & (1 << i) != 0 {
             let sample = i <= 10 ? upper ?? lower : lower
-            var local = combatLocal(i, sample, bank: bank)
+            var local = combatLocal(i, sample, bank: bank, firstFrame: firstFrame)
             if i == 1 {
-                local.offset = combatLocal(11, lower, bank: bank).offset
+                local.offset = combatLocal(11, lower, bank: bank, firstFrame: firstFrame).offset
                 local = local.appending(.rotation(pitch: pitch >> 1, yaw: yaw))
             } else if i == 4 || i == 8 {
                 local.raiseArm(pitch >> 1)

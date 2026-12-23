@@ -907,7 +907,7 @@ package struct CombatScene: Sendable {
                 actionFrom = from
                 actionUpper = torsoPose
                 resetAction()
-                player.stage(.idle, seconds: 0, collision: collision)
+                player.startInjury(carrySpeed: injury.headReaction, collision: collision)
                 hurtTicks = 30
             }
             if first {
@@ -936,8 +936,8 @@ package struct CombatScene: Sendable {
         }
         guard !injury.dead else { return }
         if blocked {
-            player.moveInCombat(step, actors: enemies.filter(\.collidable).map(rig.solid),
-                                collision: collision)
+            player.moveDuringInjury(step, carrySpeed: injury.headReaction,
+                                    actors: enemies.filter(\.collidable).map(rig.solid), collision: collision)
             motorEffects(step, player)
         } else {
             updatePlayer(step, &player, controls: controls, running: running, collision: collision)
@@ -981,7 +981,7 @@ package struct CombatScene: Sendable {
                 enemies[i] = .air(bird)
             }
             if let hit {
-                injury.contact(random.damageQ12(hit.attack.damage),from: i,sound: hit.sound)
+                injury.contact(random.damageQ12(hit.attack.damage),from: i,sound: hit.sound,attack: hit.attack.rawValue)
                 effects.hit(at: hit.point, size: hit.attack.bloodSize, owner: -1, anchor: player.position + [0,1.1,0],
                             camera: listener, surface: collision.bloodSurface, random: &random)
             }

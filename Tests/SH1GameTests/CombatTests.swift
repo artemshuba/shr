@@ -6906,7 +6906,9 @@ func combatAirInjury() throws {
             if pending > 0 {
                 #expect(s.injury.pending == 0 && s.injury.attacker == nil)
                 #expect(s.injury.health == 409600 - pending * 2)
-                #expect(s.injury.animation?.clip.keys == 718...732)
+                let expected = id == 40 ? 718...732 : 801...815
+                #expect(s.injury.animation?.clip.keys == expected)
+                #expect(s.injury.headReaction == (id != 40))
                 #expect(s.sounds.map { $0.sample.id }.contains(sound))
                 #expect(s.target == nil && s.reacting && s.phase == .lowered)
                 delivered += 1
@@ -7233,5 +7235,70 @@ func combatAirSignals() throws {
         _ = base.decide(hidden,delta: 163,random: &random)
         #expect(!base.hasDetectedPlayer)
         #expect(base.control == kind.patrol && base.step == 0)
+    }
+}
+
+@Test func combatHeadReaction() throws {
+    // Player_ReceiveDamage 7211–7214 records the attack even when a
+    // gait transition defers it. Death takes precedence over that row.
+    var injury = PlayerInjury()
+    injury.contact(4096, from: 0, attack: 42)
+    let delayed = injury.receive(heading: 2048, changingGait: true)
+    #expect(!delayed)
+    #expect(injury.pending == 4096 && injury.animation == nil)
+    let accepted = injury.receive(heading: 2048, changingGait: false)
+    #expect(accepted)
+    #expect(injury.animation?.clip.keys == 801...815 && injury.headReaction)
+    _ = injury.advance(delta: 163)
+    let key = injury.animation?.key
+    injury.contact(4096, from: 0, attack: 40)
+    let repeatHit = injury.receive(heading: 0, changingGait: false)
+    #expect(!repeatHit)
+    #expect(injury.animation?.key == key && injury.headReaction && injury.hp == 96)
+    injury.contact(50 * 4096, from: 0, attack: 41)
+    _ = injury.receive(heading: 0, changingGait: false)
+    #expect(injury.dead && !injury.headReaction && injury.animation?.clip.keys == 678...713)
+
+    let street = try combatStreet(), step = CombatStep(vCount: 630)
+    var player = TownPlayer(collision: street)
+    player.place(at: .zero, facing: 0, collision: street)
+    player.stage(.idle, seconds: 0, speed: 3, collision: street)
+    player.startInjury(carrySpeed: true, collision: street)
+    player.moveDuringInjury(step, carrySpeed: true, actors: [], collision: street)
+    // 3.0 Q12 minus (1638 * 163 / 136) / 2, then integrate.
+    #expect(player.speed * 4096 == 11307 && player.position.z * 4096 == -449)
+    for _ in 0..<12 {
+        player.moveDuringInjury(step, carrySpeed: true, actors: [], collision: street)
+    }
+    #expect(player.speed == 0)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatHeadBank() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let assets = try CombatAssets(disc)
+    let opening = try disc.file("ANIM/HB_M0S00.ANM"), town = try disc.file("ANIM/HB_M2S00.ANM")
+    let range = (125 * 156)..<(140 * 156)
+    #expect(assets.mapBank[range] == town[range])
+    #expect(assets.mapBank.prefix(range.lowerBound) == opening.prefix(range.lowerBound))
+    #expect(assets.mapBank.dropFirst(range.upperBound) == opening.dropFirst(range.upperBound))
+    // Independent Q8 composition of HB_BASE bones 1,3–6 and 1,7–10
+    // with the signed bytes of HB_M2S00, y bias 255, chainsaw socket.
+    let samples: [(Int, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = [
+        (801, [-16,-372,69], [-121,-340,49], [-68,-397,80]),
+        (808, [60,-321,119], [-79,-261,-18], [58,-318,177]),
+        (815, [59,-254,-2], [-58,-250,13], [76,-200,-12])
+    ]
+    for (key, right, left, exhaust) in samples {
+        let pose = PoseSample(frame: key)
+        let hands = assets.motorAnchors(.chainsaw, lower: PoseSample(frame: 0), upper: nil,
+                                        action: pose, position: .zero, heading: 0, pitch: 0, yaw: 0)
+        let q8 = SIMD3<Float>(256,-256,-256)
+        #expect(hands.right * q8 == right && hands.left * q8 == left)
+        #expect(hands.exhaust * q8 == exhaust)
+        let mesh = assets[.chainsaw].vertices(hero: assets.hero, locomotion: pose, from: nil,
+                                             blend: 1, upper: nil, weight: 0, pitch: 0, mapBank: assets.mapBank)
+        #expect(!mesh.item.isEmpty && mesh.item.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
     }
 }

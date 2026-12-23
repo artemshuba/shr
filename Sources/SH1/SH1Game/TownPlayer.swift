@@ -147,6 +147,24 @@ package struct TownPlayer: Sendable {
         motor = motion
     }
 
+    mutating func startInjury(carrySpeed: Bool, collision: TownCollision) {
+        let residual = carrySpeed ? motor?.speed ?? GroanerMovement.q(speed) : 0
+        let heading = travelOffset
+        stage(.idle,seconds: 0,speed: GroanerMovement.metres(residual),collision: collision)
+        if carrySpeed { travelOffset = heading }
+    }
+
+    mutating func moveDuringInjury(_ time: CombatStep, carrySpeed: Bool, actors: [ActorCylinder],
+                                   collision: TownCollision) {
+        // Player_LogicUpdate 1995–2004. A head hit keeps the incoming
+        // travel direction and brakes by half of the 30 Hz 0.4 m/s step.
+        let drag = ((1638 * time.delta) / 136) >> 1
+        let remaining = carrySpeed ? max(0,GroanerMovement.q(speed) - drag) : 0
+        speed = GroanerMovement.metres(remaining)
+        let travel = GroanerMovement.offset((remaining * time.delta) >> 12, along: GroanerMovement.units(travelHeading))
+        moveInCombat(time,travel: travel,actors: actors,collision: collision)
+    }
+
     @discardableResult
     mutating func moveInCombat(_ time: CombatStep, travel: SIMD2<Int> = .zero, actors: [ActorCylinder],
                                collision: TownCollision) -> SIMD3<Int> {

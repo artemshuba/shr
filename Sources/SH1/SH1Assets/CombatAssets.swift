@@ -148,6 +148,8 @@ package final class CombatAssets: Sendable {
     package let scratcher: ScratcherAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
+    /// Only combat damage uses this bank. The opening's independent
+    /// story playback keeps the entire original HB_M0S00 track.
     package let mapBank: Data
     package let airFrames: AirFrames
     package let ceilings: [AirFrames.Ceiling]
@@ -176,7 +178,8 @@ package final class CombatAssets: Sendable {
         func hand(_ bone: Int) -> CombatBone {
             hero.motion.combatBone(bone, bank: bank, lower: action ?? lower, upper: action ?? upper,
                                    position: position, heading: CombatBone.angle(heading),
-                                   pitch: CombatBone.angle(pitch), yaw: CombatBone.angle(yaw))
+                                   pitch: CombatBone.angle(pitch), yaw: CombatBone.angle(yaw),
+                                   firstFrame: action == nil ? nil : OpeningTrack.firstMapFrame)
         }
         let right = hand(10)
         return MotorAnchors(right: right.world(), left: hand(6).world(),
@@ -209,14 +212,14 @@ package final class CombatAssets: Sendable {
         // PAL MAP0_S00 header has one more word than the named fields in
         // map.h. Verify both the status remap and the actual playback keys.
         let overlay = try library.file("VIN/MAP0_S00.BIN")
-        mapBank = try library.file("ANIM/HB_M0S00.ANM")
+        var reactions = try library.file("ANIM/HB_M0S00.ANM")
         ceilings = try AirFrames.ceilings(overlay)
         try overlay.check(0, 0x40)
         let clips = Int(overlay.u32(0x38)) - MapEvent.overlayBase
         let remap = Int(overlay.u32(0x3c)) - MapEvent.overlayBase
         try overlay.check(clips, 12 * 16)
         try overlay.check(remap, 40 * 8)
-        try mapBank.check(0, (790 - OpeningTrack.firstMapFrame) * 156)
+        try reactions.check(0, (790 - OpeningTrack.firstMapFrame) * 156)
         guard overlay.u16(remap + 10) == 202, overlay.u8(remap + 8) == 78,
               overlay.u16(remap + 14) == 713,
               overlay.u16(clips + 60) == 678, overlay.u16(clips + 62) == 713,
@@ -242,6 +245,27 @@ package final class CombatAssets: Sendable {
             }
         }
         let enemy = try library.file("VIN/MAP2_S00.BIN")
+        // The crash map lacks DamageHead (logical status 242).
+        // Use the enemy map's native keys in otherwise unused space in
+        // the practice reaction bank. A death link can cross both clips.
+        let town = try library.file("ANIM/HB_M2S00.ANM")
+        try enemy.check(0,0x40)
+        let table = enemy.u32(0x3c) - MapEvent.overlayBase + 7 * 8
+        let head = enemy.u32(0x38) - MapEvent.overlayBase + (90 - 76) * 16
+        try enemy.check(table,8)
+        try enemy.check(head,32)
+        guard enemy.u8(table) == 90, enemy.u16(table+2) == 242,
+              enemy.u16(table+4) == 801, enemy.u16(table+6) == 815,
+              enemy.u32(head+8) == 10 * 4096, enemy.u16(head+14) == 801,
+              enemy.u32(head+24) == 15 * 4096,
+              enemy.u16(head+28) == 801, enemy.u16(head+30) == 815 else {
+            throw FormatError("Unknown MAP2_S00 head damage animation.")
+        }
+        let bytes = ((801 - OpeningTrack.firstMapFrame)*156)..<((816 - OpeningTrack.firstMapFrame)*156)
+        try reactions.check(bytes.lowerBound,bytes.count)
+        try town.check(bytes.lowerBound,bytes.count)
+        reactions.replaceSubrange(bytes,with: town[bytes])
+        mapBank = reactions
         try AirScreamerMotion.validate(enemy)
         airFrames = try AirFrames(enemy)
         dogCollision = try GroanerCollision(enemy)

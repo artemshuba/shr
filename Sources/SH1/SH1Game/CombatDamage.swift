@@ -51,16 +51,19 @@ struct PlayerInjury: Sendable {
     private(set) var protection: Int?
     private(set) var animation: CombatPlayback?
     private var cueActive = false
+    private var pendingAttack = 43
+    private(set) var headReaction = false
 
     var hp: Int { (max(0, health) + 4095) >> 12 }
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
 
-    mutating func contact(_ damage: Int, from slot: Int, sound: CombatCue = .bite) {
+    mutating func contact(_ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43) {
         guard damage > 0 && !dead else { return }
         pending += damage
         attacker = slot
         hurtSound = sound
+        pendingAttack = attack
     }
 
     // Player_ReceiveDamage uses the difference of the two actors' Q12
@@ -85,7 +88,11 @@ struct PlayerInjury: Sendable {
         attacker = nil
         if health < 0 { health = -1 }
         if dead || first {
-            let clip = dead ? CombatClip(678...713, 10) : Self.reaction(heading)
+            // Player_ReceiveDamage uses the strike ID, independently
+            // of the hurt cue (40 and 41 play the same sound).
+            headReaction = !dead && (pendingAttack == 41 || pendingAttack == 42)
+            let clip = dead ? CombatClip(678...713, 10)
+                : (headReaction ? CombatClip(801...815, 15) : Self.reaction(heading))
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
         }
@@ -113,6 +120,7 @@ struct PlayerInjury: Sendable {
             if protection == nil { protection = 0 }
             if current.complete {
                 animation = nil
+                headReaction = false
                 return nil
             }
         }
