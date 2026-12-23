@@ -74,7 +74,8 @@ package struct AirScreamer: Sendable {
         let hit: MeleeSweep.Impact
     }
 
-    mutating func advance(_ field: AirField, delta: Int, random: inout CombatRandom) -> Contact? {
+    mutating func advance(_ field: AirField, delta: Int, random: inout CombatRandom,
+                          spill: BloodLayout.Emit = BloodLayout.ignore) -> Contact? {
         guard healthQ12 >= 0 else { return nil }
         let surface = field.ground(positionQ12)
         if ![0,7,12].contains(surface.material) { baseFloor = surface.height }
@@ -85,7 +86,7 @@ package struct AirScreamer: Sendable {
         timer = max(0,timer - delta)
         sense.update(field: field, at: positionQ12, movement: movement, top: hull.top, control: control,
                      shape: incoming, motion: clock.motion, mode: mode, alert: alert)
-        let drive = decide(field, delta: delta, random: &random)
+        let drive = decide(field, delta: delta, random: &random, spill: spill)
         if pain { voice.hurt(dead: healthQ12 <= 0) }
         guard healthQ12 >= 0 else { return nil }
         movement.steer(drive, gliding: incoming == .gliding, delta: delta)
@@ -117,8 +118,9 @@ package struct AirScreamer: Sendable {
 
     func angle(_ point: Vector) -> Int { AimOffset.wrap(AirField.angle(point &- positionQ12) - yaw) }
 
-    mutating func decide(_ field: AirField, delta: Int, random: inout CombatRandom) -> AirDrive {
-        if control == 2 { return grounded(field,delta: delta,random: &random) }
+    mutating func decide(_ field: AirField, delta: Int, random: inout CombatRandom,
+                          spill: BloodLayout.Emit = BloodLayout.ignore) -> AirDrive {
+        if control == 2 { return grounded(field, delta: delta, random: &random, spill: spill) }
         if [16,17,29,30,31,32,44,45].contains(control) {
             return reaction(field,delta: delta,random: &random)
         }

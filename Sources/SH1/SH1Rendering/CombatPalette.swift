@@ -53,11 +53,10 @@ enum CombatPalette {
 
     inline float3 combat_composite(texture2d<float> atlas, uint2 uv, int kind, int intensity,
                                    float depth, bool fog, float3 background) {
-        // Palette 3 for flash, 4 for smoke, 0 for normal blood, 2 for
-        // the fog mask. The source TIM is 4 by 4 copies of a 256 page.
-        uint2 offset = kind == 0 ? uint2(768,0) : (kind == 1 ? uint2(0,256) : uint2(0));
-        float4 texel = atlas.read(uv + offset);
-        float4 mask = atlas.read(uv + uint2(512,0));
+        // The vertex carries the selected CLUT in the atlas address.
+        // The fog passes always use CLUT 2 at the same local texel.
+        float4 texel = atlas.read(uv);
+        float4 mask = atlas.read((uv & uint2(255)) + uint2(512,0));
         if (texel.a == 0.0f && (kind == 0 || mask.a == 0.0f)) discard_fragment();
         int3 dst = int3(round(combat_encode(background) * 31.0f));
         if (kind == 0) {
@@ -126,7 +125,7 @@ enum CombatPalette {
                                     constant ShaderMaterialFrame& frame [[buffer(1)]],
                                     texture2d<float> atlas [[texture(18)]]) {
         float depth = (frame.viewProj * float4(in.worldPos, 1)).w;
-        uint2 uv = uint2(clamp(floor(in.uv * 256.0f), 0.0f, 255.0f));
+        uint2 uv = uint2(clamp(floor(in.uv * 1024.0f), 0.0f, 1023.0f));
         int kind = int(round(in.color.x * 3.0f));
         int intensity = int(round(in.color.y * 255.0f));
         float3 rgb = combat_composite(atlas, uv, kind, intensity, depth, in.color.z > 0.5f,

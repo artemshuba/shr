@@ -247,7 +247,8 @@ extension HangedScratcher {
     }
 
     mutating func advance(_ time: CombatStep, player: Vector, box: SIMD2<Int>, canAttack: Bool, targeted: Bool,
-                          collision: TownCollision, others: [ActorCylinder], random: inout CombatRandom) -> Contact? {
+                          collision: TownCollision, others: [ActorCylinder], random: inout CombatRandom,
+                          spill: BloodLayout.Emit = BloodLayout.ignore) -> Contact? {
         let surface = collision.streetSurface([positionQ12.x,positionQ12.z])
         let target = ActorCylinder.harry(CombatSpace.world(player), box: box)
         let wasRecorded = recorded
@@ -277,13 +278,16 @@ extension HangedScratcher {
             navigate(player: player, trace: trace, blocked: blocked, canAttack: canAttack,
                      exit: false, delta: delta, random: &random)
         }
+        if recorded && !wasRecorded {
+            spill(.scratcher,positionQ12,yaw,&random)
+            _ = difficulty.removesEnemy(random: &random)
+        }
         // State 4 filters lower-priority actors during an airborne drop.
         let actors = falling ? [] : [target] + others
         let offset = travel(delta: delta, gravity: time.gravityQ12)
         let result = collision.combatMove(cylinder, at: position, offset: offset, actors: actors)
         landing = integrate(result)
         animate(delta: delta)
-        if recorded && !wasRecorded { _ = difficulty.removesEnemy(random: &random) }
         return contact
     }
 

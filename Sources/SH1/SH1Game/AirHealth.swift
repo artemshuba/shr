@@ -196,7 +196,8 @@ extension AirScreamer {
         return false
     }
 
-    mutating func grounded(_ field: AirField, delta: Int, random: inout CombatRandom) -> AirDrive {
+    mutating func grounded(_ field: AirField, delta: Int, random: inout CombatRandom,
+                          spill: BloodLayout.Emit = BloodLayout.ignore) -> AirDrive {
         let drive = AirDrive(frames,2,11,30)
         if step == 2 {
             _ = take(2048,field: field,delta: delta)
@@ -208,7 +209,11 @@ extension AirScreamer {
         if positionQ12.y >= 32768 || (ground.material == 7 && positionQ12.y >= ground.height) {
             life.retire()
         } else if healthQ12 <= 0 {
-            if clock.active && clock.motion == .stunned && ready { life.retire(); step = 1 }
+            if clock.active && clock.motion == .stunned && ready {
+                life.retire()
+                spill(.air,positionQ12,yaw,&random)
+                step = 1
+            }
         } else if take(4096,field: field,delta: delta) == .kill {
             if healthQ12 <= 0 { clock.link(.death) }
             else { clock.link(.throes); step = 2 }

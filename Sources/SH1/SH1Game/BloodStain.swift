@@ -26,6 +26,29 @@ extension TownCollision {
     }
 }
 
+// Combat_HitApply supplies the character type to both spray and
+// falling drops. func_8005F55C resolves it against extraBloodColor = 0.
+enum BloodSource: Int, Sendable {
+    case harry = 1, air = 2, groaner = 6, scratcher = 8
+
+    var palette: Int {
+        switch self {
+        case .harry, .groaner, .air: 0
+        case .scratcher: 6
+        }
+    }
+}
+
+extension CombatActor {
+    var blood: BloodSource {
+        switch self {
+        case .groaner: .groaner
+        case .air: .air
+        case .scratcher: .scratcher
+        }
+    }
+}
+
 extension CombatEffects {
     struct View {
         let eye, focus: SIMD2<Int>
@@ -46,6 +69,7 @@ extension CombatEffects {
         var position: ParticlePoint
         var velocity: Int
         let floor, pattern, size, anchor: Int
+        var blood: BloodSource = .harry
 
         // func_800611C0 adds the velocity directly once per poll. A
         // landing exactly on the plane still spends a poll in the air.
@@ -67,6 +91,7 @@ extension CombatEffects {
     package struct Stain: Sendable, Equatable {
         enum Phase: Sendable { case growing, settled, retiring }
         let slot: Int
+        let blood: BloodSource
         let position: ParticlePoint
         package let pattern: Int
         let size: Int
@@ -76,7 +101,8 @@ extension CombatEffects {
         private var strength = 128
         package private(set) var intensity = 0
 
-        init(slot: Int, position: ParticlePoint, pattern: Int, size: Int, time: Int) {
+        init(slot: Int, position: ParticlePoint, pattern: Int, size: Int, time: Int, blood: BloodSource = .harry) {
+            self.blood = blood
             self.slot = slot
             self.position = position
             self.pattern = pattern

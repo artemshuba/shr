@@ -668,7 +668,8 @@ package struct CombatScene: Sendable {
             let hits = random.fire(weapon: weapon, ray: ray, aimTime: aimTime, target: victim, trace: trace,
                                    dark: aimRules.dark, blaster: rules.blasterColor) {
                 index, point, stream in
-                effects.hit(at: point, size: gun.bloodSize, owner: index, anchor: trace.bodies[index]?.center ?? point,
+                effects.hit(at: point, size: gun.bloodSize, owner: index, blood: enemies[index].blood,
+                            anchor: trace.bodies[index]?.center ?? point,
                             camera: listener, surface: collision.bloodSurface, random: &stream)
             }
             // Combat_HitApply accumulates every pellet before the enemy
@@ -720,7 +721,7 @@ package struct CombatScene: Sendable {
                 damage[i] += amount
                 push[i] += hit.impulse
                 if amount != 0 || result.shock != 0 {
-                    effects.hit(at: contact.point, size: attack.bloodSize, owner: i,
+                    effects.hit(at: contact.point, size: attack.bloodSize, owner: i, blood: enemies[i].blood,
                                 anchor: body.center, camera: listener, surface: trace.collision.bloodSurface,
                                 random: &random)
                 }
@@ -742,7 +743,7 @@ package struct CombatScene: Sendable {
             let multiplier = enemies[i].hasDetectedPlayer ? 1 : 4
             let amount = finish && trace.flagged.contains(i) ? 1000 : strike.damage
             enemies[i].hit(damageQ12: random.damageQ12(amount) * multiplier, attack: strike.rawValue, heading: heading, impulse: hit.impulse)
-            effects.hit(at: contact.point, size: strike.bloodSize, owner: i,
+            effects.hit(at: contact.point, size: strike.bloodSize, owner: i, blood: enemies[i].blood,
                         anchor: body.center, camera: listener, surface: trace.collision.bloodSurface, random: &random)
         }
         hitTicks = 22
@@ -930,7 +931,7 @@ package struct CombatScene: Sendable {
             actionUpper = nil
         }
         defer {
-            effects.advance(step, camera: listener, surface: collision.bloodSurface, random: &random) { i in
+            effects.advance(step, camera: listener, ownerCount: enemies.count, surface: collision.bloodSurface, random: &random) { i in
                 i == -1 ? player.position + [0,1.1,0] : rig.volume(enemies[i]).center
             }
         }
@@ -948,6 +949,10 @@ package struct CombatScene: Sendable {
                 j != i && enemies[j].collidable ? rig.solid(enemies[j]) : nil
             }
             random.actor = i
+            func spill(_ layout: BloodLayout, _ point: ParticlePoint, _ heading: Int, _ stream: inout CombatRandom) {
+                effects.spill(layout, owner: i, at: point, yaw: heading,
+                              surface: collision.bloodSurface, random: &stream)
+            }
             let hit: (attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue)?
             switch enemies[i] {
             case .groaner(var dog):
@@ -957,7 +962,7 @@ package struct CombatScene: Sendable {
                                        collision: collision, random: &random, actors: obstacles, noise: Int(noise),
                                        targeted: target == i || finisher?.slot == i, cylinder: rig.cylinder(dog),
                                        playerCylinder: .harry(player.position, box: finisher?.box ?? .zero),
-                                       difficulty: rules.difficulty)
+                                       difficulty: rules.difficulty, spill: spill)
                 hit = bite.map { (.bite,$0,.bite) }
                 enemies[i] = .groaner(dog)
             case .air(var bird):
@@ -974,7 +979,7 @@ package struct CombatScene: Sendable {
                 field.canAttack = injury.protection == nil
                 field.noise = Int(noise)
                 field.box = finisher?.box ?? .zero
-                if let contact = bird.advance(field,delta: delta,random: &random),
+                if let contact = bird.advance(field, delta: delta, random: &random, spill: spill),
                    let point = contact.hit.contacts.first?.point {
                     hit = (contact.kind.attack,point,contact.kind == .scratch ? .bite : .beak)
                 } else { hit = nil }
@@ -984,13 +989,14 @@ package struct CombatScene: Sendable {
                 let contact = actor.advance(step, player: CombatSpace.native(player.position),
                                             box: finisher?.box ?? .zero, canAttack: available,
                                             targeted: target == i || finisher?.slot == i,
-                                            collision: collision, others: obstacles, random: &random)
+                                            collision: collision, others: obstacles, random: &random, spill: spill)
                 hit = contact.map { ($0.kind.attack, $0.point, $0.kind == .ground ? .bite : .beak) }
                 enemies[i] = .scratcher(actor)
             }
             if let hit {
                 injury.contact(random.damageQ12(hit.attack.damage),from: i,sound: hit.sound,attack: hit.attack.rawValue)
-                effects.hit(at: hit.point, size: hit.attack.bloodSize, owner: -1, anchor: player.position + [0,1.1,0],
+                effects.hit(at: hit.point, size: hit.attack.bloodSize, owner: -1, blood: .harry,
+                            anchor: player.position + [0,1.1,0],
                             camera: listener, surface: collision.bloodSurface, random: &random)
             }
             if case .groaner(var dog) = enemies[i] {

@@ -538,6 +538,7 @@ func combatScratcherWeapons() throws {
                 world.combatKey(.aim,down: true)
                 var trace: [[Int]] = [], sounds: [Int] = []
                 var acquired = false, hit = false, fall = false, released = false
+                var spray = false, mark = false
                 for tick in 0..<(hz * (arm == .pipe ? 2 : 8)) {
                     if tick == hz*2/5 { world.combatKey(.attack,down: true) }
                     if tick == hz*3 {
@@ -546,6 +547,8 @@ func combatScratcherWeapons() throws {
                     }
                     world.advance(seconds: 1.0/Double(hz), controls: [], running: false)
                     guard let scene = world.combat, let actor = scene.scratcher else { Issue.record("Lost SLT"); return }
+                    spray = spray || scene.effects.sprites.contains { !$0.smoke && $0.tile.palette == 6 }
+                    mark = mark || scene.effects.stains.contains { $0.tile.palette == 6 }
                     acquired = acquired || scene.target == 0
                     hit = hit || (scene.status.hit && actor.healthQ12 < 350*4096)
                     fall = fall || actor.control == (overhead ? 11 : 12)
@@ -557,10 +560,10 @@ func combatScratcherWeapons() throws {
                                       actor.down ? 1 : 0,scene.hp,scene.target ?? -1,Int(scene.random.seed)])
                     }
                 }
-                #expect(acquired && hit, "\(preset) \(arm)")
+                #expect(acquired && hit && spray, "\(preset) \(arm)")
                 if arm == .pipe { continue }
                 let actor = try #require(world.combat?.scratcher)
-                #expect(fall && released && actor.recorded)
+                #expect(fall && released && actor.recorded && mark)
                 #expect(actor.positionQ12.y == 0 && !actor.airborne)
                 #expect(!actor.state.locked && actor.control == 13 && world.combat?.status.enemies == 0)
                 #expect(sounds.contains(1580))

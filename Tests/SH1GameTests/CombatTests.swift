@@ -4030,6 +4030,24 @@ private struct BloodFixture {
     }
 }
 
+// ae9ba34 EUR combat.c 1433–1523 and env_effects.c 678–762,
+// 934,1073,1362,1769. Each particle retains the CLUT of its own hit.
+@Test func combatBloodPalette() throws {
+    let sources: [BloodSource] = [.harry, .air, .groaner, .scratcher]
+    #expect(sources.map(\.rawValue) == [1,2,6,8])
+    var f = BloodFixture()
+    for (i, source) in sources.enumerated() {
+        f.effects.hit(at: [Float(i),1,0], size: 2, owner: i-1, blood: source, anchor: .zero,
+                      camera: f.camera, surface: pavement, random: &f.random)
+    }
+    f.step()
+    #expect(f.effects.sprites.map { $0.tile.palette } == [0,0,0,0,0,0,6,6])
+    #expect(f.effects.sprites.last?.tile.pageOrigin == SIMD2(512,256))
+    f.step(20)
+    #expect(f.effects.stains.map { $0.tile.palette } == [0,0,0,6])
+    #expect(f.effects.stains.last?.tile.pageOrigin == SIMD2(512,256))
+}
+
 @Test func combatBloodSurfaceEdges() throws {
     for material in [0,1,6,7,8,11,12] {
         let rejected = [0,7,12].contains(material)
@@ -7304,5 +7322,129 @@ func combatHeadBank() throws {
         let mesh = assets[.chainsaw].vertices(hero: assets.hero, locomotion: pose, from: nil,
                                              blend: 1, upper: nil, weight: 0, pitch: 0, mapBank: assets.mapBank)
         #expect(!mesh.item.isEmpty && mesh.item.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+    }
+}
+
+// ae9ba34 EUR env_effects.c 42–95,346–380,678–780,1803–1859,
+// 1884–1995,2065–2080 compiled in isolation. Seed 1514, NPC #2,
+// (-153,0,855), floor 0, dry, Q12 dt=164. Each run starts empty.
+@Test func combatBloodPools() throws {
+    let rows = [
+        [[0,-123,1353,131,2,0],[1,-671,768,116,3,0]],
+        [[0,661,837,131,2,0],[1,-1010,641,116,3,0]],
+        [[0,6,744,131,2,0],[1,426,650,116,3,0]],
+        [[0,-470,669,58,2,6],[1,746,1194,60,3,6],[2,400,1283,66,3,6]],
+        [[0,-37,-266,90,2,0],[1,487,-968,94,3,0],[2,158,-2950,82,3,0]]
+    ]
+    let step = CombatStep(vCount: 632)
+    try #require(step.delta == 164)
+    for (index,layout) in BloodLayout.allCases.enumerated() {
+        var fx = CombatEffects()
+        var stream = CombatRandom()
+        let yaw = [0,-1024,512,705,2037][index]
+        fx.spill(layout, owner: 2, at: [-153,0,855], yaw: yaw, surface: pavement, random: &stream)
+        #expect(stream.seed == (index < 3 ? 2400099796 : 2977880839))
+        #expect(fx.activeCount == rows[index].count && fx.splats.allSatisfy { $0 == -1 })
+        for tick in 1...212 {
+            var probes: [SIMD2<Int>] = []
+            fx.advance(step, camera: particleCamera, ownerCount: 3, surface: { p in
+                probes.append(p)
+                return pavement(p)
+            }, random: &stream) { _ in .zero }
+            guard layout == .scratcher else { continue }
+            if tick == 50 {
+                #expect(fx.pools.map(\.slot) == [0,2])
+                #expect(fx.pools.map(\.sample) == [3116,4100])
+                #expect(fx.pools.map(\.radius) == [8,13])
+                #expect(stream.seed == 3102456317)
+            }
+            if tick == 75 {
+                #expect(fx.pools.map(\.sample) == [7216,3772,8200])
+                #expect(fx.pools.map(\.radius) == [20,11,26])
+                #expect(probes.count == 12)
+                #expect(probes.enumerated().filter { $0.offset % 4 == 0 }.map(\.element)
+                        == [[-630,509],[666,1194],[192,1075]])
+                #expect(stream.seed == 2624125951)
+                let odd = try #require(fx.pools.first { $0.slot == 1 })
+                #expect(odd.vertex(0,0) * 256 == [35,0,-63])
+                #expect(odd.vertex(4,4) * 256 == [55,0,-83])
+                #expect(odd.tile(0,0).texel(0) == [224,96])
+                #expect(odd.tile(3,3).texel(3) == [255,127])
+            }
+        }
+        let state = fx.pools.map { [$0.slot,$0.position.x,$0.position.z,$0.radius,$0.pattern,$0.tile(0,0).palette] }
+        #expect(state == rows[index])
+        #expect(fx.pools.allSatisfy { $0.owner == 2 && $0.time == 20500 && $0.intensity == 160 })
+        if layout == .scratcher { #expect(stream.seed == 2243348512) }
+        fx.advance(step, camera: particleCamera, ownerCount: 2, surface: pavement, random: &stream) { _ in .zero }
+        #expect(fx.activeCount == 0 && fx.pools.isEmpty)
+    }
+}
+
+@Test func combatBloodPoolEdges() throws {
+    var f = BloodFixture()
+    var probes = 0
+    f.effects.spill(.scratcher, owner: 0, at: [-153,0,855], yaw: 705, surface: { _ in
+        defer { probes += 1 }
+        return BloodSurface(height: probes == 1 ? 615 : -614, material: 7)
+    }, random: &f.random)
+    #expect(f.random.seed == 2332985894 && f.effects.activeCount == 2)
+    f.step(220)
+    #expect(f.effects.pools.map(\.slot) == [0,2])
+    let third = try #require(f.effects.pools.last)
+    #expect(third.position == [2027,0,2263] && third.limit == 71 && third.pattern == 1)
+
+    // Strict delay, inclusive 20 m Manhattan range. A growth probe
+    // sees all four corners even when the first one stops the spread.
+    for (height,material) in [(0,0),(0,7),(0,12),(615,1),(-615,1),(614,1)] {
+        var p = CombatEffects.Pool(slot: 0, owner: 0, layout: .air, position: .zero,
+                                   pattern: 1, limit: 82, time: 8191)
+        var r = CombatRandom(recording: true)
+        probes = 0
+        func tick(_ dt: Int, _ far: Int = 0, rain: Bool = false) -> Bool {
+            p.advance(delta: dt, eye: [40960,40960+far], rain: rain, surface: { _ in
+                probes += 1
+                return BloodSurface(height: height, material: material)
+            }, random: &r)
+        }
+        #expect(!tick(2049) && p.waiting)
+        #expect(!tick(1) && !p.waiting && p.time == 0)
+        #expect(!tick(10240,1) && probes == 0 && r.draws?.isEmpty == true)
+        #expect(tick(164) && probes == 4 && p.radius == 41 && r.draws?.count == 1)
+        let open = height == 614
+        #expect(p.limit == (open ? 82 : 41) && p.time == (open ? 10404 : 20480))
+        #expect(tick(164) && probes == (open ? 8 : 4))
+        #expect(!tick(45*4096,1,rain: true))
+        #expect(tick(164,rain: true) && p.time == 45*4096 && p.intensity == 32)
+    }
+
+    var full = CombatEffects()
+    var r = CombatRandom(recording: true)
+    for _ in 0..<68 { full.spill(.air, owner: 0, at: .zero, yaw: 0, surface: pavement, random: &r) }
+    #expect(full.activeCount == 200 && r.draws?.count == 1000)
+    #expect(full.splats.allSatisfy { $0 < 0 })
+}
+
+// Groaner_ControlDeath, groaner.c 998–1040. Only an incoming
+// death-end row with zero motion may set flag 6, even if targeted.
+@Test func combatGroanerBlood() {
+    let arena = RangeFixture(distance: 4).collision
+    for (heading, layout) in [(Float.pi,BloodLayout.groanerFront),(-Float.pi/2,.groanerRight),
+                              (Float.pi/2,.groanerLeft)] {
+        var dog = Groaner(.zero, collision: arena, stats: GroanerStats(healthQ12: 4096, speedQ12: 4096))
+        var stream = CombatRandom(), clock = NativeSteps(), found: [BloodLayout] = []
+        dog.hit(damageQ12: 4096, heading: heading)
+        for t in 0..<1200 {
+            let atRest = dog.phase == .down && !dog.movement.airborne && dog.movement.speed == 0
+            let position = ParticlePoint(particle: dog.position)
+            let yaw = dog.movement.yaw
+            dog.advance(clock.next(), towards: [0,0,-2], awake: true, canAttack: true,
+                        collision: arena, random: &stream, targeted: t < 1150) { type, p, a, _ in
+                #expect(atRest && p == position && yaw == a)
+                found.append(type)
+            }
+        }
+        #expect(found == [layout])
+        #expect(dog.healthQ12 == -1)
     }
 }

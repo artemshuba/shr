@@ -40,6 +40,7 @@ package struct CombatEffects: Sendable {
         var sample = 0
         var expansion = 0
         var rifleSmoke = false
+        var blood: BloodSource = .harry
         var smokeDuration: Int { rifleSmoke ? 1433 : 1638 }
         var driftDelay: Int { rifleSmoke ? 163 : 204 }
 
@@ -62,7 +63,7 @@ package struct CombatEffects: Sendable {
     }
 
     private enum Particle: Sendable {
-        case empty, flash(Flash), sprite(Sprite), drop(Drop), stain(Stain)
+        case empty, flash(Flash), sprite(Sprite), drop(Drop), stain(Stain), pool(Pool)
     }
 
     private struct Anchor: Sendable {
@@ -95,6 +96,7 @@ package struct CombatEffects: Sendable {
     package private(set) var flash: Flash?
     package private(set) var sprites: [Sprite] = []
     package private(set) var stains: [Stain] = []
+    package private(set) var pools: [Pool] = []
 
     private mutating func freeSlot() -> Int? {
         guard activeCount < slots.count else { return nil }
@@ -177,7 +179,8 @@ package struct CombatEffects: Sendable {
         return count
     }
 
-    mutating func hit(at point: SIMD3<Float>, size: Int, owner: Int, anchor: SIMD3<Float>, camera: CameraPose,
+    mutating func hit(at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource = .harry,
+                      anchor: SIMD3<Float>, camera: CameraPose,
                       surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom) {
         // The three weapon tables, finishers and Groaner use sizes 2–4.
         let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
@@ -192,7 +195,7 @@ package struct CombatEffects: Sendable {
                 ? random.rand16(.blood) % 3 + (random.rand16(.blood) & 7) * 8
                 : 3 + (random.rand16(.blood) & 1) + (random.rand16(.blood) & 1) * 8
             slots[slot] = .sprite(Sprite(position: p, pattern: pattern, size: 6 * size, anchor: index,
-                                         elapsed: random.rand16(.blood) & 255))
+                                         elapsed: random.rand16(.blood) & 255, blood: blood))
         }
 
         let accepted = select(count, from: View(camera).focus, random: &random)
@@ -214,11 +217,35 @@ package struct CombatEffects: Sendable {
             }
             p.y = min(p.y, floor.height)
             slots[slot] = .drop(Drop(position: p, velocity: -(random.rand16(.drop) & 2048), floor: floor.height,
-                                     pattern: random.rand16(.drop) & 15, size: 6 + (random.rand16(.drop) & 15), anchor: index))
+                                     pattern: random.rand16(.drop) & 15, size: 6 + (random.rand16(.drop) & 15),
+                                     anchor: index, blood: blood))
             splats[j] = slot
             added = true
         }
         if added && index < 24 { anchors[index].flags |= 2 }
+    }
+
+    // Type 3 shares particle capacity, never the 150 splat handles.
+    // The first probe tests only height. Material checks start during growth.
+    mutating func spill(_ layout: BloodLayout, owner: Int, at p: ParticlePoint, yaw: Int,
+                        surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom) {
+        let sin = CombatAngles.sine(yaw), cos = CombatAngles.sine(yaw+1024)
+        for block in layout.scatter.reversed() {
+            guard let slot = freeSlot() else { break }
+            let a = random.rand16(.poolSpawn) % block.along + block.start
+            let b = random.rand16(.poolSpawn) % block.across + block.left
+            let x = p.x + ((a*sin) >> 12) - ((b*cos) >> 12)
+            let z = p.z + ((a*cos) >> 12) + ((b*sin) >> 12)
+            guard abs(surface([x,z]).height - p.y) <= 614 else {
+                release(slot)
+                continue
+            }
+            let size = layout.size + random.rand16(.poolSpawn) % (layout.size >> 2)
+            let pattern = random.rand16(.poolSpawn) & 3
+            let time = random.rand16(.poolSpawn) & 8191
+            slots[slot] = .pool(Pool(slot: slot, owner: owner, layout: layout,
+                                     position: [x,p.y,z], pattern: pattern, limit: size, time: time))
+        }
     }
 
     private mutating func updateAnchors(delta: Int, center: (Int) -> SIMD3<Float>) {
@@ -243,18 +270,29 @@ package struct CombatEffects: Sendable {
     // Game_NpcUpdate precedes func_8005E89C. Iterate by particle slot,
     // including slots allocated by this tick's attacks.
     mutating func advance(_ step: CombatStep, camera: CameraPose, rain: Bool = false,
+                          ownerCount: Int = .max,
                           surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom,
                           center: (Int) -> SIMD3<Float>) {
         guard step.delta > 0 else { return }
         flash = nil
         sprites.removeAll(keepingCapacity: true)
         stains.removeAll(keepingCapacity: true)
+        pools.removeAll(keepingCapacity: true)
         guard activeCount > 0 else { return }
         let eye = View(camera).eye
         updateAnchors(delta: step.delta, center: center)
         for i in slots.indices {
             switch slots[i] {
             case .empty: break
+            case .pool(var pool):
+                guard pool.owner < ownerCount else {
+                    release(i)
+                    continue
+                }
+                if pool.advance(delta: step.delta, eye: eye, rain: rain, surface: surface, random: &random) {
+                    pools.append(pool)
+                }
+                slots[i] = .pool(pool)
             case .drop(var drop):
                 drop.position &+= movement(drop.anchor)
                 guard step.control > 0 else {
@@ -269,7 +307,7 @@ package struct CombatEffects: Sendable {
                 if drop.anchor < 24 { anchors[drop.anchor].flags &= ~2 }
                 if drop.supported(surface) {
                     slots[i] = .stain(Stain(slot: i, position: drop.position, pattern: drop.pattern,
-                                            size: drop.size, time: random.rand16(.landing) & 255))
+                                            size: drop.size, time: random.rand16(.landing) & 255, blood: drop.blood))
                 } else {
                     release(i)
                 }

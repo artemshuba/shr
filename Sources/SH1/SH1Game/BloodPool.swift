@@ -1,0 +1,115 @@
+// func_800622B8 uses the animation status as a scatter table index.
+// The argument isn't the downed actor's actual animation key.
+enum BloodLayout: Int, Sendable, CaseIterable {
+    typealias Emit = (BloodLayout, ParticlePoint, Int, inout CombatRandom) -> Void
+    static func ignore(_: BloodLayout, _: ParticlePoint, _: Int, _: inout CombatRandom) {}
+
+    case groanerFront = 5, groanerRight, groanerLeft, scratcher, air
+
+    var source: BloodSource {
+        switch self {
+        case .groanerFront, .groanerRight, .groanerLeft: .groaner
+        case .scratcher: .scratcher
+        case .air: .air
+        }
+    }
+
+    var size: Int {
+        switch self {
+        case .groanerFront, .groanerRight, .groanerLeft: 110
+        case .scratcher: 58
+        case .air: 80
+        }
+    }
+
+    // D_800AE5CC, D_800AE5F0. Signed Q12 displacement on the actor's
+    // local axes. Allocation walks each range in reverse order.
+    var scatter: [(along: Int, start: Int, across: Int, left: Int)] {
+        switch self {
+        case .groanerFront: [(768,-848,704,192), (1760,-64,480,-144)]
+        case .groanerRight: [(832,160,864,-144), (1760,-1376,352,-64)]
+        case .groanerLeft: [(928,112,800,-752), (1952,-1552,352,-272)]
+        case .scratcher: [(3264,-624,256,-16), (1216,128,448,-256), (1024,-704,608,-352)]
+        case .air: [(448,3392,384,112), (1440,496,2866,-1328), (2720,-1360,512,-240)]
+        }
+    }
+}
+
+extension CombatEffects {
+    /// Particle type 3 belongs to a map slot until the model is unloaded.
+    /// A dead enemy can stop taking hits while its model is still present.
+    package struct Pool: Sendable, Equatable {
+        let slot, owner: Int
+        let layout: BloodLayout
+        let position: ParticlePoint
+        let pattern: Int
+        private(set) var limit: Int
+        private(set) var time: Int
+        private(set) var waiting = true
+        private(set) var sample = 0
+        private(set) var radius = 0
+
+        init(slot: Int, owner: Int, layout: BloodLayout, position: ParticlePoint, pattern: Int, limit: Int, time: Int) {
+            self.slot = slot
+            self.owner = owner
+            self.layout = layout
+            self.position = position
+            self.pattern = pattern
+            self.limit = limit
+            self.time = time
+        }
+
+        // func_80062708 tests the incoming age. Keep the extra hidden
+        // tick at the end of the delay and the final dry-weather overshoot.
+        mutating func advance(delta: Int, eye: SIMD2<Int>, rain: Bool,
+                              surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom) -> Bool {
+            if waiting {
+                time += delta
+                if time > 10240 {
+                    waiting = false
+                    time = 0
+                }
+                return false
+            }
+            sample = time
+            if rain { time = min(45 * 4096, time + delta) }
+            else if time < 20480 { time += delta }
+            let x = position.x, z = position.z
+            guard abs(eye.x-x) + abs(eye.y-z) <= 20 * 4096 else { return false }
+            if sample >= 20480 {
+                radius = limit
+            } else {
+                radius = sample * limit / 20480
+                let d = (radius >> 1) << 4
+                let offsets: [SIMD2<Int>] = random.rand16(.poolProbe) & 1 != 0
+                    ? [[-d,0],[d,0],[0,-d],[0,d]]
+                    : [[-d,-d],[d,-d],[-d,d],[d,d]]
+                var stopped = false
+                for offset in offsets {
+                    let floor = surface(SIMD2(x,z) &+ offset)
+                    if !floor.acceptsBlood || abs(floor.height - position.y) > 614 { stopped = true }
+                }
+                if stopped {
+                    limit = radius
+                    time = 20480
+                }
+            }
+            return radius > 1
+        }
+
+        package var intensity: Int { max(32, 160 - (max(0,sample - 20480) >> 10)) }
+
+        // Five Q8 vertices per side. Rounding the step independently
+        // leaves the far edge two units short for odd radii.
+        package func vertex(_ x: Int, _ z: Int) -> SIMD3<Float> {
+            let px = (position.x >> 4) - radius + (radius >> 1) * x
+            let pz = (position.z >> 4) - radius + (radius >> 1) * z
+            return SIMD3(Float(px), -Float(position.y >> 4), -Float(pz)) / 256
+        }
+
+        package func tile(_ x: Int, _ z: Int) -> CombatTile {
+            CombatTile(kind: .stain, column: 28 + x, row: pattern * 4 + z,
+                       orientation: 0, intensity: intensity, palette: layout.source.palette, side: 8)
+        }
+    }
+}

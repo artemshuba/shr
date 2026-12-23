@@ -78,6 +78,7 @@ package struct Groaner: Sendable {
     private(set) var biteSweep = MeleeSweep()
     private var voice = GroanerVoice()
     private var struck = false
+    private var spilled = false
     private let speedLimitQ12: Int
     private let baseSpeedQ12: Int
     var point: SIMD2<Float> { [position.x, position.z] }
@@ -183,7 +184,8 @@ package struct Groaner: Sendable {
     mutating func advance(_ time: CombatStep, towards player: SIMD3<Float>, awake: Bool, canAttack: Bool,
                           collision: TownCollision, random: inout CombatRandom, actors: [ActorCylinder] = [],
                           noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
-                          playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal) -> SIMD3<Float>? {
+                          playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal,
+                          spill: BloodLayout.Emit = BloodLayout.ignore) -> SIMD3<Float>? {
         guard time.delta > 0 else { return nil }
         if (phase == .dying || phase == .down) && healthQ12 == 0 && !targeted {
             healthQ12 = -1
@@ -264,6 +266,20 @@ package struct Groaner: Sendable {
             if !movement.airborne && phase == .stunned && hp == 0 { enter(.dying) }
         case .death:
             if !movement.reacting { movement.approach(0, acceleration: 7372, delta: time.delta) }
+            // Groaner_ControlDeath reads the incoming animation, after
+            // braking and independently of lock-on or target removal.
+            if !spilled && !movement.airborne && movement.speed == 0 {
+                let layout: BloodLayout? = switch playback.motion {
+                case .downFront: .groanerFront
+                case .downRight: .groanerRight
+                case .downLeft: .groanerLeft
+                default: nil
+                }
+                if let layout {
+                    spill(layout, ParticlePoint(particle: position), movement.yaw, &random)
+                    spilled = true
+                }
+            }
         }
         let offsetQ12 = movement.displacement(time, playback: playback, extra: extra)
         // Groaner_AnimUpdate saves the previous heading after applying

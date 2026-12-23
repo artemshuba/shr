@@ -140,11 +140,15 @@ import SH1Game
     }
     fragment float4 test_fragment(float4 in [[position]], float4 base [[color(0)]],
                                   texture2d<float> atlas [[texture(0)]]) {
-        uint2 coords[] = { uint2(240,144), uint2(240,176), uint2(208,9), uint2(16,16) };
-        int intensity[] = {48,48,249,128};
-        int kind = int(in.x) & 3;
-        float3 rgb = combat_composite(atlas, coords[kind], kind, intensity[kind], 4.0f, in.x > 4,
-                                      base.rgb);
+        // The extra four samples address CLUT 6 directly. The last
+        // two are the same type 3 texel through CLUTs 6 and 0.
+        uint2 coords[] = { uint2(1008,144), uint2(240,432), uint2(208,9), uint2(16,16),
+                           uint2(720,265), uint2(528,272), uint2(752,272), uint2(240,16) };
+        int intensity[] = {48,48,249,128,249,128,160,160};
+        int kinds[] = {0,1,2,3,2,3,3,3};
+        int which = (int(in.x) & 3) + ((int(in.x) & 8) >> 1);
+        float3 rgb = combat_composite(atlas, coords[which], kinds[which], intensity[which], 4.0f,
+                                      (int(in.x) & 4) != 0, base.rgb);
         return float4(rgb,1);
     }
     """
@@ -162,7 +166,7 @@ import SH1Game
         texture.replace(region: MTLRegionMake2D(0,0,input.width,input.height), mipmapLevel: 0,
                         withBytes: bytes.baseAddress!, bytesPerRow: input.width*4)
     }
-    let output = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: 8,
+    let output = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: 16,
                                                           height: 1, mipmapped: false)
     output.usage = .renderTarget
     output.storageMode = .shared
@@ -183,16 +187,21 @@ import SH1Game
         buffer.commit()
         buffer.waitUntilCompleted()
         try #require(buffer.status == .completed)
-        var bytes = [UInt8](repeating: 0, count: 32)
-        target.getBytes(&bytes, bytesPerRow: 32, from: MTLRegionMake2D(0,0,8,1), mipmapLevel: 0)
-        return stride(from: 0, to: 32, by: 4).map { offset in
+        var bytes = [UInt8](repeating: 0, count: 64)
+        target.getBytes(&bytes, bytesPerRow: 64, from: MTLRegionMake2D(0,0,16,1), mipmapLevel: 0)
+        return stride(from: 0, to: 64, by: 4).map { offset in
             bytes[offset..<(offset+3)].map { (Int($0)*31 + 127)/255 }
         }
     }
     let dark = try read(3,6,9)
     let bright = try read(24,27,30)
-    #expect(dark == [[11,14,11],[6,10,13],[0,0,0],[2,0,0],[11,14,11],[10,13,17],[6,5,6],[5,5,6]])
-    #expect(bright == [[31,31,31],[27,31,31],[21,4,7],[23,15,18],[31,31,31],[31,31,31],[27,18,17],[23,20,23]])
+    #expect(Array(dark.prefix(8)) == [[11,14,11],[6,10,13],[0,0,0],[2,0,0],[11,14,11],[10,13,17],[6,5,6],[5,5,6]])
+    #expect(Array(bright.prefix(8)) == [[31,31,31],[27,31,31],[21,4,7],[23,15,18],[31,31,31],[31,31,31],[27,18,17],[23,20,23]])
+    // CLUT 6 index zero is (8,8,31). With subtractive tpage 0x4b
+    // this removes more blue than red or green, even on a bright floor.
+    #expect(Array(dark.suffix(8)) == [[0,0,0],[0,0,0],[0,0,0],[1,0,0],[5,5,6],[5,5,6],[5,5,6],[5,5,6]])
+    #expect(Array(bright.suffix(8)) == [[10,12,0],[17,19,0],[15,17,0],[22,12,14],
+                                        [21,22,6],[20,23,11],[19,22,6],[23,19,21]])
 }
 #endif
 
@@ -502,4 +511,73 @@ import simd
     #expect(removed.isEmpty)
 }
 private enum EnemyFrameError: Error { case noActor }
+#endif
+
+#if canImport(Metal)
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil &&
+               MTLCreateSystemDefaultDevice()?.supportsFamily(.apple1) == true))
+@MainActor func combatPoolFrame() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let disc = try Library(url: URL(fileURLWithPath: path))
+    let resources = try CombatAssets(disc)
+    var world = World(map: try disc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage { _ in }
+    stage.install(world)
+    try #require(stage.hasCombatPalette == true)
+    let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+    let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
+    var pose = world.camera
+    func render() {
+        stage.render(camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+                     combat: world.combat)
+        // Isolate the material on the pavement, even under a corpse.
+        for child in stage.output.scene.root.children where child.name == "Character" { child.isVisible = false }
+    }
+    func image(_ visible: Bool) async throws -> [UInt8] {
+        effects.isVisible = visible
+        let shot = await stage.output.renderImage(size: CGSize(width: 320,height: 180), shaderTime: 0)
+        return try #require(shot).rgba8Pixels
+    }
+    for kind in [CombatOpponents.hover,.scratcherCeiling] {
+        var rules = try #require(world.combat?.status.rules)
+        rules.opponents = kind
+        world.reset(combatRules: rules)
+        world.combatKey(.select(.rifle),down: true)
+        world.combatKey(.aim,down: true)
+        for t in 0..<1200 {
+            if t == 60 { world.combatKey(.attack,down: true) }
+            if t == 360 {
+                world.combatKey(.attack,down: false)
+                world.combatKey(.aim,down: false)
+            }
+            world.advance(seconds: 1.0/120, controls: [], running: false)
+        }
+        let fx = try #require(world.combat?.effects)
+        try #require(fx.pools.count == 3 && fx.sprites.isEmpty && fx.flash == nil)
+        let pool = try #require(fx.pools.first)
+        #expect(pool.tile(0,0).palette == (kind == .hover ? 0 : 6))
+        pose.position = pool.vertex(2,2) + [0,1.2,0.12]
+        pose.yaw = 0
+        pose.pitch = atan2(1.2,0.12)
+        render()
+        let withPool = try await image(true)
+        let clean = try await image(false)
+        var covered = 0
+        // Inside the central part of the 4 × 4 grid.
+        for y in 72..<108 {
+            for x in 142..<178 {
+                let i = (320*y+x)*4
+                if Int(clean[i+2]) - Int(withPool[i+2]) >= 8 { covered += 1 }
+            }
+        }
+        #expect(covered > 200)
+        let repeatFrame = try await image(true)
+        #expect(repeatFrame.elementsEqual(withPool))
+        world.reset()
+        render()
+        let cleared = try await image(true)
+        let hidden = try await image(false)
+        #expect(cleared.elementsEqual(hidden) && world.combat?.effects.pools.isEmpty == true)
+    }
+}
 #endif
