@@ -40,6 +40,13 @@ package struct CombatBone: Sendable {
         x = first
     }
 
+    /// MulMatrix2 with a turn in the parent's space. The joint stays in place.
+    func turned(yaw: Int) -> Self {
+        var result = Self.rotation(pitch: 0, yaw: yaw).appending(self)
+        result.offset = offset
+        return result
+    }
+
     private func product(_ a: Vector, _ b: Vector) -> Int {
         (a.x * b.x + a.y * b.y + a.z * b.z) >> 12
     }

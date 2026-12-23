@@ -396,12 +396,18 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.creepers])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatRomperFrame() async throws {
+        try await checkEnemyFrames([.rompers])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
             fixture.reset(preset)
             switch preset {
             case .creepers: try await fixture.checkCreepers()
+            case .rompers: try await fixture.checkRompers()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -515,6 +521,97 @@ func openingSubtitleBitmaps() throws {
                 let swapped = try await silhouette()
                 #expect(swapped.count > 100 && mask.symmetricDifference(swapped).count > 50)
             }
+        }
+
+        /// A pair that runs up to Harry, one JACK on top of him and a different
+        /// model in the same slot.
+        func checkRompers() async throws {
+            for i in [1, 0] {
+                slot = 3 + i
+                _ = try frame(i)
+                #expect(stage.visibleEnemies == 2)
+                let mask = try await silhouette()
+                #expect(mask.count > 200 && centred(mask))
+            }
+
+            let standing = try await silhouette()
+            for _ in 0..<12 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+            render()
+            let moved = try await silhouette()
+            #expect(moved.count > 100 && standing.symmetricDifference(moved).count > 50)
+
+            var ticks = 0
+            while world.combat?.injury.pin?.stage != .held && ticks < 600 {
+                world.advance(seconds: 1.0 / 120, controls: [], running: false)
+                ticks += 1
+            }
+            let holder = try #require((0..<2).first { jack($0)?.state.control == .pin })
+            try await checkHold(holder)
+
+            reset(.ground)
+            render()
+            #expect(stage.visibleEnemies == 1)
+            slot = 4
+            let cleared = try await silhouette()
+            #expect(cleared.isEmpty)
+            slot = 3
+            pose.position = try bird().position + [3, 0.5, 0]
+            pose.yaw = -.pi / 2
+            pose.pitch = 0
+            render()
+            let swapped = try await silhouette()
+            #expect(swapped.count > 200 && standing.symmetricDifference(swapped).count > 100)
+        }
+
+        /// From above JACK hides a part of Harry. From the ground Harry's body
+        /// hides a part of JACK.
+        private func checkHold(_ holder: Int) async throws {
+            let center = try frame(holder)
+            let player = try #require(world.visiblePlayer)
+            #expect(simd_distance(SIMD2(center.x, center.z), SIMD2(player.position.x, player.position.z)) < 1)
+
+            func hidden(_ target: Int, by other: Int) async throws -> Int {
+                actors[other].isVisible = true
+                slot = target
+                let covered = try await silhouette()
+                actors[other].isVisible = false
+                let whole = try await silhouette()
+                actors[other].isVisible = true
+                #expect(whole.count > 200)
+                return whole.subtracting(covered).count
+            }
+            pose.position = center + [0, 2, 0.01]
+            pose.yaw = 0
+            pose.pitch = .pi / 2
+            render()
+            let harry = 0, jack = 3 + holder
+            let above = try await hidden(harry, by: jack)
+            #expect(above > 100)
+
+            pose.position = [center.x + 2, 0.1, center.z]
+            pose.yaw = -.pi / 2
+            pose.pitch = 0
+            render()
+            let below = try await hidden(jack, by: harry)
+            #expect(below > 20)
+        }
+
+        private func jack(_ i: Int) -> Romper? { world.combat?.enemies[i] as? Romper }
+
+        /// Points the camera at a JACK from 1.7 m and returns his centre.
+        private func frame(_ i: Int) throws -> SIMD3<Float> {
+            guard let actor = jack(i) else { throw EnemyFrameError.noActor }
+            let vertices = actor.pose.positions(model: resources.romper.model)
+            let center = vertices.reduce(SIMD3<Float>.zero, +) / Float(vertices.count)
+            pose.position = center + [0, 0.3, -1.7]
+            pose.yaw = .pi
+            pose.pitch = atan2(0.3, 1.7)
+            render()
+            return center
+        }
+
+        private func centred(_ pixels: Set<Int>) -> Bool {
+            pixels.contains { abs(($0 % 320) - 160) < 24 && abs(($0 / 320) - 90) < 24 }
         }
 
         func checkScratcher(overhead: Bool) async throws {

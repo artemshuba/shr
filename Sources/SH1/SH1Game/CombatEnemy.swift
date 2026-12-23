@@ -27,6 +27,8 @@ protocol CombatEnemy: Sendable {
     var hasDetectedPlayer: Bool { get }
     /// charaGroupFlags[3]. One enemy at a time holds it during its attack.
     var leaping: Bool { get }
+    /// Where the camera looks when this is the nearest enemy.
+    var cameraAnchor: CameraAnchor { get }
     /// What the renderer draws. Nil without disc assets.
     var figure: EnemyFigure? { get }
 
@@ -46,6 +48,7 @@ protocol CombatEnemy: Sendable {
 
 extension CombatEnemy {
     var finishRadius: Int { 3481 }
+    var cameraAnchor: CameraAnchor { CameraAnchor() }
     var collidable: Bool { healthQ12 >= 0 }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }

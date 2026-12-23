@@ -13,6 +13,8 @@ package struct Romper: Sendable {
         var cue: CombatCue?
     }
 
+    private static let hips = 2
+
     let assets: RomperAssets
     let difficulty: CombatDifficulty
     var state: RomperControl
@@ -20,6 +22,8 @@ package struct Romper: Sendable {
     private(set) var hull: RomperHull
     private(set) var positionQ12: Vector
     private(set) var health: RomperHealth
+    /// The native height of the street below him, if there is one.
+    private(set) var floor: Int?
     private(set) var voice = RomperVoice()
     private var sweep = MeleeSweep()
     private var struck = false
@@ -39,7 +43,14 @@ package struct Romper: Sendable {
         positionQ12 = p
         state = RomperControl(at: [p.x, p.z], yaw: yaw, assets: assets)
         hull = RomperHull(state.clock, assets: assets)
-        pose = EnemyPose(model: assets.model, sample: state.clock.sample, position: p, yaw: yaw)
+        pose = Self.pose(state, at: p, assets: assets)
+    }
+
+    /// The hips and both legs lead the body into a turn.
+    static func pose(_ state: RomperControl, at position: Vector, assets: RomperAssets) -> EnemyPose {
+        EnemyPose(
+            model: assets.model, sample: state.clock.sample, position: position, yaw: state.yaw,
+            turn: .init(joint: hips, yaw: state.twist))
     }
 
     /// `held` is Harry's side of the grab, `harry` his current cylinder.
@@ -142,6 +153,8 @@ package struct Romper: Sendable {
         positionQ12 = state.integrate(at: positionQ12, move: step, playerHeight: view.player.point.y, delta: delta)
         hull = RomperHull(state.clock, assets: assets)
         state.animate(delta: delta, assets: assets)
-        pose = EnemyPose(model: assets.model, sample: state.clock.sample, position: positionQ12, yaw: state.yaw)
+        pose = Self.pose(state, at: positionQ12, assets: assets)
+        let ground = collision.streetSurface([positionQ12.x, positionQ12.z])
+        floor = ground.material == 0 ? nil : ground.height
     }
 }

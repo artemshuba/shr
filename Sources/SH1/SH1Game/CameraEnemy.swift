@@ -2,17 +2,20 @@ import Foundation
 import SH1Assets
 
 /// vcSetNearestEnemyDataInVC_WORK selects on horizontal distance.
-/// The far-watch anchor follows the actor's current height, even in a leap.
+/// The far-watch anchor follows the actor's current height, even in a leap,
+/// unless its ``CameraAnchor`` stays on the floor.
 struct CameraEnemy: Equatable, Sendable {
     let slot: Int
     let distance: Int  // Q12 metres
     let height: Int  // Q12, positive up
+    let lift: Int  // Q12, above that height
 
     struct Actor {
         var position: SIMD3<Float>
         var health: Int
         var knockedDown: Bool
         var hidden = false
+        var anchor = CameraAnchor()
     }
 
     struct Tracker: Sendable {
@@ -41,7 +44,8 @@ struct CameraEnemy: Equatable, Sendable {
                 let sx = dx >> shift, sz = dz >> shift
                 let distance = Int(sqrt(Double(sx * sx + sz * sz))) << shift
                 guard distance < 15 * 4096 else { continue }
-                let candidate = CameraEnemy(slot: slot, distance: distance, height: CameraEnemy.q(dog.position.y))
+                let height = dog.anchor.floor.map { -$0 } ?? CameraEnemy.q(dog.position.y)
+                let candidate = CameraEnemy(slot: slot, distance: distance, height: height, lift: dog.anchor.lift)
                 if distance < (closest?.distance ?? .max) { closest = candidate }
                 if (!dog.knockedDown || aimedAt == slot) && distance < (active?.distance ?? .max) {
                     active = candidate
@@ -52,7 +56,7 @@ struct CameraEnemy: Equatable, Sendable {
     }
 
     // vcMakeFarWatchTgtPos. Keep Harry's facing, shorten the usual
-    // look-ahead and apply the Groaner CameraAnchor_Character offset.
+    // look-ahead and apply the offset of its CHARA_FILE_INFOS row.
     func farWatch(from subject: CameraSubject, size: CameraZone.Size) -> SIMD3<Float> {
         let reach = size == .tiny ? 11468 : (size == .small ? 22528 : 40960)
         let adjustment = distance < 6963 ? distance * -2867 / 6963 : -2867
@@ -60,7 +64,7 @@ struct CameraEnemy: Equatable, Sendable {
         let angle = Int((subject.yaw * 2048 / .pi).rounded())
         let x = Self.q(subject.center.x) + ((ahead * CombatAngles.sine(angle)) >> 12)
         let z = Self.q(-subject.center.y) + ((ahead * CombatAngles.sine(angle + 1024)) >> 12)
-        let y = max(height + 179 * 16, Self.q(subject.floor) + 2048 - (distance >> 1))
+        let y = max(height + lift, Self.q(subject.floor) + 2048 - (distance >> 1))
         return SIMD3<Float>(Float(x), Float(y), Float(-z)) / 4096
     }
 

@@ -327,6 +327,8 @@ func combatRomperEncounter(_ difficulty: CombatDifficulty) throws {
             let scene = try #require(world.combat)
             let first = try #require(scene.romper(0)), second = try #require(scene.romper(1))
             #expect(!(first.state.locked && second.state.locked))
+            // CHARA_FILE_INFOS row 12. The camera stays on the street in a jump.
+            #expect(first.cameraAnchor.lift == 3264 && first.cameraAnchor.floor != nil)
             if let pin = scene.injury.pin {
                 if stages.last != pin.stage { stages.append(pin.stage) }
                 #expect(scene.fullBody == pin.playback.pose && scene.reaction == .pinned && scene.phase == .lowered)

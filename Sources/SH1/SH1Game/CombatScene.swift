@@ -95,7 +95,8 @@ package struct CombatScene: Sendable {
         ) { slot in
             let enemy = group[slot]
             return CameraEnemy.Actor(
-                position: enemy.position, health: enemy.healthQ12, knockedDown: enemy.lowAimPriority)
+                position: enemy.position, health: enemy.healthQ12, knockedDown: enemy.lowAimPriority,
+                anchor: enemy.cameraAnchor)
         }
         return subject
     }
