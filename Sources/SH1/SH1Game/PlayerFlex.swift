@@ -38,8 +38,13 @@ struct PlayerFlex: Sendable {
 
     static func rotation(_ weapon: Weapon, x: Int, y: Int, poll: Int?, from start: Int,
                          immediate: Bool, delta: Int) -> (Int, Int) {
-        let rate = weapon == .handgun ? 20 : 26
-        let wait = immediate ? 0 : (weapon == .handgun ? 2 : 3)
+        let (rate, delay) = switch weapon {
+        case .handgun: (20, 2)
+        case .rifle: (18, 6)
+        case .shotgun: (26, 3)
+        case .pipe: (12, 6)
+        }
+        let wait = immediate ? 0 : delay
         var pitch = x, yaw = y
         if let n = poll {
             if start != 0 {

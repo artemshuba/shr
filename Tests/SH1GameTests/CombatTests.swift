@@ -62,9 +62,9 @@ func combatBanks() throws {
         if weapon == .pipe {
             #expect(arm.empty == nil)
         } else {
-            // g_Player_EquippedWeaponInfos 6/8 → 1285/1289, EUR
-            // g_Vab_InfoTable 5/9 → weapon program 0, tone 2, note 50.
-            let name = weapon == .handgun ? "PISTOL" : "SHOTGUN"
+            // g_Player_EquippedWeaponInfos 6/7/8 → 1285/1292/1289, EUR
+            // g_Vab_InfoTable 5/12/9 → weapon program 0, tone 2, note 50.
+            let name = weapon == .handgun ? "PISTOL" : (weapon == .rifle ? "RIFEL" : "SHOTGUN")
             let dry = try MapSound(bank: disc.file("SND/\(name).VAB"), toneIndex: 2, note: 50)
             #expect(dry.wave.count > 44 && arm.empty == dry.wave)
             #expect(arm.empty != arm.attack && arm.empty != arm.reload)
@@ -930,12 +930,12 @@ private func checkStreetRetreat(_ world: World) {
 @Test func combatSpreadAndContact() {
     var random = CombatRandom()
     #expect((0..<4).map { _ in random.randomQ12() } == [1918,2814,2436,3555])
-    #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192])) == 0)
-    #expect(CombatRandom.handgunRadius(aimTime: 2048, target: ShotTarget(deltaQ12: [0,0,16384])) == 60)
-    #expect(CombatRandom.handgunRadius(aimTime: 2048, target: ShotTarget(deltaQ12: [0,0,16425])) == 60)
-    #expect(CombatRandom.handgunRadius(aimTime: 5120, target: nil) == 68)
-    #expect(CombatRandom.handgunRadius(aimTime: 8192, target: ShotTarget(deltaQ12: [0,0,20480])) == 17)
-    #expect(CombatRandom.handgunRadius(aimTime: 12288, target: ShotTarget(deltaQ12: [0,0,20480])) == 17)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192])) == 0)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 2048, target: ShotTarget(deltaQ12: [0,0,16384])) == 60)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 2048, target: ShotTarget(deltaQ12: [0,0,16425])) == 60)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 5120, target: nil) == 68)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 8192, target: ShotTarget(deltaQ12: [0,0,20480])) == 17)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 12288, target: ShotTarget(deltaQ12: [0,0,20480])) == 17)
 
     // First random pair scales the initial 119 to 55 then 37 angle
     // units. At six metres the vertical miss exceeds 0.30 m. Holding
@@ -1032,7 +1032,7 @@ private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height
     miss.tap(.select(.shotgun))
     miss.tap(.attack)
     miss.advance(100)
-    #expect(miss.scene.effects.flash?.shotgun == true)
+    #expect(miss.scene.effects.flash?.weapon == .shotgun)
     #expect(miss.scene.effects.sprites.count == 5)
     #expect(miss.scene.effects.sprites.allSatisfy { $0.smoke })
 }
@@ -1573,8 +1573,8 @@ private func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
     }
 
     // A fallen target at 3 m scales 119 by (9 - 0.5)/16 before halving.
-    #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,12288], fallen: true)) == 32)
-    #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192]), dark: true) == 144)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,12288], fallen: true)) == 32)
+    #expect(GunAttack.handgun.spreadRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,8192]), dark: true) == 144)
 }
 
 @Test func combatPronePriority() {
@@ -2132,6 +2132,12 @@ func combatPCM() throws {
     check(assets[.handgun].impact, 6776, -13145, 11897)
     check(assets[.shotgun].attack, 16688, -78133, 25452)
     check(assets[.shotgun].impact, 6776, -13145, 17991)
+    // PAL SND/RIFEL.VAB sector 29350, program 0. Tones 0...3
+    // reference samples 4, 1, 2 and 3. Notes 48...51 in sd_dat.c.
+    check(assets[.rifle].attack, 17864, 70539, 14277)
+    check(try #require(assets[.rifle].reload), 9492, 81239, 20198)
+    check(try #require(assets[.rifle].empty), 7868, 30857, 20198)
+    check(assets[.rifle].impact, 6776, -13145, 15127)
     check(assets[.pipe].attack, 3528, 33916, 8473)
     check(assets[.pipe].impact, 6944, -181532, 13889)
 }
@@ -3723,9 +3729,48 @@ private func weaponPoseChecks(_ assets: CombatAssets? = nil) throws {
                 mesh.hero[range].contains { $0 != .zero } ? id : nil
             }.sorted()
             // Player_AnimUpdate Switch0/1 and WorldGfx_HarryMeshSwap.
-            #expect(visible == [route == .gait && t >= 14 ? 18 : 17, weapon == .pipe ? 20 : 21])
+            let right = weapon == .rifle ? 22 : (weapon == .pipe ? 20 : 21)
+            #expect(visible == [route == .gait && t >= 14 ? 18 : 17, right])
+            if weapon == .rifle && route == .locked {
+                // env_effects.c 2140, 2323. Joint 10, local (-2,-35,221).
+                let tips: [Int: SIMD3<Float>] = [2: [69,46,-55], 14: [28,315,-158],
+                    15: [47,331,-137], 28: [28,318,-155], 38: [36,107,-172]]
+                if let expected = tips[t] { #expect(arm.tip == SIMD3<Int>(-2,-35,221) && points.tip * 256 == expected) }
+            }
         }
     }
+    try check(.locked, .rifle, [
+        [1,53,503,1620,53,503,1620,60,-254,-2],
+        [2,65,588,0,65,588,0,59,-253,-2],
+        [12,65,597,0,65,597,0,30,-280,-55],
+        [13,65,597,0,65,597,0,30,-280,-55],
+        [14,61,598,0,61,598,0,30,-280,-55],
+        [15,61,598,2592,61,598,2592,42,-286,-66],
+        [28,61,606,3520,61,606,3520,30,-281,-57],
+        [29,61,607,0,61,607,0,30,-280,-55],
+        [30,61,607,0,61,607,0,30,-280,-55],
+        [31,61,607,0,61,607,0,30,-280,-55],
+        [32,67,597,0,67,597,0,30,-280,-55],
+        [38,67,589,3608,67,589,3608,62,-260,25],
+        [39,67,588,2844,67,588,2844,62,-256,18],
+        [40,67,588,0,67,588,0,59,-253,-2],
+        [41,52,588,810,52,588,810,60,-253,-1],
+    ])
+    try check(.reload, .rifle, [
+        [1,53,503,1620,53,503,1620,60,-254,-2],
+        [2,59,588,0,59,588,0,59,-253,-2],
+        [12,59,597,0,59,597,0,30,-280,-55],
+        [13,59,597,0,59,597,0,30,-280,-55],
+        [14,59,597,0,59,597,0,30,-280,-55],
+        [15,63,608,0,63,608,0,30,-280,-55],
+        [45,63,631,2992,63,631,2992,25,-277,-64],
+        [46,63,632,2136,63,632,2136,24,-277,-64],
+        [47,63,633,1280,63,633,1280,24,-276,-66],
+        [57,63,641,912,63,641,912,26,-283,-55],
+        [58,63,642,0,63,642,0,30,-280,-55],
+        [59,63,642,0,57,587,0,30,-280,-55],
+        [60,63,642,0,57,587,0,30,-280,-55],
+    ])
     for weapon in [Weapon.handgun] {
         try check(.locked, weapon, [
             [1, 53,503,1620, 53,503,1620, 60,-254,-2],
@@ -3866,7 +3911,7 @@ func combatWeaponGrip() throws {
 // A centred free ray goes +Z in the host convention. Native 120 Hz.
 @Test func combatStreetImpacts() {
     enum Surface: CaseIterable { case wall, post, miss }
-    for (weapon, tick, sound, smoke) in [(Weapon.handgun,96,1283,3), (.shotgun,100,1287,5), (.pipe,79,1294,0)] {
+    for (weapon, tick, sound, smoke) in [(Weapon.handgun,96,1283,3), (.shotgun,100,1287,5), (.rifle,51,1290,3), (.pipe,79,1294,0)] {
         for surface in Surface.allCases {
             let near = weapon == .pipe && surface != .miss
             let distance: Float = near ? 1 : 25
@@ -3878,7 +3923,7 @@ func combatWeaponGrip() throws {
             }
             var f = RangeFixture(distance: distance, barriers: barriers)
             let trace = CombatTrace(bodies: [], collision: f.collision)
-            let contact = trace.contact(from: f.player.position + [0,0.8,0], along: [0,0,12])
+            let contact = trace.contact(from: f.player.position + [0,0.8,0], along: [0,0,weapon == .rifle ? 15 : 12])
             #expect(contact?.object == (surface == .miss ? nil : .street(chunk: 0, shape: 0)))
             f.tap(.select(weapon))
             f.tap(.attack)
@@ -3958,11 +4003,11 @@ private struct BloodFixture {
     var filled = BloodFixture()
     for _ in 0..<66 { filled.hit() }
     #expect(filled.effects.activeCount == 198)
-    filled.effects.shoot(at: .zero, yaw: 0, pitch: 1024, shotgun: true, random: &filled.random)
+    filled.effects.shoot(at: .zero, yaw: 0, pitch: 1024, weapon: .shotgun, random: &filled.random)
     filled.hit()
     filled.step()
     #expect(filled.effects.activeCount == 200)
-    #expect(filled.effects.flash?.shotgun == true)
+    #expect(filled.effects.flash?.weapon == .shotgun)
     #expect(filled.effects.sprites.filter(\.smoke).count == 1)
     #expect(filled.effects.sprites.count == 133)
 }
@@ -4092,7 +4137,7 @@ func combatParticleBuffer() throws {
 @Test func combatParticlePackets() throws {
     for shotgun in [false,true] {
         var f = BloodFixture()
-        f.effects.shoot(at: .zero, yaw: 0, pitch: 1024, shotgun: shotgun, random: &f.random)
+        f.effects.shoot(at: .zero, yaw: 0, pitch: 1024, weapon: shotgun ? .shotgun : .handgun, random: &f.random)
         let rows = shotgun
             ? [[98,0,48],[98,133,89],[98,320,97],[112,469,86],[130,653,73],[147,828,60],
                [160,965,50],[172,1095,40],[190,1282,27],[205,1434,15],[221,1597,4]]
@@ -4551,10 +4596,10 @@ func combatPALBindings() throws {
     for (time, radius) in [(0,119), (2048,119), (2049,119), (2082,118), (2268,115),
                            (2430,112), (2754,107), (3402,96), (4050,85), (4374,80),
                            (5103,68), (6163,50), (8191,17), (8192,17), (9000,17)] {
-        #expect(CombatRandom.handgunRadius(aimTime: time, target: nil) == radius)
+        #expect(GunAttack.handgun.spreadRadius(aimTime: time, target: nil) == radius)
     }
     for (x, expected) in [(8255,0), (8256,60), (8257,60), (16511,60), (16512,119), (16513,119)] {
-        #expect(CombatRandom.handgunRadius(aimTime: 0, target: ShotTarget(deltaQ12: [x,0,0])) == expected)
+        #expect(GunAttack.handgun.spreadRadius(aimTime: 0, target: ShotTarget(deltaQ12: [x,0,0])) == expected)
     }
     let cases: [(SIMD3<Int>, [Int])] = [
         ([11675,11577,1017], [60,144,58,141]), ([8192,1023,64], [60,144,13,32]),
@@ -4565,7 +4610,7 @@ func combatPALBindings() throws {
     for (offset, expected) in cases {
         for (i, radius) in expected.enumerated() {
             let victim = ShotTarget(from: .zero, to: SIMD3<Float>(offset) / 4096, fallen: i >= 2)
-            #expect(CombatRandom.handgunRadius(aimTime: 0, target: victim, dark: i & 1 != 0) == radius)
+            #expect(GunAttack.handgun.spreadRadius(aimTime: 0, target: victim, dark: i & 1 != 0) == radius)
         }
     }
 }
@@ -4831,5 +4876,276 @@ func combatPALBindings() throws {
         for _ in 1...120 { step(625) }
         #expect(dog.hp == 0 && dog.removedOnReentry == removed)
         #expect(random.draws?.filter { $0.caller == .enemyState }.count == 1)
+    }
+}
+
+// ae9ba34 EUR combat.c 449–606, 1291–1317, 1406–1421, row 33.
+// Isolated pellet, aimed straight along PS1 +Z at half a metre height.
+// Rng_SetSeed just before spread. The C hit callback supplies a valid
+// enemy and omits blood. Swift must also intersect its cylinder.
+@Test func combatRifleShot() throws {
+    let rifle = GunAttack.rifle
+    #expect(rifle.row == 33 && rifle.capacity == 6 && rifle.pellets == 1)
+    for (time, radius) in [(0,59), (2048,59), (2268,57), (4050,42), (5120,34), (8192,8), (9000,8)] {
+        #expect(rifle.spreadRadius(aimTime: time, target: nil) == radius)
+    }
+    for (z, expected) in [(8255,0), (8256,30), (8257,30), (20582,30), (20583,59), (20584,59)] {
+        #expect(rifle.spreadRadius(aimTime: 0, target: ShotTarget(deltaQ12: [0,0,z])) == expected)
+    }
+    for (dark, fallen, radius) in [(false,false,30), (true,false,114), (false,true,29), (true,true,111)] {
+        let target = ShotTarget(deltaQ12: [11675,11577,1017], fallen: fallen)
+        #expect(rifle.spreadRadius(aimTime: 0, target: target, dark: dark) == radius)
+    }
+    let arena = RangeFixture(distance: 6).collision
+    let ray = GunRay(origin: [0,0.5,0], yaw: 0, pitch: 1024)
+    func fire(_ z: Float, seed: UInt32, time: Int = 0, target: Bool = true) -> ([ShotContact], CombatRandom) {
+        let body = BodyVolume(center: [0,0.5,-z], bottom: 0, top: 1, radius: 0.4)
+        let trace = CombatTrace(bodies: [body], collision: arena)
+        let victim = ShotTarget(deltaQ12: [0,0,Int(z * 4096)])
+        var stream = CombatRandom(seed: seed, recording: true)
+        let hits = stream.fire(weapon: .rifle, ray: ray, aimTime: time, target: target ? victim : nil, trace: trace)
+        return (hits, stream)
+    }
+    for (seed,z,damage,push,final) in [(UInt32(1514),Float(8),1301650,SIMD3<Int>(31,-44,2047),UInt32(3052196542)),
+                                       (1514,2,1301650,[0,0,2048],3052196542), (42,8,1510600,[28,-7,2048],955863294)] {
+        let (hits, stream) = fire(z, seed: seed)
+        #expect(hits.count == 1)
+        let hit = try #require(hits.first)
+        #expect(hit.damage == damage && hit.index == 0)
+        #expect(ParticlePoint(particle: hit.impulse) == push)
+        #expect(stream.seed == final)
+        #expect(stream.draws?.map(\.caller) == [.spread,.radius,.angle,.damage])
+    }
+    let (near, _) = fire(14.75, seed: 42, time: 8192, target: false)
+    #expect(near.count == 1)
+    let (far, miss) = fire(15.5, seed: 1514, target: false)
+    #expect(far.isEmpty && miss.seed == 2009435163)
+    #expect(miss.draws?.map(\.caller) == [.spread,.radius,.angle])
+}
+
+// ae9ba34 EUR func_80063A50 type 17 and func_80064334 type 22,
+// seed 1514. Same visibility and wind assumptions as combatParticlePackets.
+// Smoke drifts after 163, expires after 1433 and draws its last packet.
+@Test func combatRifleParticles() throws {
+    var f = BloodFixture()
+    f.effects.shoot(at: .zero, yaw: 0, pitch: 1024, weapon: .rifle, random: &f.random)
+    let packets = [[98,0,48],[98,185,105],[114,346,92],[130,515,77],[144,664,65],
+                   [158,812,53],[176,999,37],[192,1162,23],[207,1314,10]]
+    for t in 1...11 {
+        f.step()
+        if t <= 2 {
+            let flash = try #require(f.effects.flash)
+            #expect(flash.weapon == .rifle && flash.roll == 338 && !flash.mirrored)
+            let strips: [[SIMD3<Int>]] = [
+                [[2,-15,44],[10,-10,44],[-5,-3,0],[4,2,-1]],
+                [[10,9,44],[2,14,44],[4,-3,-1],[-5,2,0]],
+                [[-12,-10,44],[-3,-15,44],[-5,2,-1],[4,-3,0]]
+            ]
+            for (i,expected) in zip([0,2,5], strips) {
+                let v = flash.strip(i).map { ParticlePoint(particle: $0) &>> 4 }
+                #expect(v == expected)
+            }
+        } else {
+            #expect(f.effects.flash == nil)
+        }
+        if t <= packets.count {
+            #expect(f.effects.sprites.map(\.row) == [5,6,7])
+            let smoke = try #require(f.effects.sprites.first)
+            #expect([smoke.position.x, smoke.sample, smoke.intensity] == packets[t-1])
+        } else if t == 10 {
+            #expect(f.effects.sprites.count == 1)
+            let last = try #require(f.effects.sprites.last)
+            #expect(last.sample == 1410 && last.intensity == 2 && last.row == 6)
+        } else {
+            #expect(f.effects.sprites.isEmpty)
+        }
+    }
+}
+
+// ae9ba34 EUR. The isolated controller in combatWeaponPose with rows
+// 96...113 and relKeyframeIdx 48. Empty search or aligned target,
+// ordinary digital controls and vCount 625. No asynchronous asset delay.
+@Test func combatRifleActions() {
+    func tick(_ f: inout RangeFixture, controls: Set<Control> = []) {
+        f.scene.clearSounds()
+        f.scene.tick(CombatStep(vCount: 625), player: &f.player, controls: controls,
+                     running: false, collision: f.collision)
+    }
+    for spare in [0,6] {
+        var f = RangeFixture(distance: 25)
+        f.tap(.select(.rifle))
+        f.scene.key(.aim, down: true)
+        for t in 1...62 {
+            if t == 16 {
+                f.scene.ammunition = CombatAmmunition(unlimited: false, inventory: [
+                    .rifle: .init(loaded: 0, reserve: spare)
+                ])
+                f.tap(.attack)
+            }
+            tick(&f)
+            if t == 12 { #expect(f.scene.upper.frame == 597 && f.scene.phase == .raising) }
+            if t == 13 { #expect(f.scene.phase == .aiming && f.scene.target == nil) }
+            if t < 16 { continue }
+            #expect(f.scene.effects.flash == nil)
+            if spare == 0 {
+                #expect(f.scene.sound?.id == (t == 18 ? 1292 : nil))
+                #expect(f.scene.status.rounds == 0 && !f.scene.status.reloading)
+                if t == 17 { #expect(f.scene.upper.frame == 598 && f.scene.track?.status == 61) }
+                if t == 18 { #expect(f.scene.upper.frame == 604 && f.scene.upper.fraction == 2592.0/4096) }
+                if t == 22 { #expect(f.scene.upper.frame == 607 && f.scene.phase == .firing) }
+                if t == 23 { #expect(f.scene.phase == .aiming) }
+                if t == 24 { #expect(f.scene.track?.status == 69 && f.scene.upper.frame == 597) }
+            } else {
+                #expect(f.scene.sound?.id == (t == 49 ? 1291 : nil))
+                #expect(f.scene.status.reloading == (t <= 60))
+                #expect(f.scene.status.rounds == (t <= 60 ? 0 : 6))
+                #expect(f.scene.status.reserve == (t <= 60 ? 6 : 0))
+                if t == 17 { #expect(f.scene.upper.frame == 608) }
+                if t == 48 { #expect(f.scene.upper.frame == 632) }
+                if t == 49 { #expect(f.scene.upper.frame == 633) }
+                if t == 60 { #expect(f.scene.upper.frame == 642) }
+                if t == 61 { #expect(f.scene.track?.status == 57 && f.scene.upper.frame == 587) }
+            }
+        }
+    }
+
+    // The native adapter crosses the recoil end at 118. The controller
+    // accepts the held action on the first subsequent free Aim update.
+    var held = RangeFixture(distance: 25)
+    held.tap(.select(.rifle))
+    held.scene.key(.aim, down: true)
+    held.scene.key(.attack, down: true)
+    for i in 1...124 {
+        held.advance(1)
+        if i == 50 { #expect(held.scene.track?.status == 73 && held.scene.upper.frame == 598) }
+        if i == 118 { #expect(held.scene.upper.frame == 607 && held.scene.phase == .firing) }
+        if i == 119 { #expect(held.scene.phase == .aiming) }
+        if i == 120 { #expect(held.scene.phase == .priming) }
+        if i == 122 { #expect(held.scene.track?.status == 61 && held.scene.upper.frame == 598) }
+        #expect(held.scene.sound?.id == (i == 51 || i == 123 ? 1290 : nil))
+    }
+
+    // PlayerFlag_Unk11 depends on the incoming upper state. The same
+    // shot keys play under different statuses for a buffered and a later tap.
+    for (tickOfPress, status) in [(1,73), (16,61)] {
+        var f = RangeFixture(distance: 25)
+        f.tap(.select(.rifle))
+        f.scene.key(.aim, down: true)
+        for t in 1...38 {
+            if t == tickOfPress { f.tap(.attack) }
+            tick(&f)
+            let shot = max(13, tickOfPress) + 2
+            #expect(f.scene.sound?.id == (t == shot ? 1290 : nil))
+            if t == shot - 1 { #expect(f.scene.upper.frame == 598 && f.scene.track?.status == status) }
+            if t == shot { #expect(f.scene.status.rounds == 5 && f.scene.effects.flash?.weapon == .rifle) }
+            if t == shot + 16 { #expect(f.scene.track?.status == 69 && f.scene.upper.frame == 597) }
+        }
+    }
+    // Inject AimTargetLockSwitch + Unk9 immediately after tick 13.
+    // The aligned case reads the incoming end key before starting the
+    // change row. The perpendicular case must play through that row.
+    var aligned = AimSwitch(body: 0, aim: 0, weapon: .rifle, throughAttack: true)
+    for t in 1...3 {
+        aligned.step(target: 0, extra: true, delta: 162)
+        if t == 1 { #expect(aligned.stage == .attack && aligned.key == 588) }
+        if t == 2 { #expect(aligned.stage == .attack && aligned.key == 598) }
+        if t == 3 { #expect(aligned.stage == .fire) }
+    }
+    var turn = AimSwitch(body: 0, aim: 0, weapon: .rifle, throughAttack: true)
+    for t in 1...14 {
+        turn.step(target: 1024, extra: true, delta: 162)
+        if t == 10 { #expect(turn.key == 596) }
+        if t == 11 { #expect(turn.stage == .turning && turn.key == 597) }
+        if t == 12 { #expect(turn.stage == .attack && turn.key == 597) }
+        if t == 13 { #expect(turn.stage == .attack && turn.key == 598) }
+        if t == 14 { #expect(turn.stage == .fire) }
+    }
+}
+
+// ae9ba34 EUR 7445–7463 and 8686–8711. Digital input filter runs
+// before the two controllers. Unlocked, W held from tick 3, Z released
+// at 17. Rotation limits use field_100 and a separate injected lock.
+@Test func combatRifleStance() {
+    let limits = [0,0,0,0,0,0,28,60,99,140,190,240,294,360,423,500]
+    for (n,expected) in limits.enumerated() {
+        let v = PlayerFlex.rotation(.rifle, x: 811, y: 785, poll: n, from: 0, immediate: false, delta: 162)
+        #expect(v.0 == expected && v.1 == min(384, expected))
+    }
+    for button in [Control.forward,.backward,.stepLeft,.stepRight,.right] {
+        var f = RangeFixture(distance: 25)
+        let start = f.player.position
+        let yaw = f.player.yaw
+        f.tap(.select(.rifle))
+        f.scene.key(.aim, down: true)
+        for t in 1...26 {
+            if t == 17 { f.scene.key(.aim, down: false) }
+            f.scene.tick(CombatStep(vCount: 625), player: &f.player, controls: t < 3 ? [] : [button],
+                         running: false, collision: f.collision)
+            if t == 16 { #expect((f.player.yaw != yaw) == (button == .right)) }
+            if t <= 17 && button != .right { #expect(f.player.position == start) }
+            if button == .forward {
+                let speed = f.player.motor?.speed
+                if t == 19 { #expect(speed == 0) }
+                if (20...22).contains(t) { #expect(speed == 1951) }
+                if t == 23 { #expect(speed == 3902) }
+                if t == 25 { #expect(speed == 5734 && f.scene.upper.frame == 588) }
+                if t == 26 { #expect(f.scene.phase == .lowered) }
+            }
+        }
+    }
+}
+
+// Integration with the actual PAL HERO, bank 51, Groaner hit boxes
+// and crash-site IPD. Repeat at two presentation frequencies.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatStreetRifle() throws {
+    let url = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SH_DISC"]))
+    let library = try Library(url: url)
+    var world = try World(map: library.map(.opening, loadStory: false), combatAssets: CombatAssets(library))
+    world.setUnlimitedAmmunition(false)
+    var prior: [CombatSound]?
+    for hz in [120,30] {
+        world.combatKey(.select(.rifle), down: true)
+        world.combatKey(.aim, down: true)
+        world.combatKey(.attack, down: true)
+        var sounds: [CombatSound] = []
+        for t in 1...hz {
+            world.advance(seconds: 1.0 / Double(hz), controls: [], running: false)
+            sounds += world.combat?.sounds ?? []
+            if t * 120 / hz < 51 {
+                #expect(world.combat?.status.rounds == 6)
+            } else {
+                #expect(world.combat?.status.rounds == 5)
+            }
+        }
+        let status = try #require(world.combat?.status)
+        #expect(status.weapon == .rifle && status.reserve == 6)
+        #expect(sounds.filter { $0.sample.id == 1290 }.count == 1)
+        #expect(sounds.filter { $0.sample.id == 1286 }.count == 1)
+        #expect(status.enemies == 1)
+        if let prior { #expect(prior == sounds) }
+        prior = sounds
+        world.reset()
+        #expect(world.combat?.status.enemies == 2 && world.combat?.status.weapon == .handgun)
+        #expect(world.combat?.ammunition[.rifle] == .init(loaded: 6, reserve: 6))
+    }
+}
+
+// ae9ba34 EUR Player_LowerBodyUpdate, Player_UpperBodyMainUpdate,
+// Player_CombatStateUpdate and both animation masks. Empty search, no
+// geometry contacts, aim and trigger held, attack cleared between ticks.
+// The three banks start from the same key 503. Native Q12 time adapter.
+@Test func combatRepeatFreeShots() {
+    for (weapon, expected) in [(Weapon.handgun,[96,148,200]), (.shotgun,[100,158,217]), (.rifle,[51,123,195])] {
+        var f = RangeFixture(distance: 25)
+        f.tap(.select(weapon))
+        f.scene.key(.aim, down: true)
+        f.scene.key(.attack, down: true)
+        var shots: [Int] = []
+        for tick in 1...225 {
+            f.advance(1)
+            if f.scene.sound == .attack(weapon) { shots.append(tick) }
+        }
+        #expect(shots == expected, "\(weapon)")
     }
 }

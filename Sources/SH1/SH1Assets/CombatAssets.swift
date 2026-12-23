@@ -43,7 +43,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
 }
 
 package enum Weapon: Int, CaseIterable, Sendable {
-    case handgun, shotgun, pipe
+    case handgun, shotgun, pipe, rifle
 }
 
 struct WeaponLayer {
@@ -71,6 +71,7 @@ package struct Armament: Sendable {
         switch weapon {
         case .handgun: [2, -15, 71]
         case .shotgun: [3, -18, 109]
+        case .rifle: [-2, -35, 221]
         case .pipe: [15, -112, 180]
         }
     }
@@ -187,6 +188,7 @@ package final class CombatAssets: Sendable {
             switch weapon {
             case .handgun: (name, suffix, sound, last) = ("HANDGUN", "4", "PISTOL", 658)
             case .shotgun: (name, suffix, sound, last) = ("SHOTGUN", "52", "SHOTGUN", 641)
+            case .rifle: (name, suffix, sound, last) = ("RIFLE", "51", "RIFEL", 642)
             case .pipe: (name, suffix, sound, last) = ("PIPE", "2", "FUEL", 659)
             }
             let texture = weapon == .pipe ? "ITEM/PIPE.TIM" : "CHARA/HERO.TIM"

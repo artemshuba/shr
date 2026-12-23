@@ -57,11 +57,7 @@ public struct CharacterModel: Sendable {
                 slots[base+i] = Point(joint: joint, local: local)
             }
             // Alternate weapon grips are mutually exclusive with the relaxed hands.
-            if name == "HERO", (17...22).contains(id) {
-                if combatHands {
-                    if id == 22 { continue } // Hunting rifle only.
-                } else if id != 17 && id != 19 { continue }
-            }
+            if name == "HERO", !combatHands, (17...22).contains(id), id != 17 && id != 19 { continue }
             let first = corners.count
             for i in 0..<faces {
                 let p = packets + i*20
@@ -74,7 +70,7 @@ public struct CharacterModel: Sendable {
                     coords.append(try atlas.uv(d.u8(uv), d.u8(uv+1), palette))
                 }
             }
-            if combatHands && (17...21).contains(id) { variants[id] = first..<corners.count }
+            if combatHands && (17...22).contains(id) { variants[id] = first..<corners.count }
         }
         hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
@@ -115,7 +111,12 @@ public struct CharacterModel: Sendable {
         // Keep UVs and vertex count fixed while swapping ILM submeshes.
         // Player_AnimUpdate Switch0/Switch1, WorldGfx_CharaMeshSwap.
         let left = running ? 18 : 17
-        let right = weapon == nil ? 19 : (weapon == .pipe ? 20 : 21)
+        let right = switch weapon {
+        case nil: 19
+        case .pipe: 20
+        case .handgun, .shotgun: 21
+        case .rifle: 22
+        }
         for (id, range) in hands where id != left && id != right {
             for i in range { result[i] = .zero }
         }

@@ -7,7 +7,8 @@ package struct CombatEffects: Sendable {
     package struct Flash: Sendable {
         package var muzzle: SIMD3<Float>
         let yaw, pitch: Int
-        package let shotgun: Bool
+        package let weapon: Weapon
+        var duration: Int { weapon == .rifle ? 0xa3 : 0xcc }
         package let mirrored: Bool
         let roll: Int
         var elapsed = 0
@@ -16,12 +17,14 @@ package struct CombatEffects: Sendable {
         // four corners to Q8 independently before camera projection.
         package func strip(_ i: Int) -> [SIMD3<Float>] {
             let angle = roll + i * 4096 / 6
-            let cone = shotgun ? 0x180 : 0x100
+            let (cone, length, width) = switch weapon {
+            case .rifle: (0xc0, 0x2e1, 0x51)
+            case .shotgun: (0x180, 0x28f, 0xcc)
+            default: (0x100, 0x333, 0xa3)
+            }
             let x = pitch + ((cone * CombatAngles.sine(angle+1024)) >> 12) - 1024
             let y = yaw + ((cone * CombatAngles.sine(angle)) >> 12)
             let matrix = CombatBone.rotation(pitch: x, yaw: y, roll: angle)
-            let length = shotgun ? 0x28f : 0x333
-            let width = shotgun ? 0xcc : 0xa3
             return (0..<4).map { j in
                 let v = matrix.point([j & 1 == 0 ? -width : width, 0, j < 2 ? length : 0])
                 return muzzle + ((v &>> 4) &<< 4).rendered
@@ -36,6 +39,9 @@ package struct CombatEffects: Sendable {
         var travel = 0
         var sample = 0
         var expansion = 0
+        var rifleSmoke = false
+        var smokeDuration: Int { rifleSmoke ? 1433 : 1638 }
+        var driftDelay: Int { rifleSmoke ? 163 : 204 }
 
         package var point: SIMD3<Float> { position.rendered }
         package var smoke: Bool { anchor == -1 }
@@ -47,7 +53,8 @@ package struct CombatEffects: Sendable {
         }
         package var intensity: Int {
             if smoke {
-                return sample < 204 ? min(128, 48 + sample * 512 / 1638) : max(0, 120 - sample * 120 / 1638)
+                let life = smokeDuration
+                return sample < life >> 3 ? min(128, 48 + sample * 512 / life) : max(0, 120 - sample * 120 / life)
             }
             return max(0, 255 - sample * 16 / 327)
         }
@@ -105,20 +112,20 @@ package struct CombatEffects: Sendable {
         }
     }
 
-    mutating func shoot(at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, shotgun: Bool,
+    mutating func shoot(at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, weapon: Weapon,
                         random: inout CombatRandom) {
         guard let slot = freeSlot() else { return }
-        let value = Flash(muzzle: muzzle, yaw: yaw, pitch: pitch, shotgun: shotgun,
+        let value = Flash(muzzle: muzzle, yaw: yaw, pitch: pitch, weapon: weapon,
                           mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023)
         slots[slot] = .flash(value)
-        for i in 0..<(shotgun ? 5 : 3) {
+        for i in 0..<(weapon == .shotgun ? 5 : 3) {
             guard let slot = freeSlot() else { return }
             let p = ParticlePoint(particle: muzzle) &+ ParticlePoint(random.rand16(.smokeSpawn) % 256 - 128,
                                                                     random.rand16(.smokeSpawn) % 256 - 128,
                                                                     random.rand16(.smokeSpawn) % 256 - 128)
             let tile = i < 3 ? i : random.rand16(.smokeSpawn) % 3
             slots[slot] = .sprite(Sprite(position: p, pattern: random.rand16(.smokeSpawn) & 4095, size: tile,
-                                         anchor: -1, elapsed: 0))
+                                         anchor: -1, elapsed: 0, rifleSmoke: weapon == .rifle))
         }
     }
 
@@ -259,7 +266,7 @@ package struct CombatEffects: Sendable {
                 case .remove: release(i)
                 }
             case .flash(var value):
-                if value.elapsed > 204 {
+                if value.elapsed > value.duration {
                     release(i)
                 } else {
                     value.elapsed += step.delta
@@ -274,10 +281,10 @@ package struct CombatEffects: Sendable {
                 sprite.travel += duration
                 // The last packet is drawn even when the update clears the slot.
                 sprites.append(sprite)
-                if sprite.elapsed > 1638 {
+                if sprite.elapsed > sprite.smokeDuration {
                     release(i)
                 } else {
-                    if sprite.expansion > 204 {
+                    if sprite.expansion > sprite.driftDelay {
                         let amount = (duration * 409) >> 12
                         sprite.position.x += (amount * CombatAngles.sine(sprite.pattern)) >> 12
                         sprite.position.z += (amount * CombatAngles.sine(sprite.pattern+1024)) >> 12

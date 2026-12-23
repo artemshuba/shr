@@ -47,7 +47,7 @@ package struct CombatScene: Sendable {
     private var cameraTracker = CameraEnemy.Tracker()
     private var switching: AimSwitch?
     private var raising: AimSteering?
-    private var attackEntryKey = 592
+    private var attackEntryKey = 0
     private var directShot = false
     private(set) var flex = PlayerFlex()
     package var twist: Float { Float(flex.yaw) * .pi / 2048 }
@@ -178,9 +178,9 @@ package struct CombatScene: Sendable {
         let row: WeaponTrack.Row?
         switch phase {
         case .lowered: row = nil
-        case .raising: row = locked ? .locked : .ready
+        case .raising: row = locked ? .locked : weapon.freeRaise
         case .aiming:
-            if weapon != .pipe && !locked && track?.row == .freeShot {
+            if weapon != .pipe && !locked && (track?.row == .freeShot || (weapon == .rifle && track?.row == .shot)) {
                 row = .recover
             } else {
                 row = prior?.row ?? .ready
@@ -209,7 +209,7 @@ package struct CombatScene: Sendable {
 
     private mutating func fire(delta: Int) {
         enter(.firing)
-        if rounds == 0 { track?.seek(601) }
+        if rounds == 0, let end = track?.end { track?.seek(end - 3) }
         track?.advance(delta)
     }
 
@@ -224,6 +224,10 @@ package struct CombatScene: Sendable {
             }
         }
         let start = entered
+        // PlayerFlag_Unk11 depends on the incoming, unlocked Aim row.
+        // On the tick finishing AimStart, that branch has not run yet.
+        let aimedAttack = phase == .aiming && target == nil && track?.finished == true &&
+            track?.status != 57 && track?.status != 69
         entered = false
         strikeOffset = nil
         // Controls read the incoming key. A change of state selects a
@@ -231,7 +235,7 @@ package struct CombatScene: Sendable {
         switch phase {
         case .lowered: track = nil
         case .raising:
-            let row: WeaponTrack.Row = target == nil ? .ready : .locked
+            let row: WeaponTrack.Row = target == nil ? weapon.freeRaise : .locked
             guard track?.row == row && track?.finished == true,
                   target == nil || raising?.aligned == true else {
                 playRow(row, delta: step.delta)
@@ -241,10 +245,10 @@ package struct CombatScene: Sendable {
         case .switching: return
         case .priming:
             guard switching == nil else { return }
-            // Without a lock, Unk36 includes the forward motion before
-            // the 594 hit window. Unk30 starts directly at that window.
+            // Unk36 can include lead-in frames. Both paths use the
+            // incoming Unk30 start as the shot window.
             let row: WeaponTrack.Row = directShot ? .shot : .freeShot
-            if !start, track?.row == row, track?.linking == false, upper.frame >= 594 {
+            if !start, track?.row == row, track?.linking == false, upper.frame >= weapon.shotKey {
                 fire(delta: step.delta)
             } else {
                 playRow(row, delta: step.delta, restart: start)
@@ -284,12 +288,14 @@ package struct CombatScene: Sendable {
             playRow(row, delta: step.delta, restart: start)
             return
         case .aiming:
-            if target == nil && weapon != .pipe && (track?.row == .freeShot || track?.row == .recover ||
-                                                    track?.row == .change || track?.row == .locked || track?.row == .shot) {
+            if target == nil && weapon != .pipe && !(aimedAttack && trigger.requested) &&
+               (track?.row == .freeShot || track?.row == .recover || (track?.row == .change && weapon != .rifle) ||
+                track?.row == .locked || track?.row == .shot) {
                 playRow(.recover, delta: step.delta)
             }
         case .reload:
-            if track?.row == .reload && !reloadSoundPlayed && upper.frame >= (weapon == .handgun ? 642 : 628) {
+            if let track, track.row == .reload, let gun = weapon.gun, !reloadSoundPlayed,
+               upper.frame >= track.start + gun.reloadOffset {
                 play(.reload(weapon), at: listenerPlayer, volume: 128)
                 noise = 32
                 reloadSoundPlayed = true
@@ -351,6 +357,7 @@ package struct CombatScene: Sendable {
             } else {
                 trigger.consume()
                 attackEntryKey = upper.frame
+                directShot = aimedAttack
                 enter(.priming)
             }
         }
@@ -374,7 +381,7 @@ package struct CombatScene: Sendable {
         if !aimRules.extraAutoAiming && step.control > 0 { player.faceInCombat(state.body) }
     }
 
-    private mutating func beginSwitch(_ player: TownPlayer, reference: Float?, throughAttack: Bool, key: Int = 592) {
+    private mutating func beginSwitch(_ player: TownPlayer, reference: Float?, throughAttack: Bool, key: Int? = nil) {
         let start = Int((player.yaw * 2048 / .pi).rounded())
         let bearing = Int(((reference ?? player.yaw) * 2048 / .pi).rounded())
         if !throughAttack { flex.changeTarget() }
@@ -406,7 +413,7 @@ package struct CombatScene: Sendable {
         case .fire:
             directShot = true
             fire(delta: step.control)
-        case .locked where state.ready && priorKey == 592:
+        case .locked where state.ready && priorKey == weapon.lockKey:
             // A held turn is polled in AimTargetLock on the following
             // update. CombatStateUpdate can accept fire on this one.
             if trigger.requested && rounds == 0 && ammunition.canReload(weapon) {
@@ -468,7 +475,7 @@ package struct CombatScene: Sendable {
                 beginSwitch(player, reference: reference, throughAttack: true, key: attackEntryKey)
                 target = lock?.index
             case .nearest where phase == .priming:
-                directShot = lock != nil || attackEntryKey == 580
+                directShot = lock != nil || directShot
                 target = lock?.index
             case .cone where phase == .aiming:
                 // A moved lock can be lost, but cannot jump to another slot.
@@ -563,7 +570,7 @@ package struct CombatScene: Sendable {
             let ray = trace.gunRay(from: origin, hand: hand, yaw: player.yaw, lock: lock, rules: aimRules)
             noise = 200
             effects.shoot(at: grip.tip, yaw: ray.yaw, pitch: min(1664, max(384, targetPitch)),
-                          shotgun: weapon == .shotgun, random: &random)
+                          weapon: weapon, random: &random)
             let victim = target.map {
                 ShotTarget(from: player.position, to: dogs[$0].position, fallen: trace.flagged.contains($0))
             }
@@ -574,15 +581,17 @@ package struct CombatScene: Sendable {
                             camera: listener, surface: collision.bloodSurface, random: &stream)
             }
             // Combat_HitApply accumulates every pellet before the enemy
-            // update consumes damage once. Neither gun adds a push vector.
+            // update consumes damage once. Only the rifle imparts momentum.
             var damage = Array(repeating: 0, count: dogs.count)
+            var impulse = Array(repeating: SIMD3<Float>.zero, count: dogs.count)
             for hit in hits {
                 if damage[hit.index] == 0 { play(.impact(weapon), at: hit.point, volume: 192) }
                 damage[hit.index] += hit.damage
+                impulse[hit.index] += hit.impulse
                 hitTicks = 22
             }
             for i in dogs.indices where damage[i] > 0 {
-                dogs[i].hit(damageQ12: damage[i], heading: player.yaw)
+                dogs[i].hit(damageQ12: damage[i], heading: player.yaw, impulse: impulse[i])
             }
         } else if let strike = phase.strike, let strikeOffset,
                   let hit = melee.advance(strike, offset: strikeOffset,
@@ -676,7 +685,12 @@ package struct CombatScene: Sendable {
         }
         let changingGait = player.changingGait
         let aiming = tracking
-        let input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
+        var input = aiming && target != nil ? controls.subtracting([.left, .right]) : controls
+        // Player input 8686–8711 uses the incoming isAiming flag.
+        // Rifle users can still turn and change target while braced.
+        if weapon == .rifle && (aiming || phase == .reload) {
+            input.subtract([.forward, .backward, .stepLeft, .stepRight])
+        }
         let material = player.floorMaterial
         let grounded = player.grounded
         let stance = stance(locked: aiming && target != nil, prior: player.locomotion?.weaponTrack)

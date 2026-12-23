@@ -106,6 +106,7 @@ struct LocationView: View {
         ]
         let combat: [Int: CombatKey] = [
             kVK_ANSI_1: .select(.handgun), kVK_ANSI_2: .select(.shotgun), kVK_ANSI_3: .select(.pipe),
+            kVK_ANSI_4: .select(.rifle),
             kVK_ANSI_Z: .aim, kVK_Space: .attack, kVK_ANSI_R: .reload
         ]
         movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak session, weak host] event in

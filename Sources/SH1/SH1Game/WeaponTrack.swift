@@ -24,6 +24,16 @@ struct WeaponTrack: Sendable {
     private var clip: (active: Int, start: Int, end: Int, rate: Int) {
         let handgun = weapon == .handgun
         return switch row {
+        // HARRY_WEAPON_ANIM_INFOS 96...113. Free raising uses
+        // Unk29. HandgunAim is still selected on return from reload.
+        case .ready where weapon == .rifle: (57,568,587,35)
+        case .locked where weapon == .rifle: (65,588,597,25)
+        case .change where weapon == .rifle: (59,588,597,25)
+        case .shot where weapon == .rifle: (61,598,607,16)
+        case .freeShot where weapon == .rifle: (73,598,607,16)
+        case .reload where weapon == .rifle: (63,608,642,20)
+        case .recover where weapon == .rifle: (69,597,597,-30)
+        case .lower where weapon == .rifle: (67,597,588,-30)
         case .ready where weapon == .pipe: (57,568,579,45)
         case .ready: (57,570,579,handgun ? 35 : 40)
         case .locked: (65,570,592,60)

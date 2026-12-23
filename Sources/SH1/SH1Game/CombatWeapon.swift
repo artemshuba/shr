@@ -4,13 +4,18 @@ import SH1Assets
 /// ring and step are decoded once from the spread byte and D_800AFD1C.
 struct GunAttack: Sendable {
     let row, capacity, damage, bloodSize: Int
-    let range: Int
+    let range, shock, shotSound, reloadOffset: Int
     let pellets, inaccuracy, ring, step: Int
 
     static let handgun = GunAttack(row: 32, capacity: 15, damage: 100, bloodSize: 3,
-                                   range: 12, pellets: 1, inaccuracy: 68, ring: 4096, step: 16)
+                                   range: 12, shock: 0, shotSound: 1283, reloadOffset: 37,
+                                   pellets: 1, inaccuracy: 68, ring: 4096, step: 16)
+    static let rifle = GunAttack(row: 33, capacity: 6, damage: 350, bloodSize: 3,
+                                 range: 15, shock: 2048, shotSound: 1290, reloadOffset: 24,
+                                 pellets: 1, inaccuracy: 34, ring: 4096, step: 16)
     static let shotgun = GunAttack(row: 34, capacity: 6, damage: 50, bloodSize: 2,
-                                   range: 12, pellets: 12, inaccuracy: 170, ring: 341, step: 5)
+                                   range: 12, shock: 1024, shotSound: 1287, reloadOffset: 23,
+                                   pellets: 12, inaccuracy: 170, ring: 341, step: 5)
 }
 
 extension Weapon {
@@ -18,11 +23,15 @@ extension Weapon {
         switch self {
         case .handgun: .handgun
         case .shotgun: .shotgun
+        case .rifle: .rifle
         case .pipe: nil
         }
     }
 
     var capacity: Int { gun?.capacity ?? 0 }
+    var freeRaise: WeaponTrack.Row { self == .rifle ? .change : .ready }
+    var lockKey: Int { WeaponTrack(.locked, weapon: self, key: 0).end }
+    var shotKey: Int { WeaponTrack(.shot, weapon: self, key: 0).start }
 }
 
 /// The equipped weapon and its ammunition are separate inventory entries.
@@ -202,9 +211,9 @@ struct AimSwitch: Sendable {
     var key: Int { track.key }
     private let throughAttack: Bool
 
-    init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int = 592) {
+    init(body: Int, aim: Int, weapon: Weapon, throughAttack: Bool, key: Int? = nil) {
         steering = AimSteering(body: body, aim: aim)
-        self.track = WeaponTrack(.change, weapon: weapon, key: key)
+        self.track = WeaponTrack(.change, weapon: weapon, key: key ?? weapon.lockKey)
         self.throughAttack = throughAttack
     }
 
@@ -213,7 +222,7 @@ struct AimSwitch: Sendable {
     mutating func step(target: Int?, extra: Bool, delta: Int) {
         guard delta > 0, stage != .lost, stage != .fire else { return }
         if stage == .attack {
-            if key == 594 {
+            if key == track.weapon.shotKey {
                 stage = .fire
             } else {
                 if track.row != .shot { track = WeaponTrack(.shot, weapon: track.weapon, key: key) }
@@ -225,7 +234,7 @@ struct AimSwitch: Sendable {
         if stage == .turning {
             let from = body
             steering.step(from: from, to: target, extra: extra, atEnd: track.finished, delta: delta)
-            if steering.aligned && key == 592 { stage = throughAttack ? .attack : .locked }
+            if steering.aligned && key == track.weapon.lockKey { stage = throughAttack ? .attack : .locked }
         }
         track.advance(delta)
     }
