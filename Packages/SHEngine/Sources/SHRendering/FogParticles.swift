@@ -32,6 +32,7 @@ public final class FogParticles {
         // The vertex shader wraps centres about the eye. Parent to the camera
         // so the CPU's conservative bounds also follow it on long walks.
         part.boundsPadding = 32
+        part.castsShadows = false
         node.addComponent(part)
     }
 

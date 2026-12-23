@@ -39,7 +39,14 @@ package final class Stage {
     private var particles: FogParticles?
     private var streetBarriers: [StreetBarrier]?
     package private(set) var supportsLayeredFog = false
+    /// A prototype for the combat test's street.
+    package var supportsDynamicLighting: Bool {
+        opening != nil && combatAssets != nil && runtime.renderer is MetalRenderer
+    }
     private var fogMode = FogMode.original
+    private var lightingMode = LightingMode.original
+    private var lights: StreetLights?
+    private var hasLitStreet = false
     private var snow: Snowfall?
     private var opening: OpeningTrack?
     private var mapNode: Node?
@@ -65,10 +72,14 @@ package final class Stage {
         let original = TextureMaterial(
             diffuse: .generated(image), lightingEnabled: false,
             opacityThreshold: 0.4, cullMode: .none)
-        let material: any Material =
-            opening == nil
-            ? original : OpeningFog.material(original, image: image, enabled: fogMode != .off)
-        character.install(model.skin, material: material)
+        guard opening != nil else {
+            character.install(model.skin, material: original)
+            return
+        }
+
+        let street = OpeningFog.material(original, image: image, enabled: fogMode != .off, actor: true)
+        street.shaderID = streetShader
+        character.install(model.skin, material: street)
     }
 
     /// Replace the location as one scene subtree. Drop previous material and
@@ -76,6 +87,7 @@ package final class Stage {
     package func install(_ world: World) {
         let map = world.map
         clearOutdoorFog()
+        clearLighting()
         variants.removeAll()
         mapNode?.removeFromParent()
         harry.clear()
@@ -175,6 +187,8 @@ package final class Stage {
                 }
             }
             let part = MeshComponent(mesh: Mesh(vertices: vertices))
+            // The crowns turn with the camera, and their shadows would crawl along the road.
+            part.castsShadows = false
             let original = TextureMaterial(
                 diffuse: .generated(texture), lightingEnabled: false,
                 opacityThreshold: 0.45, cullMode: .none)
@@ -224,6 +238,40 @@ package final class Stage {
             }
         }
         fogMode = mode
+        runtime.requestRender()
+    }
+
+    private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
+
+    private func clearLighting() {
+        lights?.remove()
+        lights = nil
+        lightingMode = .original
+        scene.renderSettings.shadow.isEnabled = false
+    }
+
+    /// Switches the look of the current location. ``install(_:)`` returns to the original one.
+    package func setLighting(_ mode: LightingMode) throws {
+        guard mode != lightingMode else { return }
+        if mode == .dynamic {
+            guard supportsDynamicLighting, let metal = runtime.renderer as? MetalRenderer else {
+                throw LitStreet.LightingError.unavailable
+            }
+            if !hasLitStreet {
+                try LitStreet.register(on: metal)
+                hasLitStreet = true
+            }
+            lights = StreetLights(parent: scene.root)
+            scene.renderSettings.shadow = StreetLights.shadows
+            lightingMode = .dynamic
+        } else {
+            clearLighting()
+        }
+
+        for material in openingMaterials { material.shaderID = streetShader }
+        for mesh in [harry, cherylActor, item] + enemies {
+            (mesh.material as? ShaderMaterial)?.shaderID = streetShader
+        }
         runtime.requestRender()
     }
 
@@ -334,6 +382,7 @@ package final class Stage {
             cherylActor.clear()
         }
         let p = pose.position - renderOrigin, yaw = pose.yaw, pitch = pose.pitch
+        lights?.update(combat?.effects.flash, origin: renderOrigin)
         if let combat {
             combatParticles?.update(
                 combat.effects, eye: p, origin: renderOrigin, yaw: yaw, pitch: pitch, fog: fogMode != .off)

@@ -16,6 +16,8 @@ final class CombatParticles {
 
     init(parent: Node, atlas: Atlas, programmable: Bool) {
         self.programmable = programmable
+        light.castsShadows = false
+        blood.castsShadows = false
         if programmable {
             let raw = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
             light.material = ShaderMaterial(

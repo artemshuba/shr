@@ -67,6 +67,27 @@ import Testing
     }
 }
 
+/// Every rig turns its authored normals with their joints, whichever way the game builds those.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+@MainActor func skinnedNormalsFollowTheirJoints() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let tolerance: Float = 1e-3
+    let sample = PoseSample(frame: 34)
+
+    for model in [assets.hero, assets.dog] {
+        #expect(try SkinnedRig(model).normalError(model.pose(sample: sample)) < tolerance, "\(model.name)")
+    }
+    for model in [assets.scratcher.model, assets.creeper.model] {
+        let pose = EnemyPose(model: model, sample: sample, position: [-40000, -9000, 21000], yaw: 700, roll: 50)
+        #expect(try SkinnedRig(model).normalError(pose.characterPose) < tolerance, "\(model.name)")
+    }
+    let bird = AirPose(
+        model: assets.airScreamer, sample: sample, position: [-40000, -9000, 21000],
+        yaw: 700, pitch: 90, roll: -60, bend: 120, scale: .large)
+    #expect(try SkinnedRig(assets.airScreamer).normalError(bird.characterPose) < tolerance)
+}
+
 /// A model on a `CharacterMesh`, read back corner by corner.
 @MainActor private struct SkinnedRig {
     private let model: CharacterModel
@@ -97,6 +118,27 @@ import Testing
             for (vertex, corner) in zip(shown, corners) {
                 let p = vertex.position
                 largest = max(largest, simd_distance(SIMD3(p.x, p.y, p.z), expected[corner]))
+            }
+        }
+        return largest
+    }
+
+    /// The largest distance between a shown corner's normal and its authored one turned by its joint.
+    func normalError(_ pose: CharacterPose) throws -> Float {
+        mesh.pose(pose.joints, variants: pose.variants)
+        let parts = try #require(root.children.first).children
+        let authored = model.skin.parts
+        try #require(parts.count == authored.count)
+
+        var largest: Float = 0
+        for (part, source) in zip(parts, authored) where part.isVisible {
+            let shown = try #require(part.getComponent(MeshComponent.self)).mesh.deformedVertices
+            try #require(shown.count == source.corners.count)
+            for (vertex, corner) in zip(shown, source.corners) {
+                let turned = pose.joints[corner.joint] * SIMD4(corner.normal, 0)
+                let expected = simd_normalize(SIMD3(turned.x, turned.y, turned.z))
+                let normal = SIMD3(vertex.normal.x, vertex.normal.y, vertex.normal.z)
+                largest = max(largest, simd_distance(normal, expected))
             }
         }
         return largest

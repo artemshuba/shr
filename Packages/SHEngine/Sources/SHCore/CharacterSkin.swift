@@ -6,11 +6,14 @@ public struct CharacterSkin: Sendable {
         public let joint: Int
         /// In the space of ``joint``.
         public let point: SIMD3<Float>
+        /// The outward unit normal in the space of ``joint``. Only lit materials read it.
+        public let normal: SIMD3<Float>
         public let uv: SIMD2<Float>
 
-        public init(joint: Int, point: SIMD3<Float>, uv: SIMD2<Float>) {
+        public init(joint: Int, point: SIMD3<Float>, normal: SIMD3<Float> = [0, 1, 0], uv: SIMD2<Float>) {
             self.joint = joint
             self.point = point
+            self.normal = normal
             self.uv = uv
         }
     }

@@ -13,6 +13,17 @@ package struct CombatEffects: Sendable {
         let roll: Int
         var elapsed = 0
 
+        /// The middle of the drawn strips, where the light comes from.
+        package var center: SIMD3<Float> {
+            let corners = (0..<6).flatMap(strip)
+            return corners.reduce(.zero, +) / Float(corners.count)
+        }
+        /// Falls from 1 to 0 over the time the flash is drawn. The original draws it at a constant brightness.
+        package var brightness: Float {
+            let age = min(1, Float(elapsed) / Float(duration))
+            return 1 - age * age
+        }
+
         // func_80063A50. Rotate each strip in Q12, then truncate the
         // four corners to Q8 independently before camera projection.
         package func strip(_ i: Int) -> [SIMD3<Float>] {

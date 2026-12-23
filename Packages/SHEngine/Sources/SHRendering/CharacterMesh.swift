@@ -89,10 +89,8 @@ public final class CharacterMesh {
             jointNames: (0..<jointCount).map(jointName),
             inverseBindMatrices: Array(repeating: matrix_identity_float4x4, count: jointCount),
             binding: SkinBinding(vertexCount: part.corners.count, influences: influences))
-        // The models' normals are not passed on yet: their materials are unlit.
         return SkinnedGeometry(
-            positions: part.corners.map(\.point),
-            normals: Array(repeating: SIMD3(0, 1, 0), count: part.corners.count), skin: skin)
+            positions: part.corners.map(\.point), normals: part.corners.map(\.normal), skin: skin)
     }
 
     private static func template(for part: CharacterSkin.Part) -> Mesh {

@@ -39,11 +39,17 @@ final class LocationSession {
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
     private(set) var fog = FogMode.original
+    private(set) var lighting = LightingMode.original
     var continuous: Bool { controlling || !keys.isEmpty || fog == .layered }
 
     func setFog(_ mode: FogMode) throws {
         try stage.setFog(mode)
         fog = mode
+    }
+
+    func setLighting(_ mode: LightingMode) throws {
+        try stage.setLighting(mode)
+        lighting = mode
     }
 
     private(set) var fov: Float

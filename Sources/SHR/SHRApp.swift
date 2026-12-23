@@ -3,6 +3,7 @@ import SwiftUI
 import SH1Assets
 import SH1Game
 import SHRendering
+import SH1Rendering
 
 @main
 struct SHRApp: App {
@@ -118,6 +119,21 @@ struct SHRApp: App {
                         if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
                         Text("Off").tag(FogMode.off)
                     }.pickerStyle(.menu)
+                    if game.stage.supportsDynamicLighting {
+                        Picker(
+                            "Lighting",
+                            selection: Binding(
+                                get: { game.lighting },
+                                set: { mode in
+                                    do { try game.setLighting(mode) } catch {
+                                        session.error = error.localizedDescription
+                                    }
+                                })
+                        ) {
+                            Text("Original").tag(LightingMode.original)
+                            Text("Dynamic").tag(LightingMode.dynamic)
+                        }.pickerStyle(.menu)
+                    }
                     if game.stage.hasEnhancedTextures {
                         Toggle("Enhanced Textures", isOn: Bindable(game).enhanced)
                     }

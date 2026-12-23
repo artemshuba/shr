@@ -25,7 +25,10 @@ public final class RenderStage {
     public let camera: Node
 
     public init(tick: @escaping @MainActor (Double) -> Void) throws {
-        runtime = try SceneRuntime()
+        // One brief muzzle flash casts shadows at a time. Atomic's default budget would allocate 96 MB for it.
+        let shadows = RendererShadowSettings(maxPointShadowLights: 1, pointShadowCubeSize: 512)
+        runtime = try SceneRuntime(
+            renderer: MetalRenderer(configuration: RenderConfiguration(shadowSettings: shadows)))
         if let metal = runtime.renderer as? MetalRenderer {
             // Keep the main thread available for input while Metal waits for a drawable.
             metal.postponesBusyFrames = true

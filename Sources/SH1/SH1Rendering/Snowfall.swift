@@ -40,6 +40,7 @@ final class Snowfall {
                 vertices: (0..<flakes.count * 6).map { i in
                     Vertex(position: .zero, color: Vector3(1, 1, 1), uv: Vector2(uv[i % 6].x, uv[i % 6].y))
                 }))
+        part.castsShadows = false
         let texture = TextureAsset(width: 16, height: 16, bytes: rgba)
         part.material = TextureMaterial(
             diffuse: .generated(texture), lightingEnabled: false,

@@ -29,6 +29,7 @@ final class BeamMesh {
                 material.usesVertexColor = true
                 part.material = material
             }
+            part.castsShadows = false
             let node = Node(name: name)
             node.addComponent(part)
             parent.addChild(node)

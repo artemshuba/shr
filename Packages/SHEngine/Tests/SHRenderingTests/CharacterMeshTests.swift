@@ -76,4 +76,22 @@ struct CharacterMeshTests {
         node.addChild(ahead)
         #expect((ahead.worldPosition - Vector3(2, 1, -2)).length() < 1e-5)
     }
+
+    @Test func jointsTurnTheirNormals() throws {
+        let corners = [SIMD2<Float>(0, 0), [1, 0], [0, 1]].map {
+            CharacterSkin.Corner(joint: 0, point: SIMD3($0, 0), normal: [0, 0, 1], uv: $0)
+        }
+        let parent = Node(name: "Actors")
+        let actor = CharacterMesh(parent: parent)
+        actor.install(CharacterSkin(jointCount: 1, parts: [.init(corners: corners)]), material: material)
+
+        // A quarter turn about Y takes +Z to +X. The scale must not reach the direction.
+        let scale = simd_float4x4(diagonal: SIMD4(1.0 / 256, 1.0 / 256, 1.0 / 256, 1))
+        actor.pose([simd_float4x4(simd_quatf(angle: .pi / 2, axis: [0, 1, 0])) * scale])
+        let node = try #require(parent.children.first)
+        for vertex in meshes(node)[0].component.mesh.deformedVertices {
+            let normal = SIMD3(vertex.normal.x, vertex.normal.y, vertex.normal.z)
+            #expect(simd_distance(normal, [1, 0, 0]) < 1e-5)
+        }
+    }
 }
