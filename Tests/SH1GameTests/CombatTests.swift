@@ -111,10 +111,10 @@ private struct RangeFixture {
     var scene: CombatScene
 
     init(distance: Float, blocked: Bool = false, health: Int = 210, second: SIMD2<Float> = [-25,-143],
-         lateralRecoil: Float = 0) {
+         lateralRecoil: Float = 0, barriers: [StreetBarrier] = []) {
         let wall = StreetBarrier(start: [-10,-148], end: [-3,-148], radius: 0.1, height: 2)
         collision = TownCollision(map: MapScene(opening: nil, media: nil, cheryl: nil, cameraZones: [],
-                                               barriers: blocked ? [wall] : [], foliage: nil, location: .opening,
+                                               barriers: blocked ? [wall] : barriers, foliage: nil, location: .opening,
                                                batches: [], instances: 0))
         let rig = CombatRig(body: { dog in
             BodyVolume(center: [dog.position.x,0.6,dog.position.z], bottom: 0.3, top: 0.8, radius: 0.25)
@@ -3797,4 +3797,47 @@ private func weaponPoseChecks(_ assets: CombatAssets? = nil) throws {
 func combatWeaponGrip() throws {
     let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
     try weaponPoseChecks(CombatAssets(Library(url: URL(fileURLWithPath: path))))
+}
+
+// ae9ba34 EUR player_control.c 3031–3092, 8038–8047, combat.c 592–620,
+// 1218–1238, 1523, 1739–1746 and ray.c 629/683. Geometry leaves the
+// character null and the pipe rejects an obstructed target before HitApply.
+// Only the attack sound and (for firearms) the muzzle particles survive.
+// A centred free ray goes +Z in the host convention. Native 120 Hz.
+@Test func combatStreetImpacts() {
+    enum Surface: CaseIterable { case wall, post, miss }
+    for (weapon, tick, sound, smoke) in [(Weapon.handgun,96,1283,3), (.shotgun,100,1287,5), (.pipe,79,1294,0)] {
+        for surface in Surface.allCases {
+            let near = weapon == .pipe && surface != .miss
+            let distance: Float = near ? 1 : 25
+            let z = -146 - distance + (near ? 0.5 : 1)
+            let barriers: [StreetBarrier] = switch surface {
+            case .wall: [StreetBarrier(start: [-10,z], end: [-3,z], radius: 0.02, height: 2)]
+            case .post: [StreetBarrier(start: [-5.5,z], end: [-5.5,z], radius: near ? 0.09 : 0.32, height: 2)]
+            case .miss: []
+            }
+            var f = RangeFixture(distance: distance, barriers: barriers)
+            let trace = CombatTrace(bodies: [], collision: f.collision)
+            let contact = trace.contact(from: f.player.position + [0,0.8,0], along: [0,0,12])
+            #expect(contact?.object == (surface == .miss ? nil : .street(chunk: 0, shape: 0)))
+            f.tap(.select(weapon))
+            f.tap(.attack)
+            for i in 1...(tick + 1) {
+                f.advance(1)
+                let events = f.scene.sounds.compactMap { event -> Int? in
+                    if case .cue = event.sample { return nil }
+                    return event.sample.id
+                }
+                #expect(events == (i == tick ? [sound] : []), "\(surface) \(weapon) tick \(i)")
+                #expect(!f.scene.status.hit)
+                #expect(f.scene.dogs[0].hp == 210)
+                #expect(f.scene.effects.stains.isEmpty)
+                #expect(f.scene.effects.sprites.allSatisfy { $0.smoke })
+                if i == tick {
+                    #expect(f.scene.effects.sprites.count == smoke)
+                    #expect((f.scene.effects.flash != nil) == (weapon != .pipe))
+                }
+            }
+        }
+    }
 }
