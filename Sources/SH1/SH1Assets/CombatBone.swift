@@ -3,14 +3,14 @@ import SHCore
 
 /// The simulation reads the Q8 work matrix, before the optional visual idle
 /// fit. Rotation rows are Q12. Coordinates use the disc's down/forward axes.
-package struct CombatBone {
+package struct CombatBone: Sendable {
     package typealias Vector = SIMD3<Int>
     var x, y, z: Vector
     var offset = Vector.zero
 
     static func angle(_ radians: Float) -> Int { Int((radians * 2048 / .pi).rounded()) }
 
-    private static func sine(_ a: Int) -> Int {
+    static func sine(_ a: Int) -> Int {
         Int((4096 * sin(Double(a & 4095) * .pi / 2048)).rounded())
     }
 
@@ -63,7 +63,7 @@ package struct CombatBone {
 extension Motion {
     // HB_BASE frame 568 continues in the equipped bank. Link rows can
     // straddle the two files, including the hips during a change of gait.
-    private func combatLocal(_ index: Int, _ sample: PoseSample, bank: Data) -> CombatBone {
+    func combatLocal(_ index: Int, _ sample: PoseSample, bank: Data) -> CombatBone {
         func key(_ frame: Int) -> (data: Data, base: Int) {
             if frame >= frames, frame - frames < bank.count / stride {
                 return (bank, (frame - frames) * stride)

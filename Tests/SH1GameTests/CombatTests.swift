@@ -3261,7 +3261,7 @@ private func motorControls(_ mask: Int) -> Set<Control> {
 // XYZ, run distance, step count and SFX. No display interpolation.
 @Test func combatMotorTraces() throws {
     var street = try combatStreet()
-    func replay(_ keys: (Int) -> Int, _ rows: [[Int]], line: SourceLocation = #_sourceLocation) {
+    func replay(_ keys: (Int) -> Int, _ rows: [[Int]], lines: Int = 634, line: SourceLocation = #_sourceLocation) {
         for weapon in Weapon.allCases {
             var player = TownPlayer(collision: street)
             player.place(at: .zero, facing: 0, collision: street)
@@ -3271,7 +3271,7 @@ private func motorControls(_ mask: Int) -> Set<Control> {
                 let mask = keys(tick)
                 let input = motorControls(mask)
                 let grounded = player.grounded
-                player.updateCombat(CombatStep(vCount: 634), controls: input, running: mask & 64 != 0,
+                player.updateCombat(CombatStep(vCount: lines), controls: input, running: mask & 64 != 0,
                                     stance: .init(weapon: weapon), health: 409600, contacts: feet.runStepCount,
                                     actors: [], collision: street)
                 guard let motor = player.motor else { Issue.record("Missing movement state"); return }
@@ -3380,6 +3380,14 @@ private func motorControls(_ mask: Int) -> Set<Control> {
         [21,52,246,820,0,0,0,0,0,0,-5059,0,0,0],
         [25,53,503,0,0,0,0,0,0,0,-5059,0,0,0]
     ])
+    // player_control.c 5932–5941. At dt 157, the strict window is 235,
+    // so 1880 is close enough to finish the turn before the next walk key.
+    replay({ $0 == 1 ? 48 : ($0 > 7 ? 1 : 0) }, [
+        [9,29,213,0,1645,1645,0,0,0,0,0,0,0,0],
+        [10,29,214,0,1880,1880,0,0,0,0,0,0,0,0],
+        [11,29,215,0,2048,2048,5734,5734,0,0,-219,0,0,0],
+        [12,5,1,0,2048,2048,5734,5734,0,0,-438,0,0,0]
+    ], lines: 607)
     // Simultaneous step buttons turn right, then walk.
     replay({ $0 == 1 ? 48 : ($0 > 7 && $0 <= 16 ? 1 : 0) }, [
         [1,53,503,0,0,0,0,0,0,0,0,0,0,0],
@@ -6308,4 +6316,92 @@ func combatAirBanks() throws {
         #expect(throws: FormatError.self) { try AirScreamerMotion.validate(changed) }
     }
     #expect(throws: FormatError.self) { try AirScreamerMotion.validate(overlay.prefix(0x254a7)) }
+}
+
+@Test func combatAirClock() {
+    // EUR air_screamer.c 42–97, 13113–13364 + anim.c 17–29, 213–400.
+    // Original C run with an unlocked actor, flat floor, recording BonesUpdate.
+    // Two traces per pair: incoming link from 440, then active at first key + 1027.
+    let traces: [Int32] = [
+        -490561521, -1042847632, -1240300131, -628650078, 1196827617, 1983967693,
+        1145020351, -86150276, -768471850, -574899496, -1196591328, -2039144964,
+        -1522282100, -156209234, 427718338, -351089412, -466807567, 407093997,
+        -109955233, -1162030203, 147984721, -851446539, 1083180523, 662351093,
+        2050199547, -1364756162, 364887190, -1364756162, -1581176660, 2011106241,
+        387348438, 1671729250, -810792116, 2102794973, 535031247, -121866870,
+        1067607076, -1283277034, 187950167, 209199142, 442680948, -769133720,
+        -1398795584, 1300303083, 1428177705, -1364756162, 735079302, -806580183,
+        2137599623, -101898256, 1828006420, -1199210374, -312765821, -589200985
+    ]
+    for motion in AirScreamerMotion.allCases {
+        for active in [false, true] {
+            var clock = active ? AirPlayback(motion, fraction: 1027) : AirPlayback(.standing, key: 440)
+            if !active { clock.link(motion) }
+            let driver = active
+                ? AirPlayback.Driver(control: 3, forward: -10101, turn: 2, fall: -2785, altitude: 41222, dead: true)
+                : AirPlayback.Driver(control: 1, forward: 18063, turn: 515, fall: 2123, altitude: 4672)
+            var trace: Int32 = 0
+            for _ in 0..<(active ? 119 : 123) {
+                clock.advance(delta: active ? 164 : 163, driver: driver)
+                let pose = clock.sample
+                let status = clock.motion.rawValue * 2 + (clock.active ? 1 : 0)
+                for value in [status, clock.key, clock.time, clock.alpha, pose.frame, pose.next, Int(pose.fraction * 4096)] {
+                    trace = trace &* 31 &+ Int32(value)
+                }
+            }
+            #expect(trace == traces[2 * (motion.rawValue - 1) + (active ? 1 : 0)], "\(motion), active \(active)")
+        }
+    }
+    var bite = AirPlayback(.standing, key: 442)
+    bite.link(.standBite)
+    let driver = AirPlayback.Driver(control: 12)
+    bite.advance(delta: 163, driver: driver)
+    #expect(bite.time == 1810432 && bite.key == 442 && bite.alpha == 1630)
+    bite.advance(delta: 163, driver: driver)
+    #expect(bite.time == 0 && bite.key == 442 && bite.alpha == 3260 && !bite.active)
+    bite.advance(delta: 163, driver: driver)
+    #expect(bite.key == 0 && bite.active)
+    for _ in 0..<14 { bite.advance(delta: 163, driver: driver) }
+    #expect(bite.key == 11 && bite.motion == .standing && !bite.active)
+    let glide = AirPlayback(.glide)
+    #expect(glide.rate(.init(control: 1, forward: 18063, fall: 2123)) == 81253)
+    let walk = AirPlayback(.walk)
+    #expect(walk.rate(.init(control: 1, forward: -2047)) == 81920)
+    #expect(walk.rate(.init(control: 1, forward: -2048)) == -81920)
+    #expect(walk.rate(.init(control: 1, forward: 2250, turn: -500)) == -90000)
+    let stun = AirPlayback(.stunned)
+    #expect(stun.rate(.init(control: 1, dead: true)) == 0)
+    #expect(stun.rate(.init(control: 1)) == 20480)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirPoses() throws {
+    // SLES-01514 BIRD.ANM at +404, 147 bytes/key. Independent signed-byte
+    // interpolation, parent traversal and Q8 transforms with libkmath's sine
+    // table, sharedFunc_800D7560 and 800D7B14. Coordinates in native Q12.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let model = try Library(url: URL(fileURLWithPath: path)).model("BIRD")
+    func sample(_ frame: Int, _ alpha: Int) -> PoseSample {
+        .init(frame: frame, next: frame + 1, fraction: Float(alpha) / 4096)
+    }
+    let bite = AirPose(model: model, sample: sample(2, 1588), position: .zero, yaw: 0)
+    #expect(bite[.head] == [128,-5344,3104])
+    let torso: [SIMD3<Int>] = [
+        [0,-3504,-256],[-352,-2880,-352],[336,-2880,-352],[-384,-1760,624],[416,-1472,-816],
+        [16,-4944,1392],[-336,-4896,1088],[352,-4896,1088],[0,-3504,-256]
+    ]
+    #expect(AirScreamerPoint.body.map { bite[$0] } == torso)
+    let hover = AirPose(model: model, sample: sample(17, 2048), position: [5111,-3612,-121], yaw: 450, bend: 318)
+    #expect(hover[.head] == [6288,-4704,1728])
+    #expect(hover[AirScreamerPoint.body[8]] == [4560,-6848,-784])
+    let glide = AirPose(model: model, sample: sample(39, 325), position: [-879,-6441,208], yaw: 3133, bend: -411)
+    #expect(glide[.head] == [-3152,-10176,272])
+    #expect(glide[AirScreamerPoint.body[0]] == [-80,-9552,112])
+    #expect(glide[AirScreamerPoint.body[6]] == [-1360,-11040,240])
+    #expect(glide[AirScreamerPoint.body[7]] == [-1312,-10864,912])
+    for (frame, y) in [(315,-3232), (327,-3296), (333,-3232), (339,-3232)] {
+        let pose = AirPose(model: model, sample: .init(frame: frame), position: .zero, yaw: 0)
+        #expect(pose[AirScreamerPoint.body[0]] == [0,y,-832])
+        #expect(pose[AirScreamerPoint.body[8]] == [0,y,-832])
+    }
 }

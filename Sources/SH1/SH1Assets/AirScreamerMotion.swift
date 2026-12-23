@@ -73,7 +73,7 @@ package enum AirScreamerMotion: Int, CaseIterable, Sendable {
 
     static func validate(_ map: Data) throws {
         let start = 0x1390, table = 0x253d8
-        try map.check(0, table + 52 * 4)
+        try map.check(0, 0x254f4)
         guard map.u32(0x1a0) == 0x800d3c58, map.u32(0x1a4) == map.u32(0x1a0),
               map.u32(start) == 0x800446e8, map.u32(start+16) == 0x8004457c,
               map.u32(start+12) == 0xffffffff, map.u32(start+28) == 0xffffffff else {
@@ -102,6 +102,12 @@ package enum AirScreamerMotion: Int, CaseIterable, Sendable {
                 throw FormatError("Unexpected Air Screamer control slot \(i).")
             }
             previous = offset
+        }
+        for axis in 0..<3 {
+            guard map.u32(0x254d8 + axis*4) == AirPose.Scale.large.rawValue,
+                  map.u32(0x254e8 + axis*4) == AirPose.Scale.small.rawValue else {
+                throw FormatError("Unexpected Air Screamer scale vector.")
+            }
         }
         try AirScreamerPoint.validate(map)
     }

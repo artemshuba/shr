@@ -308,7 +308,7 @@ struct PlayerMotor: Sendable {
             if starting { turnStart = yaw }
             if !legs.linking {
                 let difference = abs(turnStart - yaw)
-                if abs(difference - 2048) < (dt * 24 >> 4) {
+                if abs(difference - 2048) < ((dt * 24) >> 4) {
                     yaw = (turnStart + 2048) & 4095
                     speed = 5734
                     if key >= (right ? 213 : 226) {
