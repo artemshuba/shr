@@ -249,7 +249,7 @@ func combatRomperStreet() throws {
                 view, harry: harry, held: injury.held, collision: street,
                 others: [slots[1 - i].cylinder], random: &random)
             if result.contact != nil {
-                injury.grab(from: i)
+                injury.grab(from: i, .ground)
                 catches.append(i)
             }
             if let drain = result.drain {

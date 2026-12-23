@@ -1,10 +1,31 @@
 import SHCore
 import SH1Assets
 
-/// Harry under a Romper, player states 37...44. The Romper owns the point
-/// where he lies and drives his landing. Harry owns the struggle, and the
-/// Romper lets go once `holding` drops.
+/// Harry held by an enemy: on the ground under a Romper, player states
+/// 37...44, or by the legs in a Stalker's arms, states 14, 15, 21 and 22.
+/// The Romper owns the point where he lies and drives his landing. Harry owns
+/// the struggle, and the enemy lets go once `holding` drops.
 struct PlayerPin: Sendable {
+    enum Hold: Sendable {
+        case ground, legs
+
+        /// Only attacks 54 and 49 hold Harry.
+        init?(attack: Int) {
+            switch attack {
+            case RomperGrab.attack.rawValue: self = .ground
+            case StalkerGrab.attack.rawValue: self = .legs
+            default: return nil
+            }
+        }
+
+        var attack: MeleeSweep.Attack { self == .ground ? RomperGrab.attack : StalkerGrab.attack }
+        /// From the weapon rows of both attacks.
+        var hurtSound: CombatCue { self == .ground ? .wound : .beak }
+        var bank: HarryReaction { self == .ground ? .pinned : .legs }
+        /// The farthest distance between the two origins, Q12(0.65) and Q12(0.8).
+        fileprivate var reach: Int { self == .ground ? 2662 : 3276 }
+    }
+
     /// Which way Harry faced when he was caught.
     enum Side: Int, Sendable {
         case front, back
@@ -14,12 +35,13 @@ struct PlayerPin: Sendable {
         case landing, held, released, rising
     }
 
-    /// The Romper as the previous NPC update left him, in Q12.
+    /// The enemy as the previous NPC update left it, in Q12. Only a Romper
+    /// has a clock and a spot for Harry.
     struct Captor {
         let point: SIMD2<Int>
         let yaw: Int
-        let time: Int  // its animation clock, on the landing row
-        let spot: SIMD2<Int>  // D_800C4610, the reachable point for Harry
+        var time = 0  // its animation clock, on the landing row
+        var spot: SIMD2<Int>?  // D_800C4610, the reachable point for Harry
     }
 
     /// The part of Harry's transform that the pin moves.
@@ -49,22 +71,20 @@ struct PlayerPin: Sendable {
 
     /// JACK lands on keys 8...14 while Harry plays the seven matching keys.
     private static let landingLead = 8 * 4096
-    private static let linkRate = 15
     /// g_Harry_PinnedAnimCylinderOffsets, 0.08 m steps behind the origin.
     private static let slide = [327, 655, 983, 1310, 1638, 1966, 1966, 0]
     /// Q12_ANGLE(11.25), the turn and the snap distance of one update.
     private static let turn = 128
     /// Q12(0.05) snaps. A longer approach moves one unit further per update.
     private static let approach = 204
-    /// Q12(0.65) between the two origins.
-    private static let reach = 2662
     /// Q12(15). It times the last movements and sets their speed.
     private static let fading = 15 * 4096
     /// Q12(0.3) is restored over 21 keys of the release.
     private static let releaseKeys = 21
 
+    let hold: Hold
     let side: Side
-    private(set) var stage = Stage.landing
+    private(set) var stage: Stage
     private(set) var playback: CombatPlayback
     /// The pose under the current link. The landing blends from Harry's own.
     private(set) var origin: PoseSample?
@@ -76,23 +96,33 @@ struct PlayerPin: Sendable {
     // Player_ExtraStateSet leaves the old row playing. The next update links.
     private var entered = false
 
-    /// The Romper reads attackReceived. It survives the update that ends the
+    /// The enemy reads attackReceived. It survives the update that ends the
     /// hold and is cleared on the following one.
     var holding: Bool { stage == .landing || stage == .held || (stage == .released && entered) }
 
     /// Game over is due on the next update.
-    func expired(health: Int) -> Bool { stage == .held && health <= 0 && fade <= 0 }
+    func expired(health: Int) -> Bool { outlivesHarry && health <= 0 && fade <= 0 }
 
-    /// The Romper's yaw relative to Harry's. Within a quarter turn it came
-    /// from behind.
-    init(heading: Int) {
+    /// A Romper keeps a dead Harry. Anywhere else he falls at once.
+    var outlivesHarry: Bool { hold == .ground && stage == .held }
+
+    /// The enemy's yaw relative to Harry's. Within a quarter turn it came
+    /// from behind. The hold of the legs has no landing.
+    init(_ hold: Hold, heading: Int) {
+        self.hold = hold
         side = (1024..<3072).contains(heading & 4095) ? .front : .back
-        playback = Self.playback(.landing, side)
+        stage = hold == .ground ? .landing : .held
+        playback = Self.playback(hold, stage, side)
     }
 
     /// Easy, normal and hard. Only new presses count, there is no passive share.
-    static func threshold(_ side: Side, _ difficulty: CombatDifficulty) -> Int {
-        let easy = side == .front ? 800 : 1200
+    static func threshold(_ hold: Hold, _ side: Side, _ difficulty: CombatDifficulty) -> Int {
+        let front = side == .front
+        let easy =
+            switch hold {
+            case .ground: front ? 800 : 1200
+            case .legs: front ? 700 : 800
+            }
         return switch difficulty {
         case .easy: easy
         case .normal: easy * 2
@@ -100,16 +130,24 @@ struct PlayerPin: Sendable {
         }
     }
 
-    private static func playback(_ stage: Stage, _ side: Side) -> CombatPlayback {
+    /// MAP2_S02 rows 7–14 and MAP7_S02 rows 6–9 of Harry's table.
+    private static func playback(_ hold: Hold, _ stage: Stage, _ side: Side) -> CombatPlayback {
         let front = side == .front
-        let keys =
-            switch stage {
-            case .landing: front ? 805...811 : 826...832
-            case .held: front ? 812...825 : 833...846
-            case .released: front ? 847...873 : 874...900
-            case .rising: front ? 901...918 : 919...934
-            }
-        return CombatPlayback(CombatClip(keys, 15), linkRate: linkRate, loops: stage == .held)
+        switch hold {
+        case .ground:
+            let keys =
+                switch stage {
+                case .landing: front ? 805...811 : 826...832
+                case .held: front ? 812...825 : 833...846
+                case .released: front ? 847...873 : 874...900
+                case .rising: front ? 901...918 : 919...934
+                }
+            return CombatPlayback(CombatClip(keys, 15), linkRate: 15, loops: stage == .held)
+        case .legs:
+            let keys =
+                stage == .held ? (front ? 790...807 : 808...825) : (front ? 826...843 : 844...861)
+            return CombatPlayback(CombatClip(keys, 18), linkRate: 8, loops: stage == .held)
+        }
     }
 
     /// Player_LogicUpdate followed by both Harry animation updates. Turning,
@@ -121,29 +159,35 @@ struct PlayerPin: Sendable {
     ) -> Outcome {
         guard step.delta > 0, !expired(health: health) else { return Outcome() }
         if entered {
-            origin = playback.pose
-            playback = Self.playback(stage, side)
+            // An unfinished link goes on from the pose it started with.
+            if playback.active { origin = playback.pose }
+            playback.link(to: Self.playback(hold, stage, side))
             entered = false
         }
 
         var outcome = Outcome()
-        var rate = 15 * 4096
+        var rate: Int?
         switch stage {
         case .landing:
             land(step, captor: captor, placement: &placement)
         case .held:
-            outcome = hold(
+            outcome = resist(
                 step, captor: captor, placement: &placement, pressed: pressed,
                 health: health, difficulty: difficulty)
-            if entered {
+            if hold == .ground && entered {
                 // Player_VariableAnimDurationGet no longer sees a hold state.
                 rate = 0
-            } else if health <= 0 && playback.active {
+            } else if outlivesHarry && health <= 0 && playback.active {
                 rate = fadeRate(delta: step.delta)
             }
         case .released:
             outcome.protects = true
-            letGo()
+            if hold == .legs {
+                outcome.finished = playback.complete
+                if outcome.finished { return outcome }
+            } else {
+                letGo()
+            }
         case .rising:
             guard !playback.complete else {
                 body.inner = Body.standing.inner
@@ -182,25 +226,27 @@ struct PlayerPin: Sendable {
         if step.control > 0 { approach(captor.spot, &placement) }
     }
 
-    private mutating func hold(
+    private mutating func resist(
         _ step: CombatStep, captor: Captor, placement: inout Placement, pressed: Bool,
         health: Int, difficulty: CombatDifficulty
     ) -> Outcome {
         var outcome = Outcome()
-        body.outer = 0
-        body.offset = .zero
+        if hold == .ground {
+            body.outer = 0
+            body.offset = .zero
+        }
         if step.control > 0 {
             approach(captor.spot, &placement)
             face(captor, &placement)
             if pressed && health > 0 { struggle += step.control }
         }
 
-        let threshold = Self.threshold(side, difficulty)
+        let threshold = Self.threshold(hold, side, difficulty)
         let gap = placement.point &- captor.point
         let distance = Int(Double(gap.x * gap.x + gap.y * gap.y).squareRoot())
-        if distance > Self.reach {
+        if distance > hold.reach {
             struggle = threshold
-            outcome.stopsCaptor = true
+            outcome.stopsCaptor = hold == .ground
         }
         if struggle >= threshold {
             struggle = 0
@@ -243,7 +289,9 @@ struct PlayerPin: Sendable {
         placement.yaw = abs(error) < Self.turn ? goal : (yaw + error.signum() * Self.turn) & 4095
     }
 
-    private func approach(_ spot: SIMD2<Int>, _ placement: inout Placement) {
+    private func approach(_ spot: SIMD2<Int>?, _ placement: inout Placement) {
+        guard let spot else { return }
+
         for axis in 0..<2 {
             let error = spot[axis] - placement.point[axis]
             placement.point[axis] += abs(error) <= Self.approach ? error : error.signum() * (Self.approach + 1)

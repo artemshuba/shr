@@ -216,7 +216,7 @@ package struct Armament: Sendable {
 /// Harry's reactions and the hold live in different map banks that reuse
 /// the same key numbers.
 package enum HarryReaction: Sendable {
-    case torso, feet, pinned
+    case torso, feet, pinned, legs
 }
 
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
@@ -225,6 +225,7 @@ package final class CombatAssets: Sendable {
     package let scratcher: ScratcherAssets
     package let creeper: CreeperAssets
     package let romper: RomperAssets
+    package let stalker: StalkerAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     /// Only combat damage uses this bank. The opening's independent
@@ -233,13 +234,14 @@ package final class CombatAssets: Sendable {
     private let footBank: Data
 
     // MAP2_S00 uses 801...815 for a head injury, MAP5_S00 for
-    // DamageFeetBack and MAP2_S02 for the hold. Keep the banks intact
+    // DamageFeetBack, MAP2_S02 and MAP7_S02 for the two holds. Keep the banks intact
     // through death blends.
     package func bank(_ reaction: HarryReaction) -> Data {
         switch reaction {
         case .torso: mapBank
         case .feet: footBank
         case .pinned: romper.harryBank
+        case .legs: stalker.harryBank
         }
     }
     package let airFrames: AirFrames
@@ -313,6 +315,7 @@ package final class CombatAssets: Sendable {
         scratcher = try ScratcherAssets(library)
         creeper = try CreeperAssets(library)
         romper = try RomperAssets(library)
+        stalker = try StalkerAssets(library)
         guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
             airScreamer.motion.scale == 2, airScreamer.motion.translations == 1
         else {

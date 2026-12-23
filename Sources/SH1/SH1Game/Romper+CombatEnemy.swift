@@ -52,7 +52,7 @@ extension Romper: HoldingEnemy {
         if result.contact != nil {
             // Attack 54 does no damage, but Combat_HitApply still draws for it.
             _ = field.random.damageQ12(RomperGrab.attack.damage)
-            harry.grab(from: turn.slot)
+            harry.grab(from: turn.slot, .ground)
         }
 
         guard let drain = result.drain else { return }

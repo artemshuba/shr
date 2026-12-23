@@ -373,3 +373,39 @@ func combatRomperDeath() throws {
     world.advance(seconds: 0.1, controls: [.forward], running: false)
     #expect(world.combat?.fullBody == pose && world.combat?.hp == 0)
 }
+
+// Harry can die while one row of a hold still links to the next. The fall
+// goes on from the pose and the weight that the link had, in the same bank.
+@Test(.needsDisc, arguments: [PlayerPin.Hold.ground, .legs])
+func combatHoldInterrupted(_ hold: PlayerPin.Hold) throws {
+    var world = try romperPractice(.easy)
+    let street = TownCollision(map: try TestDisc.library().map(.opening, loadStory: false))
+    if hold == .ground {
+        for tick in 0..<(120 * 12) {
+            world.advance(
+                seconds: 1.0 / 120, controls: (tick / 12).isMultiple(of: 2) ? [.left] : [], running: false)
+            if let pin = world.combat?.injury.pin, pin.stage == .released, !pin.playback.active { break }
+        }
+    }
+
+    var scene = try #require(world.combat), player = try #require(world.visiblePlayer)
+    var clock = CombatClock()
+    func advance(_ ticks: Int) {
+        for _ in 0..<ticks {
+            scene.tick(clock.next(raw: 34), player: &player, controls: [], running: false, collision: street)
+        }
+    }
+    if hold == .legs {
+        // Harry's side only. The slot belongs to a Romper that does nothing.
+        scene.injury.grab(from: 0, .legs)
+        advance(2)
+    }
+    let pin = try #require(scene.injury.pin), from = try #require(scene.actionFrom), blend = scene.actionBlend
+    #expect(pin.hold == hold && !pin.playback.active && blend > 0 && scene.reaction == hold.bank)
+    #expect(posed(scene, in: world))
+
+    scene.injury.contact(500 * 4096, from: 0)
+    advance(1)
+    #expect(scene.injury.dead && scene.fall?.frame == 678 && scene.reaction == hold.bank)
+    #expect(scene.actionFrom == from && scene.actionBlend > blend && scene.actionBlend < 1)
+}

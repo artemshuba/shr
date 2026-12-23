@@ -240,10 +240,10 @@ func combatCreeperFeet() throws {
             var injury = PlayerInjury()
             injury.contact(24768, from: 0, sound: .beak, attack: 53)
             let delayed = injury.receive(heading: heading, changingGait: true)
-            #expect(!delayed && injury.health == 409600 && !injury.footBank)
+            #expect(!delayed && injury.health == 409600 && injury.bank == .torso)
             let accepted = injury.receive(heading: heading, changingGait: false)
             #expect(accepted && injury.hurtSound == .beak && injury.health == 360064)
-            #expect(injury.footBank && !injury.headReaction)
+            #expect(injury.bank == .feet && !injury.headReaction)
             #expect(injury.animation?.clip.keys == start...(start + 14))
             var linked = 0, last = 0
             for i in 1...hz {
@@ -254,7 +254,7 @@ func combatCreeperFeet() throws {
             }
             #expect(linked == (hz == 25 ? 3 : 13))
             #expect(last == (hz == 25 ? 23 : 107))
-            #expect(injury.animation == nil && !injury.footBank)
+            #expect(injury.animation == nil && injury.bank == .torso)
         }
     }
     // A fatal re-hit keeps the previous bank available throughout
@@ -269,7 +269,7 @@ func combatCreeperFeet() throws {
     #expect(life.animation?.key == old)
     life.contact(55 * 4096, from: 0, attack: 53)
     _ = life.receive(heading: 0, changingGait: false)
-    #expect(life.footBank && life.dead && life.animation?.clip.keys == 678...713)
+    #expect(life.bank == .feet && life.dead && life.animation?.clip.keys == 678...713)
 }
 
 // Isolated creeper.c 144–264,586–692,708–852, Chara_MovementUpdate1
@@ -579,7 +579,7 @@ func combatCreeperStreet() throws {
                 if b.state.locked { attackers.insert(1) }
                 if let target = scene.target { targets.insert(target) }
                 alert = alert || (b.state.locked && a.state.alerted)
-                injury = injury || scene.injury.footBank
+                injury = injury || scene.injury.bank == .feet
                 spray = spray || scene.effects.sprites.contains { !$0.smoke && $0.tile.palette == 6 }
                 pool = pool || scene.effects.stains.contains { $0.tile.palette == 6 }
                 knocked = knocked || a.down || b.down

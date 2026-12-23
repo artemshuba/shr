@@ -194,7 +194,7 @@ package struct TownPlayer: Sendable {
         return result.offset
     }
 
-    /// A Romper decides where Harry lies. Gravity and walls still apply.
+    /// The hold decides where Harry is and how he turns. Gravity and walls still apply.
     mutating func movePinned(
         _ time: CombatStep, to placement: PlayerPin.Placement, body: PlayerPin.Body,
         actors: [ActorCylinder], collision: TownCollision
