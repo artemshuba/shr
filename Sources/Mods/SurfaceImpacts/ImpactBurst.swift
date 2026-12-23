@@ -2,6 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 import SH1Game
+import SH1Rendering
 import SHCore
 import simd
 

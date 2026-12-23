@@ -6,12 +6,12 @@ import simd
 /// would hang in the air beside poles and cars.
 package struct StreetRay {
     package struct Hit {
-        let point: SIMD3<Float>
+        package let point: SIMD3<Float>
         /// Square to the triangle, toward the shooter.
-        let normal: SIMD3<Float>
-        let surface: MapSurface
+        package let normal: SIMD3<Float>
+        package let surface: MapSurface
         /// The mean texture color around the point, as stored on the disc.
-        let color: SIMD3<Float>
+        package let color: SIMD3<Float>
     }
 
     private struct Triangle {

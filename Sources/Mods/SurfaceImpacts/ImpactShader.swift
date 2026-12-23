@@ -1,7 +1,8 @@
 import AtomicBase
 import Metal
+import SH1Rendering
 
-/// Dust, chips and sparks under the PS1 fog of ``OpeningFog``.
+/// Dust, chips and sparks under the fog of the original.
 ///
 /// `color` is the display color. `uv1.x` is the opacity and `uv1.y` the ``Look``.
 enum ImpactShader {
@@ -16,16 +17,9 @@ enum ImpactShader {
     static let id = "shr.map0_s00.impact"
 
     @MainActor static func register(on renderer: MetalRenderer) throws {
-        let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
-        let source = try OpeningFog.source(header: header, fragment: "Impact")
+        let source = try StreetScene.shaderSource(ModShader.source("Impact"))
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "impact_surface", library: library))
-    }
-
-    @MainActor static func material(fog: Bool) -> ShaderMaterial {
-        ShaderMaterial(
-            shaderID: id, parameters: ShaderMaterialParameters([SIMD4(OpeningFog.color, fog ? 1 : 0)]),
-            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
     }
 }

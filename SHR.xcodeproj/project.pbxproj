@@ -80,9 +80,12 @@
 		C1F8F30EB203A7820333EA38 /* LocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E938985661B09A6E60CCED3 /* LocationSession.swift */; };
 		C291B4366FED9D867234CD87 /* PlayerMotorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5E07033B51CB36E8F166A9 /* PlayerMotorTests.swift */; };
 		670761115392ADCF230A9C66 /* OvercastSkyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6EC8044C23B90C05DA9C2DD /* OvercastSkyTests.swift */; };
+		85499D96477FA9402F8954C8 /* RoadScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F2FA75838C784915D12E4B /* RoadScene.swift */; };
+		6F43F44F2ED3E47A5DD5A81F /* StreetAsphaltTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CACCBDD783F5D58CBD599E8 /* StreetAsphaltTests.swift */; };
+		07E9B071263EAD3AEB7006A2 /* SurfaceImpactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C074F1A5E09AD2A3042392 /* SurfaceImpactTests.swift */; };
 		C48C1FB7D045883FBD10B7F7 /* StreetLitterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D85F6D0925FE7AF22F2D90E4 /* StreetLitterTests.swift */; };
 		48ECEA806480D65262CB9D00 /* StreetModTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */; };
-		C36473549CB23E081E110ECA /* SurfaceImpactTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */; };
+		C36473549CB23E081E110ECA /* StreetEnhancementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE63D9CA93CE6729B564269 /* StreetEnhancementTests.swift */; };
 		C722593205A4A38C474B5AAF /* SoundOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DD7CF39ABF44418629B99BE /* SoundOutput.swift */; };
 		CC5106F74B8BE15B687AF895 /* BodyOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F7F80913EEEF6357B0DC696 /* BodyOrderTests.swift */; };
 		CD3B9E8B565BE885D3DD1D0C /* FrameRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB62E8AC750F156E2F4B02F /* FrameRate.swift */; };
@@ -167,9 +170,12 @@
 		AABAAD6BA53FB2C10E4FE5C0 /* StalkerPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StalkerPoseTests.swift; sourceTree = "<group>"; };
 		AC7D0FB6605B2DBAEAFA88AE /* CombatBloodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatBloodTests.swift; sourceTree = "<group>"; };
 		B6EC8044C23B90C05DA9C2DD /* OvercastSkyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvercastSkyTests.swift; sourceTree = "<group>"; };
+		C8F2FA75838C784915D12E4B /* RoadScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadScene.swift; sourceTree = "<group>"; };
+		0CACCBDD783F5D58CBD599E8 /* StreetAsphaltTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetAsphaltTests.swift; sourceTree = "<group>"; };
+		58C074F1A5E09AD2A3042392 /* SurfaceImpactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceImpactTests.swift; sourceTree = "<group>"; };
 		D85F6D0925FE7AF22F2D90E4 /* StreetLitterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetLitterTests.swift; sourceTree = "<group>"; };
 		0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetModTests.swift; sourceTree = "<group>"; };
-		AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceImpactTests.swift; sourceTree = "<group>"; };
+		AFE63D9CA93CE6729B564269 /* StreetEnhancementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetEnhancementTests.swift; sourceTree = "<group>"; };
 		B3580EBBBFE621A81219B7F1 /* SHEngine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SHEngine; path = Packages/SHEngine; sourceTree = SOURCE_ROOT; };
 		B964053A0AF3FE748FB8D927 /* ScratcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratcherTests.swift; sourceTree = "<group>"; };
 		BB9A8811B892422E022C5F79 /* MotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionTests.swift; sourceTree = "<group>"; };
@@ -323,6 +329,9 @@
 			isa = PBXGroup;
 			children = (
 				B6EC8044C23B90C05DA9C2DD /* OvercastSkyTests.swift */,
+				C8F2FA75838C784915D12E4B /* RoadScene.swift */,
+				0CACCBDD783F5D58CBD599E8 /* StreetAsphaltTests.swift */,
+				58C074F1A5E09AD2A3042392 /* SurfaceImpactTests.swift */,
 				D85F6D0925FE7AF22F2D90E4 /* StreetLitterTests.swift */,
 			);
 			path = ModsTests;
@@ -410,7 +419,7 @@
 				3F1546C4AA99CB85EDC24C1A /* FogParticlesTests.swift */,
 				D0C5061FEA16999BA2105C5E /* OpeningFogTests.swift */,
 				0327AB883CFD5A54C8F9ECC9 /* StreetModTests.swift */,
-				AFE63D9CA93CE6729B564269 /* SurfaceImpactTests.swift */,
+				AFE63D9CA93CE6729B564269 /* StreetEnhancementTests.swift */,
 				DCD4DB6DECA9298848387067 /* TranslucentBodyTests.swift */,
 			);
 			path = SH1RenderingTests;
@@ -591,9 +600,12 @@
 				F336922B79B98A0E6FFFDD28 /* StalkerVoiceTests.swift in Sources */,
 				223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */,
 				670761115392ADCF230A9C66 /* OvercastSkyTests.swift in Sources */,
+				85499D96477FA9402F8954C8 /* RoadScene.swift in Sources */,
+				6F43F44F2ED3E47A5DD5A81F /* StreetAsphaltTests.swift in Sources */,
+				07E9B071263EAD3AEB7006A2 /* SurfaceImpactTests.swift in Sources */,
 				C48C1FB7D045883FBD10B7F7 /* StreetLitterTests.swift in Sources */,
 				48ECEA806480D65262CB9D00 /* StreetModTests.swift in Sources */,
-				C36473549CB23E081E110ECA /* SurfaceImpactTests.swift in Sources */,
+				C36473549CB23E081E110ECA /* StreetEnhancementTests.swift in Sources */,
 				B01733909150A2576470A789 /* TargetFocusTests.swift in Sources */,
 				0D87AE04BAD32032674D0B5C /* TorsoHoldTests.swift in Sources */,
 				83E8AF6A803D4825AE8BD61A /* TownPlayerTests.swift in Sources */,

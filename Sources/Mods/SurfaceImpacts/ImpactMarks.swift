@@ -2,6 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 import SH1Game
+import SH1Rendering
 import simd
 
 /// Bullet holes. They are cut out rather than blended, like the other textures of the PS1 street, so they take its
@@ -40,11 +41,11 @@ final class ImpactMarks {
     private var marks = [Mark]()
     private var changed = false
 
-    init(parent: Node, fog: Bool) {
+    init(parent: Node, scene: StreetScene) {
         let image = TextureAsset(width: Self.tile * Self.columns, height: Self.tile, bytes: Self.picture())
         let original = TextureMaterial(
             diffuse: .generated(image), lightingEnabled: false, opacityThreshold: 0.4, cullMode: .none)
-        material = OpeningFog.material(original, image: image, enabled: fog)
+        material = scene.material(original, image: image)
         part.material = material
         part.depthBias = .decal
         part.castsShadows = false

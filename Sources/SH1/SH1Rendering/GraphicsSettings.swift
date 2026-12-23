@@ -5,19 +5,19 @@ package struct GraphicsSettings: Equatable {
     package var fog = FogMode.original
     package var lighting = LightingMode.original
     package var shadows = ShadowStyle.soft
-    package var surfaceImpacts = false
     package var enhancedTextures = false
     /// Leaves out the original ones, so that equal looks compare equal.
-    private var surfaces = [String: LayeredMaterial.Mode]()
+    private var surfaces = [String: String]()
     /// The titles of the ones that are on.
     private var mods = Set<String>()
 
     package init() {}
 
     /// - Parameter name: One of ``Stage/surfaceNames``.
-    package subscript(surface name: String) -> LayeredMaterial.Mode {
-        get { surfaces[name] ?? .original }
-        set { surfaces[name] = newValue == .original ? nil : newValue }
+    /// - Returns: One of ``Stage/looks(of:)``, or `nil` for the original.
+    package subscript(surface name: String) -> String? {
+        get { surfaces[name] }
+        set { surfaces[name] = newValue }
     }
 
     /// - Parameter title: One of ``Stage/modTitles``.

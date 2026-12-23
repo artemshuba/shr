@@ -22,9 +22,9 @@ enum LitStreet {
     private static let streetShade = SIMD2<Float>(1, 1)
 
     /// Compiling takes a moment, so ``Stage`` waits until the mode is first chosen.
-    @MainActor static func register(on renderer: MetalRenderer, layer: SurfaceLayer?) throws {
+    @MainActor static func register(on renderer: MetalRenderer, shaders: SurfaceShaders) throws {
         let header = try ShaderMaterialSourceSupport.inlinedSurfaceShaderHeader()
-        let source = try OpeningFog.source(header: header, fragment: "LitStreet", layer: layer)
+        let source = try OpeningFog.source(header: header, fragment: "LitStreet", shaders: shaders)
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(

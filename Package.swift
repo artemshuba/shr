@@ -23,10 +23,14 @@ let package = Package(
         .target(name: "SH1Game", dependencies: [core, "SH1Assets"], path: "Sources/SH1/SH1Game"),
         .target(name: "SH1Rendering", dependencies: [core, rendering, "SH1Assets", "SH1Game", atomic],
                 path: "Sources/SH1/SH1Rendering", resources: [
-                    .copy("Resources/CafeMaterials.png"), .copy("Resources/Materials"), .copy("Resources/Shaders")
+                    .copy("Resources/CafeMaterials.png"), .copy("Resources/Shaders")
                 ]),
-        .target(name: "Mods", dependencies: ["SH1Assets", "SH1Rendering", atomic], resources: [
-            .copy("OvercastSky/StreetAir.metal"), .copy("StreetLitter/StreetSilt.metal")
+        .target(name: "Mods", dependencies: [
+            core, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic
+        ], resources: [
+            .copy("StreetAsphalt/AsphaltDetail.metal"), .copy("StreetAsphalt/Materials"),
+            .copy("OvercastSky/StreetAir.metal"), .copy("StreetLitter/StreetSilt.metal"),
+            .copy("SurfaceImpacts/Impact.metal")
         ]),
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic

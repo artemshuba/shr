@@ -1,6 +1,5 @@
 import AtomicBase
 import Metal
-import SHRendering
 
 /// MAP0_S00 uses WORLD_ENV_PRESETS[1]. The GTE indexes fog by camera Z,
 /// in Q8 metres, before the result is written into the display framebuffer.
@@ -25,9 +24,9 @@ enum OpeningFog {
     }()
 
     static let id = "shr.map0_s00"
-    @MainActor static func register(on renderer: MetalRenderer, layer: SurfaceLayer? = nil) throws {
+    @MainActor static func register(on renderer: MetalRenderer, shaders: SurfaceShaders) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
-        let source = try source(header: header, fragment: "OpeningFog", layer: layer)
+        let source = try source(header: header, fragment: "OpeningFog", shaders: shaders)
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(
@@ -36,19 +35,24 @@ enum OpeningFog {
 
     /// Atomic supplies the ABI at runtime. Both lighting paths use the same material
     /// code and PAL ramp, compiled only when the corresponding shader is registered.
-    static func source(header: String, fragment: String, layer: SurfaceLayer? = nil) throws -> String {
-        func shader(_ name: String) throws -> String {
-            guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
-            else { throw CocoaError(.fileNoSuchFile) }
-            return try String(contentsOf: file, encoding: .utf8)
-        }
+    static func source(header: String, fragment: String, shaders: SurfaceShaders) throws -> String {
+        try source(header: header, code: shader(fragment), shaders: shaders)
+    }
+
+    /// - Parameter code: Follows the functions of the street and can call them.
+    static func source(header: String, code: String, shaders: SurfaceShaders = SurfaceShaders()) throws -> String {
         let values = ramp.map(String.init).joined(separator: ",")
         return try [
-            header, LayeredMaterial.shaderSource(), "constant uchar depthRamp[128] = {\(values)};",
-            // StreetSurface.metal calls this function. Without a mod, nothing of it reaches the shader.
-            layer.map { $0.source + "\n#define STREET_LAYER \($0.function)" } ?? "",
-            shader("StreetSurface"), shader(fragment),
+            header, "constant uchar depthRamp[128] = {\(values)};",
+            shaders.source, shader("StreetSurface"), code,
         ].joined(separator: "\n")
+    }
+
+    private static func shader(_ name: String) throws -> String {
+        guard let file = Bundle.module.url(forResource: name, withExtension: "metal", subdirectory: "Shaders")
+        else { throw CocoaError(.fileNoSuchFile) }
+
+        return try String(contentsOf: file, encoding: .utf8)
     }
 
     /// - Parameters:

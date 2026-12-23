@@ -93,7 +93,7 @@ func stalkerFacesLookOutward() throws {
         output.scene.environment.background = .color(Vector3(0.9, 0.9, 0.9))
         let renderer = try #require(output.runtime.renderer as? MetalRenderer)
         try TranslucentBody.register(on: renderer)
-        try OpeningFog.register(on: renderer)
+        try OpeningFog.register(on: renderer, shaders: SurfaceShaders())
         mesh = CharacterMesh(parent: output.scene.root)
         output.present(camera: CameraPose(position: [0, 0, Self.distance], yaw: 0, pitch: 0), origin: .zero, fov: 40)
 
