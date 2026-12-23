@@ -363,7 +363,7 @@ package final class CombatAssets: Sendable {
         hero = try CharacterModel(
             name: "HERO", geometry: library.file("CHARA/HERO.ILM"),
             texture: library.file("CHARA/HERO.TIM"), motion: library.file("ANIM/HB_BASE.ANM"),
-            texturePath: "CHARA/HERO.TIM", motionPath: "ANIM/HB_BASE.ANM", combatHands: true)
+            texturePath: "CHARA/HERO.TIM", motionPath: "ANIM/HB_BASE.ANM")
         // PAL MAP0_S00 header has one more word than the named fields in
         // map.h. Verify both the status remap and the actual playback keys.
         let overlay = try library.file("VIN/MAP0_S00.BIN")
