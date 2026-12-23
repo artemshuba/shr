@@ -9,11 +9,19 @@ import simd
 /// Apple GPUs. The fallback separates additive and alpha materials.
 @MainActor
 final class CombatParticles {
+    /// The color of the muzzle flash in a dark map, in 1/128 of its texture. ``CombatPalette/kernel`` has the same.
+    private static let nightFlash = SIMD3(96, 96, 64)
+
     private let light = MeshComponent(mesh: Mesh(vertices: []))
     private let blood = MeshComponent(mesh: Mesh(vertices: []))
     private var active = false
 
     private let programmable: Bool
+    private let atlas: Atlas
+    /// Of the last ``update(_:view:origin:fog:)``, from the back to the front.
+    private var packets = [Quad]()
+    /// The color of smoke in a dark map, in 1/128 of its texture.
+    private var smokeTint = SIMD3<Int>.zero
 
     /// Lets the spray of a hit fade out instead of leaving squares of fog, unlike the original.
     var fadesSmoothly = false {
@@ -22,6 +30,7 @@ final class CombatParticles {
 
     /// Draws the effects as in a dark map, without fog. `nil` for the day.
     func setNight(_ environment: LightEnvironment?) {
+        smokeTint = environment.map { $0.tint &>> 5 } ?? .zero
         setDark(tint: environment.map { SIMD3<Float>($0.tint &>> 5) }, lift: NightStreet.brightness - 4)
     }
 
@@ -38,6 +47,7 @@ final class CombatParticles {
 
     init(parent: Node, atlas: Atlas, programmable: Bool) {
         self.programmable = programmable
+        self.atlas = atlas
         light.castsShadows = false
         blood.castsShadows = false
         if programmable {
@@ -82,9 +92,23 @@ final class CombatParticles {
     typealias V = SIMD3<Float>
 
     private struct Quad {
+        private static let triangles = [[0, 1, 2], [2, 1, 3]]
+
         let corners: [V]
         let tile: CombatTile
         let distance: Float
+
+        /// The texel of the atlas that a ray meets.
+        func texel(on ray: LampOcclusion.Ray) -> SIMD2<Int>? {
+            for triangle in Self.triangles {
+                let points = triangle.map { corners[$0] }
+                guard let crossing = RayCrossing(points[...], from: ray.eye, along: ray.way) else { continue }
+
+                let place = crossing.blend(triangle.map { SIMD2<Float>(tile.texel($0) &+ tile.pageOrigin) })
+                return SIMD2<Int>(place, rounding: .toNearestOrAwayFromZero)
+            }
+            return nil
+        }
 
         func append(to vertices: inout [Vertex], fog: Bool, programmable: Bool) {
             let tint: V
@@ -101,7 +125,7 @@ final class CombatParticles {
                 case .blood, .stain: tint = V(repeating: 1)
                 }
             }
-            for index in [0, 1, 2, 2, 1, 3] {
+            for index in Self.triangles.joined() {
                 let pos = corners[index]
                 let texel = tile.texel(index) &+ tile.pageOrigin
                 let uv = (SIMD2<Float>(Float(texel.x), Float(texel.y)) + 0.5) / 1024
@@ -117,6 +141,7 @@ final class CombatParticles {
         let visible =
             effects.flash != nil || !effects.sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
         guard visible || active else { return }
+
         active = visible
         let eye = view.eye, right = view.right, up = view.up, forward = view.forward
         var packets = [Quad]()
@@ -169,6 +194,7 @@ final class CombatParticles {
         }
         // addPrim prepends entries in an eight-unit Q8 depth bucket.
         let ordered = packets.reversed().sorted { Int($0.distance * 32) > Int($1.distance * 32) }
+        self.packets = ordered
         var bright = [Vertex](), dark = [Vertex]()
         bright.reserveCapacity(ordered.count * 6)
         for packet in ordered {
@@ -180,5 +206,23 @@ final class CombatParticles {
         }
         light.mesh.mutateVertices { $0 = bright }
         if !programmable { blood.mesh.mutateVertices { $0 = dark } }
+    }
+
+    /// What the last update draws on a ray in a dark map, from the back to the front.
+    func layers(on ray: LampOcclusion.Ray) -> [WhitePixel.Layer] {
+        packets.compactMap { packet in
+            guard let place = packet.texel(on: ray),
+                let texel = WhitePixel.texel(atlas.rgba, width: atlas.atlasWidth, at: place)
+            else { return nil }
+
+            let paint: WhitePixel.Paint =
+                switch packet.tile.kind {
+                case .flash: .adds(WhitePixel.modulated(texel, by: Self.nightFlash))
+                case .smoke: .adds(WhitePixel.modulated(texel, by: (smokeTint &* packet.tile.intensity) &>> 7))
+                case .blood, .stain:
+                    .subtracts(WhitePixel.modulated(texel, by: SIMD3(repeating: packet.tile.intensity)))
+                }
+            return WhitePixel.Layer(depth: packet.distance, paint: paint)
+        }
     }
 }
