@@ -1,5 +1,4 @@
 import AtomicBase
-import Foundation
 import SH1Rendering
 
 /// Leaves, paper and gutter dirt on the opening street. The original street is bare.
@@ -8,10 +7,7 @@ struct StreetLitter: StreetMod {
 
     /// The silt of ``StreetGutters``.
     func surfaceLayer() throws -> SurfaceLayer? {
-        guard let file = Bundle.module.url(forResource: "StreetSilt", withExtension: "metal", subdirectory: "Shaders")
-        else { throw CocoaError(.fileNoSuchFile) }
-
-        return SurfaceLayer(function: "street_silt", source: try String(contentsOf: file, encoding: .utf8))
+        SurfaceLayer(function: "street_silt", source: try ModShader.source("StreetSilt"))
     }
 
     func addition(to street: StreetScene) throws -> StreetAddition {

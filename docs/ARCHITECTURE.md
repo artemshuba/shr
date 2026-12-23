@@ -32,6 +32,8 @@ A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the opening s
 
 - **Objects.** `addition(to:)` receives the map, its disc and the render origin as a [StreetScene](../Sources/SH1/SH1Rendering/StreetScene.swift) and returns a node. Materials from `StreetScene.material(_:image:)` follow the lighting and fog of the street.
 - **A layer over the surfaces.** `surfaceLayer()` returns a Metal function that changes the color of the road, curbs and walls inside their own shader. [SurfaceLayer](../Sources/SH1/SH1Rendering/SurfaceLayer.swift) describes the function, its texture and its two vectors. An Atomic shader material has four texture slots and a detailed surface uses three, so only one enabled mod can have a layer. A second one is refused at the start. Surfaces with a standard Atomic material, such as Physical asphalt, show no layer.
+- **A sky.** A [StreetSky](../Sources/SH1/SH1Rendering/StreetSky.swift) replaces the ambient light, background, fog and sun strength of Enhanced lighting, and can put a node in front of the camera. The other lighting modes ignore it. With several, the mod listed first wins. A mod that does nothing outside Enhanced sets `needsEnhancedLighting`, and the menu disables its option there.
+- **Shaders.** `registerShaders(on:)` registers the shaders of the mod's own materials, once.
 - **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
 
 Stage builds an addition when its option is first turned on and drops it with the location.

@@ -26,7 +26,7 @@ let package = Package(
                     .copy("Resources/CafeMaterials.png"), .copy("Resources/Materials"), .copy("Resources/Shaders")
                 ]),
         .target(name: "Mods", dependencies: ["SH1Assets", "SH1Rendering", atomic], resources: [
-            .copy("StreetLitter/Shaders")
+            .copy("OvercastSky/StreetAir.metal"), .copy("StreetLitter/StreetSilt.metal")
         ]),
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic
