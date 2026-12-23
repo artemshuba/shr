@@ -15,6 +15,8 @@ struct CameraFraming: Sendable {
     private static let baseRate = turn / 3, baseLimit = turn * 75 / 360
     /// The pitch of that base at every 22.5 degrees of the view, up to the vertical.
     private static let basePitches: [Float] = [0, 15, 60, 110, 110].map { $0 * .pi / 180 }
+    /// Turns per second to the side at most, unless a script sets another limit.
+    static let panLimit: Float = 0.7
     /// The most that keeping Harry in the picture tilts the view.
     private static let guardLimit = turn / 12
 
@@ -54,15 +56,17 @@ struct CameraFraming: Sendable {
 
     /// Looks at a point that a script has chosen. Harry may leave the picture, and his speed does not matter.
     mutating func frame(
-        _ point: SIMD3<Float>, from motion: CameraMotion, cut: Bool, seconds dt: Float
+        _ point: SIMD3<Float>, from motion: CameraMotion, panLimit: Float = Self.panLimit, cut: Bool,
+        seconds dt: Float
     ) -> CameraPose {
         let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
         rebase(to: .zero)
-        return turn(to: ViewAngles(toward: point - eye), eye: eye, cut: cut, speed: 0, seconds: dt)
+        return turn(to: ViewAngles(toward: point - eye), eye: eye, cut: cut, speed: 0, panLimit: panLimit, seconds: dt)
     }
 
     private mutating func turn(
-        to aim: ViewAngles, eye: SIMD3<Float>, cut: Bool, speed: Float, seconds dt: Float
+        to aim: ViewAngles, eye: SIMD3<Float>, cut: Bool, speed: Float, panLimit: Float = Self.panLimit,
+        seconds dt: Float
     ) -> CameraPose {
         if cut {
             offset = aim
@@ -70,17 +74,17 @@ struct CameraFraming: Sendable {
             tilt = CameraAxis()
             lean = CameraAxis()
         } else {
-            turnOffset(to: aim, speed: speed, seconds: dt)
+            turnOffset(to: aim, speed: speed, panLimit: panLimit, seconds: dt)
         }
         return CameraPose(position: eye, angles: ViewAngles(rotation: base.rotation * offset.rotation))
     }
 
     /// vcAdjCamOfsAngByOfsAngSpd. The game expresses angular speeds in turns per second.
-    private mutating func turnOffset(to aim: ViewAngles, speed: Float, seconds dt: Float) {
+    private mutating func turnOffset(to aim: ViewAngles, speed: Float, panLimit: Float, seconds dt: Float) {
         let acceleration = 2.2 + min(2, speed)
         offset.yaw += pan.advance(
             error: (aim.yaw - offset.yaw).wrapped, acceleration: acceleration * Self.turn,
-            maximum: 0.7 * Self.turn, braking: acceleration * 3, seconds: dt)
+            maximum: panLimit * Self.turn, braking: acceleration * 3, seconds: dt)
         offset.pitch += tilt.advance(
             error: (aim.pitch - offset.pitch).wrapped, acceleration: 1.2 * Self.turn,
             maximum: 0.22 * Self.turn, braking: 9.6, seconds: dt)

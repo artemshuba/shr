@@ -64,6 +64,11 @@ extension Float {
 /// vcExecCamera, for any map. A road guides the target, the eye follows the target,
 /// and framing uses the actual eye. Only a cut snaps all three at once.
 struct RoadCamera: Sendable {
+    private struct Shot: Sendable {
+        let eye, target: SIMD3<Float>
+        var panLimit = CameraFraming.panLimit
+    }
+
     private var roads: CameraRoads
     /// The side of Harry that the ideal camera is on.
     private var heading: Float = 0
@@ -74,7 +79,7 @@ struct RoadCamera: Sendable {
     /// The doorway to begin in with the next update.
     private var entrance: CameraDoor.Sway?
     /// The shot of a script, which overrules the road.
-    private var shot: (eye: SIMD3<Float>, target: SIMD3<Float>)?
+    private var shot: Shot?
     /// Whether the next update shows its shot or its road at once.
     private var cuts = false
     private(set) var target = SIMD2<Float>.zero
@@ -97,7 +102,10 @@ struct RoadCamera: Sendable {
     mutating func apply(_ command: CameraCommand) {
         switch command {
         case .shot(let eye, let target, let cuts):
-            shot = (eye, target)
+            shot = Shot(eye: eye, target: target)
+            self.cuts = cuts
+        case .slowShot(let eye, let target, let cuts, let panLimit):
+            shot = Shot(eye: eye, target: target, panLimit: panLimit)
             self.cuts = cuts
         case .release(let cuts):
             shot = nil
@@ -159,11 +167,11 @@ struct RoadCamera: Sendable {
         return cut
     }
 
-    private mutating func show(_ shot: (eye: SIMD3<Float>, target: SIMD3<Float>), cut: Bool, seconds dt: Float) {
+    private mutating func show(_ shot: Shot, cut: Bool, seconds dt: Float) {
         isLookingAhead = false
         target = [shot.eye.x, shot.eye.z]
         motion.move(to: target, height: shot.eye.y, cut: cut, seconds: dt)
-        pose = framing.frame(shot.target, from: motion, cut: cut, seconds: dt)
+        pose = framing.frame(shot.target, from: motion, panLimit: shot.panLimit, cut: cut, seconds: dt)
     }
 
     /// vcPreSetDataInVC_WORK and vcRetCurCamMvType.

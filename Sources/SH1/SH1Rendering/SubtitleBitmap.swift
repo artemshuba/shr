@@ -1,6 +1,6 @@
 import SH1Assets
 
-/// Compose a PAL message at native resolution once when the cue changes.
+/// Compose a PAL message at native resolution, as far as it has been typed.
 package struct SubtitleBitmap {
     package let width, height: Int
     package let rgba: [UInt8]
@@ -14,7 +14,8 @@ package struct SubtitleBitmap {
         7, 11, 11, 6, 6, 10, 6, 13, 11, 10, 11, 10, 8, 8, 7, 10, 10, 12, 10, 10, 9,
     ]
 
-    package init?(_ text: String, font: Atlas) {
+    /// - Parameter length: How many characters show. The page keeps the place of all of them.
+    package init?(_ text: String, font: Atlas, length: Int = .max) {
         guard font.width == 256, font.height == 96, font.palettes == 1 else { return nil }
         var glyphs = [(index: Int, x: Int, line: Int)]()
         var widths = [0]
@@ -36,7 +37,7 @@ package struct SubtitleBitmap {
         width = longest
         height = widths.count * 16
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        for glyph in glyphs {
+        for glyph in glyphs.prefix(max(0, length)) {
             let u = (glyph.index % 21) * 12, v = (glyph.index / 21) * 16
             let left = glyph.x + (width - widths[glyph.line]) / 2
             for y in 0..<16 {

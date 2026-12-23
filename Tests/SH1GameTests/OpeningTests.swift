@@ -709,6 +709,10 @@ func pursuitToGate() throws {
     }
     #expect(back.activeEvent?.row == 10)
     #expect(back.subtitle == map.opening?.redirectText && back.borderOpacity == 0)
+    // The first press completes the text.
+    back.interact()
+    back.advance(seconds: 1 / 120, controls: [], running: false)
+    #expect(back.subtitle != nil)
     back.interact()
     for _ in 0..<480 { back.advance(seconds: 1 / 120, controls: [], running: false) }
     #expect(!back.inCutscene && back.subtitle == nil && !back.events.flags.contains(12))

@@ -36,9 +36,15 @@ final class StoryAudio {
 
     /// Plays the cues of the last simulation update.
     func play(_ world: World, ambienceWasPlaying: Bool) {
+        // Nothing of this map sounds any more, not even its song.
+        if world.isSilenced {
+            stop()
+            return
+        }
+
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
-        if let mix = world.wheelMix { playWheel(mix) }
+        if world.wheelchair.isRemoved { stopWheel() } else if let mix = world.wheelMix { playWheel(mix) }
         if let cue = world.voiceCue { speak(cue) }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
@@ -51,6 +57,7 @@ final class StoryAudio {
         switch world.darknessCue {
         case .begins: play(.darkness, mix: CombatMix(attenuation: 224, trim: Self.sirenTrim))
         case .deepens: play(.darkness, mix: CombatMix(attenuation: 192, trim: Self.sirenTrim))
+        case .nightmare: play(.darkness, mix: CombatMix(attenuation: 208, trim: Self.sirenTrim))
         case nil: break
         }
         if let mix = world.rainMix { playRain(mix) }
@@ -71,6 +78,11 @@ final class StoryAudio {
     private func stopAmbience() {
         chip?.release(StorySounds.Cue.ambience.rawValue)
         loops.remove(.ambience)
+    }
+
+    private func stopWheel() {
+        chip?.release(StorySounds.Cue.wheel.rawValue)
+        loops.remove(.wheel)
     }
 
     private func playRain(_ mix: CombatMix) {
