@@ -23,7 +23,9 @@ package struct Creeper: Sendable {
     var clock: CreeperPlayback { state.clock }
     var yaw: Int { state.yaw }
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
-    var cylinder: ActorCylinder { ActorCylinder(position: position, yaw: yaw, shape: hull.shape) }
+    var cylinder: ActorCylinder {
+        ActorCylinder(position: position, yaw: yaw, shape: hull.shape, priority: .low)
+    }
     var body: BodyVolume { BodyVolume(position: position, yaw: yaw, shape: hull.shape) }
 
     init(
