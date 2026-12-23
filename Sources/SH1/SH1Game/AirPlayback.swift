@@ -1,11 +1,9 @@
 import SHCore
 import SH1Assets
 
-/// The animation's reported key is also used by attacks and sound gates.
-/// During a blend, time switches halfway through but the key changes at the end.
-struct AirPlayback: Sendable {
-    typealias Motion = AirScreamerMotion
+typealias AirPlayback = EnemyPlayback<AirScreamerMotion>
 
+extension EnemyPlayback where Motion == AirScreamerMotion {
     struct Driver {
         var control: Int
         var forward = 0        // signed Q12 m/s
@@ -15,26 +13,9 @@ struct AirPlayback: Sendable {
         var dead = false
     }
 
-    private(set) var motion: Motion
-    private(set) var active: Bool
-    private(set) var time: Int
-    private(set) var key: Int
-    private(set) var alpha = 0
-    private(set) var sample: PoseSample
-
     init(_ motion: Motion, key: Int? = nil, fraction: Int = 0) {
-        let start = key ?? motion.track.keys.lowerBound
-        self.motion = motion
-        self.key = start
-        active = true
-        time = (start << 12) + fraction
-        sample = PoseSample(frame: start, next: start == motion.track.keys.upperBound && motion.track.next == nil
-                            ? motion.track.keys.lowerBound : start + 1, fraction: Float(fraction) / 4096)
-    }
-
-    mutating func link(_ next: Motion) {
-        motion = next
-        active = false
+        let track = motion.track
+        self.init(starting: motion, keys: track.keys, loops: track.next == nil, key: key, fraction: fraction)
     }
 
     // sharedFunc_800D76A0 / 800D77D0. Small negative inputs advance
@@ -92,37 +73,6 @@ struct AirPlayback: Sendable {
             }
         }
         let track = motion.track
-        let start = track.keys.lowerBound, end = track.keys.upperBound
-        let step = (rate(driver) * delta) >> 12
-        if !active {
-            alpha += step
-            time = (alpha >= 2048 ? start : key) << 12
-            if alpha >= 4096 {
-                key = start
-                active = true
-                alpha = 0
-            }
-            sample = PoseSample(frame: key, next: start, fraction: Float(alpha) / 4096)
-            return
-        }
-
-        time += step
-        let next: Int
-        if let following = track.next {
-            if step != 0 && (time >= end << 12 || time <= start << 12) {
-                time = min(end << 12, max(start << 12, time))
-                link(following)
-            }
-            key = time >> 12
-            next = key + 1
-        } else {
-            let span = track.keys.count << 12
-            let offset = (time - (start << 12)) % span
-            time = (start << 12) + (offset < 0 ? offset + span : offset)
-            key = time >> 12
-            next = key == end ? start : key + 1
-        }
-        alpha = 0
-        sample = PoseSample(frame: key, next: next, fraction: Float(time & 4095) / 4096)
+        tick(delta: delta,rate: rate(driver),keys: track.keys,following: track.next)
     }
 }

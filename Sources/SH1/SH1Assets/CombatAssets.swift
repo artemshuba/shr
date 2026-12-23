@@ -145,6 +145,7 @@ package struct Armament: Sendable {
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
 package final class CombatAssets: Sendable {
     package let dog, airScreamer: CharacterModel
+    package let scratcher: ScratcherAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
     package let mapBank: Data
@@ -197,6 +198,7 @@ package final class CombatAssets: Sendable {
         })
         dog = try library.model("DOG")
         airScreamer = try library.model("BIRD")
+        scratcher = try ScratcherAssets(library)
         guard airScreamer.jointCount == 17, airScreamer.frameCount == 524, airScreamer.motion.stride == 147,
               airScreamer.motion.scale == 2, airScreamer.motion.translations == 1 else {
             throw FormatError("Unexpected BIRD skeleton or animation bank.")
