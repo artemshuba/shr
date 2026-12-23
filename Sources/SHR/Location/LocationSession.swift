@@ -109,10 +109,6 @@ final class LocationSession {
             stage.setShadows(settings.shadows)
             graphics.shadows = settings.shadows
         }
-        if settings.overcastSky != graphics.overcastSky {
-            try stage.setOvercastSky(settings.overcastSky)
-            graphics.overcastSky = settings.overcastSky
-        }
         for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
             stage.setSurfaceMode(settings[surface: name], for: name)
             graphics[surface: name] = settings[surface: name]

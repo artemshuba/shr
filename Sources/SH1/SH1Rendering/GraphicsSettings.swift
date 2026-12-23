@@ -5,7 +5,6 @@ package struct GraphicsSettings: Equatable {
     package var fog = FogMode.original
     package var lighting = LightingMode.original
     package var shadows = ShadowStyle.soft
-    package var overcastSky = false
     package var surfaceImpacts = false
     package var enhancedTextures = false
     /// Leaves out the original ones, so that equal looks compare equal.

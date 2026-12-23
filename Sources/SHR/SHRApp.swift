@@ -140,8 +140,6 @@ struct SHRApp: App {
                         }
                         .pickerStyle(.menu)
                         .disabled(game.graphics.lighting == .original)
-                        Toggle("Overcast Sky", isOn: graphicsBinding(\.overcastSky, in: game))
-                            .disabled(game.graphics.lighting != .enhanced)
                     }
                     ForEach(game.stage.surfaceNames, id: \.self) { name in
                         Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
@@ -157,6 +155,8 @@ struct SHRApp: App {
                     }
                     ForEach(game.stage.modTitles, id: \.self) { title in
                         Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
+                            .disabled(
+                                game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
                     }
                     if game.stage.hasEnhancedTextures {
                         Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))

@@ -1,5 +1,6 @@
 import AtomicBase
 import Foundation
+import Metal
 import SH1Assets
 import SH1TestSupport
 import SHCore
@@ -92,4 +93,46 @@ private struct PaintMod: StreetMod {
         try stage.setMod("Paint", enabled: false)
         #expect(try await pixels() == plain)
     }
+}
+
+/// A sky of one color with a fog of its own.
+private struct SkyMod: StreetMod {
+    let title: String
+    let density: Float
+    let needsEnhancedLighting = true
+
+    func addition(to street: StreetScene) throws -> StreetAddition {
+        let descriptor = MTLTextureDescriptor.textureCubeDescriptor(
+            pixelFormat: .rgba32Float, size: 1, mipmapped: false)
+        let light = try #require(street.device.makeTexture(descriptor: descriptor))
+        let fog = RendererFogSettings(isEnabled: false, color: Vector3(1, 0, 0), density: density, startDistance: 1)
+        return StreetAddition(
+            sky: StreetSky(
+                light: light, background: Vector3(1, 0, 0), fog: fog, sunLight: 1, screen: Node(name: title)))
+    }
+}
+
+/// The sky of a mod replaces the fog of Enhanced and nothing else. With two, the one listed first wins.
+@Test(.needsDisc, .needsMetal)
+@MainActor func aModSkyBelongsToEnhanced() throws {
+    let disc = try TestDisc.library()
+    let stage = try Stage(mods: [SkyMod(title: "Thin", density: 0.5), SkyMod(title: "Thick", density: 2)]) { _ in }
+    stage.install(World(map: try disc.map(.opening, loadStory: false)))
+    var fog: RendererFogSettings { stage.output.scene.renderSettings.fog }
+    var screens: [String] { stage.output.camera.children.map(\.name).filter { ["Thin", "Thick"].contains($0) } }
+    let original = fog
+
+    try stage.setMod("Thick", enabled: true)
+    #expect(fog.density == original.density && screens.isEmpty)
+    try stage.setLighting(.enhanced)
+    #expect(fog.density == 2 && fog.isEnabled && screens == ["Thick"])
+    try stage.setMod("Thin", enabled: true)
+    #expect(fog.density == 0.5 && screens == ["Thin"])
+    try stage.setFog(.off)
+    #expect(!fog.isEnabled)
+    try stage.setFog(.original)
+    try stage.setMod("Thin", enabled: false)
+    #expect(fog.density == 2 && fog.isEnabled && screens == ["Thick"])
+    try stage.setLighting(.original)
+    #expect(fog.density == original.density && !fog.isEnabled && screens.isEmpty)
 }

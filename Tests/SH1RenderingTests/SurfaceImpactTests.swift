@@ -100,7 +100,7 @@ func streetRaysFindTheVisibleSurface() throws {
     stage.install(World(map: try disc.map(.opening, loadStory: false), combatAssets: resources))
     let combat = stage.settings(for: .enhanced)
     #expect(stage.settings(for: .original) == GraphicsSettings())
-    #expect(combat.lighting == .enhanced && combat.shadows == .soft && combat.overcastSky)
+    #expect(combat.lighting == .enhanced && combat.shadows == .soft)
     #expect(combat.fog == .layered && combat.surfaceImpacts)
 
     stage.install(World(map: try disc.map(.opening, loadStory: false)))

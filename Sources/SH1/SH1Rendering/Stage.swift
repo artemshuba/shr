@@ -68,10 +68,8 @@ package final class Stage {
     private var fogMode = FogMode.original
     private var lightingMode = LightingMode.original
     private var shadowStyle = ShadowStyle.soft
-    private var overcastSky = false
-    /// Set while the overcast sky is drawn.
-    private var air: StreetAir?
-    private var hasAirShader = false
+    /// The sky of a mod, while it is drawn.
+    private var sky: StreetSky?
     private var mapBackground: SceneBackground?
     private var lights: StreetLights?
     private var hasLitStreet = false
@@ -82,6 +80,7 @@ package final class Stage {
     private var hasImpactShader = false
     /// The mods that the current location can use, by title.
     package var modTitles: [String] { opening != nil && runtime.renderer is MetalRenderer ? mods.titles : [] }
+    package func modNeedsEnhancedLighting(_ title: String) -> Bool { mods.needsEnhancedLighting(title) }
     private var mods: StreetMods
     /// The map of the opening street.
     private var street: MapScene?
@@ -137,7 +136,6 @@ package final class Stage {
         clearOutdoorFog()
         clearLighting()
         shadowStyle = .soft
-        overcastSky = false
         clearSurfaceImpacts()
         mods.clear()
         street = map.opening != nil ? map : nil
@@ -336,7 +334,7 @@ package final class Stage {
             let enabled = mode != .off
             if opening != nil {
                 scene.renderSettings.fog.isEnabled = lightingMode == .enhanced && enabled
-                air?.isVisible = enabled
+                sky?.setFog(enabled)
                 for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
                 impacts?.setFog(enabled)
                 mods.setFog(enabled)
@@ -356,18 +354,17 @@ package final class Stage {
     private func clearLighting() {
         lights?.remove()
         lights = nil
-        clearAtmosphere()
+        clearSky()
         lightingMode = .original
         scene.environment.ambientLight = .rendererDefault
         scene.renderSettings.shadow.isEnabled = false
     }
 
-    private func clearAtmosphere() {
-        guard let air else { return }
+    private func clearSky() {
+        guard let sky, let metal = runtime.renderer as? MetalRenderer else { return }
 
-        air.remove()
-        self.air = nil
-        (runtime.renderer as? MetalRenderer)?.setEnvironmentTexture(nil, sourceURL: nil)
+        sky.hide(from: metal)
+        self.sky = nil
         if let mapBackground { scene.environment.background = mapBackground }
     }
 
@@ -432,38 +429,14 @@ package final class Stage {
         if enhanced {
             scene.environment.ambientLight = .color(Vector3(0.70, 0.71, 0.88))
         }
-        if enhanced, overcastSky, let metal = runtime.renderer as? MetalRenderer {
-            try StreetAtmosphere.apply(to: scene, renderer: metal, fog: fogMode != .off)
-            let air = StreetAir(camera: camera)
-            air.isVisible = fogMode != .off
-            self.air = air
+        if enhanced, let sky = mods.sky, let metal = runtime.renderer as? MetalRenderer {
+            try sky.show(in: scene, camera: camera, renderer: metal, fog: fogMode != .off)
+            self.sky = sky
         }
 
-        let sun = air != nil ? StreetAtmosphere.sunLight : enhanced ? StreetLights.enhancedSun : 1
+        let sun = sky?.sunLight ?? (enhanced ? StreetLights.enhancedSun : 1)
         lights = StreetLights(parent: scene.root, sun: sun)
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
-    }
-
-    private func registerAirShader() throws {
-        guard !hasAirShader, let metal = runtime.renderer as? MetalRenderer else { return }
-
-        try StreetAir.register(on: metal)
-        hasAirShader = true
-    }
-
-    /// Gives ``LightingMode/enhanced`` a sky that brightens above the fog, now or once that mode is chosen.
-    /// ``install(_:materialDirectory:)`` turns this off again.
-    package func setOvercastSky(_ enabled: Bool) throws {
-        guard enabled != overcastSky else { return }
-        if enabled { try registerAirShader() }
-
-        overcastSky = enabled
-        guard lightingMode == .enhanced else { return }
-
-        lights?.remove()
-        clearAtmosphere()
-        try lightScene()
-        runtime.requestRender()
     }
 
     package func setSurfaceMode(_ mode: LayeredMaterial.Mode, for name: String) {
@@ -515,9 +488,11 @@ package final class Stage {
         guard enabled != mods.isShown(title) else { return }
         let addition: StreetAddition?
         if enabled {
-            guard modTitles.contains(title), let street, let mapNode else { throw StreetMods.ModError.unavailable }
+            guard modTitles.contains(title), let street, let mapNode, let metal = runtime.renderer as? MetalRenderer
+            else { throw StreetMods.ModError.unavailable }
 
-            let shown = try mods.show(title, in: StreetScene(map: street, origin: renderOrigin), under: mapNode)
+            let scene = StreetScene(map: street, origin: renderOrigin, renderer: metal)
+            let shown = try mods.show(title, in: scene, under: mapNode)
             shown.setFog(fogMode != .off)
             for material in shown.materials { light(material) }
             addition = shown
@@ -526,6 +501,11 @@ package final class Stage {
         }
         if let layer = addition?.layer {
             for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
+        }
+        if addition?.sky != nil, lightingMode == .enhanced {
+            lights?.remove()
+            clearSky()
+            try lightScene()
         }
         runtime.requestRender()
     }
@@ -536,10 +516,7 @@ package final class Stage {
         guard preset == .enhanced else { return settings }
 
         if supportsLayeredFog { settings.fog = .layered }
-        if supportsEnhancedLighting {
-            settings.lighting = .enhanced
-            settings.overcastSky = true
-        }
+        if supportsEnhancedLighting { settings.lighting = .enhanced }
         for name in surfaceNames { settings[surface: name] = hasWear(name) ? .layered : .upscaled }
         settings.surfaceImpacts = supportsSurfaceImpacts
         for title in modTitles { settings[mod: title] = true }
