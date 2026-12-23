@@ -19,18 +19,18 @@ extension AirScreamer {
         return time
     }
 
-    private func canHover(_ field: AirField) -> Bool {
+    func canHover(_ field: AirField) -> Bool {
         let surface = field.ground(positionQ12)
         return [0,7,12].contains(surface.material) ||
             surface.height + hull.top * 2 >= field.ceilings.query(positionQ12).height
     }
 
-    private func canLaunch(_ field: AirField, random: inout CombatRandom) -> Bool {
+    func canLaunch(_ field: AirField, random: inout CombatRandom) -> Bool {
         let ahead = positionQ12 &+ AirField.offset(8192,yaw) &+ [0,2048,0]
         return route(field).probe(ahead,save: false,random: &random).clear
     }
 
-    private func drop(_ field: AirField, random: inout CombatRandom) -> Int {
+    func drop(_ field: AirField, random: inout CombatRandom) -> Int {
         guard standing, positionQ12.y < field.floor(positionQ12) - 2867 else { return 0 }
         if canLaunch(field,random: &random) && movement.forward > 6144 { return 4 }
         return field.ceilings.query(positionQ12).height < positionQ12.y + hull.top - 8192 ? 2 : 0
@@ -43,14 +43,14 @@ extension AirScreamer {
         return y + hull.top < hit.height
     }
 
-    private func onFloor(_ field: AirField) -> Bool { positionQ12.y > field.floor(positionQ12) - 819 }
+    func onFloor(_ field: AirField) -> Bool { positionQ12.y > field.floor(positionQ12) - 819 }
 
-    private func landed(_ field: AirField) -> Bool {
+    func landed(_ field: AirField) -> Bool {
         clock.active && (clock.motion == .hover || clock.motion == .steadyHover) && field.landable(positionQ12) &&
             ((movement.fall >= 0 && onFloor(field)) || lowPass(field,distance: 4096))
     }
 
-    private func glideExit(_ field: AirField) -> Int {
+    func glideExit(_ field: AirField) -> Int {
         guard gliding else { return 0 }
         if movement.stoppedGlide { return 4 }
         guard field.landable(positionQ12), onFloor(field) || lowPass(field,distance: 8192) else { return 0 }
@@ -58,7 +58,7 @@ extension AirScreamer {
         return !field.landable(ahead) || field.floor(ahead) + 4915 > positionQ12.y ? 4 : 2
     }
 
-    private func ready(_ kind: AirAttack) -> Bool {
+    func ready(_ kind: AirAttack) -> Bool {
         switch kind {
         case .standBite: standing
         case .hoverBite: hovering
@@ -66,14 +66,14 @@ extension AirScreamer {
         }
     }
 
-    private func steer(_ kind: AirAttack, _ field: AirField, fast: Bool = false,
-                       retreat: Bool = false, speed: Int = 2) -> AirDrive {
+    func steer(_ kind: AirAttack, _ field: AirField, fast: Bool = false,
+                       retreat: Bool = false, speed: Int = 2, turn: Int = 0) -> AirDrive {
         AirDrive.approach(kind,clock: clock,field: field,position: positionQ12,yaw: yaw,outer: hull.outer,
                           baseFloor: baseFloor,target: retreat ? target : waypoint,frames: frames,
-                          fast: fast,retreat: retreat,speed: speed)
+                          fast: fast,retreat: retreat,speed: speed,turn: turn)
     }
 
-    private mutating func transition(_ kind: AirAttack, upper: Bool, field: AirField, ground: Int,
+    mutating func transition(_ kind: AirAttack, upper: Bool, field: AirField, ground: Int,
                                      hover: Int, glide: Int) {
         let motion: AirScreamerMotion = switch kind {
         case .standBite: upper ? .launch : .takeOff
@@ -162,7 +162,7 @@ extension AirScreamer {
 
 extension AirScreamer {
     mutating func setTarget(_ point: Vector, flying: Bool, field: AirField,
-                                    vary: Bool = false, random: inout CombatRandom) {
+                            vary: Bool = false, random: inout CombatRandom) {
         target = point
         target.y = field.floor(point)
         if flying {
@@ -175,7 +175,7 @@ extension AirScreamer {
     // sharedFunc_800DE250 searches 16 headings. Control 39 consumes
     // this search even though the next target overwrites its result.
     @discardableResult
-    private mutating func retreatPoint(_ field: AirField, random: inout CombatRandom) -> Bool {
+    mutating func retreatPoint(_ field: AirField, random: inout CombatRandom) -> Bool {
         let start = AirField.angle(positionQ12 &- sense.head)
         let radius = random.randomQ12(.steering) * 4 + 16384
         let stride = random.randomQ12(.steering) < 2048 ? 256 : -256
@@ -183,7 +183,9 @@ extension AirScreamer {
         let flying = shape != .standing
         for i in 0..<16 {
             let delta = i * stride
-            guard AimOffset.wrap(delta) + 1706 < 3413 else { continue }
+            // The unsigned 300° window in 800DE250 rejects both edges
+            // of the rear arc. Exactly 13 headings consume altitude rolls.
+            guard (0..<3413).contains(AimOffset.wrap(delta) + 1706) else { continue }
             var p = positionQ12 &+ AirField.offset(radius,start+delta)
             if flying {
                 let height = min(field.floor(p),baseFloor) - 6144 - random.randomQ12(.steering) / 2
@@ -276,7 +278,7 @@ extension AirScreamer {
     mutating func search(_ kind: AirAttack, field: AirField, random: inout CombatRandom) -> AirDrive {
         let ground = kind == .standBite
         let flying = kind == .scratch
-        var switching = false
+        var switching = false, fallback: Int?
         if step == 0 { setTarget(sense.head,flying: !ground,field: field,random: &random) }
         switch step {
         case 0,1:
@@ -289,14 +291,15 @@ extension AirScreamer {
                 if exit != 0 { step = exit == 2 ? 3 : 5 }
                 else if range < 2048 {
                     if canHover(field) && random.randomQ12(.decision) < 1228 { step = 5 }
-                    else { change(36) }
-                } else if range < 16384 && abs(angle(target)) > 1024 { change(39) }
-                if timer == 0 { step = 1 }
+                    else { fallback = 36 }
+                } else if range < 16384 && abs(angle(target)) > 1024 { fallback = 39 }
+                if timer == 0 {
+                    wander(10240,around: sense.head,flying: true,field: field,random: &random)
+                    step = 1
+                }
             } else if ground ? drop(field,random: &random) != 0 : landed(field) { step = 3 }
             else if range < 2048 || timer == 0 {
-                let radius = (random.randomQ12(.steering) * (ground ? 8192 : 10240)) >> 12
-                let point = sense.head &+ AirField.offset(radius,random.randomQ12(.steering))
-                setTarget(point,flying: !ground,field: field,vary: true,random: &random)
+                wander(ground ? 8192 : 10240,around: sense.head,flying: !ground,field: field,random: &random)
                 if range >= 2048 { step = 1 }
             }
         default:
@@ -312,6 +315,7 @@ extension AirScreamer {
         }
         if !switching {
             if sense.visible { change(kind.control - 2) }
+            else if let fallback { change(fallback) }
             else if !flying && timer == 0 && !sense.nearby && random.randomQ12(.decision) < 2048 {
                 change(ground ? 7 : 21)
             }

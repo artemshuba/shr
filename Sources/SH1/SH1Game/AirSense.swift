@@ -7,7 +7,7 @@ struct AirSense: Sendable {
     typealias Vector = SIMD3<Int>
     var head: Vector
     var visible = false, nearby = false, audible = false
-    var distance = 0, threat = 0
+    var distance = 0, threat = 0, bearing = 0
     var detected: Bool { visible || nearby || audible }
 
     mutating func update(field: AirField, at p: Vector, movement: AirMovement, top: Int, control: Int,
@@ -23,6 +23,7 @@ struct AirSense: Sendable {
             field.ray(eye, target &- eye, actors: false) == nil
         if visible { head = target }
         distance = AirField.length(head &- p)
+        self.bearing = AirField.angle(head &- p)
 
         let viewAngle = abs(AimOffset.wrap(AirField.angle(p &- field.player) - field.yaw))
         threat = max(0, ((max(0,32768 - range) >> 3) - viewAngle) * 4)

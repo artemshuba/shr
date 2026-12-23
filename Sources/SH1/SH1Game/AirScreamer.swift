@@ -85,7 +85,6 @@ package struct AirScreamer: Sendable {
         timer = max(0,timer - delta)
         sense.update(field: field, at: positionQ12, movement: movement, top: hull.top, control: control,
                      shape: incoming, motion: clock.motion, mode: mode, alert: alert)
-        if sense.detected { hasDetectedPlayer = true }
         let drive = decide(field, delta: delta, random: &random)
         if pain { voice.hurt(dead: healthQ12 <= 0) }
         guard healthQ12 >= 0 else { return nil }
@@ -135,13 +134,21 @@ package struct AirScreamer: Sendable {
             }
             return drive
         }
-        let kind: AirAttack = control < 20 ? .standBite : (control < 35 ? .hoverBite : .scratch)
+        let kind: AirAttack = control < 18 ? .standBite : (control < 33 ? .hoverBite : .scratch)
+        if control == kind.patrol { return patrol(kind,field: field,delta: delta,random: &random) }
+        if control == kind.disengage { return disengage(kind,field: field,delta: delta,random: &random) }
+        if control == kind.watch || control == kind.investigate {
+            return investigate(kind,field: field,delta: delta,random: &random)
+        }
+        if control == kind.evaluate { return evaluate(kind,field: field,delta: delta,random: &random) }
+        if control == kind.evade { return evade(kind,field: field,delta: delta,random: &random) }
         let drive: AirDrive
         if control == kind.control - 2 {
             drive = pursue(kind,field: field,delta: delta,random: &random)
         } else if control == kind.control - 1 {
             drive = withdraw(kind,field: field,random: &random)
         } else {
+            precondition(control == kind.control + 1, "Unsupported outdoor control")
             drive = search(kind,field: field,random: &random)
         }
         _ = damaged(kind,field: field,multiplier: 4096,delta: delta)

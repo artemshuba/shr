@@ -7064,3 +7064,174 @@ func combatAirVoice() throws {
         #expect(order == (preset == .glide ? [1379,1327,1316] : [1379,1329,1313]))
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirNavigation() throws {
+    // EUR ae9ba34 air_screamer.c. C controls and their original target
+    // and probability helpers, type 0, slot 0, 427 HP, threat 0.5,
+    // flat open ground. Stubbed LOS clear, height and launch permitted,
+    // no damage, drops, steering feedback or sound. For each of 12,768
+    // inputs fold the resulting control, step, timer, draw count, raw
+    // animation status and target XYZ in that order. Keep the hashes
+    // separate by control to isolate discrepancies in the state graph.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    var field = AirField(player: [0,0,20480],yaw: 2048,collision: try combatStreet(),ceilings: AirCeilings([],around: .zero))
+    let references: [(control: Int, last: Int, expected: UInt32)] = [
+        ( 4, 6,0xe7edd7b0),
+        (18, 6,0x294d1ce8),
+        (33, 5,0xfa7dca0b),
+        ( 6, 7,0xc4776e4e),
+        ( 7, 7,0x07a9ca48),
+        (20, 7,0x3358127c),
+        (21, 7,0x9fa62140),
+        (35,11,0x2c6faf7c),
+        (36,11,0x19c74d94),
+        ( 8, 5,0x458f3a3c),
+        (22, 5,0x335d9360),
+        (37, 6,0x411b6250),
+        (13, 4,0x551cf9ce),
+        (26, 4,0x4802a710),
+        (41, 6,0xccb37420),
+        (14, 5,0x6bafc630),
+        (27, 5,0x3e9602f0),
+        (42, 5,0x65967ad0),
+        (15, 0,0x74e160e0),
+        (28, 0,0x093d3b98),
+        (43, 0,0x28a40378)
+    ]
+    for (control,last,expected) in references {
+        let kind: AirAttack = control < 18 ? .standBite : (control < 33 ? .hoverBite : .scratch)
+        var rng = CombatRandom()
+        let p: SIMD3<Int> = [0,kind == .standBite ? 0 : -6553,0]
+        var base = AirScreamer(kind,at: p,yaw: 0,field: field,assets: assets,random: &rng)
+        base.control = control
+        base.sense.threat = 2048
+        base.sense.distance = 20480
+        var check: UInt32 = 0
+        for (timer,distance,mode) in [(0,20480,2),(5120,1024,2),(8000,24576,5)] {
+            base.timer = timer
+            base.target.z = distance
+            base.mode = mode
+            base.alert = mode == 5
+            for step in 0...last {
+                for flags in 0..<8 {
+                    base.sense.audible = flags & 1 != 0
+                    base.sense.nearby = flags & 2 != 0
+                    base.sense.visible = flags & 4 != 0
+                    field.noise = base.sense.audible ? 4 : 0
+                    for seed: UInt32 in [1514,2,0,4579] {
+                        var actor = base
+                        actor.step = step
+                        var random = CombatRandom(seed: seed,recording: true)
+                        _ = actor.decide(field,delta: 163,random: &random)
+                        let status = Int(actor.clock.motion.rawValue) * 2 + (actor.clock.active ? 1 : 0)
+                        let t = actor.target
+                        for v in [actor.control,actor.step,actor.timer,random.draws?.count ?? -1,status,t.x,t.y,t.z] {
+                            check = check &* 31 &+ UInt32(truncatingIfNeeded: v)
+                        }
+                    }
+                }
+            }
+        }
+        #expect(check == expected, "Air Screamer control \(control)")
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirDetour() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let wall = StreetBarrier(start: [-0.8,-2.5],end: [0.8,-2.5],radius: 0,height: 3)
+    let field = AirField(player: [0,0,20480],yaw: 2048,collision: try combatStreet(walls: [wall]),
+                         ceilings: AirCeilings([],around: .zero))
+    for kind in AirAttack.allCases {
+        let start: SIMD3<Int> = [0,kind == .standBite ? 0 : -6553,0]
+        var setup = CombatRandom()
+        let base = AirScreamer(kind,at: start,yaw: 0,field: field,assets: assets,random: &setup)
+        for rate in [25,120] {
+            var bird = base
+            var random = CombatRandom(seed: 1514)
+            var crossed = false, reacquired = false, hit = false
+            for tick in 0..<(rate * 15) {
+                let previous = bird.positionQ12
+                let delta = (tick+1)*4096/rate - tick*4096/rate
+                let contact = bird.advance(field,delta: delta,random: &random)
+                if tick == 0 {
+                    #expect(!bird.sense.visible)
+                    #expect(bird.control == kind.control + 1)
+                    // 800D4E84. Tied lanes at ±22.5°, choose the first
+                    // in the nine-ray scan. The obstacle blocks the centre.
+                    #expect(bird.waypoint.x == -1567 * 8)
+                    #expect(bird.waypoint.z == 3784 * 8)
+                }
+                if previous.z < 10240 && bird.positionQ12.z >= 10240 {
+                    #expect(abs(bird.positionQ12.x) > 3277)
+                    crossed = true
+                }
+                if bird.sense.visible && [10,23,38].contains(bird.control) { reacquired = true }
+                if contact != nil {
+                    #expect(crossed && reacquired)
+                    hit = true
+                    break
+                }
+            }
+            #expect(hit)
+        }
+    }
+}
+
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatAirSignals() throws {
+    // EUR 800D3758 records the old bearing/distance before proximity
+    // and sound move the remembered head. A successful ray wins over both.
+    let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
+    let assets = try CombatAssets(Library(url: URL(fileURLWithPath: path)))
+    let wall = StreetBarrier(start: [-3,-2.5],end: [3,-2.5],radius: 0,height: 3)
+    let ceilings = AirCeilings([],around: .zero)
+    let hidden = AirField(player: [0,0,20480],collision: try combatStreet(walls: [wall]),ceilings: ceilings)
+    var visible = AirField(player: hidden.player,collision: try combatStreet(),ceilings: ceilings)
+    visible.noise = 30
+    var random = CombatRandom()
+    for kind in AirAttack.allCases {
+        let start: SIMD3<Int> = [0,kind == .standBite ? 0 : -6553,0]
+        var base = AirScreamer(kind,at: start,yaw: 0,field: hidden,assets: assets,random: &random)
+        base.sense.head = [24576,-6553,0]
+        base.hasDetectedPlayer = false
+        base.change(kind.watch)
+        base.step = 2
+        // At five metres and Normal difficulty, hearing requires a
+        // signal of 4/3.5 (walking) or 3.5/2.5 (airborne) in Q4.
+        let threshold = kind == .standBite ? 19 : 23
+        for strength in [threshold-1,threshold,threshold+1] {
+            var field = hidden
+            field.noise = strength
+            var bird = base
+            _ = bird.advance(field,delta: 163,random: &random)
+            #expect(!bird.sense.visible && !bird.sense.nearby)
+            #expect(bird.sense.distance == 24576 && bird.sense.bearing == 1024)
+            #expect(bird.sense.audible == (strength >= threshold))
+            let head: SIMD3<Int> = strength < threshold ? base.sense.head : [0,-4505,strength << 8]
+            #expect(bird.sense.head == head)
+            #expect(bird.control == kind.watch)
+            #expect(bird.step == (strength >= threshold ? 3 : 2))
+            #expect(!bird.hasDetectedPlayer)
+        }
+        // Seeing the player transitions through investigation. The
+        // awareness bit is only set on entry to evaluation.
+        for next in [kind.investigate,kind.evaluate] {
+            _ = base.advance(visible,delta: 163,random: &random)
+            #expect(base.sense.visible && base.sense.audible)
+            #expect(base.sense.head == [0,-6553,20480])
+            #expect(base.control == next)
+            #expect(!base.hasDetectedPlayer)
+        }
+        _ = base.advance(visible,delta: 163,random: &random)
+        #expect(base.hasDetectedPlayer)
+        base.change(kind.disengage)
+        _ = base.decide(hidden,delta: 163,random: &random)
+        #expect(!base.hasDetectedPlayer)
+        #expect(base.control == kind.patrol && base.step == 0)
+    }
+}
