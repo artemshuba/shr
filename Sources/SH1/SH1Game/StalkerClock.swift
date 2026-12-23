@@ -8,6 +8,8 @@ typealias StalkerPlayback = EnemyPlayback<StalkerMotion>
 struct StalkerClock: Sendable {
     /// Origins that tell the walk link which pose it leaves.
     static let afterSwipe = 15, afterStand = 55
+    /// Origin of a swipe that waits for the end of a stride.
+    static let afterStride = 29
 
     /// Speed of the walk row, in keys per metre walked. Q12.
     private static let stride = 125_624
@@ -38,6 +40,11 @@ struct StalkerClock: Sendable {
 
     mutating func link(_ motion: StalkerMotion) {
         playback.link(motion)
+    }
+
+    /// Another row over the same keys takes over where this one stands.
+    mutating func redirect(_ motion: StalkerMotion) {
+        playback.redirect(motion)
     }
 
     mutating func advance(delta: Int, speed: Int, assets: StalkerAssets) {
