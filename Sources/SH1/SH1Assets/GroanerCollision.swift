@@ -4,11 +4,7 @@ import SHCore
 /// The PAL MAP2_S00 overlay has a different layout from the addresses
 /// embedded in the decompilation's sharedData names. Each row is 10 Q12 shorts.
 package struct GroanerCollision: Sendable {
-    package struct Shape: Sendable {
-        package let top, bottom, aim, radius: Float
-        package let floor, outerRadius: Float
-        package let offset, cylinder: SIMD2<Float>
-    }
+    package typealias Shape = EnemyShape
 
     private let data: Data
 
@@ -156,13 +152,6 @@ package struct GroanerCollision: Sendable {
     }
 
     package func shape(_ rows: Rows) -> Shape {
-        let a = rows.first * 20, b = rows.second * 20
-        let t = rows.alpha
-        func q(_ field: Int) -> Float {
-            Float((data.i16(a + field) * (4096 - t) + data.i16(b + field) * t) >> 12) / 4096
-        }
-        return Shape(top: -q(0), bottom: -q(4), aim: -q(6), radius: q(10),
-                     floor: -q(2), outerRadius: q(8), offset: [q(12),q(14)],
-                     cylinder: [q(16),q(18)])
+        Shape(data,first: rows.first,second: rows.second,fraction: rows.alpha)
     }
 }

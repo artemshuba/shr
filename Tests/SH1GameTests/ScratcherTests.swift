@@ -36,11 +36,12 @@ func combatScratcherAssets() throws {
     #expect(bank.tracks[.groundStrike].next == .groundIdle)
     let map = try disc.file("VIN/MAP5_S00.BIN")
     // Dispatch, the two argument sites and the common entry point.
-    for offset in [0x13b4,0x7828,0x784c,0x9008,0x9048] {
+    for offset in [0x13b4,0x7828,0x784c,0x9008,0x9048,0x9690,0x9778,0x99e8,0x9af8] {
         var mutated = map
         mutated[offset] ^= 1
         #expect(throws: FormatError.self) { try ScratcherAssets.validate(mutated) }
     }
+    #expect(throws: FormatError.self) { try ScratcherAssets.validate(map.prefix(0xff20 + 99*20 - 1)) }
     var mutated = map
     mutated[0xfbc0 + 5*32 + 22] = 9
     #expect(throws: FormatError.self) { try EnemyTracks<ScratcherMotion>(mutated,at: 0xfbc0,frames: 293) }
@@ -178,4 +179,44 @@ func combatScratcherStrike() throws {
         }
         #expect(errors == 0 && hits == (overhead ? 2333 : 5571))
     }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatScratcherHull() throws {
+    // 14670 calls to HangedScratcher_CollisionUpdate with PAL rows, the
+    // original lerp, signed yaw transform and nine incoming field_EE tags.
+    let assets = try ScratcherAssets(scratcherDisc())
+    let expected: [UInt32] = [
+        0xe14fd356,0xb2213680,0x70bfcc56,0xccc6dee8,0xf225a55d,0x3992d986,
+        0x4820f446,0xf41c279e,0xcf35c81f,0xffaf00d5,0xe6bd127e,0xb15547c5,
+        0xf9960baa,0x5aeb2d97,0x820eb9b0,0xb0de10f3,0x4198b36b,0x7d115724,
+        0x3e42e4c0,0x3160b240,0x9912d7bb,0xadc73e1d,0x8ea6e13d,0x9aee6940,
+        0x9aee6940,0x9aee6940
+    ]
+    var count = 0
+    for motion in ScratcherMotion.allCases {
+        let keys = assets.tracks[motion].keys
+        var check: UInt32 = 0
+        for active in [false,true] {
+            for key in keys.lowerBound..<(active ? keys.upperBound : keys.lowerBound+1) {
+                for tag in [0,9,17,19,21,23,31,33,37] {
+                    for alpha in stride(from: 0, to: 4096, by: 1001) {
+                        let hull = ScratcherHull(motion: motion, active: active, frame: key, fraction: alpha,
+                                                previous: tag, assets: assets)
+                        let cylinder = hull.cylinder(at: .zero, yaw: (key*17 + alpha) & 4095)
+                        let box = try #require(cylinder.inner)
+                        let c = CombatSpace.native(box.center)
+                        let o = CombatSpace.native([cylinder.point.x,0,cylinder.point.y])
+                        let q = GroanerMovement.q
+                        let row = [hull.previous,-q(box.top),-q(cylinder.bottom),-q(box.bottom),c.y,
+                                   q(cylinder.radius),q(box.radius),c.x,c.z,o.x,o.z]
+                        for x in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: x) }
+                        count += 1
+                    }
+                }
+            }
+        }
+        #expect(check == expected[motion.rawValue-1], "SLT collision, motion \(motion)")
+    }
+    #expect(count == 14670)
 }

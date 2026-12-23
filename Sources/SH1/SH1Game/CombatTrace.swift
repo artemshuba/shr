@@ -25,12 +25,16 @@ struct BodyVolume: Sendable {
         self.init(dog, shape: shapes.shape(dog.playback.rows))
     }
 
-    init(_ dog: Groaner, shape: GroanerCollision.Shape) {
-        let offset = GroanerMovement.rotate(shape.offset, by: dog.movement.yaw)
-        center = dog.position + [offset.x, shape.aim, offset.y]
-        baseY = dog.position.y
-        bottom = dog.position.y + shape.bottom
-        top = dog.position.y + shape.top
+    init(_ dog: Groaner, shape: EnemyShape) {
+        self.init(position: dog.position, yaw: dog.movement.yaw, shape: shape)
+    }
+
+    init(position: SIMD3<Float>, yaw: Int, shape: EnemyShape) {
+        let offset = GroanerMovement.rotate(shape.offset, by: yaw)
+        center = position + [offset.x, shape.aim, offset.y]
+        baseY = position.y
+        bottom = position.y + shape.bottom
+        top = position.y + shape.top
         radius = shape.radius
     }
 
@@ -672,6 +676,15 @@ struct ActorCylinder: Sendable {
     }
 }
 
+extension ActorCylinder {
+    init(position: SIMD3<Float>, yaw: Int, shape: EnemyShape) {
+        let offset = GroanerMovement.rotate(shape.cylinder, by: yaw)
+        self.init(point: [position.x + offset.x, position.z + offset.y],
+                  bottom: position.y + shape.floor, top: position.y + shape.top, radius: shape.outerRadius,
+                  inner: BodyVolume(position: position, yaw: yaw, shape: shape))
+    }
+}
+
 struct CombatRig: Sendable {
     typealias Grip = (hand: SIMD3<Float>, tip: SIMD3<Float>)
     let assets: CombatAssets?
@@ -705,11 +718,7 @@ struct CombatRig: Sendable {
         self.assets = assets
         cylinder = { dog in
             let shape = assets.dogCollision.shape(dog.playback.rows)
-            let local = shape.cylinder
-            let offset = GroanerMovement.rotate(local, by: dog.movement.yaw)
-            return ActorCylinder(point: dog.point + offset, bottom: dog.position.y + shape.floor,
-                                 top: dog.position.y + shape.top, radius: shape.outerRadius,
-                                 inner: BodyVolume(dog, shape: shape))
+            return ActorCylinder(position: dog.position, yaw: dog.movement.yaw, shape: shape)
         }
         body = { BodyVolume($0, shapes: assets.dogCollision) }
         restingFoot = { player, weapon in
