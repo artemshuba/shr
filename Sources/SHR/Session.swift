@@ -20,6 +20,7 @@ final class Session {
     private static let lookKey = "cameraLook"
 
     private let defaults: UserDefaults
+    private let isMuted: Bool
     private var library: Library?
     private(set) var game: LocationSession?
     private(set) var loading = false
@@ -63,8 +64,9 @@ final class Session {
         didSet { game?.isPaused = !suspensions.isEmpty }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, isMuted: Bool = false) {
         self.defaults = defaults
+        self.isMuted = isMuted
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
@@ -197,7 +199,7 @@ final class Session {
     }
 
     private func play(_ world: World, hero: CharacterModel, stage: Stage) {
-        game = LocationSession(world: world, hero: hero, stage: stage) { [weak self] failure in
+        game = LocationSession(world: world, hero: hero, stage: stage, isMuted: isMuted) { [weak self] failure in
             self?.error = failure.localizedDescription
         }
         paused = false

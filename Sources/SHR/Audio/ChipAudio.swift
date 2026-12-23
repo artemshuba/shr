@@ -106,6 +106,8 @@ final class ChipAudio {
 
     /// A change of the output device stops the engine as well.
     private func start() {
+        guard !output.isMuted else { return }
+
         isStarted = true
         if !isPaused && !hasFailed && !engine.isRunning { resume() }
     }

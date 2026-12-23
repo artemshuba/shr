@@ -31,11 +31,14 @@ final class SoundOutput {
             }
         }
     }
+    /// Tests run the whole game, often several at once. None of them may reach the speakers.
+    let isMuted: Bool
     private var active: [AVAudioPlayer] = []
     private var failed = Set<String>()
     private let onFailure: (SoundFailure) -> Void
 
-    init(onFailure: @escaping (SoundFailure) -> Void) {
+    init(isMuted: Bool = false, onFailure: @escaping (SoundFailure) -> Void) {
+        self.isMuted = isMuted
         self.onFailure = onFailure
     }
 
@@ -46,7 +49,7 @@ final class SoundOutput {
     /// Continues from the player's current time. A paused output keeps the
     /// player ready and starts it on resume.
     func play(_ player: AVAudioPlayer?, named name: String) {
-        guard let player else { return }
+        guard let player, !isMuted else { return }
 
         active.removeAll { $0 === player || !(isPaused || $0.isPlaying) }
         active.append(player)

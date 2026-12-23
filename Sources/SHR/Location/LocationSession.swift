@@ -149,14 +149,14 @@ final class LocationSession {
     }
 
     init(
-        world: World, hero: CharacterModel, stage: Stage,
+        world: World, hero: CharacterModel, stage: Stage, isMuted: Bool = false,
         onSoundFailure: @escaping (SoundFailure) -> Void
     ) {
         self.world = world
         self.hero = hero
         self.stage = stage
         map = world.map
-        sound = SoundOutput(onFailure: onSoundFailure)
+        sound = SoundOutput(isMuted: isMuted, onFailure: onSoundFailure)
         let chip = ChipAudio(map: world.map, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
