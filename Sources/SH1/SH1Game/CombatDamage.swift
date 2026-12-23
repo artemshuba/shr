@@ -1,38 +1,54 @@
 import SHCore
 import SH1Assets
 
-/// An entry link and an active Anim_PlayOnce row. Both use Q12 time.
-/// The blend discards overshoot. Control reads the clamped key before
-/// the next animation update, including on the terminal key.
+/// An entry link and an active Anim_PlayOnce or Anim_PlayLoop row. Both use
+/// Q12 time. The blend discards overshoot. Control reads the clamped key
+/// before the next animation update, including on the terminal key.
 struct CombatPlayback: Sendable {
     let clip: CombatClip
     private let linkRate: Int
+    private let loops: Bool
     private(set) var blend = 0
     private(set) var time = 0
 
-    init(_ clip: CombatClip, linkRate: Int) {
+    init(_ clip: CombatClip, linkRate: Int, loops: Bool = false) {
         self.clip = clip
         self.linkRate = linkRate
+        self.loops = loops
     }
 
     var active: Bool { blend == 4096 }
     var key: Int { clip.keys.lowerBound + (time >> 12) }
     var complete: Bool { active && key == clip.keys.upperBound }
     var pose: PoseSample {
-        PoseSample(frame: key, next: min(key + 1, clip.keys.upperBound), fraction: Float(time & 4095) / 4096)
+        let after = loops && key == clip.keys.upperBound ? clip.keys.lowerBound : key + 1
+        return PoseSample(frame: key, next: min(after, clip.keys.upperBound), fraction: Float(time & 4095) / 4096)
     }
 
-    mutating func advance(delta: Int) {
+    /// A Q12 rate replaces the row's own when the map computes it.
+    mutating func advance(delta: Int, rate: Int? = nil) {
         guard delta > 0 else { return }
-        if active {
-            time = min((clip.keys.count - 1) << 12, time + ((Int(clip.rate * 4096) * delta) >> 12))
-        } else {
+        guard active else {
             blend = min(4096, blend + linkRate * delta)
+            return
         }
+
+        time += ((rate ?? Int(clip.rate * 4096)) * delta) >> 12
+        if loops {
+            let length = clip.keys.count << 12
+            time = (time % length + length) % length
+        } else {
+            time = max(0, min((clip.keys.count - 1) << 12, time))
+        }
+    }
+
+    /// Follow another actor's clock. The next update clamps to the row.
+    mutating func seek(_ time: Int) {
+        if active { self.time = time }
     }
 }
 
-/// An NPC writes damage at contact. Only the next
+/// An NPC writes damage or a grab at contact. Only the next
 /// nonzero Player_Update may spend it. CharaFlag_Unk4 gates a new jump,
 /// not damage already delivered by another attack.
 struct PlayerInjury: Sendable {
@@ -50,6 +66,7 @@ struct PlayerInjury: Sendable {
     private(set) var hurtSound = CombatCue.bite
     private(set) var protection: Int?
     private(set) var animation: CombatPlayback?
+    private(set) var pin: PlayerPin?
     private var cueActive = false
     private var pendingAttack = 43
     private(set) var headReaction = false
@@ -59,8 +76,19 @@ struct PlayerInjury: Sendable {
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
 
+    /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
+    var held: Bool { pin?.holding == true || (attacker != nil && pendingAttack == RomperGrab.attack.rawValue) }
+
+    /// A Romper that lands on Harry. The attack itself does no damage.
+    mutating func grab(from slot: Int) {
+        guard !dead else { return }
+        attacker = slot
+        pendingAttack = RomperGrab.attack.rawValue
+    }
+
     mutating func contact(_ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43) {
-        guard damage > 0 && !dead else { return }
+        // Harry's death in a hold does not stop the drain.
+        guard damage > 0 && (!dead || pin != nil) else { return }
         pending += damage
         attacker = slot
         hurtSound = sound
@@ -81,13 +109,22 @@ struct PlayerInjury: Sendable {
     /// The attacker's heading is read when Harry processes the contact.
     /// A gait link defers the attack. A hit during a torso reaction still
     /// spends HP, without replaying the cue or restarting the animation.
+    /// Getting up after a pin accepts a new attack like normal control does.
     mutating func receive(heading: Int, changingGait: Bool) -> Bool {
-        guard pending != 0, !dead, !changingGait || reacting else { return false }
+        if let pin, pin.stage != .rising { return receivePinned() }
+        let grabbed = pendingAttack == RomperGrab.attack.rawValue && attacker != nil
+        guard pending != 0 || grabbed, !dead, !changingGait || reacting else { return false }
         let first = !reacting
-        health -= difficulty.damage(pending, at: location)
-        pending = 0
-        attacker = nil
-        if health < 0 { health = -1 }
+        let hurt = pending != 0
+        spend()
+        pin = nil
+        if grabbed && !dead {
+            // The torso states ignore a grab and clear attackReceived.
+            guard first else { return false }
+            pin = PlayerPin(heading: heading)
+            cueActive = hurt
+            return hurt
+        }
         if dead || first {
             // Player_ReceiveDamage uses the strike ID, independently
             // of the hurt cue (40 and 41 play the same sound).
@@ -109,6 +146,46 @@ struct PlayerInjury: Sendable {
             cueActive = false
         }
         return first
+    }
+
+    /// The pinned branches of Player_ReceiveDamage. One cue covers a pulse,
+    /// and an update without damage arms the next. Only the hold itself
+    /// outlives Harry. It ends with its own timer.
+    private mutating func receivePinned() -> Bool {
+        guard let stage = pin?.stage else { return false }
+        let hurt = pending != 0
+        let cue = hurt && !cueActive
+        if hurt { cueActive = true }
+        else if stage == .held { cueActive = false }
+        spend()
+        if dead && stage != .held {
+            pin = nil
+            cueActive = false
+            animation = CombatPlayback(CombatClip(678...713, 10), linkRate: 10)
+        }
+        return cue
+    }
+
+    private mutating func spend() {
+        health -= difficulty.damage(pending, at: location)
+        pending = 0
+        attacker = nil
+        if health < 0 { health = -1 }
+    }
+
+    /// One update of the pin, after `advance(delta:)` has aged the protection
+    /// written by the previous one.
+    mutating func struggle(_ step: CombatStep, captor: PlayerPin.Captor, placement: inout PlayerPin.Placement,
+                           pressed: Bool) -> PlayerPin.Outcome {
+        guard var pin else { return PlayerPin.Outcome() }
+        let stage = pin.stage
+        let outcome = pin.advance(step, captor: captor, placement: &placement, pressed: pressed,
+                                  health: health, difficulty: difficulty)
+        // func_8007FD4C and the end of the release both clear the cue latch.
+        if pin.stage != stage && stage != .landing { cueActive = false }
+        if outcome.protects && protection == nil { protection = 0 }
+        self.pin = outcome.finished ? nil : pin
+        return outcome
     }
 
     /// Player_LogicUpdate increments timer_110 before the state switch.

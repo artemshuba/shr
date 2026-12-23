@@ -5,7 +5,7 @@ import Testing
 @testable import SH1Assets
 @testable import SH1Game
 
-private func romperDisc() throws -> Library {
+func romperDisc() throws -> Library {
     let path = try #require(ProcessInfo.processInfo.environment["SH_DISC"])
     return try Library(url: URL(fileURLWithPath: path))
 }
@@ -257,4 +257,268 @@ func combatRomperLock() throws {
     #expect(!start(yaw: -341) && !start(yaw: 341))
     #expect(!start(height: -4096) && !start(height: 4915))
     #expect(!start(available: false) && !start(falling: true) && !start(cooldown: true))
+}
+
+// EUR player_control.c states 37...44 with Player_ReceiveDamage, the
+// protection timer and anim.c, compiled whole from ae9ba34 and driven
+// through ReceiveDamage, LogicUpdate and AnimUpdate with PAL MAP2_S02
+// rows 7–14. Stubs: input, sound, vibration, bone matrices, a rounded
+// sine and a floored square root. JACK's landing clock is scripted from
+// his row 3, one update ahead of Harry. At 120 Hz the fixed amounts per
+// update (turn, approach, input) apply on PAL polls. `ticks` counts the
+// updates until control returns, an ordinary reaction, death or game over.
+private struct PinReplay {
+    var side = PlayerPin.Side.front
+    var difficulty = CombatDifficulty.normal
+    var press = 0                         // one press every so many polls, 0 for none
+    var opening = 0                       // damage that arrives with the grab
+    var drain: (poll: Int, damage: Int)?  // repeats every 23 polls of the hold
+    var leaves: Int?                      // poll that moves the Romper out of reach
+    var hit: (poll: Int, damage: Int)?
+    var yaw = 0, captor = 0
+    var spot = SIMD2<Int>.zero
+
+    static let cases = [
+        Self(press: 4,yaw: 130,captor: 2000,spot: [700,-333]),
+        Self(side: .back,press: 4,yaw: -90,captor: 64,spot: [-204,205]),
+        Self(difficulty: .easy,press: 2,yaw: 2047,captor: 300,spot: [1000,1200]),
+        Self(side: .back,difficulty: .easy,press: 3,drain: (25,30011),yaw: -2048,captor: -1030,spot: [-900,206]),
+        Self(difficulty: .hard,press: 3,drain: (30,35000),yaw: 512,captor: -1535,spot: [40,-80]),
+        Self(side: .back,difficulty: .hard,press: 2,drain: (30,47513),yaw: 1000,captor: 1999,spot: [333,444]),
+        Self(drain: (60,38000),leaves: 75,captor: 1024),
+        Self(side: .back,opening: 307200,drain: (50,40960),captor: 1023,spot: [-1,1]),
+        Self(difficulty: .hard,press: 5,opening: 212992,drain: (50,40960),yaw: 300,captor: 2348,spot: [900,0]),
+        Self(hit: (9,409600),yaw: -700,captor: 1400,spot: [0,600]),
+        Self(side: .back,press: 2,hit: (48,20480),yaw: 77,captor: 177,spot: [0,-600]),
+        Self(opening: 368640,drain: (50,40960),leaves: 80,yaw: 900,captor: -1100,spot: [205,0]),
+        Self(side: .back,press: 1,yaw: -1500,captor: -700,spot: [4096,-4096]),
+        Self(press: 4,hit: (110,20480),yaw: 130,captor: 2000)
+    ]
+
+    func run(hz: Int) throws -> (ticks: Int, check: UInt32) {
+        var injury = PlayerInjury(difficulty: difficulty,location: .town)
+        injury.contact(opening,from: 2)
+        injury.grab(from: 2)
+        var placement = PlayerPin.Placement(point: [5000,-7000],yaw: yaw)
+        let spot = placement.point &+ self.spot
+        var point = spot &+ [100,-200]
+        var speed = 777, polls = 0, phase = 0
+        var blend = 15 * (4096/hz), clock = 6*4096
+        var last: PlayerPin?
+        var check: UInt32 = 0
+
+        for tick in 0..<(hz*14) {
+            let dt = ((tick+1)*4096)/hz - tick*4096/hz
+            phase += 25
+            let poll = phase >= hz
+            if poll { phase -= hz; polls += 1 }
+            if poll && polls == leaves { point.x += 2700 }
+            if poll, injury.held, let drain, polls >= drain.poll, (polls - drain.poll) % 23 == 0 {
+                injury.contact(drain.damage,from: 2,attack: 55)
+            }
+            if poll, let hit, polls == hit.poll { injury.contact(hit.damage,from: 2) }
+
+            let step = CombatStep(delta: dt,control: poll ? polls*4096/25 - (polls-1)*4096/25 : 0)
+            let cue = injury.receive(heading: captor - placement.yaw,changingGait: false)
+            var state = injury.dead ? 8 : 24
+            if let pin = injury.pin {
+                if pin.expired(health: injury.health) { return (tick+1,check) }
+                _ = injury.advance(delta: dt)
+                let captor = PlayerPin.Captor(point: point,yaw: captor,time: clock,spot: spot)
+                let outcome = injury.struggle(step,captor: captor,placement: &placement,
+                                              pressed: press > 0 && polls % press == 0)
+                if outcome.stopsCaptor { speed = 0 }
+                last = injury.pin ?? pin
+                state = injury.pin.map { 37 + $0.stage.rawValue*2 + $0.side.rawValue } ?? 0
+                #expect(outcome.finished == (state == 0))
+            } else if state == 24 {
+                #expect(injury.animation?.clip.keys == 718...732)
+            }
+
+            let now = try #require(last)
+            let body = state == 0 ? .standing : now.body
+            let active = now.playback.active
+            let row = [state,active ? 1 : 0,
+                       active ? now.playback.clip.keys.lowerBound*4096 + now.playback.time : 0,
+                       active ? 0 : now.playback.blend,placement.yaw & 4095,placement.point.x,placement.point.y,
+                       injury.health,body.outer,body.inner,body.offset.x,body.offset.y,now.struggle,now.fade,
+                       injury.protection ?? -1,injury.held ? 1 : 0,speed,cue ? 1 : 0]
+            for v in row { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
+            if state < 37 { return (tick+1,check) }
+
+            if blend < 4096 {
+                blend += 15*dt
+                if blend >= 4096 { clock = 8*4096 }
+            } else { clock += 15*dt }
+        }
+        return (hz*14,check)
+    }
+}
+
+@Test func combatRomperPin() throws {
+    let expected: [Int: [(Int,UInt32)]] = [
+        25: [
+            (131,0x3aa1a6bc),(147,0x3326e9aa),(101,0xd2244203),(111,0x23a2813d),(136,0x3fb9a94d),
+            (131,0x50256d40),(154,0xa11557b2),(190,0xea39afc4),(167,0x741daf6a),(9,0x7ad620cf),
+            (117,0x3a494b0f),(81,0xde15c302),(102,0x2231d01d),(110,0x1446224d)
+        ],
+        120: [
+            (615,0xcc5bb33a),(694,0x004f55fd),(471,0xc2aaf0bc),(521,0x7322177e),(639,0x84528fd9),
+            (618,0xa9d052aa),(726,0x3c532074),(911,0x2beba60c),(801,0x2fe42ef7),(44,0xf0531989),
+            (550,0xf51f055a),(385,0xff8a0994),(478,0xb4d8de45),(528,0x3d862960)
+        ]
+    ]
+    for hz in [25,120] {
+        let rows = try #require(expected[hz])
+        #expect(rows.count == PinReplay.cases.count)
+        for (i,q) in PinReplay.cases.enumerated() {
+            let result = try q.run(hz: hz)
+            #expect(result.ticks == rows[i].0 && result.check == rows[i].1, "Pin \(i) at \(hz) Hz")
+        }
+    }
+}
+
+@Test func combatRomperEntry() {
+    // player_control.c 7216–7240 splits the sides at 90 and 270 degrees.
+    func grabbed(_ heading: Int) -> PlayerPin.Side? {
+        var injury = PlayerInjury(location: .town)
+        injury.grab(from: 0)
+        let cue = injury.receive(heading: heading,changingGait: false)
+        #expect(!cue && injury.health == 409600 && injury.held)
+        return injury.pin?.side
+    }
+    #expect(grabbed(1023) == .back && grabbed(1024) == .front)
+    #expect(grabbed(3071) == .front && grabbed(3072) == .back && grabbed(-1024) == .back)
+
+    // A walk-to-run link keeps the grab for the next update. A torso
+    // reaction drops it, so the Romper finds nobody to hold.
+    var injury = PlayerInjury(location: .town)
+    injury.grab(from: 0)
+    _ = injury.receive(heading: 2048,changingGait: true)
+    #expect(injury.held && injury.pin == nil)
+    _ = injury.receive(heading: 2048,changingGait: false)
+    #expect(injury.pin?.side == .front)
+    var hurt = PlayerInjury(location: .town)
+    hurt.contact(4096,from: 1)
+    _ = hurt.receive(heading: 2048,changingGait: false)
+    hurt.grab(from: 0)
+    _ = hurt.receive(heading: 2048,changingGait: false)
+    #expect(!hurt.held && hurt.pin == nil && hurt.reacting)
+
+    // Lines 1660–1700. Mashing thresholds in Q12 seconds of input.
+    let limits = CombatDifficulty.allCases.map { [PlayerPin.threshold(.front,$0),PlayerPin.threshold(.back,$0)] }
+    #expect(limits == [[800,1200],[1600,2400],[2400,3600]])
+
+    // The cylinder slides along native Z, which the renderer negates.
+    let body = PlayerPin.Body(outer: 1024,inner: 0,offset: [2048,-4096])
+    let solid = ActorCylinder.harry([1,2,3],pinned: body)
+    #expect(solid.point == [1.5,4] && solid.radius == 0.25 && solid.bottom == 2)
+    #expect(solid.inner?.radius == 0 && solid.inner?.center.x == 1 && solid.inner?.center.z == 3)
+}
+
+@Test func combatRomperStruggle() {
+    // Lines 8581–8587 and 8656 read `clicked`. A held button counts once.
+    var input = StruggleInput()
+    func buttons(_ controls: Set<Control> = [], aim: Bool = false, run: Bool = false,
+                 action: Bool = false) -> Set<StruggleInput.Button> {
+        StruggleInput.buttons(controls: controls,aim: aim,run: run,action: action)
+    }
+    func poll(_ buttons: Set<StruggleInput.Button>, _ poll: Bool = true) -> Bool { input.sample(buttons,poll: poll) }
+    #expect(poll(buttons([.left])) && !poll(buttons([.left])))
+    #expect(poll(buttons([.left,.stepRight],aim: true)) && !poll(buttons(aim: true)))
+    #expect(poll(buttons(aim: true,run: true)) && poll(buttons(action: true)) && !poll(buttons()))
+    #expect(!poll(buttons([.farView])))
+    // A tap that ends between two polls still counts, once.
+    #expect(!poll(buttons([.forward]),false) && !poll(buttons(),false))
+    #expect(poll(buttons()) && !poll(buttons()))
+}
+
+// PAL MAP2_S02 +0x216f4 rows 7–14, +0x214e4 records 90–105 and
+// independent checksums of the matching HB_M2S02 keys, 156 bytes each.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatRomperHarry() throws {
+    let disc = try romperDisc()
+    let bank = try RomperAssets(disc).harryBank
+    let rows: [(ClosedRange<Int>,UInt32)] = [
+        (805...811,0xda6060db),(812...825,0x440918bd),(826...832,0xeb084e7d),(833...846,0x85cf7196),
+        (847...873,0x3704d72f),(874...900,0x5181469d),(901...918,0x47b3591b),(919...934,0x87979e06)
+    ]
+    for (keys,expected) in rows {
+        let bytes = bank[((keys.lowerBound-676)*156)..<((keys.upperBound-675)*156)]
+        #expect(bytes.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) } == expected)
+    }
+    let map = try disc.file("VIN/MAP2_S02.BIN")
+    for offset in [0x38,0x3c,0x2172c,0x2172e,0x21736,0x2176a,0x215c4,0x215cc,0x215d2,0x215d8,0x215f4,0x215f8,0x216b2] {
+        var mutated = map
+        mutated[offset] ^= 1
+        #expect(throws: FormatError.self) { try RomperAssets.validatePin(mutated) }
+    }
+}
+
+// Both sides of the hold together, from the catch to the escape. Harry's
+// landing follows JACK's previous key, and JACK lets go on the first
+// update after the one that ends the struggle.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SH_DISC"] != nil))
+func combatRomperHold() throws {
+    let assets = try RomperAssets(romperDisc())
+    for hz in [25,120] {
+        for back in [false,true] {
+            var jack = RomperControl(yaw: 0,assets: assets)
+            jack.clock = RomperPlayback(.leap,tracks: assets.tracks)
+            jack.speed = 6000
+            var p = SIMD3<Int>(0,-600,0)
+            var placement = PlayerPin.Placement(point: [100,1400],yaw: back ? 0 : 2048)
+            var injury = PlayerInjury(location: .town)
+            var random = CombatRandom()
+            jack.catchPlayer(from: p,player: RomperTarget(point: [100,0,1400],yaw: placement.yaw)) { $0 }
+            injury.grab(from: 0)
+
+            var stages: [PlayerPin.Stage] = []
+            var drains = 0, phase = 0, polls = 0
+            var ended: Int?, released: Int?
+            for tick in 0..<(hz*8) {
+                let dt = ((tick+1)*4096)/hz - tick*4096/hz
+                phase += 25
+                let poll = phase >= hz
+                if poll { phase -= hz; polls += 1 }
+                let incoming = jack.clock
+                _ = injury.receive(heading: jack.yaw - placement.yaw,changingGait: false)
+                _ = injury.advance(delta: dt)
+                if injury.pin != nil {
+                    let captor = PlayerPin.Captor(point: [p.x,p.z],yaw: jack.yaw,time: incoming.time,
+                                                  spot: jack.pinTarget ?? placement.point)
+                    _ = injury.struggle(CombatStep(delta: dt,control: poll ? 164 : 0),captor: captor,
+                                        placement: &placement,pressed: polls >= 50 && polls % 2 == 0)
+                }
+                if let pin = injury.pin {
+                    if stages.last != pin.stage { stages.append(pin.stage) }
+                    if pin.stage == .landing && pin.playback.active && pin.playback.time > 0 {
+                        #expect(pin.side == (back ? .back : .front))
+                        #expect((0...1).contains(pin.playback.time/4096 - (incoming.time/4096 - 8)))
+                    }
+                    if pin.stage == .held && pin.playback.active {
+                        #expect(placement.point == jack.pinTarget && placement.yaw == (back ? 0 : 2048))
+                    }
+                    if pin.stage == .released && ended == nil { ended = tick }
+                }
+
+                switch jack.control {
+                case 10:
+                    if let drain = jack.pin(at: p,holding: injury.held,delta: dt,random: &random) {
+                        injury.contact(drain.damage,from: 0,attack: 55)
+                        drains += 1
+                    }
+                    if jack.control == 11 { released = tick }
+                case 11: jack.release(random: &random)
+                default: break
+                }
+                let move = CombatMove(offset: jack.travel(delta: dt,gravity: (dt*40141) >> 12),height: 0,material: 1)
+                p = jack.integrate(at: p,move: move,playerHeight: 0,delta: dt)
+                jack.animate(delta: dt,assets: assets)
+            }
+            #expect(stages == [.landing,.held,.released,.rising])
+            #expect(injury.pin == nil && !injury.held && drains > 0 && injury.health < 409600)
+            #expect(released == ended.map { $0 + 1 })
+        }
+    }
 }

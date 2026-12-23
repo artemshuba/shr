@@ -18,7 +18,8 @@ struct CombatStep: Sendable {
         frames = Double(delta * 120) / 4096
     }
 
-    fileprivate init(native delta: Int, control: Int) {
+    // Tests supply the exact schedule of a reference run.
+    init(delta: Int, control: Int) {
         self.delta = delta
         self.control = control
         gravityQ12 = 335
@@ -38,6 +39,6 @@ struct CombatClock: Sendable {
         phase += 25
         let poll = phase >= 120
         if poll { phase -= 120 }
-        return CombatStep(native: raw, control: poll ? controls.tick() : 0)
+        return CombatStep(delta: raw, control: poll ? controls.tick() : 0)
     }
 }

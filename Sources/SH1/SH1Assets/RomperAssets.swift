@@ -16,6 +16,9 @@ package struct RomperAssets: Sendable {
     package let walk: [SIMD2<Int>]
     package let run: [SIMD2<Int>]
     package let runRate: Int
+    /// HB_M2S02, Harry's clips for this map from key 676. The four pinned
+    /// pairs end at key 934.
+    package let harryBank: Data
 
     package func shape(_ first: Int, _ second: Int, fraction: Int, radius: Int? = nil) -> EnemyShape {
         EnemyShape(shapes, first: first, second: second, fraction: fraction, outer: radius)
@@ -34,6 +37,9 @@ package struct RomperAssets: Sendable {
         }
         let map = try library.file("VIN/MAP2_S02.BIN")
         try Self.validate(map)
+        try Self.validatePin(map)
+        harryBank = try library.file("ANIM/HB_M2S02.ANM")
+        try harryBank.check(0, (935 - OpeningTrack.firstMapFrame) * 156)
         tracks = try EnemyTracks(map, at: 0x2339c, frames: rig.frames)
         shapes = map.subdata(in: 0x2368c..<(0x2368c + 84*20))
         func values(_ start: Int, count: Int) -> [SIMD2<Int>] {
@@ -72,6 +78,33 @@ package struct RomperAssets: Sendable {
                            (0x1fc78,71),(0x1fbe4,83)] {
             guard map.u16(site) == first + row*20 else {
                 throw FormatError("Unexpected JACK collision table.")
+            }
+        }
+    }
+
+    /// Harry's rows for player states 37...44, in state order. Logical
+    /// numbers 255...262 select them through the overlay's remap table.
+    static func validatePin(_ map: Data) throws {
+        try map.check(0, 0x216f4 + 40*8)
+        let clips = map.u32(0x38) - MapEvent.overlayBase
+        let remap = map.u32(0x3c) - MapEvent.overlayBase
+        guard clips == 0x214e4, remap == 0x216f4 else { throw FormatError("Unknown MAP2_S02 player table.") }
+
+        let rows = [805...811, 812...825, 826...832, 833...846, 847...873, 874...900, 901...918, 919...934]
+        for (i, keys) in rows.enumerated() {
+            let status = 90 + 2*i
+            let item = remap + (7+i)*8, link = clips + (status-76)*16, active = link + 16
+            // The hold loops at the rate of Player_VariableAnimDurationGet.
+            let loop = i == 1 || i == 3
+            let flags = loop ? 0xff0100 : (status+1) << 16
+            guard map.u8(item) == status, map.u16(item+2) == 255+i,
+                  map.u16(item+4) == keys.lowerBound, map.u16(item+6) == keys.upperBound,
+                  map.u32(link) == 0x800446e8, map.u32(link+4) == status + ((status+1) << 16),
+                  map.u32(link+8) == 15*4096, map.u16(link+12) == 65535, map.u16(link+14) == keys.lowerBound,
+                  map.u32(active) == (loop ? 0x8004457c : 0x80044434), map.u32(active+4) == status + 1 + flags,
+                  map.u32(active+8) == (loop ? 0x800702cc : 15*4096),
+                  map.u16(active+12) == keys.lowerBound, map.u16(active+14) == keys.upperBound else {
+                throw FormatError("Unexpected pinned animation pair \(status).")
             }
         }
     }
