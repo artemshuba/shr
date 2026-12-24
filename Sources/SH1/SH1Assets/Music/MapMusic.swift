@@ -7,27 +7,24 @@ import Foundation
 package struct MapMusic: Sendable {
     /// Channels that a layer can own. `Sd_MidiChannelsVolumeSet` never reaches the last one.
     package static let channelCount = 15
-    /// `g_Sd_SongLayerChannels[2]` in SLES-01514 BODYPROG.BIN, the layer of each channel.
-    /// Channels of layer 0 keep the volume that the song gives them.
-    private static let crashSiteLayers = [0, 2, 2, 2, 0, 4, 3, 6, 6, 5, 6, 1, 1, 1, 0]
     /// `g_Sd_ReverbDepths[0]`, set by load task 170 for the ambience of MAP0_S00.
     private static let crashSiteReverb = 20
-    /// `g_Sd_ReverbDepths[1]`, for the ambience of MAP0_S01.
-    private static let cafeReverb = 10
 
+    /// The `BgmCmd` of the song. Zero stands for none.
+    package let number: Int
     package let score: MusicScore
     package let bank: SoundBank
     package let channelLayers: [Int]
     /// The volume of the reverb, up to 127.
     package let reverbDepth: Int
 
-    /// Every channel and program of the score must fit the bank.
-    package init(score: MusicScore, bank: SoundBank, channelLayers: [Int], reverbDepth: Int) throws {
+    /// - Parameter channelLayers: One for each of the ``channelCount`` channels.
+    package init(
+        number: Int = 0, score: MusicScore, bank: SoundBank, channelLayers: [Int], reverbDepth: Int
+    ) throws {
         guard channelLayers.count == Self.channelCount else { throw FormatError("Invalid music layers.") }
 
-        for case .program(let program) in score.tracks.joined().map(\.action) {
-            guard bank.programs.indices.contains(program) else { throw FormatError("Missing music program.") }
-        }
+        self.number = number
         self.score = score
         self.bank = bank
         self.channelLayers = channelLayers
@@ -36,28 +33,26 @@ package struct MapMusic: Sendable {
 }
 
 extension MapMusic {
-    /// MAP0_S00 asks for `BgmCmd_Track3`: `g_BgmTaskLoad` 33 loads B.KDT with B.VAB, and
-    /// `g_BgmChannelSetTask` 0x302 starts it with the layers of row 2.
-    static func crashSite(in library: Library) throws -> MapMusic {
-        try MapMusic(
-            score: MusicScore(library.file("SND/B.KDT")), bank: SoundBank(library.file("SND/B.VAB")),
-            channelLayers: crashSiteLayers, reverbDepth: crashSiteReverb)
-    }
-
-    /// MAP0_S01 has `BgmCmd_Track9` while Harry talks to Cybil and `BgmCmd_Track30` for the fight, neither of them with
-    /// layers. It asks for a third one after the fight, but keeps it silent.
-    static func cafe(in library: Library) throws -> [MapMusic] {
-        try ["E", "T2"].map { name in
-            try MapMusic(
-                score: MusicScore(library.file("SND/\(name).KDT")), bank: SoundBank(library.file("SND/\(name).VAB")),
-                channelLayers: [Int](repeating: 0, count: channelCount), reverbDepth: cafeReverb)
+    /// - Parameters:
+    ///   - song: A `BgmCmd`, one of ``SoundCatalog/songs``.
+    ///   - ambience: The bank of the map's effects, which also sets the reverb.
+    package init(song: Int, ambience: Int, catalog: SoundCatalog, library: Library) throws {
+        guard let depth = try catalog.ambience(ambience).reverbDepth else {
+            throw FormatError("Ambience \(ambience) sets no reverb.")
         }
+
+        let files = try catalog.song(song)
+        try self.init(
+            number: song, score: MusicScore(library.file(atSector: files.score)),
+            bank: SoundBank(library.file(atSector: files.bank)),
+            channelLayers: files.channelLayers, reverbDepth: depth)
     }
 
     /// The reverb of MAP0_S00 without its song, for Combat Test.
     package static let silentCrashSite = MapMusic(silentWithReverb: crashSiteReverb)
 
     private init(silentWithReverb depth: Int) {
+        number = 0
         score = MusicScore(tracks: [])
         bank = SoundBank(volume: 0, pan: 0, programs: [], samples: [])
         channelLayers = [Int](repeating: 0, count: Self.channelCount)

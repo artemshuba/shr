@@ -145,6 +145,19 @@ public struct Library: Sendable {
         return try sectors.read(entry.lba, entry.size)
     }
 
+    /// The file that starts at a sector. The game's own tables name the sounds by it.
+    func file(atSector sector: Int) throws -> Data {
+        guard let entry = entries.values.first(where: { $0.lba == sector && $0.size > 0 }) else {
+            throw FormatError("Missing the file at sector \(sector).")
+        }
+        return try sectors.read(entry.lba, entry.size)
+    }
+
+    /// The numbers of every song and sound of the game.
+    package func soundCatalog() throws -> SoundCatalog {
+        try SoundCatalog(file("1ST/BODYPROG.BIN"))
+    }
+
     public func model(_ name: String) throws -> CharacterModel {
         guard names.contains(name) else { throw FormatError("Unknown character.") }
         let textures = [

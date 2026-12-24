@@ -4,8 +4,6 @@ import simd
 
 /// The story of MAP0_S01 after Cybil has left.
 extension World {
-    /// The song of the fight among those of the map.
-    private static let fightSong = 1
     /// Q8, D_800E23A1 as the radio comes on.
     private static let radioVolume = 224
     /// Sd_SfxPlay for a menu, 64 of 127.
@@ -327,7 +325,7 @@ extension World {
             case .setFlag(let flag): events.setFlag(flag)
             case .startsRadio: cafe?.radioVolume = Self.radioVolume
             case .tunesRadio(let volume): cafe?.radioVolume = volume
-            case .changesSong: storyMusic?.change(to: Self.fightSong)
+            case .changesSong: storyMusic?.change(to: CafeMusic.fightSong)
             case .speak(let message): voiceCue = CafeTrack.voice(of: message)
             case .breaksGlass(let pane): cafe?.shards.smash(pane, random: &random)
             case .callsBird: encounter?.scene.direct(AirScreamer.self) { $0.continueFlight() }
@@ -389,7 +387,7 @@ extension World {
         previousStep = (player, roadCamera.pose)
         let isPressed = takePresses().contains { $0 == .accept || $0 == .decline }
         if scene.picture == nil {
-            storyMusic?.tick(flags: events.flags, isDead: true)
+            tickMusic(isDead: true)
         } else {
             storyMusic = nil
         }

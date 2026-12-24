@@ -4,7 +4,7 @@ import SH1Assets
 ///
 /// EUR libsd/smf_mid.c `midi_smf_main`, smf_io.c `key_on`, `key_off`, `control_change` and
 /// `midi_vsync`, smf_snd.c `SdAutoKeyOffCheck` and smf_main.c `smf_timer`. Vibrato, tremolo,
-/// portamento, pedals and monophonic channels are absent, as no score here uses them.
+/// portamento, pedals and monophonic channels are absent, as none of the 40 scores uses them.
 /// ``MusicScore`` refuses their controllers. The sound effects take their voices here as well,
 /// through smf_snd.c `SdUtKeyOn`, so a crowded moment can silence either.
 struct MusicSequencer: Sendable {
@@ -168,6 +168,7 @@ struct MusicSequencer: Sendable {
         case .channel(let number): tracks[track].channel = number
         case .program(let number): channels[channel].program = number
         case .pitchBend(let bend): channels[channel].bend = bend
+        case .refreshPitch: refreshPitch(of: channel, on: &voices)
         case .volume(let level):
             channels[channel].volume = level
             updateVolumes(of: channel, on: &voices)
@@ -177,6 +178,7 @@ struct MusicSequencer: Sendable {
         case .expression(let level):
             channels[channel].expression = level
             updateVolumes(of: channel, on: &voices)
+        case .wide(let isWide): channels[channel].isWide = isWide
         case .reverb(let reverb): channels[channel].reverb = reverb
         case .tempo(let tempo):
             for index in tracks.indices { tracks[index].tempo = tempo }
@@ -188,6 +190,9 @@ struct MusicSequencer: Sendable {
     // MARK: - Notes
 
     private mutating func keyOn(_ note: Int, velocity: Int, channel: Int, on voices: inout [SoundVoice]) {
+        // Songs 5 and 10 name programs past those of their banks. `key_on` finds no tone with a sample there.
+        guard music.bank.programs.indices.contains(channels[channel].program) else { return }
+
         let program = music.bank.programs[channels[channel].program]
         for tone in program.tones where tone.notes.contains(note) {
             guard let index = freeVoice(channel: channel, note: note, in: voices) else { continue }
@@ -259,21 +264,29 @@ struct MusicSequencer: Sendable {
         (voice.left, voice.right) = chipVolume(of: index)
     }
 
-    /// The volume of a note after the volume of the sequence.
+    /// The volume of a note after the volume of the sequence. A wide channel turns the right side upside down.
     private func chipVolume(of index: Int) -> (left: Int, right: Int) {
-        ((notes[index].left * volume) >> 7, (notes[index].right * volume) >> 7)
+        let right = (notes[index].right * volume) >> 7
+        return ((notes[index].left * volume) >> 7, channels[notes[index].channel].isWide ? -right : right)
+    }
+
+    /// `pitch_calc`, which applies the bend of the channel without waiting for the next update.
+    private mutating func refreshPitch(of channel: Int, on voices: inout [SoundVoice]) {
+        for index in notes.indices where notes[index].channel == channel { applyBend(to: index, on: &voices) }
+    }
+
+    private mutating func applyBend(to index: Int, on voices: inout [SoundVoice]) {
+        guard let tone = notes[index].tone else { return }
+
+        let bend = channels[notes[index].channel].bend
+        notes[index].bend = bend
+        voices[index].pitch = MusicVoice.pitch(note: notes[index].note, bend: bend, tone: tone)
     }
 
     /// `midi_vsync`. Released notes follow the volume of the sequence and pitch bends too.
     private mutating func update(_ voices: inout [SoundVoice]) {
-        for index in notes.indices {
-            guard let tone = notes[index].tone else { continue }
-
-            let bend = channels[notes[index].channel].bend
-            if notes[index].bend != bend {
-                notes[index].bend = bend
-                voices[index].pitch = MusicVoice.pitch(note: notes[index].note, bend: bend, tone: tone)
-            }
+        for index in notes.indices where notes[index].tone != nil {
+            if notes[index].bend != channels[notes[index].channel].bend { applyBend(to: index, on: &voices) }
             if volumeChanged { applyVolume(of: index, to: &voices[index]) }
         }
         volumeChanged = false

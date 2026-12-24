@@ -17,6 +17,15 @@ public enum Location: String, Sendable, CaseIterable {
         }
     }
 
+    /// The map of the original that the location comes from.
+    package var name: MapName {
+        switch self {
+        case .opening: MapName(0, 0)
+        case .cafe: MapName(0, 1)
+        case .town: MapName(2, 0)
+        }
+    }
+
     var files: [String] {
         switch self {
         case .opening:
@@ -172,11 +181,21 @@ extension Library {
             disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
     }
 
+    /// The songs that a map can ask for, all with the reverb of its ambience.
     private func songs(of location: Location) throws -> [MapMusic] {
-        switch location {
-        case .opening: [try .crashSite(in: self)]
-        case .cafe: try MapMusic.cafe(in: self)
-        case .town: []
+        let header = try SoundCatalog.MapHeader(overlay: file(location.name.file))
+        let numbers =
+            switch location {
+            case .opening, .town: header.song.map { [$0] } ?? []
+            // `Map_BgmSongChange` of MAP0_S01: 9 while Harry talks to Cybil and 30 for the fight. It asks for a third
+            // one after the fight, but keeps it silent.
+            case .cafe: [9, 30]
+            }
+        guard !numbers.isEmpty else { return [] }
+
+        let catalog = try soundCatalog()
+        return try numbers.map {
+            try MapMusic(song: $0, ambience: header.ambience, catalog: catalog, library: self)
         }
     }
 

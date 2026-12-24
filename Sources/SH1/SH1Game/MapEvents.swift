@@ -128,6 +128,9 @@ struct EventDispatcher: Sendable {
 
     mutating func clearFlag(_ id: Int) { flags.remove(id) }
 
+    /// The music of a map keeps its own notes among the flags.
+    mutating func replaceFlags(with flags: Set<Int>) { self.flags = flags }
+
     /// Selection never executes its target in the same tick. The current player
     /// has no combat or incapacitated states.
     ///

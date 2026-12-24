@@ -18,6 +18,8 @@ struct MusicLayers: Sendable {
     private static let songLayer = 0
     /// Q12(1).
     private static let fullVolume = 4096
+    /// How much of the song `Bgm_LayersUpdate` takes away under the noise of the radio and in a menu, in Q12.
+    private static let radioLowering = 3072, menuLowering = 2048
     private static let loudest = 127
     /// `volumeBgm` at full volume.
     private static let loudestSequence = 40
@@ -26,10 +28,13 @@ struct MusicLayers: Sendable {
 
     /// Whether the song is on. It stays so under a volume of zero.
     private(set) var isSounding = false
+    /// Q12 for each layer.
+    private(set) var volumes = [Int](repeating: 0, count: count)
     private var phase = Phase.playing
     private var isFadingOut = false
-    /// Q12 for each layer.
-    private var volumes = [Int](repeating: 0, count: count)
+    private var limits = MusicCue.fullLimits
+    /// The ninth entry of `bgmLayerVolumes`, Q12 that the song as a whole lacks.
+    private var lowering = 0
     /// Follows ``sequenceTarget`` by one step an update.
     private var sequenceVolume = loudestSequence
     private var sequenceTarget = loudestSequence
@@ -39,7 +44,7 @@ struct MusicLayers: Sendable {
         guard isSounding else { return nil }
 
         let layers = volumes.enumerated().map { layer, volume in
-            layer == Self.songLayer || phase != .playing ? 0 : Self.level(volume)
+            layer == Self.songLayer || phase != .playing ? 0 : Self.level(volume, limit: limits[layer])
         }
         return MusicMix(layers: layers, sequence: (sequenceVolume * Self.loudest) >> 7)
     }
@@ -47,9 +52,16 @@ struct MusicLayers: Sendable {
     /// `SD_Call(23)`. The song fades out by itself and ends.
     mutating func fadeOut() { isFadingOut = isSounding }
 
-    /// `raw` is the length of the frame in Q12 seconds.
-    mutating func update(_ cue: MusicCue, raw: Int) {
-        for layer in volumes.indices { fade(layer, cue: cue, raw: raw) }
+    /// - Parameters:
+    ///   - isChanging: Whether another song waits for this one to end.
+    mutating func update(_ request: MusicCue, in scene: MusicScene, isChanging: Bool = false) {
+        var cue = scene.isDead ? request.afterDeath : request
+        if isChanging { cue = cue.ending }
+        if cue.startsAtOnce { startAtOnce() }
+
+        limits = cue.limits
+        for layer in volumes.indices { fade(layer, cue: cue, raw: scene.raw) }
+        lower(cue, in: scene, isChanging: isChanging)
 
         if volumes.contains(where: { $0 != 0 }) {
             advance()
@@ -77,6 +89,7 @@ struct MusicLayers: Sendable {
             // `Bgm_LayerGlobalVariablesUpdate` takes the volumes of the channels. Every song
             // has set them to zero by now.
             for layer in volumes.indices where layer != Self.songLayer { volumes[layer] = 0 }
+            lowering = 0
             phase = .playing
         case .playing:
             guard isReady else {
@@ -85,7 +98,9 @@ struct MusicLayers: Sendable {
                 return
             }
 
-            sequenceTarget = Self.level(volumes[Self.songLayer]) * Self.loudestSequence / Self.loudest
+            let volume = (volumes[Self.songLayer] * (Self.fullVolume - lowering)) >> 12
+            sequenceTarget =
+                Self.level(volume, limit: limits[Self.songLayer]) * Self.loudestSequence / Self.loudest
         }
     }
 
@@ -126,11 +141,32 @@ struct MusicLayers: Sendable {
         volumes[layer] += min(step, max(-step, target - volumes[layer]))
     }
 
-    private mutating func silence() {
-        for layer in volumes.indices { volumes[layer] = 0 }
+    /// The song as a whole gives way to the radio and to menus. It takes four seconds from full volume to none.
+    private mutating func lower(_ cue: MusicCue, in scene: MusicScene, isChanging: Bool) {
+        let isUnderRadio = cue.isLowered || scene.hasRadioNoise && !cue.ignoresRadio
+        let target =
+            isChanging
+            ? Self.fullVolume
+            : isUnderRadio ? Self.radioLowering : scene.isInMenu && !cue.ignoresMenus ? Self.menuLowering : 0
+        let step = scene.raw >> 2
+        lowering += min(step, max(-step, target - lowering))
     }
 
-    private static func level(_ volume: Int) -> Int {
-        min(loudest, (volume * loudest) >> 12)
+    /// The incubus does not wait for the usual fade of the song.
+    private mutating func startAtOnce() {
+        guard isSounding else { return start() }
+
+        volumes[Self.songLayer] = Self.fullVolume
+        volumes[1] = Self.fullVolume >> 7
+    }
+
+    private mutating func silence() {
+        for layer in volumes.indices { volumes[layer] = 0 }
+        lowering = 0
+    }
+
+    /// `limit` is what stays of 128.
+    private static func level(_ volume: Int, limit: Int) -> Int {
+        min(loudest, (min(loudest, (volume * loudest) >> 12) * limit) >> 7)
     }
 }

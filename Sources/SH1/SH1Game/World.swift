@@ -368,7 +368,8 @@ package struct World: Sendable {
         presses = []
         departure = nil
         openingAmbience = isPractice
-        storyMusic = map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location)
+        storyMusic =
+            map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location.name, songs: map.songs.map(\.number))
         nextLocation = nil
         isSilenced = false
         voiceCue = nil
@@ -813,6 +814,17 @@ package struct World: Sendable {
                 light: isLit ? .lamp : .dark, random: random, difficulty: .normal, location: map.location))
     }
 
+    /// The rooms that the town of SHR covers have no rule of their own, so the scene leaves their number out.
+    mutating func tickMusic(isDead: Bool) {
+        guard var music = storyMusic else { return }
+
+        var scene = MusicScene(flags: events.flags, song: music.song)
+        scene.isDead = isDead
+        music.tick(&scene)
+        storyMusic = music
+        events.replaceFlags(with: scene.flags)
+    }
+
     private mutating func silence() {
         isSilenced = true
         storyMusic = nil
@@ -844,7 +856,7 @@ package struct World: Sendable {
         }
 
         // Map_RoomBgmInit clears it at every update of a dead Harry.
-        events.clearFlag(MusicCue.firstBoxFlag)
+        events.clearFlag(CrashSiteMusic.firstBoxFlag)
         if encounter?.scene.fallIsOver == true { events.setFlag(Self.deathFlag) }
     }
 
@@ -1102,9 +1114,7 @@ package struct World: Sendable {
                 at: player.groundPosition, yaw: player.yaw, playerBusy: encounter?.scene.isBusy == true,
                 worldLit: isLit) != nil
         assert(scripted == (script != nil))
-        if !holdsFrames {
-            storyMusic?.tick(flags: events.flags, isDead: encounter?.scene.injury.dead == true)
-        }
+        if !holdsFrames { tickMusic(isDead: encounter?.scene.injury.dead == true) }
         let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
         let pace = darknessPace, moved = isScripted
         // Among enemies the encounter plays his steps itself.

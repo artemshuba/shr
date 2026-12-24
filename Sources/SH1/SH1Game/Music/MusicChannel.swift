@@ -10,5 +10,7 @@ struct MusicChannel: Sendable {
     var expression = loudest
     var pan = center
     var bend = center
+    /// `wide_flag_21`
+    var isWide = false
     var reverb = MusicEvent.Reverb.byTone
 }
