@@ -5,9 +5,14 @@ import SH1Assets
 struct AirHealth: Sendable {
     enum Hit: Int { case none, recoil, rear, stun, kill }
 
+    /// Outdoors a bird falls with this much left, Q12.
+    private static let usualFloor = 120 * 4096
+
     private(set) var value: Int
     private(set) var pending = 0
     private var attackID = 0
+    /// The bird falls once it has no more than this, Q12. The one of the café fights to the end.
+    var knockdown = Self.usualFloor
 
     init(_ raw: Int) { value = raw }
 
@@ -24,6 +29,9 @@ struct AirHealth: Sendable {
     }
 
     mutating func retire() { value = -1 }
+
+    /// A bird on the floor of the café loses health on its own.
+    mutating func bleed(_ amount: Int) { value = max(0, value - amount) }
 
     // AirScreamer_DamageTake. A kill result selects the stronger knockdown
     // branch even if there is HP left for a grounded finisher.
@@ -43,7 +51,7 @@ struct AirHealth: Sendable {
             value = max(0, value - damage)
         }
         guard damage > 0 || value <= 0 else { return .none }
-        if value <= 120 * 4096 { return damage > 5 * 4096 ? .kill : .stun }
+        if value <= knockdown { return damage > 5 * 4096 ? .kill : .stun }
         let melee = (0..<30).contains(attackID)
         let slash = melee && [0, 2, 5, 6, 7].contains(attackID % 10)
         if !large && melee && !slash && abs(AimOffset.wrap(heading)) > 1365 { return .rear }
@@ -53,7 +61,10 @@ struct AirHealth: Sendable {
 }
 
 extension AirScreamer {
-    private mutating func take(_ multiplier: Int, field: AirField, delta: Int) -> AirHealth.Hit {
+    /// Health a second.
+    private static let bleeding = 10
+
+    mutating func take(_ multiplier: Int, field: AirField, delta: Int) -> AirHealth.Hit {
         life.take(
             multiplier, heading: field.yaw - yaw,
             injured: clock.active && clock.motion == .injuredHover, delta: delta)
@@ -247,6 +258,8 @@ extension AirScreamer {
                 step = 2
             }
             pain = true
+        } else if bleedsOut {
+            life.bleed(delta * Self.bleeding)
         }
         return drive
     }

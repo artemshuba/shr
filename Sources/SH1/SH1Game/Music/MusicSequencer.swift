@@ -20,7 +20,7 @@ struct MusicSequencer: Sendable {
     /// Channel 0x20 of the original marks an effect, which no controller of the song reaches.
     private static let effectChannel = 0x20
 
-    private let music: MapMusic
+    private var music: MapMusic
     /// Set by ``setVolume(_:)`` and applied to sounding notes at the next update.
     private var volume = 0
     private var volumeChanged = false
@@ -38,6 +38,27 @@ struct MusicSequencer: Sendable {
     /// `SdSeqPlay` from the beginning.
     mutating func start() {
         isPlaying = true
+    }
+
+    /// `SdSeqStop`. Its notes are released, and the effects play on.
+    mutating func stop(on voices: inout [SoundVoice]) {
+        guard isPlaying else { return }
+
+        isPlaying = false
+        for index in notes.indices where notes[index].channel != Self.effectChannel && notes[index].state != .free {
+            voices[index].keyOff()
+            notes[index].state = .free
+        }
+    }
+
+    /// Puts another song in place of this one. It waits for ``start()``.
+    mutating func load(_ next: MapMusic, on voices: inout [SoundVoice]) {
+        stop(on: &voices)
+        music = next
+        tracks = next.score.tracks.map(MusicTrackCursor.init)
+        channels = [MusicChannel](repeating: MusicChannel(), count: Self.midiChannels)
+        // The next update must not take the notes of the last song for those of this one.
+        for index in notes.indices where notes[index].channel != Self.effectChannel { notes[index] = MusicVoice() }
     }
 
     /// `SdSeqSetVol`, 0...127.

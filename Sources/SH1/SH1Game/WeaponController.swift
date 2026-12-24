@@ -345,13 +345,10 @@ struct WeaponController: Sendable {
         }
     }
 
-    private mutating func equipSelection(player: inout TownPlayer) {
-        guard let selection = input.takeSelection(replacing: weapon) else { return }
-
+    /// Puts another weapon in Harry's hands at once.
+    mutating func hold(_ next: Weapon) {
         gas = GasWeapon()
-        weapon = selection
-        player.releaseWeapon()
-        base = player.motor?.torso.sample ?? player.sample
+        weapon = next
         // A retained firearm lock cannot drive a melee raise.
         // The new equipment performs its own search below.
         aim.origin = nil
@@ -359,6 +356,14 @@ struct WeaponController: Sendable {
         aim.take(nil)
         track = nil
         enter(.lowered)
+    }
+
+    private mutating func equipSelection(player: inout TownPlayer) {
+        guard let selection = input.takeSelection(replacing: weapon) else { return }
+
+        player.releaseWeapon()
+        base = player.motor?.torso.sample ?? player.sample
+        hold(selection)
     }
 
     private mutating func acceptInput(aimedAttack: Bool) {

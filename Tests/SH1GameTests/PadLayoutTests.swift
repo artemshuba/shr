@@ -12,7 +12,7 @@ import Testing
     let pad = PadLayout.original
     for (button, actions) in layout { #expect(pad.actions(for: button) == actions) }
 
-    #expect(pad.actions(for: .east) == [.flashlight])
+    #expect(pad.actions(for: .east) == [.decline, .flashlight])
     // The map has no counterpart yet.
     #expect(pad.actions(for: .north).isEmpty)
     #expect(pad.button(for: .aim) == .rightTrigger && pad.button(for: .select(.pipe)) == nil)

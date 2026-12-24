@@ -16,7 +16,7 @@ package enum PadLayout: String, CaseIterable, Sendable {
         .up: [.move(.forward)], .down: [.move(.backward)], .left: [.move(.left)], .right: [.move(.right)],
         .leftShoulder: [.move(.stepLeft)], .rightShoulder: [.move(.stepRight)],
         .leftTrigger: [.move(.farView)], .rightTrigger: [.aim],
-        .south: [.interact, .attack], .west: [.run], .east: [.flashlight],
+        .south: [.interact, .attack], .west: [.run], .east: [.decline, .flashlight],
         .menu: [.skip, .pause],
         .options: [.nextWeapon], .rightStick: [.previousWeapon], .leftStick: [.reload],
     ]
@@ -24,7 +24,7 @@ package enum PadLayout: String, CaseIterable, Sendable {
         .left: [.previousWeapon], .right: [.nextWeapon],
         .leftShoulder: [.move(.stepLeft)], .rightShoulder: [.move(.stepRight)],
         .leftTrigger: [.aim], .rightTrigger: [.attack],
-        .south: [.interact], .east: [.run], .west: [.reload], .north: [.flashlight],
+        .south: [.interact], .east: [.decline, .run], .west: [.reload], .north: [.flashlight],
         .leftStick: [.toggleRun], .rightStick: [.move(.farView)],
         .menu: [.skip, .pause],
     ]

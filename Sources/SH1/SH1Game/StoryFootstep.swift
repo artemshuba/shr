@@ -5,12 +5,12 @@ import simd
 /// One footstep of the story, mixed for the place where the foot lands.
 package struct StoryFootstep: Sendable, Equatable {
     package enum Walker: Sendable, Equatable {
-        case harry(CombatCue), cheryl
+        case harry(CombatCue), cheryl, cybil(CombatCue)
 
         /// EUR g_Vab_InfoTable.volumeMin. Cheryl's step is entry 1353.
         fileprivate var trim: Int {
             switch self {
-            case .harry(let cue): CombatSound.Sample.cue(cue).trim
+            case .harry(let cue), .cybil(let cue): CombatSound.Sample.cue(cue).trim
             case .cheryl: -60
             }
         }

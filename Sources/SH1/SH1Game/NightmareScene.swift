@@ -31,7 +31,7 @@ struct NightmareScene: Sendable {
     private var steps = EventSteps()
     private var walk: FootstepMotion?
     private var dialogue: Dialogue
-    private let messages: [OpeningTrack.Message]
+    private let messages: [StoryMessage]
     /// The line that has started last.
     private var line = -1
     private var isFirstPicture = true
@@ -138,7 +138,7 @@ struct NightmareScene: Sendable {
         let isOver = dialogue.poll(raw: raw, messages: messages)
         if dialogue.page != line, dialogue.text != nil {
             line = dialogue.page
-            voice = OpeningMedia.firstNightmareVoice + line
+            voice = OpeningTrack.firstNightmareVoice + line
         }
         if isOver { phase = .leaving }
     }

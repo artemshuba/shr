@@ -105,6 +105,8 @@ package final class Stage {
     private var snow: Snowfall?
     private var rain: Rainfall?
     private var insects: InsectSwarm?
+    private var glass: GlassMesh?
+    private var closeUp: CloseUpMesh?
     private var flame: LighterSprite?
     private var fire: LighterFire?
     private var shade: ScreenShade?
@@ -112,6 +114,10 @@ package final class Stage {
     /// The light of the opening street, which fades in the alley.
     private var light = OpeningLight.street
     private var opening: OpeningTrack?
+    /// The figures of a scene by the names of their models.
+    private var actors = [String: CharacterMesh]()
+    /// Harry's keys that only this map has.
+    private var heroKeys: HeroKeys?
     private var mapNode: Node?
     /// What the nightmare removes from the courtyard, and what it puts there.
     private var oldSector, newSector: Node?
@@ -198,6 +204,7 @@ package final class Stage {
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
+        updateFigures([])
         item.clear()
         equipped = nil
         enemies.forEach { $0.clear() }
@@ -209,6 +216,7 @@ package final class Stage {
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
         opening = map.opening
+        heroKeys = map.heroKeys
         supportsLayeredFog = map.location != .cafe && runtime.renderer is MetalRenderer
         streetBarriers = supportsLayeredFog ? map.barriers : nil
         let root = Node(name: map.location.rawValue)
@@ -236,6 +244,8 @@ package final class Stage {
         snow = map.location == .opening ? Snowfall(parent: root) : nil
         rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
+        glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
+        closeUp = map.cafe.map { CloseUpMesh(parent: root, items: $0.items) }
         flame = map.opening.map { LighterSprite(parent: root, picture: $0.flame) }
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
@@ -311,7 +321,8 @@ package final class Stage {
         for prop in map.props {
             let node = Node(name: "\(prop.kind)")
             node.isVisible = false
-            for batch in prop.batches {
+            for batch in prop.batches where prop.kind.isPlaced { add(batch, under: node) }
+            for batch in prop.batches where !prop.kind.isPlaced {
                 install(batch, under: node, origin: .zero, light: environment.light, cafe: nil) {
                     [SurfaceGroup(corners: $0)]
                 }
@@ -378,7 +389,11 @@ package final class Stage {
         oldSector?.isVisible = !isChanged
     }
 
-    private func updateProps(_ wheelchair: Wheelchair?) {
+    /// - Parameter shown: The parts that stand at their own places.
+    private func updateProps(_ shown: Set<MapProp.Kind>, wheelchair: Wheelchair?) {
+        for (kind, node) in props where kind.isPlaced && node.isVisible != shown.contains(kind) {
+            node.isVisible.toggle()
+        }
         guard let node = props[.wheel] else { return }
 
         node.isVisible = wheelchair?.isPresent == true
@@ -877,7 +892,7 @@ package final class Stage {
 
     /// Returns the pose that Harry shows.
     private func updateHarry(
-        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, hero: CharacterModel
+        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, prop: Weapon?, hero: CharacterModel
     ) -> CharacterPose? {
         guard let player, mapNode != nil else {
             if harry.isInstalled { harry.clear() }
@@ -897,19 +912,25 @@ package final class Stage {
                 weight: action == nil ? 1 : 1 - combat.actionBlend,
                 pitch: combat.pitch, yaw: combat.twist,
                 running: running && combat.overlay == nil && action == nil,
-                mapBank: combat.reacting ? combatAssets?.bank(combat.reaction) : nil)
+                mapBank: combat.reacting
+                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? heroKeys?.bank : nil)
             updateActor(
                 item, model: arm.model, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)
         } else if let combat, let action = combat.fall ?? combat.fullBody, let combatAssets {
             pose = combatAssets.deathPose(
                 action, from: combat.actionFrom, blend: combat.actionBlend,
-                reaction: combat.reaction, raisesLighter: player.carriesLighter)
+                reaction: combat.reaction, story: heroKeys, raisesLighter: player.carriesLighter)
         } else {
             pose = hero.pose(
                 sample: player.sample, from: player.previous, blend: player.blend,
-                stabilizeIdle: true, opening: opening, headYaw: player.headYaw, running: running,
+                stabilizeIdle: true, story: heroKeys, headYaw: player.headYaw, running: running,
                 raisesLighter: player.carriesLighter)
+            if let prop, let model = combatAssets?[prop].model {
+                updateActor(
+                    item, model: model, pose: pose, at: player.position, yaw: player.yaw,
+                    height: HeroStance.originHeight)
+            }
         }
         updateActor(
             harry, model: hero, pose: pose, at: player.position,
@@ -978,11 +999,30 @@ package final class Stage {
         }
     }
 
+    /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
+    private func updateFigures(_ figures: [StoryFigure]) {
+        for (name, mesh) in actors where !figures.contains(where: { $0.model.name == name }) {
+            mesh.clear()
+            actors[name] = nil
+        }
+        for figure in figures {
+            let mesh = actors[figure.model.name] ?? CharacterMesh(parent: scene.root)
+            actors[figure.model.name] = mesh
+            let pose = figure.model.pose(
+                sample: figure.sample, from: figure.blend.previous, blend: figure.blend.weight, hands: figure.hands)
+            updateActor(
+                mesh, model: figure.model, pose: pose, at: figure.position, yaw: figure.yaw,
+                height: figure.model.rootHeight)
+        }
+    }
+
     package func render(
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
-        lighter: Lighter = Lighter(), wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
+        figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
+        wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [], shards: [GlassShard] = [],
+        closeUp thing: ItemCloseUp? = nil,
         hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
@@ -993,11 +1033,12 @@ package final class Stage {
         updateSector(isChanged: hasChangedSector)
         updateEnemies(combat)
         let weapon = player != nil && combat?.isArmed == true && combat?.fall == nil ? combat?.weapon : nil
-        if equipped != weapon {
+        if equipped != weapon ?? prop {
             item.clear()
-            equipped = weapon
+            equipped = weapon ?? prop
         }
-        let harryPose = updateHarry(player, combat: combat, weapon: weapon, hero: hero)
+        updateFigures(figures)
+        let harryPose = updateHarry(player, combat: combat, weapon: weapon, prop: prop, hero: hero)
         shadeHarry(night: night)
         harry.isVisible = !hidesHarry
         let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
@@ -1011,7 +1052,7 @@ package final class Stage {
         } else if cherylActor.isInstalled {
             cherylActor.clear()
         }
-        updateProps(wheelchair)
+        updateProps(parts, wheelchair: wheelchair)
         let view = CameraView(pose, origin: renderOrigin)
         if let combat {
             combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
@@ -1045,6 +1086,8 @@ package final class Stage {
             drops, view: CameraView(pose), origin: renderOrigin, fov: fov, splashShift: weather.splashShift,
             light: light, isLit: lighter.isBurning)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
+        glass?.update(shards, view: view, origin: renderOrigin, fov: fov)
+        closeUp?.update(thing, view: view)
         shade?.update(levels: lostLevels, view: view)
         if let (layer, part) = foliage, lastAngles != pose.angles {
             lastAngles = pose.angles

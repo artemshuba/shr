@@ -63,12 +63,20 @@ struct PlayerInjury: Sendable {
     let difficulty: CombatDifficulty
     let location: Location
 
-    init(difficulty: CombatDifficulty = .normal, location: Location = .opening) {
+    /// Q12.
+    static let fullHealth = 100 * 4096
+    /// HARRY_BASE_ANIM_INFOS[47], Harry falls on his back and gets up again.
+    private static let fallClip = CombatClip(418...456, 20), fallLinkRate = 30
+
+    init(
+        difficulty: CombatDifficulty = .normal, location: Location = .opening, health: Int = Self.fullHealth
+    ) {
         self.difficulty = difficulty
         self.location = location
+        self.health = health
     }
 
-    private(set) var health = 100 * 4096
+    private(set) var health: Int
     private(set) var pending = 0
     private(set) var attacker: Int?
     private(set) var hurtSound = CombatCue.bite
@@ -84,12 +92,32 @@ struct PlayerInjury: Sendable {
     var hp: Int { (max(0, health) + 4095) >> 12 }
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
+    /// Whether something has thrown Harry on his back. The gasp on the ground is still to come at first.
+    private var isFalling = false, hasGasped = false
+    /// What keeps Harry going while he has no control.
+    var momentum: InjuryMomentum {
+        isFalling && !dead ? .fall : headReaction ? .stumble : .none
+    }
 
     /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
     var held: Bool { pin?.holding == true || (attacker != nil && PlayerPin.Hold(attack: pendingAttack) != nil) }
     /// Harry has not answered an attack yet, whatever it was. A hold lasts
     /// as long as this.
     var struck: Bool { attacker != nil || pin?.holding == true }
+
+    mutating func fall() {
+        isFalling = true
+        hasGasped = false
+        animation = CombatPlayback(Self.fallClip, linkRate: Self.fallLinkRate)
+    }
+
+    /// Whether Harry hits the ground with this update.
+    mutating func landsFall(isGrounded: Bool) -> Bool {
+        guard isFalling, !hasGasped, isGrounded else { return false }
+
+        hasGasped = true
+        return true
+    }
 
     /// A Romper lands on Harry or a Stalker catches his legs. The attack
     /// itself does no damage.
@@ -239,6 +267,7 @@ struct PlayerInjury: Sendable {
             if current.complete {
                 animation = nil
                 headReaction = false
+                isFalling = false
                 bank = .torso
                 return nil
             }

@@ -13,6 +13,12 @@ public struct CharacterModel: Sendable {
     /// Objects that the enemy's code hides on every update, by model.
     /// WorldGfx_CharaMeshSwap with StalkerVariantMesh_2 shows 06RHAND2 instead of 06RHAND.
     private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
+    /// The place of `rootYOffset` in the header of the animations.
+    private static let rootHeightOffset = 19
+    /// The objects of a model that take turns: Harry's six hands, and Cybil's hands with and without the pistol.
+    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21]
+    /// The hands of the models that never hold what Harry does.
+    private static let emptyHands: [String: Set<Int>] = ["SIBYL": [18, 20]]
 
     public let name, texturePath, motionPath: String
     public let atlas: Atlas
@@ -27,6 +33,8 @@ public struct CharacterModel: Sendable {
     private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
+    /// Metres from the ground to the origin of the skeleton. `Anim_BonesUpdate` lifts every key by it.
+    package var rootHeight: Float { Float(motion.data.u8(Self.rootHeightOffset)) / 256 }
     public var jointCount: Int { motion.joints.count }
     public var triangles: Int { points.count / 3 }
 
@@ -100,8 +108,8 @@ public struct CharacterModel: Sendable {
                     coords.append(try atlas.uv(d.u8(uv), d.u8(uv + 1), palette))
                 }
             }
-            // Only two of Harry's six hands show at a time, see `visibleHands`.
-            if name == "HERO", (17...22).contains(id) { variants[id] = first..<corners.count }
+            // Only one pair of them shows at a time, see `visibleHands`.
+            if Self.handObjects[name]?.contains(id) == true { variants[id] = first..<corners.count }
         }
         hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
@@ -134,27 +142,30 @@ public struct CharacterModel: Sendable {
         CharacterPose(motion.pose(sample, groanerFlex: flex))
     }
 
-    /// The pose ``positions(sample:from:blend:stabilizeIdle:opening:headYaw:)`` measures.
+    /// The pose ``positions(sample:from:blend:stabilizeIdle:story:headYaw:)`` measures.
     ///
     /// - Parameters:
     ///   - running: Closes both hands.
     ///   - raisesLighter: Turns the right arm and closes its hand.
+    ///   - hands: The interchangeable hands to show, if a scene picks them.
     package func pose(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0, running: Bool = false,
-        raisesLighter: Bool = false
+        stabilizeIdle: Bool = false, story: HeroKeys? = nil, headYaw: Float = 0, running: Bool = false,
+        raisesLighter: Bool = false, hands: Set<Int>? = nil
     ) -> CharacterPose {
         CharacterPose(
             skeleton(
                 sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
-                opening: opening, headYaw: headYaw, raisesLighter: raisesLighter),
-            variants: visibleHands(running: running, raisesLighter: raisesLighter))
+                story: story, headYaw: headYaw, raisesLighter: raisesLighter),
+            variants: hands ?? visibleHands(running: running, raisesLighter: raisesLighter))
     }
 
     /// The two hands shown with `weapon`. Player_AnimUpdate Switch0/Switch1, WorldGfx_HarryMeshSwap.
     ///
     /// One command sets both. Without a weapon it closes both fists for a run, and the right one for the lighter.
     func visibleHands(weapon: Weapon? = nil, running: Bool = false, raisesLighter: Bool = false) -> Set<Int> {
+        if let hands = Self.emptyHands[name] { return hands }
+
         let left = running ? 18 : 17
         let right =
             switch weapon {
@@ -172,22 +183,22 @@ public struct CharacterModel: Sendable {
 
     public func positions(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, opening: OpeningTrack? = nil, headYaw: Float = 0
+        stabilizeIdle: Bool = false, story: HeroKeys? = nil, headYaw: Float = 0
     ) -> [SIMD3<Float>] {
         vertices(
             pose: skeleton(
                 sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
-                opening: opening, headYaw: headYaw))
+                story: story, headYaw: headYaw))
     }
 
     func skeleton(
         sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
-        opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
+        story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
         mapBank: Data? = nil, raisesLighter: Bool = false
     ) -> [Transform] {
         var pose = motion.pose(
             sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
-            opening: name == "HERO" ? opening : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
+            story: name == "HERO" ? story : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
             mapBank: mapBank, raisesLighter: raisesLighter)
         if stabilizeIdle {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)

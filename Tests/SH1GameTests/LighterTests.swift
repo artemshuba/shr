@@ -124,12 +124,12 @@ func lighterRaisesTheRightArm() throws {
     let hero = try library.model("HERO")
     let track = try #require(try TestDisc.map(.opening).opening)
     let idle = PoseSample(frame: HeroStance.frames.lowerBound)
-    let empty = hero.pose(sample: idle, stabilizeIdle: true, opening: track)
-    let raised = hero.pose(sample: idle, stabilizeIdle: true, opening: track, raisesLighter: true)
+    let empty = hero.pose(sample: idle, stabilizeIdle: true, story: track.heroKeys)
+    let raised = hero.pose(sample: idle, stabilizeIdle: true, story: track.heroKeys, raisesLighter: true)
 
     #expect(empty.variants == [17, 19] && raised.variants == [17, 20])
     #expect(hero.hands.keys.sorted() == Array(17...22), "Every hand that a pose names has a mesh")
-    let running = hero.pose(sample: idle, stabilizeIdle: true, opening: track, running: true)
+    let running = hero.pose(sample: idle, stabilizeIdle: true, story: track.heroKeys, running: true)
     #expect(running.variants == [18, 20])
     let hand = 10
     for joint in empty.joints.indices where !(8...10).contains(joint) {
@@ -140,6 +140,6 @@ func lighterRaisesTheRightArm() throws {
 
     // The last key of the scene holds the hand in nearly the same place.
     let scripted = hero.pose(
-        sample: PoseSample(frame: OpeningTrack.lighterFrames.upperBound), stabilizeIdle: true, opening: track)
+        sample: PoseSample(frame: OpeningTrack.lighterFrames.upperBound), stabilizeIdle: true, story: track.heroKeys)
     #expect(simd_distance(scripted.joints[hand].columns.3, raised.joints[hand].columns.3) < 0.35)
 }

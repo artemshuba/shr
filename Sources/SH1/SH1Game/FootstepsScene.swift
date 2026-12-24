@@ -12,7 +12,7 @@ struct FootstepsScene: Sendable {
     private var phase = Phase.listen
     private var elapsed = 0
     private var dialogue: Dialogue?
-    private let messages: [OpeningTrack.Message]
+    private let messages: [StoryMessage]
     private var motion: FootstepMotion
     private var soundTimer = 0
     private(set) var playStep = false

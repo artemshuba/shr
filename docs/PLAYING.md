@@ -16,6 +16,8 @@ Three alley rooms follow. **Return** opens doors, tries locked ones, looks at th
 
 ## Café and Old Silent Hill
 
+After the nightmare Harry wakes up in the café. **Return** takes things and answers a question. The keys that walk forward and back choose the answer, and **Escape** says no. The number keys and the brackets draw a weapon that Harry carries. The same key puts it away. Take the knife and the map before you try the door. If Harry dies, the story goes on from the last autosave.
+
 Choose **Game → Location → Café 5to2** or launch with `--cafe` to start beside the entrance after Cybil leaves. Choose **Game → Location → Old Silent Hill** or launch with `--town` to explore nine 40 m sectors around the café exterior.
 
 ## Controls and graphics

@@ -5,6 +5,8 @@ import simd
 /// EUR g_Vab_InfoTable, indexed by SFX id minus 1280.
 package enum CombatCue: Int, Sendable, CaseIterable {
     case concrete = 1311, grass = 1312, floor4 = 1313, stumble = 1314, finish = 1316
+    /// Harry falls on his back.
+    case gasp = 1317
     case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
     case stalkerNotice = 1363, stalkerAttack = 1364, stalkerHurt = 1365, stalkerGrab = 1366
@@ -64,7 +66,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
 
     var program: Int {
         switch self {
-        case .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal: 0
+        case .concrete, .grass, .floor4, .stumble, .finish, .gasp, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .wound, .bite, .beak, .floor8, .metal: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .nightCry, .nightPain, .nightCall, .nightAttack: 2
@@ -92,6 +94,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .metal: 5
         case .stumbleMetal: 60
         case .finish: 62
+        case .gasp: 63
         case .collapse: 48
         case .ground: 49
         case .breath: 50
@@ -272,9 +275,10 @@ package final class CombatAssets: Sendable {
     // MAP2_S00 uses 801...815 for a head injury, MAP5_S00 for
     // DamageFeetBack, MAP2_S02, MAP7_S02 and MAP3_S03 for the three holds. Keep the banks intact
     // through death blends.
-    package func bank(_ reaction: HarryReaction) -> Data {
+    /// - Parameter story: Harry's keys on a map of the story, which has his usual reactions as well.
+    package func bank(_ reaction: HarryReaction, story: HeroKeys? = nil) -> Data {
         switch reaction {
-        case .torso: mapBank
+        case .torso: story?.bank ?? mapBank
         case .feet: footBank
         case .pinned: romper.harryBank
         case .legs: stalker.harryBank
@@ -317,7 +321,7 @@ package final class CombatAssets: Sendable {
                 bone, bank: bank, lower: action ?? lower, upper: action ?? upper,
                 position: position, heading: CombatBone.angle(heading),
                 pitch: CombatBone.angle(pitch), yaw: CombatBone.angle(yaw),
-                firstFrame: action == nil ? nil : OpeningTrack.firstMapFrame)
+                firstFrame: action == nil ? nil : HeroKeys.first)
         }
         let right = hand(10)
         return MotorAnchors(
@@ -328,18 +332,20 @@ package final class CombatAssets: Sendable {
     /// A full-body action of an unarmed Harry, such as his fall.
     package func deathPose(
         _ sample: PoseSample, from: PoseSample? = nil, blend: Float = 1,
-        reaction: HarryReaction = .torso, raisesLighter: Bool = false
+        reaction: HarryReaction = .torso, story: HeroKeys? = nil, raisesLighter: Bool = false
     ) -> CharacterPose {
         CharacterPose(
-            deathSkeleton(sample, from: from, blend: blend, reaction: reaction, raisesLighter: raisesLighter),
+            deathSkeleton(
+                sample, from: from, blend: blend, reaction: reaction, story: story, raisesLighter: raisesLighter),
             variants: hero.visibleHands(raisesLighter: raisesLighter))
     }
 
     func deathSkeleton(
-        _ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction, raisesLighter: Bool = false
+        _ sample: PoseSample, from: PoseSample?, blend: Float, reaction: HarryReaction, story: HeroKeys? = nil,
+        raisesLighter: Bool = false
     ) -> [Transform] {
         hero.skeleton(
-            sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction),
+            sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction, story: story),
             raisesLighter: raisesLighter)
     }
 
@@ -448,7 +454,7 @@ package final class CombatAssets: Sendable {
         let remap = Int(overlay.u32(0x3c)) - MapEvent.overlayBase
         try overlay.check(clips, 12 * 16)
         try overlay.check(remap, 40 * 8)
-        try reactions.check(0, (790 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
+        try reactions.check(0, (790 - HeroKeys.first) * HeroAnimation.keySize)
         guard overlay.u16(remap + 10) == 202, overlay.u8(remap + 8) == 78,
             overlay.u16(remap + 14) == 713,
             overlay.u16(clips + 60) == 678, overlay.u16(clips + 62) == 713,

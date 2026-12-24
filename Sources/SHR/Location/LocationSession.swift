@@ -19,7 +19,10 @@ final class LocationSession {
     private let chip: ChipAudio?
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
-    @ObservationIgnored private var movieFrames = [CGImage]()
+    /// Pictures that the clip needs before it starts, one second of them.
+    private static let movieStore = StoryMedia.fps
+    /// Nil for a picture that is still being decoded.
+    @ObservationIgnored private var movieFrames = [CGImage?]()
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
     private(set) var movieImage: CGImage?
@@ -32,8 +35,13 @@ final class LocationSession {
     /// How long a run outlasts the stick, in seconds. It can cross the center on its way to the other side.
     private static let runGrace = 0.2
 
-    /// Called once when the story goes on in another location. The picture is black by then.
-    private let onLeaving: (Location) -> Void
+    /// SysState_GameOver_Update draws these words. The text of the game shows the line as a blank.
+    private static let gameOverText = "GAME_OVER"
+    /// The paper map keeps 11 of 16 parts of its light under the question.
+    private static let mapShade = 5.0 / 16
+
+    /// Called once when the story goes on in another location, with what Harry takes there. The picture is black by then.
+    private let onLeaving: (Location, StorySave?) -> Void
     @ObservationIgnored private var nextLocation: Location?
 
     // Only publish changes needed by the menus, input and subtitles.
@@ -80,6 +88,12 @@ final class LocationSession {
     private(set) var subtitle: String?
     private(set) var subtitleImage: CGImage?
     @ObservationIgnored private var subtitleLength = 0
+    /// The answers under a question.
+    private(set) var choiceImage: CGImage?
+    @ObservationIgnored private var choice: StoryChoice?
+    /// What covers the room. Nil while it shows.
+    private(set) var screen: StoryScreen?
+    @ObservationIgnored private var gameOverPicture: GameOverPicture?
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {
@@ -151,7 +165,7 @@ final class LocationSession {
 
     init(
         world: World, hero: CharacterModel, stage: Stage, isMuted: Bool = false,
-        onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location) -> Void
+        onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location, StorySave?) -> Void
     ) {
         self.world = world
         self.onLeaving = onLeaving
@@ -183,64 +197,55 @@ final class LocationSession {
 
     deinit { movieTask?.cancel() }
 
-    // Decode the short, silent M2 clip while the player approaches the
-    // intersection. Limit concurrency and release the pictures on return.
+    // MARK: - Movie
+
+    // Decode the clip while the player approaches it, and release the pictures afterwards.
     private func prepareMovie() {
         guard let media = map.media, movieTask == nil, movieFrames.isEmpty else { return }
+
         movieError = nil
+        movieFrames = Array(repeating: nil, count: media.frames.count)
         movieTask = Task { [weak self] in
             do {
-                let frames = try await Self.decodeMovie(media)
-                guard !Task.isCancelled else { return }
-                self?.movieFrames = frames
+                for try await picture in MoviePictures.decode(media) {
+                    self?.movieFrames[picture.index] = picture.image
+                }
             } catch {
                 guard !Task.isCancelled else { return }
+
                 self?.movieError = error.localizedDescription
             }
+            guard !Task.isCancelled else { return }
+
             self?.movieTask = nil
         }
     }
 
-    nonisolated private static func decodeMovie(_ media: OpeningMedia) async throws -> [CGImage] {
-        try await withThrowingTaskGroup(of: (Int, CGImage).self) { group in
-            var images = [CGImage?](repeating: nil, count: media.frames.count)
-            for i in media.frames.indices {
-                try Task.checkCancellation()
-                if i >= 3, let (index, image) = try await group.next() { images[index] = image }
-                group.addTask(priority: .utility) {
-                    try Task.checkCancellation()
-                    let rgba = try MDEC.decode(media.frames[i])
-                    guard let provider = CGDataProvider(data: rgba as CFData),
-                        let image = CGImage(
-                            width: MDEC.width, height: MDEC.height,
-                            bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: MDEC.width * 4,
-                            space: CGColorSpaceCreateDeviceRGB(),
-                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                            provider: provider, decode: nil, shouldInterpolate: true,
-                            intent: .defaultIntent)
-                    else { throw CocoaError(.fileReadCorruptFile) }
-                    return (i, image)
-                }
-            }
-            for try await (index, image) in group { images[index] = image }
-            return images.compactMap { $0 }
-        }
+    /// Whether the clip can go on. It starts with some pictures in store, so that its sound never has to wait.
+    private func isMovieReady(at frame: Int) -> Bool {
+        let last = min(frame == 0 ? Self.movieStore : frame, movieFrames.count - 1)
+        guard movieFrames.indices.contains(last) else { return false }
+
+        return movieFrames[frame...last].allSatisfy { $0 != nil }
     }
 
     private func presentMovie() {
-        if let frame = world.movieFrame {
-            if displayedFrame == nil {
-                displayedFrame = -1  // A cold start may still be preparing the clip.
-            }
-            if movieFrames.indices.contains(frame), displayedFrame != frame {
-                movieImage = movieFrames[frame]
-                displayedFrame = frame
-            }
-        } else if displayedFrame != nil {
+        guard let frame = world.movieFrame else {
+            guard displayedFrame != nil else { return }
+
             movieImage = nil
             displayedFrame = nil
+            storyAudio.stopMovie()
             discardMovie()
+            return
         }
+
+        if displayedFrame == nil { displayedFrame = -1 }  // A cold start may still be preparing the clip.
+        guard displayedFrame != frame, isMovieReady(at: frame) else { return }
+
+        if displayedFrame == -1 { storyAudio.playMovie() }
+        movieImage = movieFrames[frame]
+        displayedFrame = frame
     }
 
     private func discardMovie() {
@@ -283,7 +288,8 @@ final class LocationSession {
 
     func skipCutscene() {
         stopMoving()
-        storyAudio.stopVoice()
+        // The café ends a voice itself, once the picture is black.
+        if map.location != .cafe { storyAudio.stopVoice() }
         world.skipCutscene()
         if world.spottedCheryl { discardMovie() }
         render()
@@ -305,20 +311,25 @@ final class LocationSession {
     func accepts(_ action: PlayerAction) -> Bool {
         switch action {
         case .skip: inCutscene
+        case .decline: world.takesPresses
         case .move(.farView): controlling
         case .move, .run: true
         case .toggleRun: !inCutscene
         case .interact: controlling && combatStatus == nil
         case .flashlight: controlling && combatStatus?.flashlight != nil
-        case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon: controlling && combatStatus != nil
+        case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon:
+            controlling && !inCutscene && world.canFight
         case .pause: false
         }
     }
 
+    /// Whether a scene ignores what is held. A question takes the directions.
+    private var isLocked: Bool { inCutscene && !world.takesPresses }
+
     /// Both devices meet here. An action held on one survives a release on the other.
     func input(_ action: PlayerAction, down: Bool, from device: InputDevice) {
         if down {
-            guard !isPaused, accepts(action), !(inCutscene && action.isContinuous) else { return }
+            guard !isPaused, accepts(action), !isLocked || !action.isContinuous else { return }
         }
         guard held.set(action, down: down, from: device) else { return }
 
@@ -340,6 +351,7 @@ final class LocationSession {
         case .previousWeapon: if down { world.cycleWeapon(by: -1) }
         case .flashlight: if down { world.toggleFlashlight() }
         case .skip: if down { skipCutscene() }
+        case .decline: if down { world.decline() }
         }
     }
 
@@ -379,7 +391,7 @@ final class LocationSession {
     /// Reads held buttons as levels, as the original does. A direction held through
     /// a cutscene or a pause moves Harry again without a new press.
     private func readGamepad(seconds: Double) {
-        guard !inCutscene else { return }
+        guard !isLocked else { return }
 
         runGap = PlayerStick(tilt: gamepad.leftStick).sustainsRun(movement) ? 0 : runGap + seconds
         if runGap > Self.runGrace { runningOn = false }
@@ -422,13 +434,13 @@ final class LocationSession {
     }
 
     /// Called once per display update, also while ``isPaused``. Hold the simulation until
-    /// the opening movie can present its first frame, then consume audio before drawing.
+    /// a movie can present its picture, then consume audio before drawing.
     func tick(seconds: Double) {
         guard continuous, gate.admitsUpdate() else { return }
 
-        if world.movieFrame != nil && movieFrames.isEmpty {
+        if let frame = world.movieFrame, !isMovieReady(at: frame) {
             if let movieError {
-                NSLog("Skipping damaged M2 movie: %@", movieError)
+                NSLog("Skipping a damaged movie: %@", movieError)
                 skipCutscene()
             } else {
                 presentMovie()
@@ -440,6 +452,7 @@ final class LocationSession {
         world.advance(
             seconds: seconds, controls: keys, stick: PlayerStick(tilt: gamepad.leftStick),
             running: isRunning)
+        if world.hasRestored { combatAudio.stop() }
         if !world.isSilenced, let combat = world.combat, let assets = world.combatAssets {
             combatAudio.play(combat, assets: assets)
         }
@@ -447,7 +460,7 @@ final class LocationSession {
         render()
         if let next = world.nextLocation, nextLocation == nil {
             nextLocation = next
-            onLeaving(next)
+            onLeaving(next, world.departure)
         }
     }
 
@@ -469,27 +482,76 @@ final class LocationSession {
         if subtitle != line || subtitleLength != length {
             subtitle = line
             subtitleLength = length
-            subtitleImage = line.flatMap { makeSubtitle($0, length: length) }
+            subtitleImage = line.flatMap { makeText($0, length: length, colors: world.subtitleColors) }
         }
+        updateChoice()
+        updateScreen()
         guard world.movieFrame == nil else { return }
         let frame = world.presentation
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown,
+            figures: world.figures, prop: world.sceneItem, parts: world.parts,
+            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown, shards: world.shards,
+            closeUp: world.closeUp,
             hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
             lostLevels: world.lostLevels)
     }
 
-    private func makeSubtitle(_ line: String, length: Int) -> CGImage? {
-        guard let font = map.opening?.subtitleFont,
-            let bitmap = SubtitleBitmap(line, font: font, length: length),
-            let provider = CGDataProvider(data: Data(bitmap.rgba) as CFData)
+    private func updateChoice() {
+        let next = world.choice
+        guard choice != next else { return }
+
+        choice = next
+        choiceImage = next.flatMap { choice in
+            let colors = choice.answers.enumerated().flatMap { index, answer in
+                // The break after the line has a color as well.
+                Array(repeating: index == choice.selection ? choice.color : .white, count: answer.utf8.count + 1)
+            }
+            return makeText(choice.answers.joined(separator: "\n"), colors: colors, isCentered: false)
+        }
+    }
+
+    private func updateScreen() {
+        let gameOver = world.gameOverPicture
+        if gameOver == nil && !world.showsPaperMap {
+            if screen != nil { screen = nil }
+            gameOverPicture = nil
+            return
+        }
+        guard screen == nil || gameOverPicture != gameOver else { return }
+
+        gameOverPicture = gameOver
+        switch gameOver {
+        case .words: screen = StoryScreen(words: makeText(Self.gameOverText, isCentered: false))
+        case .tip(let index): screen = StoryScreen(picture: map.cafe?.tips[index].image)
+        case nil: screen = StoryScreen(picture: map.cafe?.townMap.image, shade: Self.mapShade)
+        }
+    }
+
+    private func makeText(
+        _ text: String, length: Int = .max, colors: [TextColor] = [], isCentered: Bool = true
+    ) -> CGImage? {
+        guard let font = map.subtitleFont,
+            let bitmap = SubtitleBitmap(text, font: font, length: length, colors: colors, isCentered: isCentered)
         else { return nil }
+
+        return CGImage.make(width: bitmap.width, height: bitmap.height, rgba: bitmap.rgba)
+    }
+}
+
+extension DiscPicture {
+    fileprivate var image: CGImage? { CGImage.make(width: width, height: height, rgba: rgba) }
+}
+
+extension CGImage {
+    fileprivate static func make(width: Int, height: Int, rgba: [UInt8]) -> CGImage? {
+        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+
         return CGImage(
-            width: bitmap.width, height: bitmap.height, bitsPerComponent: 8,
-            bitsPerPixel: 32, bytesPerRow: bitmap.width * 4,
+            width: width, height: height, bitsPerComponent: 8,
+            bitsPerPixel: 32, bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
             provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)

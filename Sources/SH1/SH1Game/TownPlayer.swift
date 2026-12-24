@@ -45,6 +45,8 @@ package struct TownPlayer: Sendable {
     package var previous: PoseSample? { locomotion == nil ? transition.previous : nil }
     package var blend: Float { transition.weight }
     private var scripted: PoseSample?
+    /// Whether a scene decides how he looks.
+    package var isStaged: Bool { scripted != nil && motor == nil }
     /// Whether the right arm holds up the lighter over every animation.
     package private(set) var carriesLighter = false
     /// The raised right hand from Harry's feet, with the arm in the pose of the lighter and Harry facing -Z.
@@ -97,10 +99,19 @@ package struct TownPlayer: Sendable {
     }
 
     mutating func stageOpening(_ key: OpeningTrack.Key, sample: PoseSample, from: PoseSample?, blend: Float) {
-        position = key.position
-        yaw = key.yaw
+        stage(at: key.position, facing: key.yaw, sample: sample, blend: PoseBlend(from: from, weight: blend))
+    }
+
+    /// A scene decides where Harry is and how he looks.
+    mutating func stage(at point: SIMD3<Float>, facing angle: Float, sample: PoseSample, blend: PoseBlend) {
+        position = point
+        yaw = angle
+        motor = nil
+        action = .idle
+        speed = 0
+        headYaw = 0
         scripted = sample
-        transition = PoseBlend(from: from, weight: blend)
+        transition = blend
     }
 
     /// A cutscene poses Harry where he stands.
@@ -187,21 +198,17 @@ package struct TownPlayer: Sendable {
         motor = motion
     }
 
-    mutating func startInjury(carrySpeed: Bool, collision: TownCollision) {
-        let residual = carrySpeed ? motor?.speed ?? GroanerMovement.q(speed) : 0
-        let heading = travelOffset
-        stage(.idle, seconds: 0, speed: GroanerMovement.metres(residual), collision: collision)
-        if carrySpeed { travelOffset = heading }
+    mutating func startInjury(momentum: InjuryMomentum, collision: TownCollision) {
+        let residual = GroanerMovement.metres(motor?.speed ?? GroanerMovement.q(speed)), heading = travelOffset
+        stage(.idle, seconds: 0, speed: momentum.speed(from: residual), collision: collision)
+        travelOffset = momentum.heading(from: heading)
     }
 
     mutating func moveDuringInjury(
-        _ time: CombatStep, carrySpeed: Bool, actors: [ActorCylinder],
+        _ time: CombatStep, momentum: InjuryMomentum, actors: [ActorCylinder],
         collision: TownCollision
     ) {
-        // Player_LogicUpdate 1995–2004. A head hit keeps the incoming
-        // travel direction and brakes by half of the 30 Hz 0.4 m/s step.
-        let drag = ((1638 * time.delta) / 136) >> 1
-        let remaining = carrySpeed ? max(0, GroanerMovement.q(speed) - drag) : 0
+        let remaining = momentum == .none ? 0 : max(0, GroanerMovement.q(speed) - momentum.drag(time.delta))
         speed = GroanerMovement.metres(remaining)
         let travel = GroanerMovement.offset((remaining * time.delta) >> 12, along: GroanerMovement.units(travelHeading))
         moveInCombat(time, travel: travel, actors: actors, collision: collision)

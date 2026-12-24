@@ -23,7 +23,7 @@ package enum HeroAnimation {
     static let headReaction = 801..<816
 
     static func mapBytes(_ keys: Range<Int>) -> Range<Int> {
-        let start = (keys.lowerBound - OpeningTrack.firstMapFrame) * keySize
+        let start = (keys.lowerBound - HeroKeys.first) * keySize
         return start..<(start + keys.count * keySize)
     }
 }
@@ -149,20 +149,20 @@ struct Motion: Sendable {
 
     func pose(
         _ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        rest: RestLoop? = nil, opening: OpeningTrack? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
+        rest: RestLoop? = nil, story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
         mapBank: Data? = nil, groanerFlex: Float = 0, raisesLighter: Bool = false
     ) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
         }
         func sampleJoint(_ joint: Joint, _ pose: PoseSample) -> Transform {
-            let isScripted = OpeningTrack.isScripted(pose.frame) && OpeningTrack.isScripted(pose.next)
-            if let bank = mapBank ?? (isScripted ? opening?.animation : nil), stride == HeroAnimation.keySize,
-                min(pose.frame, pose.next) >= OpeningTrack.firstMapFrame,
-                max(pose.frame, pose.next) - OpeningTrack.firstMapFrame < bank.count / stride
+            let scene = story.flatMap { $0.contains(pose.frame) && $0.contains(pose.next) ? $0.bank : nil }
+            if let bank = mapBank ?? scene, stride == HeroAnimation.keySize,
+                min(pose.frame, pose.next) >= HeroKeys.first,
+                max(pose.frame, pose.next) - HeroKeys.first < bank.count / stride
             {
                 func key(_ frame: Int) -> Transform {
-                    local(joint, at: (frame - OpeningTrack.firstMapFrame) * stride, in: bank)
+                    local(joint, at: (frame - HeroKeys.first) * stride, in: bank)
                 }
                 return mix(key(pose.frame), key(pose.next), pose.fraction)
             }

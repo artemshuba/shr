@@ -50,7 +50,7 @@ package struct PuppetAssets: Sendable {
 
         try Self.validateHold(overlay)
         harryBank = try library.file("ANIM/HB_M3S03.ANM")
-        try harryBank.check(0, (927 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
+        try harryBank.check(0, (927 - HeroKeys.first) * HeroAnimation.keySize)
     }
 
     package func model(_ look: PuppetLook) -> CharacterModel {
