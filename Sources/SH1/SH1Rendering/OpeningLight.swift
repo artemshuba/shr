@@ -70,7 +70,7 @@ struct OpeningLight: Equatable {
 
     /// The lights of Enhanced fall off to black. With all of ``lift``, the haze behind a wall would be brighter than
     /// the wall.
-    private var enhancedLift: Float {
+    var enhancedLift: Float {
         guard let lamp else { return lift }
         let night = 1 - lamp.base / Float(EnvironmentPreset.dark.light >> 5)
         return lift * (1 - Self.nightDepth * night)

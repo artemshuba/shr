@@ -3,7 +3,7 @@ import SHCore
 
 /// MAP0_S00 callback 13, MapEven_CutsceneAlleyGetsDarker. Harry notices the darkness and lights his lighter.
 ///
-/// The three Grey Children that the original spawns at the end are not ported yet.
+/// At its end the three children take their places in the courtyard, see ``NightmareScene/children(on:assets:)``.
 struct LighterScene: Sendable {
     private enum Phase: Sendable {
         case framing, stopping, noticing, darkening, reaching, raising, lighting, commenting, leaving
@@ -31,6 +31,14 @@ struct LighterScene: Sendable {
         switch phase {
         case .noticing: remark.subtitle
         case .commenting: comment.subtitle
+        default: nil
+        }
+    }
+
+    var rollout: TextRollout? {
+        switch phase {
+        case .noticing: remark.rollout
+        case .commenting: comment.rollout
         default: nil
         }
     }
@@ -68,7 +76,7 @@ struct LighterScene: Sendable {
             if lighter.spread(raw: raw) { phase = .commenting }
         case .commenting:
             events.setFlag(Self.litFlag)
-            if comment.tick(confirm: confirm) { phase = .leaving }
+            if comment.tick(raw: raw, confirm: confirm) { phase = .leaving }
         case .leaving:
             player.carryLighter()
             return true
@@ -86,7 +94,7 @@ struct LighterScene: Sendable {
             if hasStopped { steps.increment() } else { steps.wait(MessageScene.stopLimit, raw: raw) }
             if steps.main > 0 { phase = .noticing }
         case .noticing:
-            if remark.tick(confirm: confirm) { phase = .darkening }
+            if remark.tick(raw: raw, confirm: confirm) { phase = .darkening }
         default:
             if isDark { phase = .reaching }
         }

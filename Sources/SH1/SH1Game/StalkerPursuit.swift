@@ -24,6 +24,7 @@ extension StalkerControl {
         hidden: () -> Bool, onScreen: () -> Bool, cry: (Cry, inout CombatRandom) -> Void
     ) {
         switch state {
+        case .haunt: haunt(view, from: p, probe: probe, random: &random, onScreen: onScreen, cry: cry)
         case .chase: chase(view, from: p, probe: probe, random: &random, hidden: hidden, onScreen: onScreen, cry: cry)
         case .wander: wander(view, from: p, probe: probe, random: &random, hidden: hidden, cry: cry)
         case .swipe: swipe(view, from: p)
@@ -158,7 +159,7 @@ extension StalkerControl {
         if distance < Self.tooClose { state = .wander }
     }
 
-    private mutating func beginSwipe() {
+    mutating func beginSwipe() {
         state = .swipe
         attacking = true
         let key = clock.playback.frame
@@ -182,7 +183,7 @@ extension StalkerControl {
             }
     }
 
-    private mutating func beginGrab(player: Int) {
+    mutating func beginGrab(player: Int) {
         state = .grab
         attacking = true
         grabbing = true
@@ -248,7 +249,7 @@ extension StalkerControl {
             }
 
             if poll && attacksNow(far: senses.near >> 1 < distance, random: &random) {
-                state = .chase
+                state = relentless ? .haunt : .chase
                 turning = false
                 avoiding = false
             } else {
@@ -259,10 +260,10 @@ extension StalkerControl {
         if !notices && aware { forget(delta, chance: 4096, poll: poll, random: &random) }
     }
 
-    /// One chance in 16 after 2.5 s, or in 32 while Harry keeps away.
+    /// One chance in 16 after 2.5 s, or in 32 while Harry keeps away. The prologue adds one in 16 after a second.
     private func attacksNow(far: Bool, random: inout CombatRandom) -> Bool {
-        // Only the prologue uses the first roll.
-        _ = random.rand16(.decision)
+        // Every map draws the first roll.
+        if random.rand16(.decision) & 15 == 0 && relentless && wait > 4096 { return true }
         if random.rand16(.decision) & 15 == 0 && wait > 10240 { return true }
         return random.rand16(.decision) & 31 == 0 && far
     }

@@ -2,6 +2,8 @@
 /// Stalkers, the others Mumblers, which also replace the Grey Children there.
 /// Apart from the values below all copies hold the same instructions.
 package enum StalkerMap: String, CaseIterable, Sendable {
+    /// The prologue. European discs replace its Grey Children with Mumblers.
+    case map0S00 = "MAP0_S00"
     case map1S00 = "MAP1_S00"
     case map1S01 = "MAP1_S01"
     case map1S02 = "MAP1_S02"
@@ -36,6 +38,7 @@ package enum StalkerMap: String, CaseIterable, Sendable {
 
     var offsets: Offsets {
         switch self {
+        case .map0S00: Offsets(update: 0x990c, grab: 0xc3a8, swipe: 0xd7f8, tracks: 0x13fac, shapes: 0x145ac)
         case .map1S00: Offsets(update: 0x8ee8, grab: 0xbb24, swipe: 0xcf74, tracks: 0x11a38, shapes: 0x12038)
         case .map1S01: Offsets(update: 0x8488, grab: 0xb0c4, swipe: 0xc514, tracks: 0x116f4, shapes: 0x11cf4)
         case .map1S02: Offsets(update: 0x9310, grab: 0xbf4c, swipe: 0xd39c, tracks: 0x15b34, shapes: 0x16134)

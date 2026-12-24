@@ -13,7 +13,7 @@ import Testing
     var game: LocationSession { get throws { try #require(session.game) } }
 
     init(combat: Bool, layout: PadLayout = .original) async throws {
-        session = Session(defaults: defaults)
+        session = Session(defaults: defaults, isMuted: true)
         session.padLayout = layout
         session.open(try #require(TestDisc.url), combat: combat)
         while session.loading { try await Task.sleep(for: .milliseconds(10)) }

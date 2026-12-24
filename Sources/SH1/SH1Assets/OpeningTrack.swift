@@ -17,6 +17,8 @@ public struct OpeningTrack: Sendable {
     }
     package let keys: [Key]
     package let messages: [Message]
+    /// What Harry says to the sight in the courtyard. PAL 28 and 29.
+    package let nightmareMessages: [Message]
     package let events: [MapEvent]
     package let sounds: StorySounds
     package let darknessPath: DarknessPath
@@ -86,7 +88,8 @@ public struct OpeningTrack: Sendable {
             throw FormatError("Invalid PAL FONT16 atlas.")
         }
         events = try MapEvent.decodeCrashSite(overlay)
-        messages = try Message.decodeOpening(overlay)
+        messages = try Message.timed(16...24, in: overlay)
+        nightmareMessages = try Message.timed(28...29, in: overlay)
         // PAL 25 is an untimed page. It waits for the action button.
         let prompt = try Message.raw(25, in: overlay)
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
@@ -159,8 +162,9 @@ extension OpeningTrack {
             throw FormatError("Unterminated message \(id).")
         }
 
-        static func decodeOpening(_ overlay: Data) throws -> [Message] {
-            try (16...24).map { id in
+        /// Pages that turn on their own.
+        static func timed(_ ids: ClosedRange<Int>, in overlay: Data) throws -> [Message] {
+            try ids.map { id in
                 let raw = try raw(id, in: overlay)
                 guard raw.hasPrefix("{J0("), let close = raw.range(of: ")}"),
                     let seconds = Double(raw[..<close.lowerBound].dropFirst(4)),

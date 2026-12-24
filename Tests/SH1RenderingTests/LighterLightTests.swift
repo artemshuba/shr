@@ -38,6 +38,19 @@ import Testing
     }
 }
 
+@Test func boneOriginsFollowDistantBodies() {
+    func joint(_ point: SIMD3<Float>) -> simd_float4x4 {
+        var matrix = matrix_identity_float4x4
+        matrix.columns.3 = SIMD4(point, 1)
+        return matrix
+    }
+
+    let root = SIMD3<Float>(-251, 0.8, -219)
+    #expect(BoneOrigins.anchor(of: [joint(root), joint(root + [0, 0.4, 0])]) == root)
+    #expect(BoneOrigins.anchor(of: [joint([0, 1.1, 0]), joint([0.3, 1.4, 0])]) == .zero)
+    #expect(BoneOrigins.anchor(of: []) == .zero)
+}
+
 @Test(.needsDisc, .needsMetal)
 @MainActor func lighterLightsTheAlley() async throws {
     let disc = try TestDisc.library()
@@ -81,4 +94,43 @@ import Testing
     #expect(enhanced.x > enhanced.z)
     try stage.setLighting(.original)
     #expect(try await picture(lighter) == lit)
+}
+
+// Screen_BackgroundMotionBlur: every channel loses whole levels of 31, so the dark parts go black first.
+@Test(.needsDisc, .needsMetal, arguments: [false, true])
+@MainActor func heldPictureLosesLevels(_ isEnhanced: Bool) async throws {
+    let hero = try TestDisc.library().model("HERO")
+    let world = World(map: try TestDisc.map(.opening))
+    let stage = try Stage { _ in }
+    stage.install(world)
+    if isEnhanced { try stage.setLighting(.enhanced) }
+    let camera = CameraPose(position: [-5.5, 1.65, -155.5], yaw: .pi, pitch: 0.1)
+    // Drops in front of the camera, from near to far. The layer covers them as well.
+    let view = CameraView(camera)
+    let drops = (0..<40).map { index -> RainDrop in
+        let depth = 1.5 + Float(index) / 8
+        let point = view.eye + view.forward * depth + view.right * (Float(index % 9) - 4) * depth / 10
+        return .falling(from: point + [0, 0.3, 0], to: point)
+    }
+
+    func picture(_ levels: Int, drops: [RainDrop]) async throws -> [UInt8] {
+        stage.render(
+            camera: camera, fov: world.defaultFOV, player: nil, hero: hero, drops: drops, lostLevels: levels)
+        return try #require(await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0))
+            .rgba8Pixels
+    }
+
+    let full = try await picture(0, drops: drops)
+    let dry = try await picture(0, drops: [])
+    #expect(full.indices.count { full[$0] > dry[$0] } > 300)
+    #expect(full.contains { $0 > 60 })
+    for levels in [6, 24] {
+        let held = try await picture(levels, drops: drops)
+        let loss = Double(levels) * 255 / 31
+        let wrong = full.indices.count { index in
+            index % 4 != 3 && abs(max(0, Double(full[index]) - loss) - Double(held[index])) > 2.5
+        }
+        #expect(wrong < 100, "\(levels) levels, \(wrong) channels")
+    }
+    #expect(try await picture(0, drops: drops) == full)
 }

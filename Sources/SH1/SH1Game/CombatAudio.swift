@@ -23,6 +23,14 @@ package struct CombatSound: Sendable, Equatable {
             }
         }
 
+        /// Tells sounds of different maps apart that share an SFX ID.
+        var voiceID: Int {
+            switch self {
+            case .cue(let cue), .stop(let cue): cue.rawValue
+            case .attack, .reload, .empty, .impact: id
+            }
+        }
+
         // EUR g_Vab_InfoTable.volumeMin for the selected banks.
         var trim: Int {
             switch id {
@@ -57,7 +65,7 @@ package struct CombatSound: Sendable, Equatable {
     }
 }
 
-/// Values delivered to SdUtKeyOn, prior to the host audio adapter.
+/// Values delivered to SdUtKeyOn, before the volumes of the bank.
 package struct CombatMix: Equatable, Sendable {
     let volume, balance: Int
     package let left, right, fine: Int

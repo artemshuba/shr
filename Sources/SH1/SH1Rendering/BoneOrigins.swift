@@ -11,6 +11,15 @@ enum BoneOrigins {
     private static let stepsPerMetre: Float = 512
     private static let steps: Float = 4096
 
+    /// Where the body has to stand for its bones to fit. An enemy's joints are places in the world, so its first bone
+    /// takes the part of the origin.
+    static func anchor(of joints: [simd_float4x4]) -> SIMD3<Float> {
+        guard let root = joints.first?.columns.3 else { return .zero }
+
+        let origin = SIMD3(root.x, root.y, root.z)
+        return simd_reduce_max(abs(origin)) < reach / 2 ? .zero : origin
+    }
+
     @MainActor static func apply(_ joints: [simd_float4x4], to material: ShaderMaterial) {
         let numbers = packed(joints.prefix(limit).map { SIMD3($0.columns.3.x, $0.columns.3.y, $0.columns.3.z) })
         material.parameters.vector5 = numbers[0]

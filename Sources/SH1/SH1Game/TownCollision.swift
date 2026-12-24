@@ -15,14 +15,15 @@ struct TownCollision: Sendable {
     /// The same clearance as ``CollisionGrid/move(_:_:)``.
     private static let bodyRadius: Float = 0.25
 
-    init(map: MapScene) {
+    /// - Parameter change: A sector that has taken the place of another one.
+    init(map: MapScene, after change: SectorChange? = nil) {
         location = map.location
-        barriers = map.barriers
-        rayGrids = map.rayGrids
+        barriers = change?.barriers ?? map.barriers
+        rayGrids = change?.rayGrids ?? map.rayGrids
         // The café's chair outlines are only 92/256 m tall. Exclude the
         // doormat at floor level, but keep the chairs and the booth bases.
         let threshold: Float = location == .cafe ? 0.1 : 0.36
-        for wall in map.barriers where wall.height > threshold {
+        for wall in barriers where wall.height > threshold {
             grid.add(wall)
         }
         buildFloor(map.batches)

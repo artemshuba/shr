@@ -2,20 +2,20 @@ import Foundation
 
 /// The sound effects that the story of MAP0_S00 plays on the sound chip.
 package struct StorySounds: Sendable {
-    /// Sounds 1353...1356 and 1358...1361 of `g_Vab_InfoTable`, all in program 0 of MAP000.VAB.
-    package enum Cue: CaseIterable, Sendable {
+    /// SFX IDs of `g_Vab_InfoTable`, all in program 0 of MAP000.VAB.
+    package enum Cue: Int, CaseIterable, Sendable {
         /// Cheryl's step.
-        case footstep
+        case footstep = 1353
         /// The gate to the alley and every other door that opens.
-        case alley
-        case lockedDoor
-        case lighter
+        case alley = 1354
+        case lockedDoor = 1355
+        case lighter = 1356
         /// The turning wheel of the wheelchair.
-        case wheel
+        case wheel = 1358
         /// The siren.
-        case darkness
-        case rain
-        case ambience
+        case darkness = 1359
+        case rain = 1360
+        case ambience = 1361
 
         var note: Int {
             switch self {
@@ -45,7 +45,7 @@ package struct StorySounds: Sendable {
             })
         steps = try Dictionary(
             uniqueKeysWithValues: CombatCue.footsteps.map {
-                ($0, try baseBank.effect(program: $0.program, note: $0.tone.note))
+                ($0, try baseBank.effect(program: $0.program, note: $0.note))
             })
     }
 

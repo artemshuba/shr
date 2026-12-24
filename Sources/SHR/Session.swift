@@ -20,6 +20,7 @@ final class Session {
     private static let lookKey = "cameraLook"
 
     private let defaults: UserDefaults
+    private let isMuted: Bool
     private var library: Library?
     private(set) var game: LocationSession?
     private(set) var loading = false
@@ -63,8 +64,9 @@ final class Session {
         didSet { game?.isPaused = !suspensions.isEmpty }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, isMuted: Bool = false) {
         self.defaults = defaults
+        self.isMuted = isMuted
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
@@ -154,7 +156,7 @@ final class Session {
             do {
                 let (disc, hero, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)
-                    return (disc, try disc.model("HERO"), try Self.load(disc, initial, combat: combat))
+                    return (disc, try disc.model("HERO"), try await Self.load(disc, initial, combat: combat))
                 }.value
                 let stage =
                     try self.stage
@@ -172,14 +174,16 @@ final class Session {
         }
     }
 
-    private nonisolated static func load(_ disc: Library, _ location: Location, combat: Bool) throws -> World {
+    private nonisolated static func load(_ disc: Library, _ location: Location, combat: Bool) async throws -> World {
         let practice = location == .opening && combat
-        return try World(
-            map: disc.map(location, loadStory: !practice),
-            combatAssets: practice ? CombatAssets(disc) : nil)
+        async let map = disc.map(location, loadStory: !practice)
+        // The story of the opening ends in a nightmare with enemies.
+        async let combatAssets = location == .opening ? CombatAssets(disc) : nil
+        return try await World(map: map, combatAssets: combatAssets, isPractice: practice)
     }
 
-    func select(_ location: Location, combat: Bool = false) {
+    /// - Parameter fadesIn: Whether the picture comes up from black, after a story that has led here.
+    func select(_ location: Location, combat: Bool = false, fadesIn: Bool = false) {
         guard let library, let hero, let stage, !loading,
             location != game?.map.location || combat != (game?.combatStatus != nil)
         else { return }
@@ -189,7 +193,9 @@ final class Session {
             defer { loading = false }
             do {
                 let world = try await Task.detached(priority: .userInitiated) {
-                    try Self.load(library, location, combat: combat)
+                    var world = try await Self.load(library, location, combat: combat)
+                    if fadesIn { world.fadeIn() }
+                    return world
                 }.value
                 play(world, hero: hero, stage: stage)
             } catch { self.error = error.localizedDescription }
@@ -197,9 +203,10 @@ final class Session {
     }
 
     private func play(_ world: World, hero: CharacterModel, stage: Stage) {
-        game = LocationSession(world: world, hero: hero, stage: stage) { [weak self] failure in
-            self?.error = failure.localizedDescription
-        }
+        game = LocationSession(
+            world: world, hero: hero, stage: stage, isMuted: isMuted,
+            onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
+            onLeaving: { [weak self] in self?.select($0, fadesIn: true) })
         paused = false
         game?.padLayout = padLayout
         game?.movement = movement

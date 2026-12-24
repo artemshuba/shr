@@ -157,7 +157,7 @@ extension StalkerControl {
     }
 
     private mutating func resume() {
-        state = .chase
+        state = relentless ? .haunt : .chase
         clock.origin = StalkerClock.afterStand
         clock.entry = clock.playback.frame - 427
         clock.link(.walk)

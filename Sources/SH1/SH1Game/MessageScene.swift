@@ -15,6 +15,7 @@ struct MessageScene: Sendable {
     private var steps = EventSteps()
 
     var subtitle: String? { phase == .reading ? reader.subtitle : nil }
+    var rollout: TextRollout? { phase == .reading ? reader.rollout : nil }
 
     /// - Parameter stopsFirst: Whether the text waits until Harry has come to a halt.
     init(_ pages: [String], stopsFirst: Bool = false) {
@@ -34,7 +35,7 @@ struct MessageScene: Sendable {
             if steps.main > 0 { phase = .reading }
             return false
         case .reading:
-            guard reader.tick(confirm: confirm) else { return false }
+            guard reader.tick(raw: raw, confirm: confirm) else { return false }
 
             phase = .leaving
             return !isCallback

@@ -339,7 +339,7 @@ import Testing
     gas.interrupt()
     gas.advance(162, weapon: .drill, attackID: 2)
     #expect(voices().map(\.channel) == [.drill])
-    #expect(voices().first?.rate(sampleRate: 13491) == Float(1249) / 1253)
+    #expect(voices().first?.pitchChange == -4)
     for _ in 2...16 { gas.advance(162, weapon: .drill, attackID: 2) }
     #expect(voices().isEmpty)
     gas.start(.chainsaw)
