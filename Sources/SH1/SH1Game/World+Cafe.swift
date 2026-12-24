@@ -90,20 +90,6 @@ extension World {
     /// Whether Harry has something to fight with.
     package var canFight: Bool { encounter?.scene.carried.isEmpty == false }
 
-    private var isBirdAlive: Bool {
-        encounter?.scene.enemies.contains { $0 is AirScreamer && $0.healthQ12 > 0 } == true
-    }
-
-    /// Text stops the world while an enemy lives. SysFlag_NoEventWorldFreeze keeps the bird of the scenes going.
-    var isFrozen: Bool {
-        guard cafe != nil, events.flags.contains(CafeFlag.fightBegan), isBirdAlive else { return false }
-
-        switch script {
-        case .message, .item, .paperMap: return true
-        default: return false
-        }
-    }
-
     // MARK: - Saves
 
     func saveStory(at position: SIMD2<Float>, facing yaw: Float, hasDoorCamera: Bool = false) -> StorySave {
@@ -259,13 +245,7 @@ extension World {
             events.clearFlag(CafeFlag.talkEnded)
             events.clearFlag(CafeFlag.fights)
         }
-        guard !isFrozen else { return }
-
-        cafe?.shards.advance(raw: raw, random: &random)
-        guard script != nil, encounter != nil else { return }
-
-        // The encounter runs by itself while Harry is free.
-        encounter?.scene.tickEnemies(combatClock.next(raw: raw), player: player, collision: collision, camera: camera)
+        if !isFrozen { cafe?.shards.advance(raw: raw, random: &random) }
     }
 
     /// The bird passes the window.
@@ -359,22 +339,6 @@ extension World {
     mutating func finishAftermath() {
         events.clearFlag(CafeFlag.radioNoise)
         events.setFlag(CafeFlag.aftermathPlayed)
-    }
-
-    // MARK: - Frozen world
-
-    /// Only the text goes on.
-    mutating func advanceFrozen(raw: Int) {
-        previousStep = (player, roadCamera.pose)
-        switch script {
-        case .item(let scene): advance(scene, raw: raw)
-        case .paperMap(let scene): advance(scene, raw: raw)
-        case .message(let scene):
-            let harry = player
-            advanceMessage(scene, raw: raw)
-            player = harry
-        default: break
-        }
     }
 
     // MARK: - Game over

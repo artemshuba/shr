@@ -97,6 +97,45 @@ import Testing
     #expect(try await picture(lighter) == lit)
 }
 
+// The flame of Enhanced stands upright in the world: a tall drop from the side, a round one from above.
+@Test(.needsDisc, .needsMetal)
+@MainActor func flameStandsUpright() async throws {
+    let hero = try TestDisc.library().model("HERO")
+    let map = try TestDisc.map(.opening)
+    let world = World(map: map)
+    let stage = try Stage { _ in }
+    stage.install(world)
+    try stage.setLighting(.enhanced)
+    let collision = TownCollision(map: map)
+    var player = TownPlayer(collision: collision)
+    player.place(at: [-259, -238], facing: .pi, collision: collision)
+    player.carryLighter()
+    var lighter = Lighter()
+    lighter.ignite()
+    _ = lighter.spread(raw: 4096)
+    let hand = try #require(player.lighterHand)
+
+    /// The height of the flame in the picture over its width.
+    func proportion(pitch: Float) async throws -> Float {
+        let angles = CameraPose(position: .zero, yaw: 0.5, pitch: pitch), width = 480
+        let camera = CameraPose(position: hand - CameraView(angles).forward * 0.7, yaw: 0.5, pitch: pitch)
+        stage.render(
+            camera: camera, fov: world.defaultFOV, player: player, hero: hero, sceneTime: 1, darkness: 1,
+            lighter: lighter)
+        let image = await stage.output.renderImage(size: CGSize(width: width, height: 360), shaderTime: 0)
+        let pixels = try #require(image).rgba8Pixels
+        // Nothing else comes close to its yellow.
+        let bright = (0..<(pixels.count / 4)).filter { pixels[$0 * 4] > 240 && pixels[$0 * 4 + 1] > 180 }
+        let columns = bright.map { $0 % width }, rows = bright.map { $0 / width }
+        let left = try #require(columns.min()), right = try #require(columns.max())
+        let top = try #require(rows.min()), bottom = try #require(rows.max())
+        return Float(bottom - top + 1) / Float(right - left + 1)
+    }
+
+    #expect(try await proportion(pitch: 0) > 2.5)
+    #expect(try await proportion(pitch: 1.5) < 1.5)
+}
+
 /// A live frame draws a white surface for a shader that is not ready, so no effect may ask for its shader only when it
 /// appears.
 @Test(.needsDisc, .needsMetal)

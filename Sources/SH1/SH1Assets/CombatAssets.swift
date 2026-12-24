@@ -222,14 +222,18 @@ package struct Armament: Sendable {
     }
 
     /// Harry's pose with the weapon, which hangs on the same joints. `nil` for another rig.
+    ///
+    /// - Parameters:
+    ///   - mapBank: Has every key after those of HERO, in place of the weapon's.
+    ///   - story: The keys of a scene that he blends from. The weapon has other keys with the same numbers.
     package func pose(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
         upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
-        mapBank: Data? = nil
+        mapBank: Data? = nil, story: HeroKeys? = nil
     ) -> CharacterPose? {
         skeleton(
             hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper, weight: weight,
-            pitch: pitch, yaw: yaw, mapBank: mapBank
+            pitch: pitch, yaw: yaw, mapBank: mapBank, story: story
         ).map {
             CharacterPose($0, variants: hero.visibleHands(weapon: weapon, running: running))
         }
@@ -237,7 +241,7 @@ package struct Armament: Sendable {
 
     func skeleton(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?, story: HeroKeys? = nil
     ) -> [Transform]? {
         guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == HeroAnimation.firstWeaponKey else {
             return nil
@@ -245,7 +249,7 @@ package struct Armament: Sendable {
         let crossesBanks = max(locomotion.frame, locomotion.next) >= HeroAnimation.firstWeaponKey && mapBank == nil
         let layer = layer(upper ?? (crossesBanks ? locomotion : nil), weight: weight, pitch: pitch, yaw: yaw)
         return hero.skeleton(
-            sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil,
+            sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil, story: story,
             upper: layer, mapBank: mapBank)
     }
 }

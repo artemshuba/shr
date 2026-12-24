@@ -40,9 +40,24 @@ private struct Cafe {
         if let line = world.subtitle, lines.last != line { lines.append(line) }
     }
 
-    /// Puts Harry where the button finds the row, and presses it. Things lie so close together on the counter that the
-    /// first row of the table wins from most places.
+    /// Presses the button where it finds the row.
     mutating func use(_ row: Int) throws {
+        try approach(row)
+        press()
+        let active = world.activeEvent?.row
+        #expect(active == row, "Row \(row)")
+    }
+
+    /// The first tick finds the row, and the second one starts it.
+    mutating func press() {
+        world.interact()
+        tick([])
+        tick([])
+    }
+
+    /// Puts Harry where the button finds the row. Things lie so close together on the counter that the first row of the
+    /// table wins from most places.
+    mutating func approach(_ row: Int) throws {
         let trigger = try #require(world.map.events.first { $0.row == row }?.trigger)
         let center: SIMD2<Float>
         var way: Float = 0
@@ -54,12 +69,6 @@ private struct Cafe {
         default: throw FormatError("Row \(row) has no place.")
         }
         guard stand(at: center, facing: way, for: row) else { throw FormatError("Row \(row) is out of reach.") }
-
-        world.interact()
-        tick([])
-        tick([])
-        let active = world.activeEvent?.row
-        #expect(active == row, "Row \(row)")
     }
 
     private mutating func stand(at center: SIMD2<Float>, facing way: Float, for row: Int) -> Bool {
@@ -282,6 +291,73 @@ func textStopsTheFight() throws {
     cafe.answer(true)
     cafe.run(2)
     #expect(cafe.bird?.positionQ12 != bird.positionQ12)
+}
+
+// Player_IsBusy and SysState_ReadMessage_Update with a living enemy: Harry keeps the very pose of the press.
+@Test(.needsDisc)
+func remarkHoldsHarryWhileTheBirdLives() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    try cafe.approach(8)
+
+    cafe.world.cycleWeapon(by: 1)
+    cafe.run(0.1)
+
+    // A raised pistol answers no button. Once it goes down, the arms are still on their way.
+    cafe.world.combatKey(.aim, down: true)
+    cafe.run(0.6)
+    cafe.press()
+    #expect(cafe.world.activeEvent == nil)
+    try cafe.approach(8)
+    cafe.world.combatKey(.aim, down: false)
+    cafe.run(0.1)
+    cafe.press()
+    #expect(cafe.world.activeEvent?.row == 8)
+
+    let bird = try cafe.livingBird(), harry = cafe.world.player.sample, time = cafe.world.sceneTime
+    let torso = cafe.world.combat?.torsoPose
+    #expect(torso != nil)
+    for _ in 0..<240 {
+        cafe.tick([.forward])
+        let shown = cafe.world.presentation.player?.sample
+        #expect(shown == harry && cafe.world.combat?.torsoPose == torso)
+    }
+    #expect(cafe.bird?.positionQ12 == bird.positionQ12 && cafe.world.sceneTime == time)
+
+    // His arms sink while he settles, and then he fights on.
+    cafe.world.interact()
+    cafe.tick([])
+    cafe.run(atMost: 1) { $0.activeEvent == nil }
+    #expect(cafe.world.player.fadingTorso == torso && cafe.world.combat?.torsoPose == nil)
+    cafe.run(1)
+    #expect(cafe.bird?.positionQ12 != bird.positionQ12)
+    let idle = cafe.world.player.sample.frame
+    #expect(HeroStance.frames.contains(idle))
+}
+
+@Test(.needsDisc)
+func harryStandsAtTheDoorAfterTheFight() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    cafe.world.encounter?.scene.direct(AirScreamer.self) {
+        $0.take(EnemyDamage(amountQ12: 4096 * 5000, attack: 40, heading: 0, impulse: .zero))
+    }
+    cafe.run(atMost: 40) { $0.events.flags.contains(51) }
+    cafe.run(1)
+
+    // Nothing of the attack is left in his pose. With no enemy alive he breathes on under the text.
+    try cafe.use(7)
+    cafe.run(0.3)
+    #expect(cafe.world.subtitle != nil)
+    let first = cafe.world.presentation.player?.sample, isStaged = cafe.world.player.isStaged
+    #expect(HeroStance.frames.contains(first?.frame ?? 0) && !isStaged)
+    cafe.run(1)
+    let second = cafe.world.presentation.player?.sample
+    #expect(HeroStance.frames.contains(second?.frame ?? 0) && second != first)
 }
 
 @Test(.needsDisc)
