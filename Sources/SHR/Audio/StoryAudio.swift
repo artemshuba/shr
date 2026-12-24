@@ -16,8 +16,6 @@ final class StoryAudio {
     /// EUR g_Vab_InfoTable.volumeMin of the siren, sound 1359.
     private static let sirenTrim = -100
 
-    private static let radio: [StorySounds.Cue] = [.radioInterference, .radioStatic]
-
     private let output: SoundOutput
     private let chip: ChipAudio?
     private let sounds: StorySounds?
@@ -76,7 +74,7 @@ final class StoryAudio {
         case nil: break
         }
         if let mix = world.rainMix { playRain(mix) }
-        if let mix = world.radioMix { playRadio(mix) } else { stopRadio() }
+        if world.radio.isEmpty { stopRadio() } else { playRadio(world.radio) }
         for step in world.footsteps { play(step) }
         for sound in world.sceneSounds { play(sound.cue, mix: sound.mix) }
         chip?.apply(world.musicMix)
@@ -116,19 +114,20 @@ final class StoryAudio {
         loops.remove(.wheel)
     }
 
-    /// Both loops of the radio sound at once.
-    private func playRadio(_ mix: CombatMix) {
-        for cue in Self.radio {
+    /// SD_Call starts both loops at the full volume of their entries, and the same frame sets their level.
+    private func playRadio(_ sounds: [StorySound]) {
+        for (cue, mix) in sounds.map({ ($0.cue, $0.mix) }) {
             if loops.insert(cue).inserted {
-                play(cue, mix: mix)
-            } else {
-                chip?.update(cue.rawValue, mix: mix)
+                play(cue, mix: CombatMix(attenuation: 0, trim: cue.trim, fine: cue.fine))
             }
+            chip?.update(cue.rawValue, mix: mix)
         }
     }
 
     private func stopRadio() {
-        for cue in Self.radio where loops.remove(cue) != nil { chip?.release(cue.rawValue) }
+        for cue in [StorySounds.Cue.radioInterference, .radioStatic] where loops.remove(cue) != nil {
+            chip?.release(cue.rawValue)
+        }
     }
 
     private func playRain(_ mix: CombatMix) {

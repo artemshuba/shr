@@ -38,7 +38,10 @@ package struct CombatScene: Sendable {
     /// Harry lies still. The story goes on from here.
     var fallIsOver: Bool { injury.dead && injury.animation?.key == Self.lastFallKey }
     /// Whether an enemy, or what it did, keeps Harry from acting on his own.
-    var isBusy: Bool { injury.dead || reacting }
+    /// Player_IsBusy. A raised weapon, a kick or a hit keeps him from every button of an event.
+    var isBusy: Bool {
+        injury.dead || reacting || finisher != nil || arms.phase != .lowered && arms.phase != .lowering
+    }
     /// What the enemies see Harry by.
     private let light: EnemyLight
     package var sounds: [CombatSound] { field.sounds }
@@ -91,6 +94,8 @@ package struct CombatScene: Sendable {
     private(set) var field: CombatField
     private(set) var finisher: FinisherPlayback?
     var enemies: [any CombatEnemy] { group.enemies }
+    /// Where the living enemies are, for what only decorates the street.
+    package var standing: [SIMD3<Float>] { enemies.filter(\.isAlive).map(\.position) }
     private var group: CombatEnemyGroup
     private var feet = PlayerFootsteps()
     private var struggle = StruggleInput()
@@ -594,6 +599,11 @@ package struct CombatScene: Sendable {
         arms.interrupt()
         arms.releaseInput()
         finisher = nil
+    }
+
+    /// Player_ControlUnfreeze. Nothing that has reached him in an event counts.
+    mutating func standReady() {
+        injury.dropContact()
     }
 
     /// The enemies and what they have done go on while a scene has Harry.

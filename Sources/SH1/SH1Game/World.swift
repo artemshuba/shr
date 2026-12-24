@@ -149,6 +149,8 @@ package struct World: Sendable {
     private var rain = RainField()
     /// `nil` where it never snows.
     private var snow: SnowField?
+    /// Carries the snow. Only a mod brings wind, the original has none here.
+    package var wind: AirFlow?
     package private(set) var lighter = Lighter()
     package private(set) var wheelchair = Wheelchair()
     package private(set) var insects = AlleyInsects()
@@ -213,7 +215,8 @@ package struct World: Sendable {
     /// Footsteps since the last display update, in simulation order.
     package private(set) var footsteps: [StoryFootstep] = []
     private var clock = SimulationClock(hz: World.hz)
-    package var sceneTime: Double { clock.elapsed }
+    /// Seconds for what the picture moves by itself. They stand still with the world.
+    package private(set) var sceneTime = 0.0
     package var visiblePlayer: TownPlayer? {
         guard controlling else { return nil }
         return opening?.actor(player) ?? player
@@ -221,6 +224,7 @@ package struct World: Sendable {
     package var raindrops: [RainDrop] {
         weather.drops > 0 ? rain.drops(at: weather.pictureFraction) : []
     }
+    package var hasSnow: Bool { snow != nil }
     package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
@@ -355,7 +359,8 @@ package struct World: Sendable {
         weather = StreetWeather()
         rainMix = nil
         rain = RainField()
-        snow = map.location == .opening ? SnowField() : nil
+        // The café has snow too, but only outside its windows.
+        snow = map.location.isOutdoors && map.climate.weather == .heavySnow ? SnowField() : nil
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()
@@ -378,7 +383,8 @@ package struct World: Sendable {
         presses = []
         departure = nil
         openingAmbience = isPractice && map.opening != nil
-        storyMusic = map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location)
+        storyMusic =
+            map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location.name, songs: map.songs.map(\.number))
         nextLocation = nil
         isSilenced = false
         voiceCue = nil
@@ -410,12 +416,12 @@ package struct World: Sendable {
     private mutating func prepareSelection() {
         guard case let .selected(row) = events.state else { return }
 
-        releaseMotor()
         if let track = map.opening {
             prepare(row, of: track)
         } else if let cafe = map.cafe {
             prepare(row, of: cafe)
         }
+        if !isFrozen { releaseMotor() }
     }
 
     private mutating func prepare(_ row: MapEvent, of cafe: CafeTrack) {
@@ -553,6 +559,9 @@ package struct World: Sendable {
     }
 
     mutating func completeEvent() {
+        // He has kept his pose until now.
+        if isFrozen { releaseMotor() }
+        encounter?.scene.standReady()
         script = nil
         confirmPrompt = false
         events.returnToGameplay(at: player.groundPosition, yaw: player.yaw)
@@ -769,7 +778,6 @@ package struct World: Sendable {
     private var darknessPace: Darkness.Pace {
         switch activeEvent?.target {
         case .callback: .callback
-        case .message: .frozen
         default: .gameplay
         }
     }
@@ -781,10 +789,9 @@ package struct World: Sendable {
         let cue = darkness.update(raw: raw, pace: pace, at: player.groundPosition, path: path, events: &events)
         if let cue { darknessCue = cue }
         if cue == .deepens { weather.startRain() }
-        lighter.update(
-            raw: pace == .frozen ? 0 : raw, flickers: events.flags.contains(LighterScene.litFlag), random: &random)
+        lighter.update(raw: raw, flickers: events.flags.contains(LighterScene.litFlag), random: &random)
         let eye = eye, height = player.position.y
-        weather.advance(raw: pace == .frozen ? 0 : raw) { weather in
+        weather.advance(raw: raw) { weather in
             rain.step(weather, camera: eye) { collision.ground($0) ?? height }
         }
         rainMix = weather.rainAttenuation.map {
@@ -824,6 +831,17 @@ package struct World: Sendable {
                 light: isLit ? .lamp : .dark, random: random, difficulty: .normal, location: map.location))
     }
 
+    /// The rooms that the town of SHR covers have no rule of their own, so the scene leaves their number out.
+    mutating func tickMusic(isDead: Bool) {
+        guard var music = storyMusic else { return }
+
+        var scene = MusicScene(flags: events.flags, song: music.song)
+        scene.isDead = isDead
+        music.tick(&scene)
+        storyMusic = music
+        events.replaceFlags(with: scene.flags)
+    }
+
     private mutating func silence() {
         isSilenced = true
         storyMusic = nil
@@ -833,10 +851,20 @@ package struct World: Sendable {
     private mutating func releaseMotor() {
         guard encounter?.scene.injury.dead == false else { return }
 
+        let body = encounter?.scene.fullBody, torso = body == nil ? encounter?.scene.torsoPose : nil
         encounter?.scene.standDown()
         guard player.motor != nil, encounter?.scene.injury.reacting != true else { return }
 
-        player.place(at: player.groundPosition, facing: player.yaw, collision: collision, blendToIdle: true)
+        player.leaveEncounter(body: body, torso: torso, collision: collision)
+    }
+
+    /// The enemies go on around an event. The encounter runs by itself while Harry is free.
+    private mutating func updateEnemies(raw: Int) {
+        guard script != nil, encounter != nil, !isFrozen, gameOver == nil, !holdsFrames, nextLocation == nil else {
+            return
+        }
+
+        encounter?.scene.tickEnemies(combatClock.next(raw: raw), player: player, collision: collision, camera: camera)
     }
 
     /// Harry among the children. His own controls stay, but now others stand in his way.
@@ -855,7 +883,7 @@ package struct World: Sendable {
         }
 
         // Map_RoomBgmInit clears it at every update of a dead Harry.
-        events.clearFlag(MusicCue.firstBoxFlag)
+        events.clearFlag(CrashSiteMusic.firstBoxFlag)
         if encounter?.scene.fallIsOver == true { events.setFlag(Self.deathFlag) }
     }
 
@@ -964,20 +992,20 @@ package struct World: Sendable {
 
     /// What moves in the alley whatever Harry does.
     private mutating func updateAlley(raw: Int) {
-        guard map.opening != nil else { return }
+        guard map.opening != nil, !isFrozen else { return }
 
-        let raw = darknessPace == .frozen ? 0 : raw
         wheelchair.update(raw: raw, player: player.groundPosition)
         if wheelchair.hasStarted { openingAmbience = false }
         insects.update(raw: raw, player: player.groundPosition, flame: player.lighterHand)
     }
 
-    /// A message holds the snow, as everything else.
     private mutating func updateSnow(seconds: Double) {
-        guard darknessPace != .frozen else { return }
+        guard !isFrozen else { return }
 
         let height = player.position.y
-        snow?.advance(seconds: seconds, weather: weather, camera: camera) { collision.ground($0) ?? height }
+        snow?.advance(seconds: seconds, weather: weather, camera: camera, wind: wind) {
+            collision.ground($0) ?? height
+        }
     }
 
     // Main gameplay updates the road camera before player control and
@@ -1071,6 +1099,7 @@ package struct World: Sendable {
         readDirections(stick.steer(controls))
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
+        if !isFrozen { sceneTime += delta }
         let dt = Float(clock.step)
         if nextLocation != nil { return }
         if controlling {
@@ -1087,6 +1116,7 @@ package struct World: Sendable {
                 advanceStory(
                     raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
                 updateCafe(raw: raw)
+                updateEnemies(raw: raw)
             }
             if !isStaged { camera = eye }
         } else {
@@ -1114,18 +1144,16 @@ package struct World: Sendable {
                 at: player.groundPosition, yaw: player.yaw, playerBusy: encounter?.scene.isBusy == true,
                 worldLit: isLit) != nil
         assert(scripted == (script != nil))
-        if !holdsFrames {
-            storyMusic?.tick(flags: events.flags, isDead: encounter?.scene.injury.dead == true)
-        }
+        if !holdsFrames { tickMusic(isDead: encounter?.scene.injury.dead == true) }
         let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
         let pace = darknessPace, moved = isScripted
-        // Among enemies the encounter plays his steps itself.
-        if encounter == nil || script != nil { stepHarry(scripted: moved, eye: lastEye) }
-
         if isFrozen {
             advanceFrozen(raw: raw)
             return
         }
+
+        // Among enemies the encounter plays his steps itself.
+        if encounter == nil || script != nil { stepHarry(scripted: moved, eye: lastEye) }
 
         var effective = raw
         var cinematic = true
@@ -1308,7 +1336,8 @@ package struct World: Sendable {
 
     mutating func advanceMessage(_ incoming: MessageScene, raw: Int) {
         var scene = incoming
-        let done = scene.tick(raw: raw, confirm: confirmPrompt, player: &player, collision: collision)
+        let done = scene.tick(
+            raw: raw, confirm: confirmPrompt, isFrozen: isFrozen, player: &player, collision: collision)
         confirmPrompt = false
         if done { completeEvent() } else { script = .message(scene) }
     }

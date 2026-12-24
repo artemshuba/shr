@@ -1,7 +1,7 @@
 import AtomicBase
 import SH1Rendering
 
-/// Leaves, paper and gutter dirt on the opening street. The original street is bare.
+/// Leaves, paper and gutter dirt on the streets. The original streets are bare.
 struct StreetLitter: StreetMod {
     let title = "Leaves and Litter"
 
@@ -19,14 +19,14 @@ struct StreetLitter: StreetMod {
 
         let gutters = StreetGutters(map.batches)
         let scatter = LitterScatter(map.batches, foliage: map.foliage, gutters: gutters)
-        let part = MeshComponent(
-            mesh: Mesh(vertices: LitterMesh.vertices(scatter.pieces, art: art, origin: street.origin)))
-        part.material = material
-        part.depthBias = .decal
-        part.castsShadows = false
-        let node = Node(name: "Street litter")
-        node.addComponent(part)
+        let litter = LooseLitter(
+            scatter.pieces, isPlaced: true, art: art, material: material,
+            ground: StreetGround(map.batches, cell: StreetGround.fineCell),
+            origin: street.origin,
+            name: "Street litter")
 
-        return StreetAddition(node: node, materials: [material], layer: gutters.layer(origin: street.origin))
+        return StreetAddition(
+            node: litter.node, materials: [material], layer: gutters.layer(origin: street.origin),
+            update: { litter.update($0) }, startsAnew: false)
     }
 }

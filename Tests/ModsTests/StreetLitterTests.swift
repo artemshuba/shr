@@ -129,6 +129,7 @@ func litterUsesThePapersOfTheDisc() throws {
     let peaceful = EnabledMods.street.filter { !$0.needsCombat }
     for (world, mods) in [
         (World(map: map, combatAssets: try TestDisc.combatAssets()), EnabledMods.street), (World(map: map), peaceful),
+        (World(map: try TestDisc.map(.town, loadStory: false)), peaceful),
     ] {
         stage.install(world)
         #expect(stage.modTitles == mods.filter(\.hasSwitch).map(\.title))
@@ -136,7 +137,7 @@ func litterUsesThePapersOfTheDisc() throws {
         #expect(stage.modTitles.allSatisfy { enhanced[mod: $0] && !original[mod: $0] })
     }
 
-    stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
     #expect(stage.modTitles.isEmpty)
     #expect(throws: StreetMods.ModError.self) { try stage.setMod(StreetLitter().title, enabled: true) }
 }

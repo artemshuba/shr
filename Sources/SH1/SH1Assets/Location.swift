@@ -25,6 +25,25 @@ public enum Location: String, Sendable, CaseIterable {
         }
     }
 
+    /// The map of the original that the location comes from.
+    package var name: MapName {
+        switch self {
+        case .opening: MapName(0, 0)
+        case .cafe: MapName(0, 1)
+        case .town: MapName(2, 0)
+        case .boilerRoom: MapName(1, 5)
+        }
+    }
+
+    /// Whether the map lies in the open. Its header does not tell: the café has the light, the fog and the snow of the
+    /// streets around it.
+    package var isOutdoors: Bool {
+        switch self {
+        case .opening, .town: true
+        case .cafe, .boilerRoom: false
+        }
+    }
+
     var files: [String] {
         switch self {
         case .opening:
@@ -42,15 +61,6 @@ public enum Location: String, Sendable, CaseIterable {
 
     /// The models that all sectors of a map share. MAP_INFOS gives the school's cellar none.
     fileprivate var globalModels: String? { isArena ? nil : "BG/THR_GLB.PLM" }
-
-    /// The code of the map, which has its cameras. The town takes those of the café.
-    fileprivate var overlay: String {
-        switch self {
-        case .opening: "VIN/MAP0_S00.BIN"
-        case .cafe, .town: "VIN/MAP0_S01.BIN"
-        case .boilerRoom: "VIN/MAP1_S05.BIN"
-        }
-    }
 }
 
 public struct MapScene: Sendable {
@@ -121,6 +131,7 @@ public struct MapScene: Sendable {
     public let location: Location
     public let batches: [Batch]
     public let instances: Int
+    package var climate = MapClimate(light: .day, weather: .none)
     public var triangles: Int {
         2 * (foliage?.sprites.count ?? 0) + batches.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 }
     }
@@ -175,7 +186,7 @@ extension Library {
             let uvs = try [(128, 0), (191, 0), (128, 63), (191, 63)].map { try atlas.uv($0.0, $0.1, 2) }
             foliage = .init(atlas: atlas, sprites: builder.sprites, uvs: uvs)
         }
-        let overlay = try file(location.overlay)
+        let overlay = try file(location.name.file)
         let zones = try CameraZone.decode(overlay)
         let opening =
             location == .opening
@@ -194,14 +205,25 @@ extension Library {
             cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
             ambientSounds: try ambientSounds(of: location), lamp: location == .boilerRoom ? .boilerRoom : nil,
             fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self, foliage: foliage,
-            location: location, batches: builder.batches, instances: builder.count)
+            location: location, batches: builder.batches, instances: builder.count,
+            climate: try MapClimate(overlay: overlay))
     }
 
+    /// The songs that a map can ask for, all with the reverb of its ambience.
     private func songs(of location: Location) throws -> [MapMusic] {
-        switch location {
-        case .opening: [try .crashSite(in: self)]
-        case .cafe: try MapMusic.cafe(in: self)
-        case .town, .boilerRoom: []
+        let header = try SoundCatalog.MapHeader(overlay: file(location.name.file))
+        let numbers =
+            switch location {
+            case .opening, .town, .boilerRoom: header.song.map { [$0] } ?? []
+            // `Map_BgmSongChange` of MAP0_S01: 9 while Harry talks to Cybil and 30 for the fight. It asks for a third
+            // one after the fight, but keeps it silent.
+            case .cafe: [9, 30]
+            }
+        guard !numbers.isEmpty else { return [] }
+
+        let catalog = try soundCatalog()
+        return try numbers.map {
+            try MapMusic(song: $0, ambience: header.ambience, catalog: catalog, library: self)
         }
     }
 

@@ -2,7 +2,7 @@ import AtomicBase
 import SH1Rendering
 import simd
 
-/// The shapes of the pieces that ``LitterScatter`` has placed.
+/// The shapes of pieces of litter.
 enum LitterMesh {
     /// Metres above the ground, over the blood.
     private static let leafLift: Float = 0.008
@@ -12,7 +12,7 @@ enum LitterMesh {
     private static let wrinkleSize: Float = 0.07
 
     /// - Parameter origin: The origin of the rendered coordinates.
-    static func vertices(_ pieces: [LitterScatter.Piece], art: LitterArt, origin: SIMD3<Float>) -> [Vertex] {
+    static func vertices(_ pieces: [LitterPiece], art: LitterArt, origin: SIMD3<Float>) -> [Vertex] {
         pieces.flatMap { piece in
             switch piece.kind {
             case .leaf(let leaf): Self.leaf(piece, area: art.area(leaf, tint: piece.variant), origin: origin)
@@ -25,7 +25,7 @@ enum LitterMesh {
     /// Two halves that rise from a fold in the middle. A flat square would shrink to a line in the low view of the
     /// game camera.
     private static func leaf(
-        _ piece: LitterScatter.Piece, area: LitterArt.Area, origin: SIMD3<Float>
+        _ piece: LitterPiece, area: LitterArt.Area, origin: SIMD3<Float>
     ) -> [Vertex] {
         let center = piece.center - origin + [0, leafLift, 0]
         let x = SIMD3(cos(piece.yaw), 0, sin(piece.yaw)) * piece.radius
@@ -46,7 +46,7 @@ enum LitterMesh {
 
     /// Paper with low wrinkles.
     private static func page(
-        _ piece: LitterScatter.Piece, pictures: [LitterArt.Area], origin: SIMD3<Float>
+        _ piece: LitterPiece, pictures: [LitterArt.Area], origin: SIMD3<Float>
     ) -> [Vertex] {
         guard !pictures.isEmpty else { return [] }
 

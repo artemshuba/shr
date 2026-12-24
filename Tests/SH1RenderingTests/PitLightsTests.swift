@@ -120,7 +120,7 @@ import simd
     for view in views {
         for material in own { material.baked = nil }
         let fast = try await room.picture(from: view)
-        for material in own { material.baked = material.nonRasterFallback.map(Stage.litTexture) }
+        for material in own { material.baked = material.nonRasterFallback.map { Stage.litTexture($0) } }
         let slow = try await room.picture(from: view)
         #expect(fast != slow)
         let distances = zip(fast, slow).map { abs(Int($0) - Int($1)) }
@@ -312,7 +312,7 @@ import simd
         // Harry's node is the first of the characters.
         let harry = try #require(nodes.first { $0.name == "Character" }), body = try #require(harry.children.first)
         let vertices = try #require(body.getComponent(MeshComponent.self)).mesh.deformedVertices
-        return try #require(vertices).map { SIMD3($0.normal.x, $0.normal.y, $0.normal.z) }
+        return vertices.map { SIMD3($0.normal.x, $0.normal.y, $0.normal.z) }
     }
 
     private func render(from camera: CameraPose, showsHarry: Bool, glow: Float, lamp: Float) {

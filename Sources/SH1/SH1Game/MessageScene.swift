@@ -25,9 +25,13 @@ struct MessageScene: Sendable {
     }
 
     /// Returns true when Harry can move again.
-    mutating func tick(raw: Int, confirm: Bool, player: inout TownPlayer, collision: TownCollision) -> Bool {
+    ///
+    /// - Parameter isFrozen: Whether the world stands still, so that only the text goes on.
+    mutating func tick(
+        raw: Int, confirm: Bool, isFrozen: Bool = false, player: inout TownPlayer, collision: TownCollision
+    ) -> Bool {
         let hasStopped = player.speed == 0
-        player.update(Float(raw) / 4096, controls: [], running: false, collision: collision)
+        if !isFrozen { player.update(Float(raw) / 4096, controls: [], running: false, collision: collision) }
 
         switch phase {
         case .stopping:

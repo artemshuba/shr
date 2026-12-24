@@ -1,7 +1,7 @@
 import AtomicBase
 import Metal
 
-/// MAP0_S00 uses WORLD_ENV_PRESETS[1]. The GTE indexes fog by camera Z,
+/// The streets of the old town, MAP0_S00 and MAP2_S00, use WORLD_ENV_PRESETS[1]. The GTE indexes fog by camera Z,
 /// in Q8 metres, before the result is written into the display framebuffer.
 enum OpeningFog {
     static let color = OpeningLight.street.fog

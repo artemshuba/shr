@@ -82,10 +82,13 @@ final class Snowfall {
         }
         var vertices = [Vertex]()
         vertices.reserveCapacity(sprites.count * 6)
+        var low = SIMD3<Float>(repeating: .infinity), high = -low
         for sprite in sprites {
             let x = view.right * sprite.radius, y = view.up * sprite.radius, middle = sprite.middle
             let tint = Vector3(sprite.shade.x, sprite.shade.y, sprite.shade.z)
             let corners = [middle - x + y, middle + x + y, middle - x - y, middle + x - y]
+            low = simd_min(low, middle - sprite.radius * 2)
+            high = simd_max(high, middle + sprite.radius * 2)
             for corner in [0, 1, 2, 2, 1, 3] {
                 let place = corners[corner]
                 vertices.append(
@@ -94,7 +97,11 @@ final class Snowfall {
                         uv: Vector2(Float(corner % 2), Float(corner / 2))))
             }
         }
-        part.mesh.mutateVertices { $0 = vertices }
+        let bounds =
+            sprites.isEmpty
+            ? nil
+            : AxisAlignedBoundingBox(min: Vector3(low.x, low.y, low.z), max: Vector3(high.x, high.y, high.z))
+        part.mesh.mutateVertices(conservativeBounds: bounds) { $0 = vertices }
     }
 
     /// What the flakes of the last update add on a ray.

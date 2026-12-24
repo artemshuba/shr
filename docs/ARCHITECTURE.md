@@ -20,25 +20,32 @@ The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
 
-## Opening renderer
+## Street renderer
+
+`Location.isOutdoors` decides whether a location gets the look of the streets: their fog shader, Enhanced lighting and the mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow outdoors where the header names heavy snow. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
 
 [Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. The boiler room takes [PitLights](../Sources/SH1/SH1Rendering/PitLights.swift) instead of the sky and has no Dynamic mode. In Enhanced its walls and floor use [PitSurface](../Sources/SH1/SH1Rendering/PitSurface.swift), a lean shader with the same result. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
+
+[CutoutMap](../Sources/SH1/SH1Rendering/CutoutMap.swift) keeps the few street triangles whose picture has holes in draws of their own. The GPU skips hidden surfaces before it lights them only where nothing in front has a hole, which takes about a quarter off the GPU time of Enhanced.
+
+The modules that run in every frame, SHCore, SHRendering, SH1Game, SH1Rendering and Mods, are optimised in debug builds too. Without that, snow and wind alone take longer than a frame at 120 Hz allows. To step through one of them in the debugger, remove `everyFrame` from its target in `Package.swift`.
 
 ## Mods
 
 A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the list to Stage. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
 
-A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the opening street. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
+A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor locations. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
 
 - **Objects.** `addition(to:)` receives the map, its disc and the render origin as a [StreetScene](../Sources/SH1/SH1Rendering/StreetScene.swift) and returns a node. Materials from `StreetScene.material(_:image:)` follow the lighting and fog of the street.
 - **A layer over the surfaces.** `surfaceLayer()` returns a Metal function that changes the color of the road, curbs and walls inside their own shader. [SurfaceLayer](../Sources/SH1/SH1Rendering/SurfaceLayer.swift) describes the function, its texture and its two vectors. An Atomic shader material has four texture slots and the look of a surface can use three, so only one enabled mod can have a layer. A second one is refused at the start. Surfaces with a standard Atomic material, such as Physical asphalt or any surface in its original look under Enhanced lighting, show no layer.
 - **Other looks for a surface.** `surfaces(of:pictures:)` returns a [StreetSurface](../Sources/SH1/SH1Rendering/StreetSurface.swift) for each palette of the street that the mod can draw differently. The Graphics menu shows a picker with Original and the looks of the mod. Original is always the texture of the disc. A [SurfaceLook](../Sources/SH1/SH1Rendering/SurfaceLook.swift) is either drawn inside the street's shader by the function from `surfaceDetail()`, or by a standard Atomic material that only Enhanced lighting shows. Only one enabled mod can have such a function. A mod without anything else to switch sets `hasSwitch` to false.
 - **A sky.** A [StreetSky](../Sources/SH1/SH1Rendering/StreetSky.swift) replaces the ambient light, background, fog and sun strength of Enhanced lighting, and can put a node in front of the camera. When the alley grows dark or Combat Test shows its night, the game dims these itself and hands the sky a [StreetDimming](../Sources/SH1/SH1Rendering/StreetDimming.swift) for its own materials. The other lighting modes ignore it. With several, the mod listed first wins. A mod that does nothing outside Enhanced sets `needsEnhancedLighting`, and the menu disables its option there.
-- **Every frame.** An addition with an `update` receives a [StreetFrame](../Sources/SH1/SH1Rendering/StreetFrame.swift) before each frame while its option is on: the camera, and the bullets that hit no enemy as [StrayShots](../Sources/SH1/SH1Game/StrayShots.swift). It only draws, and cannot change the simulation. A mod that sets `needsCombat` is offered only in Combat Test.
+- **Every frame.** An addition with an `update` receives a [StreetFrame](../Sources/SH1/SH1Rendering/StreetFrame.swift) before each frame while its option is on: the camera, the game's clock, the wind, where Harry and the living enemies stand, and the bullets that hit no enemy as [StrayShots](../Sources/SH1/SH1Game/StrayShots.swift). It only draws, and cannot change the simulation. A mod that sets `needsCombat` is offered only in Combat Test.
+- **Wind.** An addition with a `wind` closure returns for each frame how fast the air moves at a point. Stage asks for it before the updates and passes it to all of them in `StreetFrame.wind`, so mods that move things do not need to know which mod blows. With several, the mod listed first wins. Without one the value is `nil`. LocationSession also hands the wind of the last frame to `World.wind`, which carries the snow.
 - **Shaders.** `registerShaders(on:)` registers the shaders of the mod's own materials, once. `StreetScene.shaderSource(_:)` puts the fog functions of the street before a shader, and `StreetScene.material(shader:)` makes a material that takes that fog. A live frame draws a white surface until a shader is compiled, so pass the shaders of effects that appear later to `ShaderWarmup.add(_:to:)`.
 - **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
 
-Stage builds an addition when its option is first turned on and drops it with the location. One with an `update` is built anew each time its option is turned on.
+Stage builds an addition when its option is first turned on and drops it with the location. One with an `update` is built anew each time its option is turned on, unless it sets `startsAnew` to false.
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 

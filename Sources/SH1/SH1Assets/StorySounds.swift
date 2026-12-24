@@ -2,7 +2,7 @@ import Foundation
 
 /// The sound effects that the story of a map plays on the sound chip.
 package struct StorySounds: Sendable {
-    /// SFX IDs of `g_Vab_InfoTable`, all in program 0 of their banks.
+    /// SFX IDs of `g_Vab_InfoTable`.
     package enum Cue: Int, Sendable {
         // BASE.VAB, which every map has.
         /// Another answer of a question.
@@ -10,6 +10,8 @@ package struct StorySounds: Sendable {
         case declines = 1306, accepts = 1307
         /// The door of the café.
         case doorOpens = 1309, doorCloses = 1310
+        /// The two loops of the radio, which stay the same on every map.
+        case radioInterference = 1321, radioStatic = 1322
 
         // MAP000.VAB.
         /// Cheryl's step.
@@ -34,8 +36,6 @@ package struct StorySounds: Sendable {
         case pistol = 1369
         /// Cybil sits down.
         case seat = 1370
-        case radioInterference = 1371
-        case radioStatic = 1372
         /// The Air Screamer taps on the first window.
         case crack = 1373
         /// The other window bursts.
@@ -65,11 +65,23 @@ package struct StorySounds: Sendable {
             switch self {
             case .choice, .declines: -10
             case .doorCloses: -20
+            case .radioInterference: -100
+            case .radioStatic: -80
             default: 0
             }
         }
 
-        fileprivate var isCommon: Bool { rawValue <= Self.doorCloses.rawValue }
+        /// What Sd_SfxPlay adds to the note, in 1/128 of a semitone.
+        package var fine: Int { self == .radioStatic ? 120 : 0 }
+
+        var isCommon: Bool { rawValue <= Self.radioStatic.rawValue }
+
+        var program: Int {
+            switch self {
+            case .radioInterference, .radioStatic: 1
+            default: 0
+            }
+        }
 
         var note: Int {
             switch self {
@@ -90,8 +102,8 @@ package struct StorySounds: Sendable {
             case .slam: 48
             case .pistol: 49
             case .seat: 50
-            case .radioInterference: 53
-            case .radioStatic: 55
+            case .radioInterference: 51
+            case .radioStatic: 52
             case .crack: 56
             case .glass: 59
             case .shards: 62
@@ -101,8 +113,6 @@ package struct StorySounds: Sendable {
             }
         }
     }
-
-    private static let program = 0
 
     /// Harry's footsteps by the floor under him, from BASE.VAB.
     package let steps: [CombatCue: SoundEffect]
@@ -115,7 +125,7 @@ package struct StorySounds: Sendable {
             uniqueKeysWithValues: cues.map { cue in
                 guard let bank = cue.isCommon ? baseBank : mapBank else { throw FormatError("Missing sound bank.") }
 
-                return (cue, try bank.effect(program: Self.program, note: cue.note))
+                return (cue, try bank.effect(program: cue.program, note: cue.note))
             })
         steps = try Dictionary(
             uniqueKeysWithValues: CombatCue.footsteps.map {

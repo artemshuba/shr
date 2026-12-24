@@ -70,7 +70,7 @@ package final class Stage {
     package private(set) var supportsLayeredFog = false
     /// A prototype for the combat test's street.
     package var supportsDynamicLighting: Bool {
-        opening != nil && isPractice && runtime.renderer is MetalRenderer
+        street != nil && isPractice && runtime.renderer is MetalRenderer
     }
     package var supportsEnhancedLighting: Bool { usesStreetLight && runtime.renderer is MetalRenderer }
 
@@ -99,19 +99,21 @@ package final class Stage {
     /// Whether the map has fog that the player can change.
     package private(set) var hasFog = true
     /// The street of the combat test has a dark version.
-    package var supportsNight: Bool { opening != nil && isPractice && hasCombatPalette == true }
+    package var supportsNight: Bool { street != nil && isPractice && hasCombatPalette == true }
     /// The light of the current map, if Harry does not carry it.
     private var fixedLamp: NightStreet.Lamp?
     /// Whether the map takes the light of a dark or foggy place from ``OpeningLight``.
-    private var usesStreetLight: Bool { opening != nil || fixedLamp != nil }
+    private var usesStreetLight: Bool { street != nil || fixedLamp != nil }
     private var hasLitStreet = false
+    /// The wind of the mods in the last frame, for the snow of ``World``.
+    package var wind: AirFlow? { mods.wind }
     /// The mods that the current location can use, by title.
     package var modTitles: [String] { supportsMods ? mods.titles(combat: isPractice) : [] }
     package func modNeedsEnhancedLighting(_ title: String) -> Bool { mods.needsEnhancedLighting(title) }
     private var mods: StreetMods
-    /// They are made for the opening street.
-    private var supportsMods: Bool { opening != nil && supportsEnhancedLighting }
-    /// The map of the opening street.
+    /// They are made for the streets.
+    private var supportsMods: Bool { street != nil && supportsEnhancedLighting }
+    /// The current map if it lies outdoors, `nil` otherwise. Everything that belongs to the streets asks for it.
     private var street: MapScene?
     private var snow: Snowfall?
     private var rain: Rainfall?
@@ -122,9 +124,8 @@ package final class Stage {
     private var fire: LighterFire?
     private var shade: ScreenShade?
     private var flameMotion = FlameMotion()
-    /// The light of the opening street, which fades in the alley.
+    /// The light of the streets, which fades in the alley.
     private var light = OpeningLight.street
-    private var opening: OpeningTrack?
     private var pitFire: PitFireMesh?
     private var pitFlame: PitFlame?
     private var pitEmbers: PitEmberMesh?
@@ -182,7 +183,7 @@ package final class Stage {
         }
 
         if model.translucent && hasTranslucentBody {
-            let fog = opening != nil && fogMode != .off
+            let fog = street != nil && fogMode != .off
             let material = TranslucentBody.material(image: image, fog: fog, opacityThreshold: Self.cutout)
             character.install(skin, material: material)
             return
@@ -196,12 +197,12 @@ package final class Stage {
             return
         }
 
-        let street = OpeningFog.material(
+        let foggy = OpeningFog.material(
             original, image: image, enabled: fogMode != .off, actor: true, masked: model.masked)
-        street.shaderID = streetShader
-        if lightingMode == .enhanced { street.baked = Self.litActor(original) }
-        light.apply(to: street, enhanced: lightingMode == .enhanced, masked: model.masked)
-        character.install(skin, material: street)
+        foggy.shaderID = streetShader
+        if lightingMode == .enhanced { foggy.baked = Self.litActor(original) }
+        light.apply(to: foggy, enhanced: lightingMode == .enhanced, masked: model.masked)
+        character.install(skin, material: foggy)
     }
 
     /// Replace the location as one scene subtree. Drop previous material and
@@ -217,7 +218,7 @@ package final class Stage {
         lampOcclusion = nil
         shadowStyle = .soft
         mods.clear()
-        street = map.opening != nil ? map : nil
+        street = map.location.isOutdoors ? map : nil
         variants.removeAll()
         surfaces.removeAll()
         props.removeAll()
@@ -235,10 +236,9 @@ package final class Stage {
         cherylModel = map.cheryl
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
-        opening = map.opening
         heroKeys = map.heroKeys
         hasFog = !map.location.isArena
-        supportsLayeredFog = hasFog && map.location != .cafe && runtime.renderer is MetalRenderer
+        supportsLayeredFog = street != nil && runtime.renderer is MetalRenderer
         streetBarriers = supportsLayeredFog ? map.barriers : nil
         let root = Node(name: map.location.rawValue)
         renderOrigin =
@@ -266,7 +266,7 @@ package final class Stage {
         combatParticles = combatAssets.map {
             CombatParticles(parent: root, atlas: $0.effects, programmable: hasCombatPalette == true)
         }
-        snow = map.location == .opening ? Snowfall(parent: root) : nil
+        snow = world.hasSnow ? Snowfall(parent: root) : nil
         rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
@@ -291,6 +291,8 @@ package final class Stage {
         let corners: [MapScene.Corner]
         var cafe = CafeTextures.Surface.original
         var street: (any StreetSurface)?
+        /// Whether the picture has holes where the corners show it.
+        var hasHoles = true
         var castsShadows = true
         /// See ``PitLights/Parts/pierced``.
         var isPierced = false
@@ -302,13 +304,23 @@ package final class Stage {
                 SurfaceGroup(corners: parts.floor, castsShadows: false),
             ].filter { !$0.corners.isEmpty }
         }
+
+        /// Keeps the triangles without holes apart.
+        func split(by cutouts: CutoutMap?) -> [SurfaceGroup] {
+            guard let cutouts else { return [self] }
+
+            let (solid, cutout) = cutouts.split(corners)
+            return [(solid, false), (cutout, true)].filter { !$0.0.isEmpty }.map { corners, hasHoles in
+                SurfaceGroup(corners: corners, cafe: cafe, street: street, hasHoles: hasHoles)
+            }
+        }
     }
 
     /// Keep a ready-to-switch standard material for every draw, including pages without detail maps.
-    static func litTexture(_ original: TextureMaterial) -> TextureMaterial {
+    static func litTexture(_ original: TextureMaterial, hasHoles: Bool = true) -> TextureMaterial {
         TextureMaterial(
             diffuse: original.diffuseTexture, specularStrength: 0.1, roughness: 0.9,
-            opacityThreshold: original.opacityThreshold, cullMode: original.cullMode)
+            opacityThreshold: hasHoles ? original.opacityThreshold : 0, cullMode: original.cullMode)
     }
 
     /// Without a reflection. The disc smooths normals around hems and cuffs until they face away from the camera, and
@@ -332,8 +344,8 @@ package final class Stage {
         }
         openingMaterials.append(
             OpeningDraw(
-                shader: material, enhanced: Self.litTexture(original), surface: surface, looks: looks,
-                isPierced: group.isPierced))
+                shader: material, enhanced: Self.litTexture(original, hasHoles: group.hasHoles), surface: surface,
+                looks: looks, isPierced: group.isPierced))
         return material
     }
 
@@ -396,10 +408,11 @@ package final class Stage {
         let diffuse = TextureReference.generated(image)
         let original = TextureMaterial(
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
-            opacityThreshold: 0.4, cullMode: .back)
+            opacityThreshold: CutoutMap.threshold, cullMode: .back)
+        let cutouts = street == nil ? nil : CutoutMap(atlas)
         for (corners, bias) in [(batch.drawnCorners, MeshDepthBias.none), (batch.overlays, .decal)]
         where !corners.isEmpty {
-            for group in groups(corners) {
+            for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
                 let node = Node(name: batch.texture)
                 let mesh = Mesh(
                     vertices: group.corners.map {
@@ -489,12 +502,13 @@ package final class Stage {
             let original = TextureMaterial(
                 diffuse: .generated(texture), lightingEnabled: false,
                 opacityThreshold: 0.45, cullMode: .none)
-            let street = opening.map { _ in OpeningFog.material(original, image: texture, enabled: true) }
-            if let street {
+            let foggy =
+                street == nil ? nil : OpeningFog.material(original, image: texture, enabled: true)
+            if let foggy {
                 // Billboards rotate with the camera. Keep their painted lighting and apply engine fog.
-                openingMaterials.append(OpeningDraw(shader: street, enhanced: original))
+                openingMaterials.append(OpeningDraw(shader: foggy, enhanced: original))
             }
-            part.material = street ?? original
+            part.material = foggy ?? original
             node.addComponent(part)
             root.addChild(node)
             foliage = (layer, part)
@@ -528,7 +542,7 @@ package final class Stage {
         }
         if (fogMode == .off) != (mode == .off) {
             let enabled = mode != .off
-            if opening != nil {
+            if street != nil {
                 scene.renderSettings.fog.isEnabled = lightingMode == .enhanced && enabled
                 sky?.setFog(enabled)
                 for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
@@ -544,12 +558,10 @@ package final class Stage {
         runtime.requestRender()
     }
 
-    /// The clouds of the opening keep their distance from the fog behind them when it grows dark.
+    /// The clouds keep their distance from the fog behind them when it grows dark.
     private var cloudTint: SIMD3<Float> {
-        guard opening != nil else { return [0.57, 0.60, 0.63] }
-
         // One factor for all channels, or the violet of the street's fog would leave the clouds brown.
-        return [0.35, 0.35, 0.39] * (light.backgroundLuminance / OpeningLight.street.backgroundLuminance)
+        [0.35, 0.35, 0.39] * (light.backgroundLuminance / OpeningLight.street.backgroundLuminance)
     }
 
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
@@ -819,7 +831,7 @@ package final class Stage {
     /// Mods take the street's lighting.
     private func light(_ material: ShaderMaterial) {
         material.shaderID = streetShader
-        material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map(Self.litTexture) : nil
+        material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map { Self.litTexture($0) } : nil
     }
 
     package func setEnhancedTextures(_ enabled: Bool) {
@@ -954,7 +966,7 @@ package final class Stage {
         var anchor = SIMD3<Float>.zero
         if let pose {
             var joints = pose.joints
-            if opening != nil, let material = actor.material as? ShaderMaterial, material.shaderID == OpeningFog.id {
+            if street != nil, let material = actor.material as? ShaderMaterial, material.shaderID == OpeningFog.id {
                 anchor = BoneOrigins.anchor(of: joints)
                 for index in joints.indices { joints[index].columns.3 -= SIMD4(anchor, 0) }
                 BoneOrigins.apply(joints, to: material)
@@ -986,17 +998,18 @@ package final class Stage {
         let running = player.action == .run || player.action == .runLeft || player.action == .runRight
         let pose: CharacterPose?
         if let combat, let weapon, let arm = combatAssets?[weapon] {
-            let action = combat.fullBody
+            let action = combat.fullBody, fadingTorso = action == nil ? player.fadingTorso : nil
             pose = arm.pose(
                 hero: hero, locomotion: action ?? player.sample,
                 from: action == nil ? player.previous : combat.actionFrom,
                 blend: action == nil ? player.blend : combat.actionBlend,
-                upper: combat.actionUpper ?? (action == nil ? combat.torsoPose : nil),
-                weight: action == nil ? 1 : 1 - combat.actionBlend,
+                upper: combat.actionUpper ?? fadingTorso ?? (action == nil ? combat.torsoPose : nil),
+                weight: action != nil ? 1 - combat.actionBlend : fadingTorso != nil ? 1 - player.blend : 1,
                 pitch: combat.pitch, yaw: combat.twist,
                 running: running && combat.overlay == nil && action == nil,
                 mapBank: combat.reacting
-                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? heroKeys?.bank : nil)
+                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? heroKeys?.bank : nil,
+                story: player.leavesScene ? heroKeys : nil)
             updateActor(
                 item, model: arm.model, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)
@@ -1168,7 +1181,8 @@ package final class Stage {
         lights?.update(combat?.effects.flash, origin: renderOrigin)
         updateFlame(
             lighter, pose: harryPose, placement: placement, time: sceneTime, view: view)
-        mods.update(StreetFrame(view: view, strayShots: combat?.strayShots))
+        let walkers = (player.map { [$0.position] } ?? []) + (combat?.standing ?? [])
+        mods.update(StreetFrame(view: view, strayShots: combat?.strayShots, time: sceneTime, walkers: walkers))
         beamMesh?.isDark = night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)

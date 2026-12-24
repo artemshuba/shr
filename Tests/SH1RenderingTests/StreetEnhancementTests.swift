@@ -55,7 +55,11 @@ func streetRaysFindTheVisibleSurface() throws {
 
     stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
     let town = stage.settings(for: .enhanced)
-    #expect(town.fog == .layered && town.lighting == .original)
+    #expect(town.fog == .layered && town.lighting == .enhanced)
+
+    stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
+    let cafe = stage.settings(for: .enhanced)
+    #expect(cafe.fog == .original && cafe.lighting == .original)
 
     stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
     let room = stage.settings(for: .enhanced)
