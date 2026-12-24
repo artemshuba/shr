@@ -180,7 +180,8 @@ func combatCameraAnchors() throws {
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =
             switch opponents {
-            case .groaners, .wormheads: groaner
+            // Row 21 of the table holds the lift of row 2.
+            case .groaners, .wormheads, .bloodsuckers, .bloodPack, .fedBloodsuckers: groaner
             // Rows 6 and 11 of the table hold the same lift.
             case .creepers, .larvalStalkers: creeper
             case .stalkers, .mumblers: stalker

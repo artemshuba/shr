@@ -16,6 +16,7 @@ package struct CombatScene: Sendable {
 
     package var weapon: Weapon { arms.weapon }
     package var sounds: [CombatSound] { field.sounds }
+    package var loops: [CombatLoop] { field.loops }
     package var effects: CombatEffects { field.effects }
     package var strayShots: StrayShots { field.strayShots }
     package var gasVoices: [GasVoice] {
@@ -30,7 +31,7 @@ package struct CombatScene: Sendable {
             reserve: !weapon.hasMagazine || ammunition.unlimited ? nil : ammunition[weapon].reserve,
             powerSeconds: weapon.isGasPowered ? (arms.gas.remaining + 4095) >> 12 : nil,
             unlimited: ammunition.unlimited, hp: injury.hp,
-            enemies: group.enemies.filter { $0.hp > 0 }.count,
+            enemies: group.enemies.count(where: \.isAlive),
             reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt,
             flashlight: night?.isOn)
     }
@@ -177,7 +178,7 @@ package struct CombatScene: Sendable {
             hold(step, &player, pressed: pressed, collision: collision)
         } else if injured {
             player.moveDuringInjury(
-                step, carrySpeed: injury.headReaction, actors: group.obstacles, collision: collision)
+                step, travel: injury.travel, actors: group.obstacles, collision: collision)
             motorEffects(step, player)
         } else {
             updatePlayer(
@@ -454,7 +455,7 @@ package struct CombatScene: Sendable {
         if caught || (injury.pin == nil && (first || injury.dead)) {
             if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
             beginAction(from: from)
-            player.startInjury(carrySpeed: injury.headReaction, collision: collision)
+            player.startInjury(injury.travel, collision: collision)
             markers.markHurt()
         }
 

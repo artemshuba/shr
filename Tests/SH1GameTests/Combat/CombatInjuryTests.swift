@@ -541,14 +541,69 @@ import Testing
     var player = TownPlayer(collision: street)
     player.place(at: .zero, facing: 0, collision: street)
     player.stage(.idle, seconds: 0, speed: 3, collision: street)
-    player.startInjury(carrySpeed: true, collision: street)
-    player.moveDuringInjury(step, carrySpeed: true, actors: [], collision: street)
+    player.startInjury(.coasting, collision: street)
+    player.moveDuringInjury(step, travel: .coasting, actors: [], collision: street)
     // 3.0 Q12 minus (1638 * 163 / 136) / 2, then integrate.
     #expect(player.speed * 4096 == 11307 && player.position.z * 4096 == -449)
     for _ in 0..<12 {
-        player.moveDuringInjury(step, carrySpeed: true, actors: [], collision: street)
+        player.moveDuringInjury(step, travel: .coasting, actors: [], collision: street)
     }
     #expect(player.speed == 0)
+}
+
+/// Player_ReceiveDamage 7085–7345 and the end of the damage states in Player_LogicUpdate. The bite of a Bloodsucker
+/// sets the speed to Q12(1.6) along the way that the worm faces, and every update first takes
+/// `TIMESTEP_SCALE_30_FPS(dt, Q12(0.5)) >> 2` off. The same sums in C give the speeds and the distances.
+@Test func combatBloodsuckerPush() throws {
+    // Harry looks along Z, 90° to the left of the way that the worm faces.
+    var injury = PlayerInjury()
+    injury.contact(24576, from: 0, attack: 69)
+    let accepted = injury.receive(heading: 1024, changingGait: false)
+    #expect(accepted && injury.travel == .pushed(turn: 1024) && injury.animation?.clip.keys == 777...789)
+
+    let street = try combatStreet(), step = CombatStep(vCount: 630)
+    #expect(step.delta == 163)
+    var player = TownPlayer(collision: street)
+    player.place(at: .zero, facing: 0, collision: street)
+    player.startInjury(injury.travel, collision: street)
+
+    let checks: [Int: (speed: Int, way: Int)] = [1: (5940, 236), 5: (3488, 935), 11: (0, 1261)]
+    for tick in 1...11 {
+        player.moveDuringInjury(step, travel: injury.travel, actors: [], collision: street)
+        guard let check = checks[tick] else { continue }
+
+        #expect(player.speed * 4096 == Float(check.speed), "\(tick)")
+        #expect(player.position.x * 4096 == Float(check.way) && player.position.z == 0, "\(tick)")
+    }
+}
+
+/// Player_ReceiveDamage 7085–7110. While Harry reacts, another bite of a Bloodsucker is free. Any other hit costs
+/// health and takes his speed.
+@Test func combatBloodsuckerRepeat() {
+    var injury = PlayerInjury()
+    injury.contact(4096, from: 0, attack: 69)
+    _ = injury.receive(heading: 2048, changingGait: false)
+    let health = injury.health
+    injury.contact(4096, from: 1, attack: 69)
+    let again = injury.receive(heading: 2048, changingGait: false)
+    #expect(
+        !again && injury.health == health && injury.pending == 0
+            && injury.travel == .pushed(turn: GroanerMovement.signed(2048)))
+
+    injury.contact(4096, from: 0, attack: 40)
+    _ = injury.receive(heading: 0, changingGait: false)
+    #expect(injury.health < health && injury.travel == .still)
+
+    // A bite in another reaction neither hurts nor pushes, and a bite that kills does not push either.
+    let rest = injury.health
+    injury.contact(4096, from: 0, attack: 69)
+    _ = injury.receive(heading: 0, changingGait: false)
+    #expect(injury.health == rest && injury.travel == .still)
+
+    var last = PlayerInjury()
+    last.contact(200 * 4096, from: 0, attack: 69)
+    _ = last.receive(heading: 0, changingGait: false)
+    #expect(last.dead && last.travel == .still)
 }
 
 @Test(.needsDisc)

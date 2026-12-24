@@ -7,6 +7,8 @@ import SH1Game
 final class CombatAudio {
     private let output: SoundOutput
     private var motor: MotorAudio?
+    /// The player of every lasting sound. Nil after a failure, which would come again on every frame.
+    private var loops: [CombatCue: AVAudioPlayer?] = [:]
     private var channels: [(sample: CombatSound.Sample, player: AVAudioPlayer)] = []
 
     init(output: SoundOutput) {
@@ -17,6 +19,7 @@ final class CombatAudio {
     /// can cancel a voice that started in an earlier step of the same display frame.
     func play(_ combat: CombatScene, assets: CombatAssets) {
         updateMotor(combat, assets: assets)
+        updateLoops(combat.loops, assets: assets)
         channels.removeAll { !$0.player.isPlaying }
         for event in combat.sounds {
             if case .stop(let cue) = event.sample {
@@ -33,6 +36,8 @@ final class CombatAudio {
 
     func stop() {
         stopMotor()
+        for player in loops.values { output.stop(player) }
+        loops.removeAll()
         for channel in channels { output.stop(channel.player) }
         channels.removeAll()
     }
@@ -45,6 +50,28 @@ final class CombatAudio {
         let motor = self.motor ?? MotorAudio(combat.weapon, assets: assets, output: output)
         self.motor = motor
         motor.apply(active)
+    }
+
+    private func updateLoops(_ active: [CombatLoop], assets: CombatAssets) {
+        for (cue, player) in loops where !active.contains(where: { $0.cue == cue }) {
+            output.stop(player)
+            loops[cue] = nil
+        }
+        for loop in active {
+            if loops[loop.cue] == nil { loops.updateValue(start(loop.cue, assets: assets), forKey: loop.cue) }
+            loops[loop.cue]??.apply(loop.mix)
+        }
+    }
+
+    /// Silent until its volumes are set.
+    private func start(_ cue: CombatCue, assets: CombatAssets) -> AVAudioPlayer? {
+        let name = String(describing: cue)
+        guard let wave = assets.cues[cue]?.wave, let player = output.player(for: wave, named: name) else { return nil }
+
+        player.numberOfLoops = -1
+        player.volume = 0
+        output.play(player, named: name)
+        return player
     }
 
     private func stopMotor() {

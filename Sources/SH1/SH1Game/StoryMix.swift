@@ -31,8 +31,18 @@ extension CombatMix {
     /// - Parameters:
     ///   - volume: Q8 at the source.
     ///   - range: Metres to where it is silent.
-    init(loopAt source: SIMD3<Float>, volume: Int, range: Float, player: SIMD3<Float>, camera: CameraPose) {
-        let lost = Int(Float(volume) * simd_distance(source, player) / range)
-        self.init(attenuation: min(255, 255 - volume + lost), balance: Self.pan(source, camera))
+    ///   - trim: The entry's g_Vab_InfoTable.volumeMin.
+    init(
+        loopAt source: SIMD3<Float>, volume: Int, range: Float, trim: Int = 0, player: SIMD3<Float>, camera: CameraPose
+    ) {
+        let lost = volume * Self.coarseDistance(source, player) / Int(range * 4096)
+        self.init(attenuation: min(255, 255 - volume + lost), balance: Self.pan(source, camera), trim: trim)
+    }
+
+    /// Math_Vector3MagCalcSafe: Q12 in steps of 1/64 m. A host root stands in for the SDK's SquareRoot0 lookup.
+    private static func coarseDistance(_ source: SIMD3<Float>, _ player: SIMD3<Float>) -> Int {
+        let gap = CombatSpace.native(player) &- CombatSpace.native(source)
+        let q6 = SIMD3(gap.x >> 6, gap.y >> 6, gap.z >> 6)
+        return Int(Double(q6.x * q6.x + q6.y * q6.y + q6.z * q6.z).squareRoot()) << 6
     }
 }

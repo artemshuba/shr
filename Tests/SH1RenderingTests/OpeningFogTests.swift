@@ -410,6 +410,11 @@ func openingSubtitleBitmaps() throws {
         try await checkEnemyFrames([.larvalStalkers])
     }
 
+    @Test(.needsDisc, .needsMetal)
+    @MainActor func combatBloodsuckerFrame() async throws {
+        try await checkEnemyFrames([.bloodsuckers])
+    }
+
     @MainActor private func checkEnemyFrames(_ presets: [CombatOpponents]) async throws {
         let fixture = try EnemyFrameFixture()
         for preset in presets {
@@ -422,6 +427,7 @@ func openingSubtitleBitmaps() throws {
             case .wormheads: try await fixture.checkWormheads()
             case .nurses: try await fixture.checkPuppets()
             case .larvalStalkers: try await fixture.checkLarvalStalkers()
+            case .bloodsuckers: try await fixture.checkBloodsuckers()
             case .scratcherGround, .scratcherCeiling:
                 try await fixture.checkScratcher(overhead: preset == .scratcherCeiling)
             default: try await fixture.checkAirScreamer(hovering: preset == .hover)
@@ -634,6 +640,26 @@ func openingSubtitleBitmaps() throws {
         private func frameLarva(_ i: Int) throws {
             guard let actor = world.combat?.enemies[i] as? LarvalStalker else { throw EnemyFrameError.noActor }
             look(at: actor.pose, of: resources.larvalStalker.model)
+        }
+
+        /// Three worms on one spot, each in a motion of its own.
+        func checkBloodsuckers() async throws {
+            // The stage makes the third slot when the third worm first appears.
+            render()
+            actors = stage.output.scene.root.children.filter { $0.name == "Character" }
+            try #require(actors.count == 6)
+
+            var masks = [Set<Int>]()
+            for i in [2, 1, 0] {
+                guard let worm = world.combat?.enemies[i] as? Bloodsucker else { throw EnemyFrameError.noActor }
+
+                slot = 3 + i
+                look(at: worm.pose, of: resources.bloodsucker.model)
+                #expect(stage.visibleEnemies == 3)
+                masks.append(try await silhouette())
+                #expect(masks.last?.count ?? 0 > 200)
+            }
+            #expect(masks[0] != masks[1] && masks[1] != masks[2])
         }
 
         /// Two Nurses with different heads and clothes, then the Doctor and the first Nurse again in the same slot.

@@ -213,6 +213,8 @@ func combatPCM() throws {
         (.doctorMoan, 27412, -270828, 10142), (.doctorGroan, 19740, -539221, 10142),
         (.doctorCut, 9828, -121249, 14395), (.doctorBruise, 8596, -110514, 16161),
         (.doctorShot, 9828, -121249, 12123), (.puppetStep, 3108, 122561, 12123),
+        // Program 0 of the same bank. Both repeat, from blocks 4 and 6 on.
+        (.wormHum, 24948, 41696, 10670), (.wormGurgle, 31360, 17354, 11057),
     ]
     for (cue, count, sum, rate) in cues {
         let sample = try #require(assets.cues[cue])

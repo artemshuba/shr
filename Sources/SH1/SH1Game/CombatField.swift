@@ -4,10 +4,15 @@ import SH1Assets
 /// What both sides of an encounter write to. Random draws, effects and sounds
 /// keep one order across the player and the enemies.
 struct CombatField: Sendable {
+    /// Where a lasting sound is silent, metres from Harry.
+    private static let loopRange: Float = 16
+
     var random: CombatRandom
     var effects = CombatEffects()
     var strayShots = StrayShots()
     var sounds: [CombatSound] = []
+    /// Lasting sounds, which keep their volumes until the enemy sets new ones or stops them.
+    private(set) var loops: [CombatLoop] = []
     var listener = CombatListener(player: .zero, camera: CameraPose(position: .zero, yaw: 0, pitch: 0))
     /// The noise that enemies hear. It halves on each player update.
     var noise: UInt8 = 0
@@ -25,13 +30,31 @@ struct CombatField: Sendable {
         play(sample, at: listener.player, volume: volume)
     }
 
+    /// Starts a lasting sound or sets its volumes. It fades evenly with the distance from Harry.
+    mutating func loop(_ cue: CombatCue, at point: SIMD3<Float>, volume: Int, player: SIMD3<Float>) {
+        let mix = CombatMix(
+            loopAt: point, volume: volume, range: Self.loopRange, trim: CombatSound.Sample.cue(cue).trim,
+            player: player,
+            camera: listener.camera)
+        if let index = loops.firstIndex(where: { $0.cue == cue }) {
+            loops[index].mix = mix
+        } else {
+            loops.append(CombatLoop(cue: cue, mix: mix))
+        }
+    }
+
+    mutating func stopLoop(_ cue: CombatCue) {
+        loops.removeAll { $0.cue == cue }
+    }
+
     /// Spawns blood at a contact. `owner` is the slot that it follows, or -1 for Harry.
     mutating func bleed(
         at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource, anchor: SIMD3<Float>,
         on collision: TownCollision
     ) {
         effects.hit(
-            at: point, size: size, owner: owner, blood: blood, anchor: anchor, camera: listener.camera,
+            at: point, size: blood.size(ofHit: size), owner: owner, blood: blood, anchor: anchor,
+            camera: listener.camera,
             surface: collision.bloodSurface, random: &random)
     }
 

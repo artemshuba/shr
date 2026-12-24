@@ -30,15 +30,18 @@ extension TownCollision {
 // falling drops. func_8005F55C resolves it against extraBloodColor = 0.
 enum BloodSource: Int, Sendable {
     case harry = 1, air = 2, mumbler = 3, stalker = 4, creeper = 5, groaner = 6, scratcher = 8, romper = 9
-    case puppet = 11
+    case puppet = 11, bloodsucker
 
     var palette: Int {
         switch self {
         case .harry, .groaner, .air, .romper, .mumbler, .puppet: 0
-        case .creeper, .scratcher: 6
+        case .creeper, .scratcher, .bloodsucker: 6
         case .stalker: 9
         }
     }
+
+    /// Combat_HitApply lets a Bloodsucker bleed least, whatever hits it.
+    func size(ofHit size: Int) -> Int { self == .bloodsucker ? 1 : size }
 }
 
 extension CombatEffects {

@@ -53,6 +53,9 @@ struct EncounterSpawner {
                 LarvalStalker(
                     at: point, yaw: yaw, player: CombatSpace.native(player.position), assets: assets.larvalStalker)
             }
+        case .bloodsuckers: bloodsuckers(.hungry, before: player, assets: assets.bloodsucker)
+        case .bloodPack: bloodsuckers(.bloodPack, before: player, assets: assets.bloodsucker)
+        case .fedBloodsuckers: bloodsuckers(.fed, before: player, assets: assets.bloodsucker)
         }
     }
 
@@ -101,6 +104,16 @@ struct EncounterSpawner {
                 at: point, yaw: (yaw + 2048) & 4095, spawn: .wandering, look: PuppetLook(head: 0, palette: 0),
                 difficulty: rules.difficulty, assets: kind)
         ]
+    }
+
+    /// MAP3_S03 puts all three worms on one spot, with steps 18, 19 and 20.
+    private func bloodsuckers(
+        _ spawn: BloodsuckerSpawn, before player: TownPlayer, assets: BloodsuckerAssets
+    ) -> [any CombatEnemy] {
+        let yaw = GroanerMovement.units(player.yaw)
+        var point = CombatSpace.native(player.position) &+ AirField.offset(Self.far, yaw)
+        point.y = collision.streetSurface([point.x, point.z]).height
+        return (0..<3).map { Bloodsucker($0, spawn: spawn, at: point, yaw: (yaw + 2048) & 4095, assets: assets) }
     }
 
     private func groaners(

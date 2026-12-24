@@ -16,6 +16,8 @@ protocol CombatEnemy: Sendable {
     var facing: Int { get }
     /// Negative once the slot is retired.
     var healthQ12: Int { get }
+    /// Whether it still counts as an opponent.
+    var isAlive: Bool { get }
     /// The inner volume for shots, swings and aim.
     var body: BodyVolume { get }
     /// The outer volume for movement.
@@ -52,6 +54,7 @@ extension CombatEnemy {
     var finishRadius: Int { 3481 }
     var collidable: Bool { healthQ12 >= 0 }
     var yieldsCamera: Bool { lowAimPriority }
+    var isAlive: Bool { healthQ12 > 0 }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }
 

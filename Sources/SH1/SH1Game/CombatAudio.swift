@@ -31,7 +31,7 @@ package struct CombatSound: Sendable, Equatable {
             case 1319, 1332: -60
             case 1330, 1405, 1512: -80
             case 1331, 1383, 1413, 1509, 1516, 1579, 1580, 1584: -30
-            case 1578, 1581, 1582: -20
+            case 1525, 1527, 1578, 1581, 1582: -20
             default: 0
             }
         }

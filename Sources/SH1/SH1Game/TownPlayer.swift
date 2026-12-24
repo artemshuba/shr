@@ -187,24 +187,27 @@ package struct TownPlayer: Sendable {
         motor = motion
     }
 
-    mutating func startInjury(carrySpeed: Bool, collision: TownCollision) {
-        let residual = carrySpeed ? motor?.speed ?? GroanerMovement.q(speed) : 0
-        let heading = travelOffset
-        stage(.idle, seconds: 0, speed: GroanerMovement.metres(residual), collision: collision)
-        if carrySpeed { travelOffset = heading }
+    mutating func startInjury(_ travel: InjuryTravel, collision: TownCollision) {
+        let speed: Int, heading: Float
+        switch travel {
+        case .still: (speed, heading) = (0, 0)
+        case .coasting: (speed, heading) = (motor?.speed ?? GroanerMovement.q(self.speed), travelOffset)
+        case .pushed(let turn): (speed, heading) = (InjuryTravel.pushSpeed, Float(turn) * .pi / 2048)
+        }
+
+        stage(.idle, seconds: 0, speed: GroanerMovement.metres(speed), collision: collision)
+        travelOffset = heading
     }
 
     mutating func moveDuringInjury(
-        _ time: CombatStep, carrySpeed: Bool, actors: [ActorCylinder],
+        _ time: CombatStep, travel: InjuryTravel, actors: [ActorCylinder],
         collision: TownCollision
     ) {
-        // Player_LogicUpdate 1995–2004. A head hit keeps the incoming
-        // travel direction and brakes by half of the 30 Hz 0.4 m/s step.
-        let drag = ((1638 * time.delta) / 136) >> 1
-        let remaining = carrySpeed ? max(0, GroanerMovement.q(speed) - drag) : 0
+        // Player_LogicUpdate 1995–2004 and 2478–2485. The direction stays that of the hit.
+        let remaining = travel == .still ? 0 : max(0, GroanerMovement.q(speed) - travel.drag(delta: time.delta))
         speed = GroanerMovement.metres(remaining)
-        let travel = GroanerMovement.offset((remaining * time.delta) >> 12, along: GroanerMovement.units(travelHeading))
-        moveInCombat(time, travel: travel, actors: actors, collision: collision)
+        let step = GroanerMovement.offset((remaining * time.delta) >> 12, along: GroanerMovement.units(travelHeading))
+        moveInCombat(time, travel: step, actors: actors, collision: collision)
     }
 
     @discardableResult

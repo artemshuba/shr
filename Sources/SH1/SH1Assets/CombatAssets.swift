@@ -24,6 +24,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case nurseShot = 1511, puppetDrag = 1512, puppetStep = 1519
     case doctorTriumph = 1513, doctorMoan = 1514, doctorGroan = 1515, doctorCut = 1516, doctorBruise = 1517
     case doctorShot = 1518
+    case wormHum = 1525, wormGurgle = 1527
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
 
@@ -56,7 +57,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1363...1366: .nowhere
         case ..<1376: .standard
         case 1400...1405: .central
-        case 1506...1519: .hospital
+        case 1506...1519, 1525, 1527: .hospital
         case 1424...1427, 1578...1584: .sewer
         default: .outdoor
         }
@@ -76,7 +77,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot, .puppetDrag, .puppetStep: 3
         case .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
-        case .clawLanding, .clawSplash: 0
+        case .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
         }
     }
@@ -123,6 +124,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot,
             .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot, .puppetStep:
             (id - 1506, id < 1512 ? id - 1458 : id - 1459)
+        case .wormHum: (4, 52)
+        case .wormGurgle: (5, 53)
         case .clawStep: (0, 35)
         case .clawGround: (1, 48)
         case .clawHurt: (2, 49)
@@ -133,8 +136,11 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         }
     }
 
+    /// Whether it plays until the enemy stops it.
+    var isLoop: Bool { self == .wormHum || self == .wormGurgle }
+
     func sound(in bank: Data) throws -> MapSound {
-        try MapSound(bank: bank, program: program, toneIndex: tone.index, note: tone.note)
+        try MapSound(bank: bank, program: program, toneIndex: tone.index, note: tone.note, loopOnly: isLoop)
     }
 }
 
@@ -261,6 +267,7 @@ package final class CombatAssets: Sendable {
     package let romper: RomperAssets
     package let stalker, mumbler: StalkerAssets
     package let larvalStalker: LarvalStalkerAssets
+    package let bloodsucker: BloodsuckerAssets
     package let nurse, doctor: PuppetAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: MapSound]
@@ -351,6 +358,7 @@ package final class CombatAssets: Sendable {
         stalker = try StalkerAssets(library)
         mumbler = try StalkerAssets(library, map: .map1S00)
         larvalStalker = try LarvalStalkerAssets(library)
+        bloodsucker = try BloodsuckerAssets(library)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)
         let birds = [airScreamer, nightFlutter]

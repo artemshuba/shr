@@ -551,3 +551,21 @@ func combatParticleBuffer() throws {
         #expect(dog.healthQ12 == -1)
     }
 }
+
+/// Combat_HitApply sets the size to 1 for Chara_Bloodsucker before func_8005F6B0 draws from it. The tiles are those of
+/// the Creeper.
+@Test func combatBloodsuckerBlood() throws {
+    #expect((1...6).allSatisfy { BloodSource.bloodsucker.size(ofHit: $0) == 1 })
+    #expect((1...6).allSatisfy { BloodSource.creeper.size(ofHit: $0) == $0 })
+
+    let street = try combatStreet()
+    /// The state of the generator after the hit. Every drop draws from it.
+    func seed(_ blood: BloodSource, size: Int) -> UInt32 {
+        var field = CombatField(random: CombatRandom(seed: 1514))
+        field.bleed(at: [0, 1, 0], size: size, owner: 0, blood: blood, anchor: .zero, on: street)
+        return field.random.seed
+    }
+    #expect(seed(.bloodsucker, size: 5) == seed(.creeper, size: 1))
+    #expect(seed(.creeper, size: 5) != seed(.creeper, size: 1))
+    #expect(BloodSource.bloodsucker.palette == BloodSource.creeper.palette && BloodSource.bloodsucker.rawValue == 12)
+}

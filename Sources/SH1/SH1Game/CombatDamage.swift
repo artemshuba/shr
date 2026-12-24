@@ -78,6 +78,8 @@ struct PlayerInjury: Sendable {
     private var cueActive = false
     private var pendingAttack = 43
     private(set) var headReaction = false
+    /// How the current reaction moves Harry.
+    private(set) var travel = InjuryTravel.still
     /// The bank of the current action. Death keeps the one that it blends from.
     private(set) var bank = HarryReaction.torso
 
@@ -136,6 +138,7 @@ struct PlayerInjury: Sendable {
         let grab = attacker == nil ? nil : PlayerPin.Hold(attack: pendingAttack)
         guard pending != 0 || grab != nil, !dead, !changingGait || reacting else { return false }
         let first = !reacting
+        if !first { meetAnotherHit() }
         let hurt = pending != 0
         spend()
         pin = nil
@@ -164,10 +167,27 @@ struct PlayerInjury: Sendable {
                     clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading)
                 }
             }
+            travel = travel(of: heading)
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
         }
         return first
+    }
+
+    /// While Harry reacts to anything, the bite of a Bloodsucker costs no health. Any other hit ends its push.
+    private mutating func meetAnotherHit() {
+        if pendingAttack == Bloodsucker.bite.rawValue {
+            pending = 0
+        } else if case .pushed = travel {
+            travel = .still
+        }
+    }
+
+    private func travel(of heading: Int) -> InjuryTravel {
+        if dead { return .still }
+        if headReaction { return .coasting }
+
+        return pendingAttack == Bloodsucker.bite.rawValue ? .pushed(turn: GroanerMovement.signed(heading)) : .still
     }
 
     /// The grab branches of Player_ReceiveDamage. One cue covers a pulse,
@@ -239,6 +259,7 @@ struct PlayerInjury: Sendable {
             if current.complete {
                 animation = nil
                 headReaction = false
+                travel = .still
                 bank = .torso
                 return nil
             }

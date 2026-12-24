@@ -123,6 +123,8 @@ Choose **Puppet Nurses** for a pair from the hospital. When one has company with
 
 Choose **Larval Stalkers** for a pair of small shadows from the school. They are harmless, and nothing can hit them. Stand still and they come closer. Run at them and they flee with a cry, stumble and at last fade away. The original only shows them in the dark, so try them at night.
 
+Choose **Bloodsuckers** for three worms on one spot, from the hospital’s storeroom. No weapon can kill them, and in the original only a pack of blood keeps them busy. **Hungry** worms lash about when Harry comes within 2.5 m, and a bite throws him back. **Blood Pack** starts as they get the blood, **Fed** when they already have it. Then they leave Harry alone unless he touches them.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.
