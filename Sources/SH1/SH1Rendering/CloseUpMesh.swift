@@ -11,8 +11,8 @@ final class CloseUpMesh {
     private static let drop: Float = 64, distance: Float = 1872
     /// Metres before the camera. Nothing of the room comes this close.
     private static let depth: Float = 0.15
-    /// What every face gets, and the most that light makes of it.
-    private static let ambient: Float = 0.5, brightest: Float = 255.0 / 128
+    /// The most that light makes of a face.
+    private static let brightest: Float = 255.0 / 128
     /// Where the two lights shine from.
     private static let lights = [simd_normalize(SIMD3<Float>(0, -64, -11632)), SIMD3<Float>(-1, 0, 0)]
 
@@ -71,10 +71,11 @@ final class CloseUpMesh {
         self.part = part
     }
 
-    /// The factor of the original for encoded colors, brought to linear light as for the rooms.
-    private static func light(on normal: SIMD3<Float>) -> Float {
-        let sum = lights.reduce(ambient) { $0 + max(0, simd_dot(normal, $1)) }
-        let factor = min(sum, brightest)
-        return factor * factor
+    /// The factor of the original for encoded colors. The engine brings the color of a vertex to linear light.
+    ///
+    /// The original asks for an ambient light of one half when it loads the thing. The room is drawn before the thing in
+    /// every frame and sets the same registers to zero, so a face that looks away from both lights is black.
+    static func light(on normal: SIMD3<Float>) -> Float {
+        min(lights.reduce(0) { $0 + max(0, simd_dot(normal, $1)) }, brightest)
     }
 }

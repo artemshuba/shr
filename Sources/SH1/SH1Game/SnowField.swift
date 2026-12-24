@@ -46,6 +46,8 @@ struct SnowField: Sendable {
         var jumped = false
     }
 
+    /// See ``Location/snowWall``.
+    private let wall: Float?
     private var slots = [Flake?](repeating: nil, count: StreetWeather.particleCount * density)
     private var last: [Flake?] = []
     private var view: WeatherView?
@@ -57,8 +59,13 @@ struct SnowField: Sendable {
     var flakes: [SnowFlake] {
         let fraction = Float(remainder)
         return zip(last, slots).compactMap { old, new in
-            old.flatMap { Self.flake(from: $0, to: new, at: fraction) }
+            old.flatMap { flake(from: $0, to: new, at: fraction) }
         }
+    }
+
+    /// - Parameter wall: Flakes beyond this X appear in front of it instead.
+    init(wall: Float? = nil) {
+        self.wall = wall
     }
 
     /// - Parameters:
@@ -165,23 +172,25 @@ struct SnowField: Sendable {
         flake.restStep = restSteps.lowerBound
     }
 
-    private static func flake(from old: Flake, to new: Flake?, at fraction: Float) -> SnowFlake? {
+    private func flake(from old: Flake, to new: Flake?, at fraction: Float) -> SnowFlake? {
         if let step = old.restStep {
             return SnowFlake(
-                point: point(old.place, Float(old.height)), brightness: 1 - (Float(step) + fraction) / fadeSteps)
+                point: point(old.place, Float(old.height)), brightness: 1 - (Float(step) + fraction) / Self.fadeSteps)
         }
         guard let new else { return nil }
 
         // Ground that is higher than the flake was takes it up at once.
         let height = Float(new.height > old.height ? new.height : old.height)
         let place = new.jumped ? new.place : simd_mix(old.place, new.place, SIMD2(repeating: fraction))
-        let landed = new.restStep.map { 1 - Float($0) / fadeSteps } ?? 1
+        let landed = new.restStep.map { 1 - Float($0) / Self.fadeSteps } ?? 1
         return SnowFlake(
             point: point(place, height + (Float(new.height) - height) * fraction),
             brightness: 1 + (landed - 1) * fraction)
     }
 
-    private static func point(_ place: SIMD2<Float>, _ height: Float) -> SIMD3<Float> {
-        [place.x, height / 4096, place.y]
+    /// Particle_BoundaryClamp moves a flake only in the picture. It falls and lands where it is.
+    private func point(_ place: SIMD2<Float>, _ height: Float) -> SIMD3<Float> {
+        let x = wall.map { place.x > $0 ? 2 * $0 - place.x : place.x } ?? place.x
+        return [x, height / 4096, place.y]
     }
 }

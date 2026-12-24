@@ -35,6 +35,10 @@ public enum Location: String, Sendable, CaseIterable {
         }
     }
 
+    /// The X behind which no snow falls, in metres, or `nil` for a location without such a wall. It stands a little
+    /// outside the windows of the café: g_WeatherParticle_Box of MAP0_S01.
+    package var snowWall: Float? { self == .cafe ? -0.3 : nil }
+
     var files: [String] {
         switch self {
         case .opening:

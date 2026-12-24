@@ -1,5 +1,6 @@
 import AtomicBase
 import CoreImage
+import Metal
 import SH1Assets
 import Foundation
 
@@ -23,6 +24,16 @@ struct CafeTextures {
             case ("THRCF1", 5), ("THRCF4", 4): return .counter
             case ("THRCF4", 2): return .upholstery
             default: return .original
+            }
+        }
+
+        /// How it returns the light of ``LightingMode/enhanced``.
+        var finish: LitRoom.Finish {
+            switch self {
+            case .counter: LitRoom.Finish(roughness: 0.35, specular: 0.9)
+            case .floor: LitRoom.Finish(roughness: 0.45, specular: 0.7)
+            case .upholstery: LitRoom.Finish(roughness: 0.5, specular: 0.6)
+            case .original, .panelling, .uprightBoards, .ceiling: .matte
             }
         }
 
@@ -51,6 +62,19 @@ struct CafeTextures {
 
     private let layers: [Surface: TextureReference]
     static let weight: Float = 3
+    /// ``OpeningFog`` with the added detail.
+    static let shaderID = "shr.map0_s01"
+
+    static var shaders: SurfaceShaders {
+        get throws {
+            let source = try OpeningFog.shader("CafeDetail")
+            return SurfaceShaders(detail: SurfaceDetail(function: "cafe_detail", source: source))
+        }
+    }
+
+    @MainActor static func register(on renderer: MetalRenderer) throws {
+        try OpeningFog.register(on: renderer, id: shaderID, shaders: shaders)
+    }
 
     init?() {
         guard let url = Bundle.module.url(forResource: "CafeMaterials", withExtension: "png"),

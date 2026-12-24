@@ -2,7 +2,7 @@ import AtomicBase
 import SH1Game
 import simd
 
-/// The shared lights of Dynamic and Enhanced: the overcast sky, and the muzzle flash, the lighter and the flashlight
+/// The shared lights of Dynamic and Enhanced: the overcast sky of the streets, and the muzzle flash, the lighter and the flashlight
 /// while they are on.
 @MainActor
 final class StreetLights {
@@ -40,7 +40,7 @@ final class StreetLights {
     static let enhancedSun: Float = 1.65
 
     private let sky = Node(name: "Overcast sky")
-    private let skyLight: LightComponent
+    private let skyLight: LightComponent?
     private let flash = Node(name: "Muzzle flash light")
     private let flashLight: LightComponent
     private let lighter = Node(name: "Lighter light")
@@ -50,11 +50,11 @@ final class StreetLights {
     private let beam, glow: LightComponent
     private let isEnhanced: Bool
 
-    init(parent: Node, sun: Float, isEnhanced: Bool) {
+    /// - Parameter sun: The strength of the sky, or `nil` in a room.
+    init(parent: Node, sun: Float?, isEnhanced: Bool) {
         self.isEnhanced = isEnhanced
-        skyLight = LightComponent(type: .directional, intensity: sun)
-        skyLight.castsShadows = true
-        sky.addComponent(skyLight)
+        skyLight = sun.map { LightComponent(type: .directional, intensity: $0, castsShadows: true) }
+        if let skyLight { sky.addComponent(skyLight) }
         let direction = LitStreet.towardSky
         sky.lookAt(target: Vector3(-direction.x, -direction.y, -direction.z))
 
@@ -85,7 +85,7 @@ final class StreetLights {
 
     /// - Parameter gain: How much of the sky's light is left, in linear RGB.
     func dim(_ gain: SIMD3<Float>) {
-        skyLight.color = Vector3(gain.x, gain.y, gain.z)
+        skyLight?.color = Vector3(gain.x, gain.y, gain.z)
     }
 
     func remove() {

@@ -59,7 +59,8 @@ func streetRaysFindTheVisibleSurface() throws {
 
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
     let cafe = stage.settings(for: .enhanced)
-    #expect(cafe.fog == .original && cafe.lighting == .original)
+    // Its light comes from a mod, and this stage has none.
+    #expect(cafe.fog == .original && cafe.lighting == .original && !stage.supportsEnhancedLighting)
 }
 
 /// The last ticks of a spray leave squares of fog in the original. Enhanced lighting lets the blood fade out.

@@ -22,7 +22,7 @@ Each location loads a new World off the main thread. Session owns a single stage
 
 ## Street renderer
 
-`Location.isOutdoors` decides whether a location gets the look of the streets: their fog shader, Enhanced lighting and the mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow outdoors where the header names heavy snow. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
+`Location.isOutdoors` decides whether a location gets the look of the streets: Layered fog, their Enhanced lighting and their mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. All locations share the fog shader of the original. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow where the header names heavy snow. `Location.snowWall` keeps the flakes out of the café. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
 
 [Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
@@ -46,6 +46,17 @@ A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor l
 - **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
 
 Stage builds an addition when its option is first turned on and drops it with the location. One with an `update` is built anew each time its option is turned on, unless it sets `startsAnew` to false.
+
+A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) lights one interior by hand. With one, the location offers Enhanced lighting. [CafeLight](../Sources/Mods/CafeLight/CafeLight.swift) is an example. Positions are metres on the disc's map. `lighting(of:)` returns a [RoomLighting](../Sources/SH1/SH1Rendering/RoomLighting.swift):
+
+- **Panels.** Rectangles that shine to one side: windows and lamps. [RoomProbes](../Sources/SH1/SH1Rendering/RoomProbes.swift) follows their light through the triangles of the room when Enhanced is first chosen, with three bounces, and keeps the amount and the main direction on a grid of 25 cm. That takes about 0.15 seconds for the café on an M4 Pro. Every surface and character reads the grid, so a frame costs the same with any number of panels.
+- **Volume, bounce and rest.** The inside of the room, the share of the light that its surfaces throw back, and what is left where no light arrives.
+- **Sky.** One slanting light with shadows. It throws the shapes of the windows on the floor.
+- **Walls.** Boxes that only throw shadows. The walls of a map have no thickness and are missing behind furniture, so that the light of the sky would leak in.
+- **Haze.** The air inside. The textures in `outside` keep the light and fog of the street.
+- **Unpainting.** How far the light and shadows in the textures are evened out, so that they do not double.
+
+[LitRoom](../Sources/SH1/SH1Rendering/LitRoom.swift) draws the room and the characters with it. [RoomShade](../Sources/SH1/SH1Rendering/RoomShade.swift) gives up to four people a soft shadow away from the windows. Muzzle flashes and the lighter work as on the streets. `draft(in:)` can add a [RoomDraft](../Sources/SH1/SH1Rendering/RoomDraft.swift), snow through open windows, as an option of its own.
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 

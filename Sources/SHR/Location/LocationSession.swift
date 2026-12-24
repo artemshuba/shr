@@ -208,6 +208,9 @@ final class LocationSession {
         movieTask = Task { [weak self] in
             do {
                 for try await picture in MoviePictures.decode(media) {
+                    // One more picture can arrive after `discardMovie` has emptied the store.
+                    guard !Task.isCancelled else { return }
+
                     self?.movieFrames[picture.index] = picture.image
                 }
             } catch {

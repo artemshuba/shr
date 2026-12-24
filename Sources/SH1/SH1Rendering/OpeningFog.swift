@@ -1,8 +1,8 @@
 import AtomicBase
 import Metal
 
-/// The streets of the old town, MAP0_S00 and MAP2_S00, use WORLD_ENV_PRESETS[1]. The GTE indexes fog by camera Z,
-/// in Q8 metres, before the result is written into the display framebuffer.
+/// The streets of the old town, MAP0_S00 and MAP2_S00, and the café between them, MAP0_S01, use WORLD_ENV_PRESETS[1].
+/// The GTE indexes fog by camera Z, in Q8 metres, before the result is written into the display framebuffer.
 enum OpeningFog {
     static let color = OpeningLight.street.fog
     static let background = OpeningLight.street.background
@@ -29,7 +29,10 @@ enum OpeningFog {
     }
 
     static let id = "shr.map0_s00"
-    @MainActor static func register(on renderer: MetalRenderer, shaders: SurfaceShaders) throws {
+    /// - Parameter id: Names the shader with these additions.
+    @MainActor static func register(
+        on renderer: MetalRenderer, id: String = Self.id, shaders: SurfaceShaders
+    ) throws {
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
         let source = try source(header: header, fragment: "OpeningFog", shaders: shaders)
         let library = try renderer.device.makeLibrary(source: source, options: nil)

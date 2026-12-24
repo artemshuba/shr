@@ -9,4 +9,8 @@ package enum EnabledMods {
         StreetLitter(),
         StreetWind(),
     ]
+
+    package static let rooms: [any RoomMod] = [
+        CafeLight()
+    ]
 }
