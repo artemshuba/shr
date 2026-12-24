@@ -93,7 +93,21 @@ struct EventDispatcher: Sendable {
         state = .selected(row)
     }
 
-    init(_ entries: [MapEvent]) { self.entries = entries }
+    /// Metres that Event_CollideFacingCheck reaches, from a point behind Harry, and how far to the side.
+    private static let reach: Float = 0.8, back: Float = 0.125, reachAngle: Float = .pi / 6
+
+    /// Whether Harry looks at a thing within his reach.
+    private static func reaches(_ center: SIMD2<Float>, from position: SIMD2<Float>, yaw: Float) -> Bool {
+        let way = center - (position - SIMD2.forward(yaw) * back)
+        guard simd_length(way) <= reach else { return false }
+
+        return abs((way.yaw - yaw).wrapped) <= reachAngle
+    }
+
+    init(_ entries: [MapEvent], flags: Set<Int> = []) {
+        self.entries = entries
+        self.flags = flags
+    }
 
     var current: MapEvent? {
         switch state {
@@ -129,7 +143,9 @@ struct EventDispatcher: Sendable {
             return nil
         case let .selected(row), let .running(row):
             switch row.target {
-            case .callback where row.transitionFlags != 0, .room: setFlag(row.completeFlag)
+            case .room: setFlag(row.completeFlag)
+            case .callback, .cafe:
+                if row.transitionFlags != 0 { setFlag(row.completeFlag) }
             default: break
             }
             state = .running(row)
@@ -176,6 +192,7 @@ struct EventDispatcher: Sendable {
             case let .box(center, radii):
                 let delta = position - center
                 return abs(delta.x) <= radii.x && abs(delta.y) <= radii.y
+            case let .near(center): return Self.reaches(center, from: position, yaw: yaw)
             case let .strip(center, heading, halfWidth):
                 // Event_CollideObbCheck uses *unsigned* depth in [0,4 m].
                 // Transform renderer Z back to the original axis before rotation.
@@ -213,7 +230,7 @@ struct Dialogue: Sendable {
 
     init(page: Int) { self.page = page }
 
-    mutating func poll(raw: Int, messages: [OpeningTrack.Message]) -> Bool {
+    mutating func poll(raw: Int, messages: [StoryMessage]) -> Bool {
         let message = messages[page]
         if let remaining {
             // A page that is still being typed cannot end.
@@ -229,6 +246,7 @@ struct Dialogue: Sendable {
         } else {
             text = message.text
             rollout = TextRollout(message.text)
+            if message.isInstant { rollout?.complete() }
             remaining = Int(message.duration * 4096)
         }
         return false

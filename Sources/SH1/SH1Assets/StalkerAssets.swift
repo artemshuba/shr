@@ -45,7 +45,7 @@ package struct StalkerAssets: Sendable {
         let hold = map == .map7S02 ? overlay : try library.file("VIN/MAP7_S02.BIN")
         try Self.validateHold(hold)
         harryBank = try library.file("ANIM/HB_M7S02.ANM")
-        try harryBank.check(0, (862 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
+        try harryBank.check(0, (862 - HeroKeys.first) * HeroAnimation.keySize)
     }
 
     static func validate(_ overlay: Data, as map: StalkerMap) throws {

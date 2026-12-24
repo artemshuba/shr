@@ -139,10 +139,7 @@ package struct OpeningScene: Sendable {
     }
 
     var camera: CameraPose {
-        let k = key, view = k.target - k.eye
-        return CameraPose(
-            position: k.eye, yaw: atan2(view.x, -view.z),
-            pitch: atan2(-view.y, hypot(view.x, view.z)))
+        CameraPose(from: key.eye, to: key.target)
     }
 
     // Adapt the PS1 projection distance to a vertical field of view.

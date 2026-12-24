@@ -139,7 +139,7 @@ package struct OpeningCheryl: Sendable {
 /// MAP0_S00 MapEvent_CutsceneCherylSpotted. Camera commands use the step
 /// and actor positions at callback entry, before either actor advances.
 struct CherylScene: Sendable {
-    private let messages: [OpeningTrack.Message]
+    private let messages: [StoryMessage]
     private var dialogue: Dialogue?
     private var elapsed = 0
     private var run: FootstepMotion?

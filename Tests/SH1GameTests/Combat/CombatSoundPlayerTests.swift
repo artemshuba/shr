@@ -52,7 +52,7 @@ func combatSoundsAskForReverb() throws {
         13_751: [.bugBite, .bugHurt, .bugChirp, .bugCall],
         6875: [
             .concrete, .grass, .floor4, .stumble, .finish, .floor9, .stumbleMetal, .stalkerNotice, .stalkerAttack,
-            .stalkerHurt, .stalkerGrab, .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab,
+            .stalkerHurt, .stalkerGrab, .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab, .gasp,
         ],
     ]
     for (cue, effect) in assets.cues {

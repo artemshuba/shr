@@ -8,6 +8,6 @@ import Testing
 @Test(.needsDisc)
 func practiceHasAChip() throws {
     let map = try TestDisc.map(.opening, loadStory: false)
-    #expect(map.music == nil)
+    #expect(map.songs.isEmpty)
     #expect(ChipAudio(map: map, output: SoundOutput(isMuted: true) { _ in }) != nil)
 }

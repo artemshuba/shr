@@ -541,12 +541,12 @@ import Testing
     var player = TownPlayer(collision: street)
     player.place(at: .zero, facing: 0, collision: street)
     player.stage(.idle, seconds: 0, speed: 3, collision: street)
-    player.startInjury(.coasting, collision: street)
-    player.moveDuringInjury(step, travel: .coasting, actors: [], collision: street)
+    player.startInjury(momentum: .stumble, collision: street)
+    player.moveDuringInjury(step, momentum: .stumble, actors: [], collision: street)
     // 3.0 Q12 minus (1638 * 163 / 136) / 2, then integrate.
     #expect(player.speed * 4096 == 11307 && player.position.z * 4096 == -449)
     for _ in 0..<12 {
-        player.moveDuringInjury(step, travel: .coasting, actors: [], collision: street)
+        player.moveDuringInjury(step, momentum: .stumble, actors: [], collision: street)
     }
     #expect(player.speed == 0)
 }
@@ -559,17 +559,17 @@ import Testing
     var injury = PlayerInjury()
     injury.contact(24576, from: 0, attack: 69)
     let accepted = injury.receive(heading: 1024, changingGait: false)
-    #expect(accepted && injury.travel == .pushed(turn: 1024) && injury.animation?.clip.keys == 777...789)
+    #expect(accepted && injury.momentum == .push(turn: 1024) && injury.animation?.clip.keys == 777...789)
 
     let street = try combatStreet(), step = CombatStep(vCount: 630)
     #expect(step.delta == 163)
     var player = TownPlayer(collision: street)
     player.place(at: .zero, facing: 0, collision: street)
-    player.startInjury(injury.travel, collision: street)
+    player.startInjury(momentum: injury.momentum, collision: street)
 
     let checks: [Int: (speed: Int, way: Int)] = [1: (5940, 236), 5: (3488, 935), 11: (0, 1261)]
     for tick in 1...11 {
-        player.moveDuringInjury(step, travel: injury.travel, actors: [], collision: street)
+        player.moveDuringInjury(step, momentum: injury.momentum, actors: [], collision: street)
         guard let check = checks[tick] else { continue }
 
         #expect(player.speed * 4096 == Float(check.speed), "\(tick)")
@@ -588,22 +588,22 @@ import Testing
     let again = injury.receive(heading: 2048, changingGait: false)
     #expect(
         !again && injury.health == health && injury.pending == 0
-            && injury.travel == .pushed(turn: GroanerMovement.signed(2048)))
+            && injury.momentum == .push(turn: GroanerMovement.signed(2048)))
 
     injury.contact(4096, from: 0, attack: 40)
     _ = injury.receive(heading: 0, changingGait: false)
-    #expect(injury.health < health && injury.travel == .still)
+    #expect(injury.health < health && injury.momentum == .none)
 
     // A bite in another reaction neither hurts nor pushes, and a bite that kills does not push either.
     let rest = injury.health
     injury.contact(4096, from: 0, attack: 69)
     _ = injury.receive(heading: 0, changingGait: false)
-    #expect(injury.health == rest && injury.travel == .still)
+    #expect(injury.health == rest && injury.momentum == .none)
 
     var last = PlayerInjury()
     last.contact(200 * 4096, from: 0, attack: 69)
     _ = last.receive(heading: 0, changingGait: false)
-    #expect(last.dead && last.travel == .still)
+    #expect(last.dead && last.momentum == .none)
 }
 
 @Test(.needsDisc)

@@ -46,6 +46,13 @@ enum AirControl: Int, Sendable {
     case glideDisengage = 43
     case glideRecoil = 44
     case glideFall = 45
+    /// Only the overlay of the café has these.
+    case cafeAmbush = 46
+    case cafePursue = 47
+    case cafeWithdraw = 48
+    case cafeBite = 49
+    case cafeRecoil = 50
+    case cafeFall = 51
 
     var attackGroup: AirAttack {
         switch self {
@@ -54,7 +61,8 @@ enum AirControl: Int, Sendable {
             .groundFall:
             return .standBite
         case .hoverPatrol, .hoverWatch, .hoverInvestigate, .hoverEvaluate, .hoverPursue, .hoverWithdraw, .hoverBite,
-            .hoverSearch, .hoverEvade, .hoverDisengage, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall:
+            .hoverSearch, .hoverEvade, .hoverDisengage, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall,
+            .cafeAmbush, .cafePursue, .cafeWithdraw, .cafeBite, .cafeRecoil, .cafeFall:
             return .hoverBite
         case .glidePatrol, .glideWatch, .glideInvestigate, .glideEvaluate, .glidePursue, .glideWithdraw, .scratch,
             .glideSearch, .glideEvade, .glideDisengage, .glideRecoil, .glideFall:

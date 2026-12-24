@@ -1,0 +1,92 @@
+import SH1Assets
+import SHCore
+
+/// Plays the clips of a scripted figure: `Anim_BlendLinear`, `Anim_PlayOnce` and `Anim_PlayLoop`.
+struct SceneFigure: Sendable {
+    /// What a tick makes heard.
+    struct Noise: Sendable {
+        var sounds = [StorySounds.Cue]()
+        var hasStepped = false
+    }
+
+    private(set) var clip: SceneClip
+    private(set) var blend = PoseBlend()
+    /// Keys since the start of the clip.
+    private var progress = 0.0
+    /// The sounds of the clip that have played, by their places in it.
+    private var played = Set<Int>()
+    /// Survive a change of clips, as the flags of the original do.
+    private var hasFirstContact = false, hasSecondContact = false
+
+    /// The key that the clip has reached.
+    var key: Int { clip.keys.lowerBound + Int(progress) }
+    /// Whether the clip has taken over from the one before it.
+    var isActive: Bool { blend.weight == 1 }
+    /// AnimPlaybackState_End.
+    var isOver: Bool { isActive && !clip.loops && key == clip.keys.upperBound }
+    var sample: PoseSample {
+        let next = key < clip.keys.upperBound ? key + 1 : clip.loops ? clip.keys.lowerBound : key
+        return PoseSample(frame: key, next: next, fraction: Float(progress - progress.rounded(.down)))
+    }
+
+    init(_ clip: SceneClip) { self.clip = clip }
+
+    mutating func play(_ next: SceneClip) {
+        blend = next.blendRate == nil ? PoseBlend() : PoseBlend(from: sample, weight: 0)
+        clip = next
+        progress = 0
+        played = []
+    }
+
+    /// The controller listens to the keys before the animation moves on.
+    mutating func advance(seconds: Double) -> Noise {
+        guard isActive else {
+            blend.advance(by: Float(seconds * (clip.blendRate ?? 0)))
+            return Noise()
+        }
+
+        let noise = listen()
+        progress += seconds * clip.rate
+        let last = Double(clip.keys.count - 1)
+        if clip.loops {
+            progress = progress.truncatingRemainder(dividingBy: last + 1)
+        } else {
+            progress = min(progress, last)
+        }
+        return noise
+    }
+
+    private mutating func listen() -> Noise {
+        var noise = Noise()
+        for (index, sound) in clip.sounds.enumerated() {
+            if key < sound.key {
+                played.remove(index)
+            } else if played.insert(index).inserted {
+                noise.sounds.append(sound.cue)
+            }
+        }
+        if let contacts = clip.contacts {
+            let later = key > contacts.first ? clip.laterContacts : nil
+            noise.hasStepped = strikes(later ?? contacts)
+        }
+        return noise
+    }
+
+    /// Player_FootstepSfxPlay and Npc_FootstepSoundPlay. One update makes one step at most.
+    private mutating func strikes(_ contacts: SceneClip.Contacts) -> Bool {
+        if key < contacts.second {
+            hasSecondContact = false
+        } else if !hasSecondContact {
+            hasSecondContact = true
+            return true
+        }
+
+        if key < contacts.first {
+            hasFirstContact = false
+        } else if !hasFirstContact {
+            hasFirstContact = true
+            return true
+        }
+        return false
+    }
+}

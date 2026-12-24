@@ -40,7 +40,7 @@ package struct RomperAssets: Sendable {
         try Self.validate(map)
         try Self.validatePin(map)
         harryBank = try library.file("ANIM/HB_M2S02.ANM")
-        try harryBank.check(0, (935 - OpeningTrack.firstMapFrame) * HeroAnimation.keySize)
+        try harryBank.check(0, (935 - HeroKeys.first) * HeroAnimation.keySize)
         tracks = try EnemyTracks(map, at: 0x2339c, frames: rig.frames)
         shapes = map.subdata(in: 0x2368c..<(0x2368c + 84 * 20))
         func values(_ start: Int, count: Int) -> [SIMD2<Int>] {

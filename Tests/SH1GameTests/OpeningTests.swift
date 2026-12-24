@@ -94,9 +94,9 @@ private func checkOpeningTrack(_ track: OpeningTrack, disc: Library) throws {
     #expect(track.keys[63].position == track.keys[66].position)
     #expect(track.keys[36].eye != track.keys[39].eye)
     let hero = try disc.model("HERO")
-    let search = hero.positions(sample: PoseSample(frame: 944), opening: track)
+    let search = hero.positions(sample: PoseSample(frame: 944), story: track.heroKeys)
     #expect(search != hero.positions(frame: 567))
-    #expect(search != hero.positions(sample: PoseSample(frame: 952), opening: track))
+    #expect(search != hero.positions(sample: PoseSample(frame: 952), story: track.heroKeys))
     #expect(search.allSatisfy { simd_length($0) < 400 })
 }
 

@@ -46,6 +46,16 @@ public struct Atlas: Sendable {
             rowBytes: w / 2, height: h, columns: cols)
     }
 
+    /// The font of the messages, PAL FONT16.TIM.
+    static func subtitles(_ data: Data) throws -> Self {
+        let font = try Self(data)
+        guard font.width == 256, font.height == 96, font.palettes == 1 else {
+            throw FormatError("Invalid PAL FONT16 atlas.")
+        }
+
+        return font
+    }
+
     /// An RGB555 color as RGBA bytes in memory order. Zero is transparent.
     private static func color(_ value: Int) -> UInt32 {
         func channel(_ shift: Int) -> UInt32 { UInt32(((value >> shift) & 31) * 255 / 31) }

@@ -59,7 +59,7 @@ func combatBloodsuckerBite() throws {
     }
     let scene = try #require(world.combat), hurt = scene.injury.health
     #expect(bitten && hurt < 409600 && world.worms.allSatisfy { $0.control.state == .roused })
-    guard case .pushed = scene.injury.travel else {
+    guard case .push = scene.injury.momentum else {
         Issue.record("No push")
         return
     }

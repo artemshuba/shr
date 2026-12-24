@@ -3,7 +3,7 @@ import SHCore
 import SH1Assets
 import simd
 
-/// Harry among enemies: the practice encounter, or the nightmare of the story, where he has no weapon.
+/// Harry among enemies: the practice encounter, or the story, where he has only what he has found.
 ///
 /// The scene owns the update order and Harry's full-body actions: finishing moves,
 /// injuries and the struggle in a hold. ``WeaponController`` owns the armed
@@ -17,9 +17,24 @@ package struct CombatScene: Sendable {
     /// The row that ends Harry's death: its last key.
     private static let lastFallKey = 713
 
+    /// What Harry has in his hands.
+    enum Grip: Equatable, Sendable {
+        case empty
+        case weapon(Weapon)
+    }
+
+    /// Q8(1/8), and the noise of a fall.
+    private static let gaspVolume = 32, gaspNoise: UInt8 = 128
+
     package var weapon: Weapon { arms.weapon }
-    /// Whether Harry can fight back. Without a weapon he also has no finishing moves.
-    package let isArmed: Bool
+    /// Whether Harry has a weapon in his hands. Without one he also has no finishing moves.
+    package var isArmed: Bool
+    /// The story goes on around his body, and hands him his weapons one by one.
+    let isStory: Bool
+    /// The weapons that he can take in his hands.
+    var carried: [Weapon]
+    /// What he takes in his hands next, or an empty hand.
+    private(set) var nextGrip: Grip?
     /// Harry lies still. The story goes on from here.
     var fallIsOver: Bool { injury.dead && injury.animation?.key == Self.lastFallKey }
     /// Whether an enemy, or what it did, keeps Harry from acting on his own.
@@ -92,6 +107,8 @@ package struct CombatScene: Sendable {
     ) {
         self.rig = rig
         isArmed = true
+        isStory = false
+        carried = Weapon.allCases
         light = .day
         arms = WeaponController(rules: rules)
         night = rules.time == .night ? NightLight() : nil
@@ -102,16 +119,20 @@ package struct CombatScene: Sendable {
                 .spawn(assets: rig.assets, player: player, points: spawns, stats: stats, random: &field.random))
     }
 
-    /// An encounter of the story. Harry has nothing to fight with.
+    /// An encounter of the story. Harry has empty hands.
     init(
         enemies: [any CombatEnemy], rig: CombatRig, light: EnemyLight, random: CombatRandom,
-        difficulty: CombatDifficulty, location: Location
+        difficulty: CombatDifficulty, location: Location, condition: StoryCondition = StoryCondition()
     ) {
         self.rig = rig
         self.light = light
-        isArmed = false
+        isStory = true
+        carried = condition.weapons
         arms = WeaponController(rules: CombatRules(difficulty: difficulty))
-        injury = PlayerInjury(difficulty: difficulty, location: location)
+        arms.ammunition = condition.ammunition
+        isArmed = condition.weaponInHand != nil
+        if let weapon = condition.weaponInHand { arms.hold(weapon) }
+        injury = PlayerInjury(difficulty: difficulty, location: location, health: condition.health)
         field = CombatField(random: random)
         group = CombatEnemyGroup(enemies)
     }
@@ -119,13 +140,22 @@ package struct CombatScene: Sendable {
     // MARK: - Host
 
     mutating func key(_ key: CombatKey, down: Bool) {
-        guard isArmed else { return }
+        if isStory, case .select(let weapon) = key {
+            if down && !reacting && carried.contains(weapon) { choose(weapon) }
+            return
+        }
+        guard isArmed || isStory else { return }
 
         arms.input.set(key, down: down, phase: arms.phase, reacting: reacting, finishing: finisher != nil)
     }
 
     /// Several presses before the next poll keep counting from the pending choice.
     mutating func cycleWeapon(by step: Int) {
+        guard !isStory else {
+            cycleGrip(by: step)
+            return
+        }
+
         let weapons = Weapon.allCases
         let current = weapons.firstIndex(of: arms.input.selection ?? weapon) ?? 0
         let next = (current + step + weapons.count) % weapons.count
@@ -202,13 +232,14 @@ package struct CombatScene: Sendable {
         defer { advanceEffects(step, player: player, collision: collision) }
         // Death in a hold does not end it. JACK keeps draining until game over.
         // In the story the enemies go on around his body as well.
-        guard !isArmed || !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
+        guard isStory || !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
 
         if injury.pin != nil {
             hold(step, &player, pressed: pressed, collision: collision)
         } else if injured {
             player.moveDuringInjury(
-                step, travel: injury.travel, actors: group.obstacles, collision: collision)
+                step, momentum: injury.momentum, actors: group.obstacles, collision: collision)
+            if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
             motorEffects(step, player)
         } else {
             updatePlayer(
@@ -217,6 +248,10 @@ package struct CombatScene: Sendable {
         }
 
         field.random.restoreDemoSeed(demoSeed)
+        advanceEnemies(step, player: player, collision: collision)
+    }
+
+    private mutating func advanceEnemies(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
         group.advance(
             EnemyFrame(
                 step: step, player: player, collision: collision, difficulty: arms.rules.difficulty,
@@ -256,6 +291,7 @@ package struct CombatScene: Sendable {
         heading: MoveHeading?, running: Bool, collision: TownCollision, demoSeed: UInt32?
     ) {
         let actors = group.obstacles
+        changeGrip(&player)
         guard isArmed else {
             moveLegs(
                 step, &player, controls: controls, stick: stick, heading: heading, running: running, actors: actors,
@@ -493,7 +529,7 @@ package struct CombatScene: Sendable {
         if caught || (injury.pin == nil && (first || injury.dead)) {
             if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
             beginAction(from: from)
-            player.startInjury(injury.travel, collision: collision)
+            player.startInjury(momentum: injury.momentum, collision: collision)
             markers.markHurt()
         }
 
@@ -513,5 +549,87 @@ package struct CombatScene: Sendable {
         }
         arms.interrupt()
         finisher = nil
+    }
+
+    // MARK: - Story
+
+    /// Player_FallBackward. Something throws Harry on his back.
+    mutating func throwDown(_ player: inout TownPlayer, collision: TownCollision) {
+        beginAction(from: player.sample)
+        injury.fall()
+        player.startInjury(momentum: injury.momentum, collision: collision)
+    }
+
+    /// Sfx_HarryFallGasp.
+    private mutating func gasp(at point: SIMD3<Float>) {
+        field.play(.cue(.gasp), at: point, volume: Self.gaspVolume)
+        field.noise = Self.gaspNoise
+    }
+
+    /// What a save keeps of Harry.
+    var condition: StoryCondition {
+        StoryCondition(
+            health: injury.health, weapons: carried, weaponInHand: isArmed ? weapon : nil,
+            ammunition: arms.ammunition)
+    }
+
+    mutating func carry(_ weapon: Weapon) {
+        guard !carried.contains(weapon) else { return }
+
+        carried.append(weapon)
+        carried.sort { $0.rawValue < $1.rawValue }
+    }
+
+    mutating func add(_ enemy: any CombatEnemy) { group.add(enemy) }
+
+    /// A scene directs the first enemy of a kind.
+    mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, _ change: (inout Enemy) -> Void) {
+        group.direct(kind, change)
+    }
+
+    /// Lets go of the buttons and lowers the weapon while a scene has Harry. He keeps it in his hands.
+    mutating func standDown() {
+        guard injury.animation == nil && injury.pin == nil else { return }
+
+        arms.interrupt()
+        arms.releaseInput()
+        finisher = nil
+    }
+
+    /// The enemies and what they have done go on while a scene has Harry.
+    mutating func tickEnemies(_ step: CombatStep, player: TownPlayer, collision: TownCollision, camera: CameraPose) {
+        guard step.delta > 0 else { return }
+
+        beginFrame(step, player: player, camera: camera)
+        field.noise >>= 1
+        advanceEnemies(step, player: player, collision: collision)
+        advanceEffects(step, player: player, collision: collision)
+    }
+
+    /// The weapon in his hands again puts it away.
+    private mutating func choose(_ weapon: Weapon) {
+        nextGrip = isArmed && weapon == self.weapon ? .empty : .weapon(weapon)
+    }
+
+    private mutating func cycleGrip(by step: Int) {
+        let grips = [Grip.empty] + carried.map(Grip.weapon)
+        let current = nextGrip ?? (isArmed ? .weapon(weapon) : .empty)
+        let index = grips.firstIndex(of: current) ?? 0
+        nextGrip = grips[(index + step + grips.count) % grips.count]
+    }
+
+    /// The inventory of the original opens only while Harry is not at work with his weapon.
+    private mutating func changeGrip(_ player: inout TownPlayer) {
+        guard let grip = nextGrip, finisher == nil, [.lowered, .lowering, .aiming].contains(arms.phase) else { return }
+
+        nextGrip = nil
+        arms.interrupt()
+        player.releaseWeapon()
+        switch grip {
+        case .empty: isArmed = false
+        case .weapon(let weapon):
+            arms.hold(weapon)
+            isArmed = true
+        }
     }
 }

@@ -65,7 +65,7 @@ func cameraModesAndReset() throws {
 
 @Test(.needsDisc)
 func cafeControlAndCamera() throws {
-    var world = World(map: try TestDisc.map(.cafe))
+    var world = World(map: try TestDisc.map(.cafe, loadStory: false))
     func step(_ count: Int, _ controls: Set<Control>, run: Bool = false) {
         for _ in 0..<count { world.advance(seconds: 1 / 60, controls: controls, running: run) }
     }

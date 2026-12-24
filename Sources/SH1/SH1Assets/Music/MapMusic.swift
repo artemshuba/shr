@@ -12,6 +12,8 @@ package struct MapMusic: Sendable {
     private static let crashSiteLayers = [0, 2, 2, 2, 0, 4, 3, 6, 6, 5, 6, 1, 1, 1, 0]
     /// `g_Sd_ReverbDepths[0]`, set by load task 170 for the ambience of MAP0_S00.
     private static let crashSiteReverb = 20
+    /// `g_Sd_ReverbDepths[1]`, for the ambience of MAP0_S01.
+    private static let cafeReverb = 10
 
     package let score: MusicScore
     package let bank: SoundBank
@@ -40,6 +42,16 @@ extension MapMusic {
         try MapMusic(
             score: MusicScore(library.file("SND/B.KDT")), bank: SoundBank(library.file("SND/B.VAB")),
             channelLayers: crashSiteLayers, reverbDepth: crashSiteReverb)
+    }
+
+    /// MAP0_S01 has `BgmCmd_Track9` while Harry talks to Cybil and `BgmCmd_Track30` for the fight, neither of them with
+    /// layers. It asks for a third one after the fight, but keeps it silent.
+    static func cafe(in library: Library) throws -> [MapMusic] {
+        try ["E", "T2"].map { name in
+            try MapMusic(
+                score: MusicScore(library.file("SND/\(name).KDT")), bank: SoundBank(library.file("SND/\(name).VAB")),
+                channelLayers: [Int](repeating: 0, count: channelCount), reverbDepth: cafeReverb)
+        }
     }
 
     /// The reverb of MAP0_S00 without its song, for Combat Test.

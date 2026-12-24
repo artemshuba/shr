@@ -63,12 +63,20 @@ struct PlayerInjury: Sendable {
     let difficulty: CombatDifficulty
     let location: Location
 
-    init(difficulty: CombatDifficulty = .normal, location: Location = .opening) {
+    /// Q12.
+    static let fullHealth = 100 * 4096
+    /// HARRY_BASE_ANIM_INFOS[47], Harry falls on his back and gets up again.
+    private static let fallClip = CombatClip(418...456, 20), fallLinkRate = 30
+
+    init(
+        difficulty: CombatDifficulty = .normal, location: Location = .opening, health: Int = Self.fullHealth
+    ) {
         self.difficulty = difficulty
         self.location = location
+        self.health = health
     }
 
-    private(set) var health = 100 * 4096
+    private(set) var health: Int
     private(set) var pending = 0
     private(set) var attacker: Int?
     private(set) var hurtSound = CombatCue.bite
@@ -78,20 +86,43 @@ struct PlayerInjury: Sendable {
     private var cueActive = false
     private var pendingAttack = 43
     private(set) var headReaction = false
-    /// How the current reaction moves Harry.
-    private(set) var travel = InjuryTravel.still
+    /// Where a Bloodsucker has thrown Harry, a turn from the way he faces.
+    private var push: Int?
     /// The bank of the current action. Death keeps the one that it blends from.
     private(set) var bank = HarryReaction.torso
 
     var hp: Int { (max(0, health) + 4095) >> 12 }
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
+    /// Whether something has thrown Harry on his back. The gasp on the ground is still to come at first.
+    private var isFalling = false, hasGasped = false
+    /// What keeps Harry going while he has no control.
+    var momentum: InjuryMomentum {
+        if isFalling && !dead { return .fall }
+        if headReaction { return .stumble }
+
+        return push.map(InjuryMomentum.push) ?? .none
+    }
 
     /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
     var held: Bool { pin?.holding == true || (attacker != nil && PlayerPin.Hold(attack: pendingAttack) != nil) }
     /// Harry has not answered an attack yet, whatever it was. A hold lasts
     /// as long as this.
     var struck: Bool { attacker != nil || pin?.holding == true }
+
+    mutating func fall() {
+        isFalling = true
+        hasGasped = false
+        animation = CombatPlayback(Self.fallClip, linkRate: Self.fallLinkRate)
+    }
+
+    /// Whether Harry hits the ground with this update.
+    mutating func landsFall(isGrounded: Bool) -> Bool {
+        guard isFalling, !hasGasped, isGrounded else { return false }
+
+        hasGasped = true
+        return true
+    }
 
     /// A Romper lands on Harry or a Stalker catches his legs. The attack
     /// itself does no damage.
@@ -167,7 +198,7 @@ struct PlayerInjury: Sendable {
                     clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading)
                 }
             }
-            travel = travel(of: heading)
+            push = !dead && pendingAttack == Bloodsucker.bite.rawValue ? GroanerMovement.signed(heading) : nil
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
         }
@@ -178,16 +209,9 @@ struct PlayerInjury: Sendable {
     private mutating func meetAnotherHit() {
         if pendingAttack == Bloodsucker.bite.rawValue {
             pending = 0
-        } else if case .pushed = travel {
-            travel = .still
+        } else {
+            push = nil
         }
-    }
-
-    private func travel(of heading: Int) -> InjuryTravel {
-        if dead { return .still }
-        if headReaction { return .coasting }
-
-        return pendingAttack == Bloodsucker.bite.rawValue ? .pushed(turn: GroanerMovement.signed(heading)) : .still
     }
 
     /// The grab branches of Player_ReceiveDamage. One cue covers a pulse,
@@ -259,7 +283,8 @@ struct PlayerInjury: Sendable {
             if current.complete {
                 animation = nil
                 headReaction = false
-                travel = .still
+                push = nil
+                isFalling = false
                 bank = .torso
                 return nil
             }

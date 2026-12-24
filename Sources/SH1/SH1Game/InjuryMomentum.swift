@@ -1,0 +1,47 @@
+/// How Harry moves on while an injury has his whole body.
+enum InjuryMomentum: Equatable, Sendable {
+    case none
+    /// A hit on the head. He keeps his way.
+    case stumble
+    /// Player_FallBackward. He flies backward.
+    case fall
+    /// The bite of a Bloodsucker throws him. The angle, of 4096 to a turn, is from where he looks to where he flies.
+    case push(turn: Int)
+
+    /// Metres a second. The push is 6553 in Q12.
+    private static let fallSpeed: Float = 2.3, pushSpeed: Float = 6553.0 / 4096
+    /// What a step of 1/30 s takes from the speed, Q12: 0.4 m/s, and 0.5 m/s for a push.
+    private static let friction = 1638, pushFriction = 2048
+    /// TIMESTEP_30_FPS
+    private static let frame = 136
+
+    func speed(from current: Float) -> Float {
+        switch self {
+        case .none: 0
+        case .stumble: current
+        case .fall: Self.fallSpeed
+        case .push: Self.pushSpeed
+        }
+    }
+
+    /// Radians from where he looks to where he goes.
+    func heading(from current: Float) -> Float {
+        switch self {
+        case .none: 0
+        case .stumble: current
+        case .fall: .pi
+        case .push(let turn): Float(turn) * .pi / 2048
+        }
+    }
+
+    /// What an update of Q12 seconds takes from the speed, Q12.
+    ///
+    /// Player_LogicUpdate 1995–2004 and 2478–2485: a half or a quarter of what a step of 1/30 s has in the original.
+    func drag(_ delta: Int) -> Int {
+        switch self {
+        case .none, .stumble: ((Self.friction * delta) / Self.frame) >> 1
+        case .fall: ((Self.friction * delta) / Self.frame) >> 2
+        case .push: ((Self.pushFriction * delta) / Self.frame) >> 2
+        }
+    }
+}

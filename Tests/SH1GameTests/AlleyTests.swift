@@ -35,7 +35,12 @@ func alleyRows() throws {
     #expect(rows[24].callback == .deadEnd && rows[24].requiredFlag == 14 && rows[24].completeFlag == 19)
     #expect(rows[27].callback == .nightmare && rows[27].requiredFlag == 16)
     #expect(rows[32].callback == .collapse && rows[32].requiredFlag == 25)
-    #expect(rows[33].target == .map(1, point: 4) && rows[33].requiredFlag == 26)
+    #expect(rows[33].requiredFlag == 26)
+    if case .map(let map, let entry, let sound) = rows[33].target {
+        #expect(map == 1 && sound == .silent && simd_distance(entry.position, [2, -271.4]) < 0.01)
+    } else {
+        Issue.record("Row 33 leads to no map.")
+    }
 
     #expect(track.pages(from: 25) == ["I've got to follow her..."])
     #expect(track.pages(from: 27) == ["A dead end?\nWhat the hell!?"])
@@ -355,7 +360,7 @@ private extension RoomEntry {
     static let fixture: RoomEntry = {
         // A point at the origin with a door segment, in the 12-byte record.
         let point = Data([0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0])
-        guard let entry = try? RoomEntry(point, point: 0, sound: 4) else { preconditionFailure("Invalid fixture.") }
+        guard let entry = try? RoomEntry(point, point: 0) else { preconditionFailure("Invalid fixture.") }
         return entry
     }()
 }

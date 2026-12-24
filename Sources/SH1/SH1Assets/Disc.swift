@@ -127,17 +127,17 @@ public struct Library: Sendable {
         names = ["HERO"] + models
     }
 
-    func openingMedia(overlay: Data) throws -> OpeningMedia {
-        // SysState_Fmv_Update uses FILE_XA_ZC_14392 (2308) minus 16.
-        guard let movie = entries["XA/M2_01190.XA"], movie.size == 119 * 256,
-            let dialogue = entries["XA/05_02152.XA"]
-        else {
-            throw FormatError("Missing MAP0_S00 XA streams.")
+    /// The movie of a map and the voices that its commands play.
+    func storyMedia(movie path: String, commands: [Int]) throws -> StoryMedia {
+        guard let movie = entries[path], let dialogue = entries[VoiceClip.stream] else {
+            throw FormatError("Missing \(path) or the voices.")
         }
+
+        // The size counts ten sectors as one block of 256 bytes.
         let frames = movie.size / 256
-        return try OpeningMedia(
-            overlay: overlay, movie: movie.lba, count: frames,
-            dialogue: dialogue.lba, read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
+        return try StoryMedia(
+            movie: (movie.lba, frames), commands: commands, dialogue: dialogue.lba,
+            read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
     }
 
     func file(_ path: String) throws -> Data {

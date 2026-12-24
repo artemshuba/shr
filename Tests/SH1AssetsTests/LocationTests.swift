@@ -13,11 +13,11 @@ import Testing
 
 @Test func invalidOpeningMessagePointers() {
     var overlay = AssetBytes(count: 160)
-    #expect(throws: FormatError.self) { try OpeningTrack.Message.timed(16...24, in: overlay.data) }
+    #expect(throws: FormatError.self) { try StoryMessage.timed(16...24, in: overlay.data) }
     // The table is in bounds but its first subtitle points outside the map.
     overlay.write(UInt32(0x800cb3b0), at: 0x34)
     overlay.write(UInt32.max, at: 0x80)
-    #expect(throws: FormatError.self) { try OpeningTrack.Message.timed(16...24, in: overlay.data) }
+    #expect(throws: FormatError.self) { try StoryMessage.timed(16...24, in: overlay.data) }
 }
 
 @Test(.needsDisc)
@@ -40,7 +40,7 @@ func originalMaps() throws {
         let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) =
             switch location {
             case .opening: (16, 592, 25, 852, 57302, "THRB502H")
-            case .cafe: (2, 84, 7, 48, 4384, "THRCF1")
+            case .cafe: (2, 78, 7, 48, 3834, "THRCF1")
             case .town: (9, 378, 15, 495, 37260, "THR1201F")
             }
         #expect(map.chunks == expected.chunks)
@@ -48,6 +48,11 @@ func originalMaps() throws {
         #expect(Set(map.batches.map(\.texture)).count == expected.pages)
         // The courtyard shares six textures with the rest, but it can disappear on its own.
         #expect(map.batches.count == expected.pages + (location == .opening ? 6 : 0))
+        if location == .cafe {
+            // The things that the story takes away or changes. They stand in the café from the start.
+            let parts = map.props.filter { MapProp.Kind.cafeStart.contains($0.kind) }.flatMap(\.batches)
+            #expect(parts.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 } == 550)
+        }
         #expect(map.foliage?.sprites.count == expected.sprites)
         #expect(map.triangles == expected.triangles)
         let page = try #require(map.batches.first { $0.texture == expected.texture })
@@ -234,7 +239,7 @@ private func checkBachmanSign(_ map: MapScene) throws {
 @Test func truncatedOpeningEventsAndSound() {
     #expect(throws: FormatError.self) { try MapEvent.decodeCrashSite(Data(repeating: 0, count: 48)) }
     let bank = Data(repeating: 0, count: 256)
-    #expect(throws: FormatError.self) { try StorySounds(map: bank, base: bank) }
+    #expect(throws: FormatError.self) { try StorySounds(map: bank, base: bank, cues: StorySounds.Cue.crashSite) }
     #expect(throws: FormatError.self) { try SoundBank(bank) }
 }
 

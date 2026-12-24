@@ -28,6 +28,18 @@ struct CombatEnemyGroup: Sendable {
         enemies[slot].take(damage)
     }
 
+    mutating func add(_ enemy: any CombatEnemy) { enemies.append(enemy) }
+
+    /// Changes the first enemy of a kind.
+    mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, _ change: (inout Enemy) -> Void) {
+        guard let slot = enemies.firstIndex(where: { $0 is Enemy }), var enemy = enemies[slot] as? Enemy else {
+            return
+        }
+
+        change(&enemy)
+        enemies[slot] = enemy
+    }
+
     func holder(in slot: Int) -> (any HoldingEnemy)? {
         enemies[slot] as? any HoldingEnemy
     }
