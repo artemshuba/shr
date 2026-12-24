@@ -921,17 +921,18 @@ package final class Stage {
         let running = player.action == .run || player.action == .runLeft || player.action == .runRight
         let pose: CharacterPose?
         if let combat, let weapon, let arm = combatAssets?[weapon] {
-            let action = combat.fullBody
+            let action = combat.fullBody, fadingTorso = action == nil ? player.fadingTorso : nil
             pose = arm.pose(
                 hero: hero, locomotion: action ?? player.sample,
                 from: action == nil ? player.previous : combat.actionFrom,
                 blend: action == nil ? player.blend : combat.actionBlend,
-                upper: combat.actionUpper ?? (action == nil ? combat.torsoPose : nil),
-                weight: action == nil ? 1 : 1 - combat.actionBlend,
+                upper: combat.actionUpper ?? fadingTorso ?? (action == nil ? combat.torsoPose : nil),
+                weight: action != nil ? 1 - combat.actionBlend : fadingTorso != nil ? 1 - player.blend : 1,
                 pitch: combat.pitch, yaw: combat.twist,
                 running: running && combat.overlay == nil && action == nil,
                 mapBank: combat.reacting
-                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? heroKeys?.bank : nil)
+                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? heroKeys?.bank : nil,
+                story: player.leavesScene ? heroKeys : nil)
             updateActor(
                 item, model: arm.model, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)

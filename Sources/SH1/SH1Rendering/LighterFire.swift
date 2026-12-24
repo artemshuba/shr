@@ -4,6 +4,9 @@ import SHCore
 import simd
 
 /// The flame of the lighter in Enhanced, drawn by `lighter_fire` in Fire.metal instead of the disc's sprite.
+///
+/// The flame itself stands upright in the world. Only the picture that shows it, with its round glow, turns to the
+/// camera.
 @MainActor
 final class LighterFire {
     private static let id = "shr.map0_s00.fire"
@@ -62,7 +65,8 @@ final class LighterFire {
             }
         }
         material.parameters.vector0 = SIMD4(
-            Float(time.truncatingRemainder(dividingBy: Self.period)), simd_dot(motion.lean, view.right),
-            motion.brightness * share, Self.side)
+            Float(time.truncatingRemainder(dividingBy: Self.period)), motion.brightness * share, Self.side, 0)
+        material.parameters.vector1 = SIMD4(flame, 0)
+        material.parameters.vector2 = SIMD4(motion.lean, 0)
     }
 }

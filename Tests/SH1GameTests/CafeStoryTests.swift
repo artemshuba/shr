@@ -40,26 +40,37 @@ private struct Cafe {
         if let line = world.subtitle, lines.last != line { lines.append(line) }
     }
 
-    /// Puts Harry where the button finds the row, and presses it. Things lie so close together on the counter that the
-    /// first row of the table wins from most places.
+    /// Presses the button where it finds the row.
     mutating func use(_ row: Int) throws {
+        try approach(row)
+        press()
+        let active = world.activeEvent?.row
+        #expect(active == row, "Row \(row)")
+    }
+
+    /// The first tick finds the row, and the second one starts it.
+    mutating func press() {
+        world.interact()
+        tick([])
+        tick([])
+    }
+
+    var radioLevels: [[Int]] { world.radio.map { [$0.mix.left, $0.mix.right] } }
+
+    /// Puts Harry where the button finds the row. Things lie so close together on the counter that the first row of the
+    /// table wins from most places.
+    mutating func approach(_ row: Int) throws {
         let trigger = try #require(world.map.events.first { $0.row == row }?.trigger)
         let center: SIMD2<Float>
         var way: Float = 0
         switch trigger {
         case .near(let point): center = point
-        case .facing(let point, let normal, _):
+        case .facing(let point, _, _):
             center = point
-            way = normal.yaw
+            way = try #require(trigger.normal).yaw
         default: throw FormatError("Row \(row) has no place.")
         }
         guard stand(at: center, facing: way, for: row) else { throw FormatError("Row \(row) is out of reach.") }
-
-        world.interact()
-        tick([])
-        tick([])
-        let active = world.activeEvent?.row
-        #expect(active == row, "Row \(row)")
     }
 
     private mutating func stand(at center: SIMD2<Float>, facing way: Float, for row: Int) -> Bool {
@@ -233,6 +244,7 @@ func doorWaitsForTheKnifeAndTheMap() throws {
     #expect(cafe.world.events.flags.contains(43))
 }
 
+// The levels of the radio are those that PAL SLES-01514 gives to SpuSetVoiceAttr at the same places, in 1/128.
 @Test(.needsDisc)
 func birdBreaksIn() throws {
     var cafe = try Cafe()
@@ -242,13 +254,16 @@ func birdBreaksIn() throws {
     cafe.voices = []
     cafe.cues = []
     cafe.run(0.5)
-    #expect(cafe.world.isFramed && cafe.world.borderOpacity == 1 && cafe.world.radioMix?.isAudible == true)
+    #expect(cafe.world.isFramed && cafe.world.borderOpacity == 1)
+    #expect(cafe.world.radio.map(\.cue) == [.radioInterference, .radioStatic])
+    #expect(cafe.radioLevels == [[18, 17], [31, 30]])
     #expect(cafe.world.events.flags.isSuperset(of: [50, 52]) && !cafe.world.events.flags.contains(45))
 
     cafe.run(atMost: 40) { $0.events.flags.contains(45) }
     #expect(cafe.world.parts.contains(.windowOutside) && cafe.voices == [44, 45])
     cafe.run(atMost: 20) { $0.events.flags.contains(46) }
-    #expect(cafe.world.parts.contains(.window))
+    cafe.tick([])
+    #expect(cafe.world.parts.contains(.window) && cafe.radioLevels == [[23, 22], [39, 37]])
     cafe.run(atMost: 10) { !$0.shards.isEmpty }
     #expect(cafe.world.shards.count > 60)
     cafe.run(atMost: 20) { $0.activeEvent == nil }
@@ -284,6 +299,73 @@ func textStopsTheFight() throws {
     #expect(cafe.bird?.positionQ12 != bird.positionQ12)
 }
 
+// Player_IsBusy and SysState_ReadMessage_Update with a living enemy: Harry keeps the very pose of the press.
+@Test(.needsDisc)
+func remarkHoldsHarryWhileTheBirdLives() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    try cafe.approach(8)
+
+    cafe.world.cycleWeapon(by: 1)
+    cafe.run(0.1)
+
+    // A raised pistol answers no button. Once it goes down, the arms are still on their way.
+    cafe.world.combatKey(.aim, down: true)
+    cafe.run(0.6)
+    cafe.press()
+    #expect(cafe.world.activeEvent == nil)
+    try cafe.approach(8)
+    cafe.world.combatKey(.aim, down: false)
+    cafe.run(0.1)
+    cafe.press()
+    #expect(cafe.world.activeEvent?.row == 8)
+
+    let bird = try cafe.livingBird(), harry = cafe.world.player.sample, time = cafe.world.sceneTime
+    let torso = cafe.world.combat?.torsoPose
+    #expect(torso != nil)
+    for _ in 0..<240 {
+        cafe.tick([.forward])
+        let shown = cafe.world.presentation.player?.sample
+        #expect(shown == harry && cafe.world.combat?.torsoPose == torso)
+    }
+    #expect(cafe.bird?.positionQ12 == bird.positionQ12 && cafe.world.sceneTime == time)
+
+    // His arms sink while he settles, and then he fights on.
+    cafe.world.interact()
+    cafe.tick([])
+    cafe.run(atMost: 1) { $0.activeEvent == nil }
+    #expect(cafe.world.player.fadingTorso == torso && cafe.world.combat?.torsoPose == nil)
+    cafe.run(1)
+    #expect(cafe.bird?.positionQ12 != bird.positionQ12)
+    let idle = cafe.world.player.sample.frame
+    #expect(HeroStance.frames.contains(idle))
+}
+
+@Test(.needsDisc)
+func harryStandsAtTheDoorAfterTheFight() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    cafe.world.encounter?.scene.direct(AirScreamer.self) {
+        $0.take(EnemyDamage(amountQ12: 4096 * 5000, attack: 40, heading: 0, impulse: .zero))
+    }
+    cafe.run(atMost: 40) { $0.events.flags.contains(51) }
+    cafe.run(1)
+
+    // Nothing of the attack is left in his pose. With no enemy alive he breathes on under the text.
+    try cafe.use(7)
+    cafe.run(0.3)
+    #expect(cafe.world.subtitle != nil)
+    let first = cafe.world.presentation.player?.sample, isStaged = cafe.world.player.isStaged
+    #expect(HeroStance.frames.contains(first?.frame ?? 0) && !isStaged)
+    cafe.run(1)
+    let second = cafe.world.presentation.player?.sample
+    #expect(HeroStance.frames.contains(second?.frame ?? 0) && second != first)
+}
+
 @Test(.needsDisc)
 func harrySpeaksOverTheBird() throws {
     var cafe = try Cafe()
@@ -297,7 +379,7 @@ func harrySpeaksOverTheBird() throws {
     cafe.run(atMost: 40) { $0.events.flags.contains(48) }
     #expect(cafe.world.events.flags.isDisjoint(with: [49, 50]))
     cafe.run(atMost: 20) { $0.events.flags.contains(51) }
-    #expect(cafe.voices == [46] && cafe.world.radioMix == nil && !cafe.world.events.flags.contains(52))
+    #expect(cafe.voices == [46] && cafe.world.radio.isEmpty && !cafe.world.events.flags.contains(52))
 
     // The radio is his now, and it opens the door to the town.
     try cafe.use(13)
@@ -337,7 +419,7 @@ func deathGoesBackToTheAutosave() throws {
     cafe.run(0.1)
     #expect((1.9...2.3).contains(words) && cafe.world.musicMix == nil)
     let tip = cafe.run(atMost: 10) { if case .tip = $0.gameOverPicture { true } else { false } }
-    #expect((4.4...5).contains(tip) && cafe.world.radioMix == nil && cafe.world.seenTips.count == 1)
+    #expect((4.4...5).contains(tip) && cafe.world.radio.isEmpty && cafe.world.seenTips.count == 1)
     cafe.run(1)
     cafe.world.interact()
     let restart = cafe.run(atMost: 3) { $0.hasRestored }
@@ -396,12 +478,29 @@ func thingsAroundTheCafeHaveRemarks() throws {
     #expect(Set(cafe.lines).count >= 7)
 }
 
+// The answers of PAL SLES-01514 on the line z = 266.5 before the pinball machine, which is the edge of its reach.
+// Places are quarters of a metre and directions sixteenths of a turn from the original's +Z towards +X.
+@Test(.needsDisc)
+func edgeOfTheReachMatchesTheOriginal() throws {
+    let expected = [12: 4...4, 13: 4...4, 14: 4...12, 15: 4...12, 16: 12...12, 17: 12...12]
+    let cafe = try Cafe()
+    for x in 0...28 {
+        let found = (0..<16).filter { direction in
+            let yaw = Float(direction) * .pi / 8
+            return cafe.world.events.next(at: [Float(x) / 4, -266.5], yaw: yaw, action: true)?.row == 18
+        }
+        #expect(found == expected[x].map { Array($0) } ?? [], "\(x)")
+    }
+}
+
 // Nothing answers the notebook yet, and it must not keep the rest of the café from working.
 @Test(.needsDisc)
 func notebookDoesNotStopTheStory() throws {
     var cafe = try Cafe()
     let point = try #require(cafe.world.map.events.first { $0.target == .save })
-    guard case .facing(let center, let normal, _) = point.trigger else { throw FormatError("The notebook has moved.") }
+    guard case .facing(let center, _, _) = point.trigger, let normal = point.trigger.normal else {
+        throw FormatError("The notebook has moved.")
+    }
 
     cafe.world.player.place(at: center - normal * 0.4, facing: normal.yaw, collision: cafe.world.collision)
     cafe.world.interact()

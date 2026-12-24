@@ -29,10 +29,12 @@ package struct MusicScore: Sendable {
     }
 
     private enum Controller {
+        static let modulation = 0x01
         static let dataEntry = 0x06
         static let volume = 0x07
         static let pan = 0x0a
         static let expression = 0x0b
+        static let wide = 0x0f
         static let reverb = 0x5b
         static let parameterLow = 0x62
         /// NRPN MSB. Its values 20 and 30 mark a loop.
@@ -125,10 +127,13 @@ extension MusicScore {
         case Command.tempo: .tempo(value * 2 + 2)
         case Command.pitchBend: .pitchBend(value)
         case Command.program: .program(value)
+        // No score sets a speed for the vibrato, controller 2, so its depth stays at zero.
+        case Controller.modulation: .refreshPitch
         case Controller.volume: .volume(value)
         // `control_change` keeps the leftmost position at 1.
         case Controller.pan: .pan(max(1, value))
         case Controller.expression: .expression(value)
+        case Controller.wide: .wide(value != 0)
         case Controller.reverb: .reverb(reverb(value))
         case Controller.parameterHigh where value == loopStart: .loopStart
         case Controller.parameterHigh where value == loopEnd: .loopEnd

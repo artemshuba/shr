@@ -8,8 +8,6 @@ package struct Darkness: Sendable {
         case gameplay
         /// A callback owns the tick. The world goes on around it.
         case callback
-        /// SysState_ReadMessage_Update holds g_DeltaTime at zero.
-        case frozen
     }
 
     /// All of them start sound 1359. An earlier siren plays on under a later one.
@@ -72,7 +70,7 @@ package struct Darkness: Sendable {
         raw: Int, pace: Pace, at point: SIMD2<Float>, path: DarknessPath, isNearlyDark: Bool
     ) {
         if isNearlyDark {
-            progress += pace == .frozen ? 0 : Self.rate * raw
+            progress += Self.rate * raw
         } else if pace != .callback, point.x < Self.courtyardLimit {
             progress = max(progress, Self.secondRoom + Self.nearest(to: point, on: path.courtyard))
         }

@@ -31,6 +31,8 @@ package struct TownPlayer: Sendable {
     /// Radians per second for ``steer(toward:seconds:rate:)``.
     static let steeringRate: Float = 2 * .pi
     static let quickSteeringRate: Float = 3 * .pi
+    /// Weight per second of the link between a walk and a run, HARRY_BASE_ANIM_INFOS[0].
+    private static let gaitLinkRate: Float = 10
 
     package private(set) var position: SIMD3<Float>
     package private(set) var yaw: Float = 0
@@ -44,9 +46,17 @@ package struct TownPlayer: Sendable {
     var changingGait: Bool { motor?.legs.changingGait ?? (gaitLink && transition.weight < 1) }
     package var previous: PoseSample? { locomotion == nil ? transition.previous : nil }
     package var blend: Float { transition.weight }
+    /// Weight per second of ``transition``.
+    private var linkRate: Float { gaitLink ? Self.gaitLinkRate : Float(action.motion.track.blend) }
     private var scripted: PoseSample?
     /// Whether a scene decides how he looks.
     package var isStaged: Bool { scripted != nil && motor == nil }
+    private var blendsFromScene = false
+    /// Whether he still blends from a pose of a scene. Its keys are in the bank of the map.
+    package var leavesScene: Bool { blendsFromScene && motor == nil && transition.weight < 1 }
+    private var heldTorso: PoseSample?
+    /// What his arms did with the weapon when an event took his controls. It fades as ``blend`` grows.
+    package var fadingTorso: PoseSample? { motor == nil && transition.weight < 1 ? heldTorso : nil }
     /// Whether the right arm holds up the lighter over every animation.
     package private(set) var carriesLighter = false
     /// The raised right hand from Harry's feet, with the arm in the pose of the lighter and Harry facing -Z.
@@ -137,10 +147,16 @@ package struct TownPlayer: Sendable {
                 range: action.animation.frames, smooth: true, loopBlend: action != .aboutFace && action != .wallStop)
     }
 
+    /// The pose of a scene and the legs of an encounter give way even to the same action.
     private mutating func change(_ next: Action) {
-        guard action != next else { return }
+        guard action != next || scripted != nil || motor != nil else { return }
+
         gaitLink = (action == .walk && next == .run) || (action == .run && next == .walk)
         transition = PoseBlend(from: sample, weight: 0)
+        blendsFromScene = isStaged
+        heldTorso = nil
+        scripted = nil
+        motor = nil
         elapsed = 0
         strideRate = nil
         action = next
@@ -157,7 +173,7 @@ package struct TownPlayer: Sendable {
             range: action.animation.frames)
         result.transition.advance(by: (blend - result.blend) * t)
         if let locomotion {
-            result.scripted = locomotion.presented(from: old.locomotion ?? PlayerLocomotion(), fraction: t)
+            result.scripted = locomotion.presented(from: old.locomotion ?? locomotion, fraction: t)
             result.motor = motor
         }
         result.position += (position - old.position) * t
@@ -177,7 +193,7 @@ package struct TownPlayer: Sendable {
     ) {
         guard time.delta > 0 else { return }
         headYaw = 0
-        var motion = motor ?? PlayerMotor()
+        var motion = motor ?? PlayerMotor(standing: standingLegs)
         let start = GroanerMovement.units(yaw)
         motion.update(
             time, controls: controls, stick: stick, running: running, stance: stance, position: position,
@@ -201,6 +217,8 @@ package struct TownPlayer: Sendable {
     mutating func startInjury(momentum: InjuryMomentum, collision: TownCollision) {
         let residual = GroanerMovement.metres(motor?.speed ?? GroanerMovement.q(speed)), heading = travelOffset
         stage(.idle, seconds: 0, speed: momentum.speed(from: residual), collision: collision)
+        // The encounter shows the blend into the reaction itself.
+        transition = PoseBlend()
         travelOffset = momentum.heading(from: heading)
     }
 
@@ -303,7 +321,7 @@ package struct TownPlayer: Sendable {
         }
 
         elapsed += dt
-        transition.advance(by: dt * 10)
+        transition.advance(by: dt * linkRate)
         let animation = action.animation
         strideRate = strideRate(stick)
         cursor.advance(seconds: Double(dt), rate: strideRate ?? animation.fps, range: animation.frames)
@@ -473,10 +491,9 @@ extension TownPlayer {
         _ action: Action, seconds dt: Float, turn: Float = 0, headYaw: Float = 0,
         speed: Float = 0, move: SIMD2<Float> = .zero, collision: TownCollision
     ) {
-        motor = nil
         change(action)
         strideRate = nil
-        transition.advance(by: dt * 10)
+        transition.advance(by: dt * linkRate)
         cursor.advance(seconds: Double(dt), rate: action.animation.fps, range: action.animation.frames)
         blocked = false
         chordHeld = false
@@ -497,11 +514,31 @@ extension TownPlayer {
         fallSpeedQ12 = 0
         lastFloorQ12 = nil
         floorMaterial = 1
-        motor = nil
         position = [end.x, collision.ground(end) ?? 0, end.y]
         yaw = angle
         stage(.idle, seconds: 0, collision: collision)
         if !blendToIdle { transition = PoseBlend() }
+    }
+
+    /// An event takes his controls in the middle of an encounter. He blends to idle from whatever he does.
+    ///
+    /// - Parameters:
+    ///   - body: The pose of a kick or another action of the whole body.
+    ///   - torso: The pose of his arms, where it is not the one of his legs.
+    mutating func leaveEncounter(body: PoseSample?, torso: PoseSample?, collision: TownCollision) {
+        place(at: groundPosition, facing: yaw, collision: collision, blendToIdle: true)
+        if let body { transition = PoseBlend(from: body, weight: 0) }
+        heldTorso = torso
+    }
+
+    /// The legs that an encounter takes over from the story's own controls.
+    private var standingLegs: PlayerLocomotion {
+        guard let previous = transition.previous, !blendsFromScene else {
+            let isIdle = action == .idle
+            return PlayerLocomotion(standing: true, from: isIdle ? cursor.frame : HeroStance.frames.lowerBound)
+        }
+
+        return PlayerLocomotion(from: previous.frame, alpha: Int(transition.weight * 4096))
     }
 }
 

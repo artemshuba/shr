@@ -4,8 +4,6 @@ import simd
 
 /// The story of MAP0_S01 after Cybil has left.
 extension World {
-    /// The song of the fight among those of the map.
-    private static let fightSong = 1
     /// Q8, D_800E23A1 as the radio comes on.
     private static let radioVolume = 224
     /// Sd_SfxPlay for a menu, 64 of 127.
@@ -65,11 +63,11 @@ extension World {
     }
     package var shards: [GlassShard] { gameOver == nil ? cafe?.shards.shown ?? [] : [] }
     package var gameOverPicture: GameOverPicture? { gameOver?.picture }
-    /// The two loops of the radio while it is on.
-    package var radioMix: CombatMix? {
-        guard let cafe, events.flags.contains(CafeFlag.radioNoise), gameOver?.hasSilenced != true else { return nil }
+    /// The two loops of the radio, and nothing while it is off.
+    package var radio: [StorySound] {
+        guard let cafe, events.flags.contains(CafeFlag.radioNoise), gameOver?.hasSilenced != true else { return [] }
 
-        return cafe.radioMix(player: player.position, camera: camera)
+        return cafe.radio(player: player.position, camera: camera)
     }
     /// The camera holds the window until Harry walks away or the bird has passed.
     var windowShot: SceneTrack.Shot? {
@@ -89,20 +87,6 @@ extension World {
 
     /// Whether Harry has something to fight with.
     package var canFight: Bool { encounter?.scene.carried.isEmpty == false }
-
-    private var isBirdAlive: Bool {
-        encounter?.scene.enemies.contains { $0 is AirScreamer && $0.healthQ12 > 0 } == true
-    }
-
-    /// Text stops the world while an enemy lives. SysFlag_NoEventWorldFreeze keeps the bird of the scenes going.
-    var isFrozen: Bool {
-        guard cafe != nil, events.flags.contains(CafeFlag.fightBegan), isBirdAlive else { return false }
-
-        switch script {
-        case .message, .item, .paperMap: return true
-        default: return false
-        }
-    }
 
     // MARK: - Saves
 
@@ -259,13 +243,7 @@ extension World {
             events.clearFlag(CafeFlag.talkEnded)
             events.clearFlag(CafeFlag.fights)
         }
-        guard !isFrozen else { return }
-
-        cafe?.shards.advance(raw: raw, random: &random)
-        guard script != nil, encounter != nil else { return }
-
-        // The encounter runs by itself while Harry is free.
-        encounter?.scene.tickEnemies(combatClock.next(raw: raw), player: player, collision: collision, camera: camera)
+        if !isFrozen { cafe?.shards.advance(raw: raw, random: &random) }
     }
 
     /// The bird passes the window.
@@ -327,7 +305,7 @@ extension World {
             case .setFlag(let flag): events.setFlag(flag)
             case .startsRadio: cafe?.radioVolume = Self.radioVolume
             case .tunesRadio(let volume): cafe?.radioVolume = volume
-            case .changesSong: storyMusic?.change(to: Self.fightSong)
+            case .changesSong: storyMusic?.change(to: CafeMusic.fightSong)
             case .speak(let message): voiceCue = CafeTrack.voice(of: message)
             case .breaksGlass(let pane): cafe?.shards.smash(pane, random: &random)
             case .callsBird: encounter?.scene.direct(AirScreamer.self) { $0.continueFlight() }
@@ -361,22 +339,6 @@ extension World {
         events.setFlag(CafeFlag.aftermathPlayed)
     }
 
-    // MARK: - Frozen world
-
-    /// Only the text goes on.
-    mutating func advanceFrozen(raw: Int) {
-        previousStep = (player, roadCamera.pose)
-        switch script {
-        case .item(let scene): advance(scene, raw: raw)
-        case .paperMap(let scene): advance(scene, raw: raw)
-        case .message(let scene):
-            let harry = player
-            advanceMessage(scene, raw: raw)
-            player = harry
-        default: break
-        }
-    }
-
     // MARK: - Game over
 
     mutating func beginGameOver() {
@@ -389,7 +351,7 @@ extension World {
         previousStep = (player, roadCamera.pose)
         let isPressed = takePresses().contains { $0 == .accept || $0 == .decline }
         if scene.picture == nil {
-            storyMusic?.tick(flags: events.flags, isDead: true)
+            tickMusic(isDead: true)
         } else {
             storyMusic = nil
         }

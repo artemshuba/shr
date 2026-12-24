@@ -76,8 +76,8 @@ struct PlayerMotor: Sendable {
     private var turnStart = 0
     private var jumpStarted = false
     private(set) var wall = PlayerWall()
-    private(set) var legs = PlayerLocomotion(standing: true)
-    private(set) var torso = PlayerLocomotion(standing: true)
+    private(set) var legs: PlayerLocomotion
+    private(set) var torso: PlayerLocomotion
     private var torsoMotion = Motion.idle
     private(set) var state = Motion.idle
     private(set) var speed = 0
@@ -88,6 +88,11 @@ struct PlayerMotor: Sendable {
     private(set) var lift: Int?
     private(set) var skipFirstContact = false
     private(set) var skipSecondContact = false
+
+    init(standing legs: PlayerLocomotion = PlayerLocomotion(standing: true)) {
+        self.legs = legs
+        torso = legs
+    }
 
     mutating func resume(from key: Int) {
         let endurance = legs.exhaustion

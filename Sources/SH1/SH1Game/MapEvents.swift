@@ -104,6 +104,32 @@ struct EventDispatcher: Sendable {
         return abs((way.yaw - yaw).wrapped) <= reachAngle
     }
 
+    /// Event_CollideObbFacingCheck: whether half a metre straight ahead crosses the front of a line.
+    ///
+    /// In the units of the original, Q12 on its axes, because a point right on an edge counts.
+    private static func crosses(
+        _ center: SIMD2<Float>, heading: Int, halfWidth: Int, from position: SIMD2<Float>, yaw: Float
+    ) -> Bool {
+        let turn = GroanerMovement.units(yaw), angle = heading << 4
+        let ahead = SIMD2(CombatAngles.sine(turn) >> 1, CombatAngles.sine(turn + 1024) >> 1)
+        let half = SIMD2(
+            (-CombatAngles.sine(angle + 1024) * halfWidth) >> 4, (CombatAngles.sine(angle) * halfWidth) >> 4)
+        let gap = SIMD2(
+            GroanerMovement.q(center.x) - GroanerMovement.q(position.x),
+            GroanerMovement.q(position.y) - GroanerMovement.q(center.y))
+        let first = gap &- half, second = gap &+ half
+        for axis in 0..<2 {
+            guard max(ahead[axis], 0) >= min(first[axis], second[axis]),
+                min(ahead[axis], 0) <= max(first[axis], second[axis])
+            else { return false }
+        }
+
+        let along = second &- first
+        return first.x * ahead.y - ahead.x * first.y <= 0 && second.x * ahead.y - ahead.x * second.y >= 0
+            && along.x * first.y - first.x * along.y >= 0
+            && (ahead.x - first.x) * along.y - along.x * (ahead.y - first.y) < 1
+    }
+
     init(_ entries: [MapEvent], flags: Set<Int> = []) {
         self.entries = entries
         self.flags = flags
@@ -127,6 +153,9 @@ struct EventDispatcher: Sendable {
     }
 
     mutating func clearFlag(_ id: Int) { flags.remove(id) }
+
+    /// The music of a map keeps its own notes among the flags.
+    mutating func replaceFlags(with flags: Set<Int>) { self.flags = flags }
 
     /// Selection never executes its target in the same tick. The current player
     /// has no combat or incapacitated states.
@@ -204,13 +233,8 @@ struct EventDispatcher: Sendable {
                 let s = Int((sin(angle) * 4096).rounded()), c = Int((cos(angle) * 4096).rounded())
                 let depth = (-dx * s + dz * c) >> 12
                 return (0...16384).contains(depth) && abs((dx * c + dz * s) >> 12) <= width
-            case let .facing(center, normal, radius):
-                // Intersect a half-metre reach with the front of the interaction segment.
-                let reach = SIMD2<Float>(sin(yaw), -cos(yaw)) * 0.5
-                let depth = simd_dot(reach, normal)
-                guard depth > 0 else { return false }
-                let t = simd_dot(center - position, normal) / depth
-                return (0...1).contains(t) && simd_distance(position + reach * t, center) <= radius
+            case let .facing(center, heading, halfWidth):
+                return Self.crosses(center, heading: heading, halfWidth: halfWidth, from: position, yaw: yaw)
             }
         }
     }

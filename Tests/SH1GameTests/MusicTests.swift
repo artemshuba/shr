@@ -11,18 +11,24 @@ import Testing
 // Frames last 1764 samples at 25 Hz. A frame updates the layers before the timer of that sample.
 
 @Test func crashSiteCues() {
-    #expect(MusicCue.crashSite(flags: [1, 2]) == MusicCue(layers: [], fadeSpeed: 409))
-    #expect(MusicCue.crashSite(flags: [1, 3, 4, 8, 13]) == MusicCue(layers: [1], fadeSpeed: 409))
-    #expect(MusicCue.crashSite(flags: [3, 20, 21, 22]) == MusicCue(layers: [1, 2, 3, 5], fadeSpeed: 409))
-    #expect(MusicCue.crashSite(flags: [3, 23]) == MusicCue(layers: [], fadeSpeed: 1228))
-    #expect(MusicCue.crashSite(flags: [3, 20, 23, 24]).layers == [1, 2, 4, 6])
+    func cue(_ flags: Set<Int>) -> MusicCue {
+        var scene = MusicScene(flags: flags, song: 3)
+        return CrashSiteMusic().cue(in: &scene)
+    }
+
+    #expect(cue([1, 2]).layers == [] && cue([1, 2]).fadeSpeed == 409)
+    #expect(cue([1, 3, 4, 8, 13]).layers == [1])
+    #expect(cue([3, 20, 21, 22]).layers == [1, 2, 3, 5])
+    #expect(cue([3, 23]).layers == [] && cue([3, 23]).fadeSpeed == 1228)
+    #expect(cue([3, 20, 23, 24]).layers == [1, 2, 4, 6])
+    #expect([[1], [3, 23]].allSatisfy { cue($0).hasSong && cue($0).ignoresRadio })
 }
 
 @Test(.needsDisc)
 func crashSiteMusicFlags() throws {
     let overlay = try TestDisc.library().file("VIN/MAP0_S00.BIN")
     #expect((0..<8).map { overlay.i16(0x15d04 + 2 * $0) } == [0, 3, 20, 22, 23, 21, 24, 0])
-    for (layer, flag) in MusicCue.crashSiteFlags { #expect(overlay.i16(0x15d04 + 2 * layer) == flag) }
+    for (layer, flag) in CrashSiteMusic.layerFlags { #expect(overlay.i16(0x15d04 + 2 * layer) == flag) }
 }
 
 @Test func layersFadeLikeTheOriginal() {
@@ -93,6 +99,18 @@ func effectsMatchTheOriginalPlayer() throws {
         script.play(frame, on: &chip)
     }
     #expect(sums == expected)
+}
+
+// What PAL SLES-01514 gives to SpuSetKeyOnWithAttr for sounds 1321 and 1322 as the radio of the café comes on.
+@Test(.needsDisc)
+func radioMatchesTheOriginal() throws {
+    let sounds = try #require(try TestDisc.map(.cafe).sounds)
+    for (cue, pitch, attackDecay) in [(StorySounds.Cue.radioInterference, 1149, 0xb9ff), (.radioStatic, 1077, 0xa5ff)] {
+        let effect = try #require(sounds[cue])
+        #expect(MusicVoice.pitch(fine: effect.note * 128 + cue.fine, tone: effect.tone) == pitch)
+        #expect(effect.tone.attackDecay == attackDecay && effect.tone.sustainRelease == 0xdfee)
+        #expect(effect.sample.loopBlock != nil)
+    }
 }
 
 // Sd_SfxWithPitchPlay and Note2Pitch at pitches -16, 0, 1 and 15, evaluated apart from SHR.
@@ -266,7 +284,9 @@ private struct Playback {
         guard !Self.movie.contains(frame) else { return layers.mix }
 
         let set = flags(Double(frame) / Double(Self.frameRate))
-        layers.update(.crashSite(flags: frame < Self.movie.lowerBound ? [1] : set), raw: raw)
+        var scene = MusicScene(flags: frame < Self.movie.lowerBound ? [1] : set, song: 3)
+        scene.raw = raw
+        layers.update(CrashSiteMusic().cue(in: &scene), in: scene)
         return layers.mix
     }
 

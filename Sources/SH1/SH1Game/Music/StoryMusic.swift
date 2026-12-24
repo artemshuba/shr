@@ -3,16 +3,18 @@ import SH1Assets
 /// The music of a story map on the simulation clock.
 ///
 /// `Bgm_Update` runs once for each frame of the original. SHR updates the layers at the
-/// nominal 25 PAL frames a second. The world skips ``tick(flags:isDead:)`` whenever the original
+/// nominal 25 PAL frames a second. The world skips ``tick(_:)`` whenever the original
 /// stops its frames, during the movie and while a room loads. The volumes hold then and the
 /// song plays on.
 struct StoryMusic: Sendable {
     private static let frameRate = 25
     private static let ticksPerSecond = 120
 
-    private let location: Location
-    /// The place of the current song among those of the map.
-    private var song: Int
+    /// The numbers of the songs that the map can ask for.
+    private let songs: [Int]
+    private var rule: any MusicRule
+    /// The number of the current one.
+    private(set) var song: Int
     /// The song that waits for the current one to end.
     private var nextSong: Int?
     private var layers = MusicLayers()
@@ -22,15 +24,17 @@ struct StoryMusic: Sendable {
 
     var mix: MusicMix? {
         var mix = layers.mix
-        mix?.song = song
+        mix?.song = songs.firstIndex(of: song) ?? 0
         return mix
     }
     /// `Bgm_CrossfadeToTrack` is still at work.
     var isChanging: Bool { nextSong != nil }
 
-    init(_ location: Location = .opening, song: Int = 0) {
-        self.location = location
-        self.song = song
+    /// Starts with the first of the songs. There is at least one.
+    init(_ map: MapName, songs: [Int]) {
+        self.songs = songs
+        rule = MapRules.rule(for: map)
+        song = songs[0]
     }
 
     /// `SD_Call(23)`.
@@ -44,24 +48,21 @@ struct StoryMusic: Sendable {
         layers.fadeOut()
     }
 
-    /// Counts one simulation tick. `flags` are the event flags that are set.
-    /// - Parameter isDead: Whether Harry has just lost his last health.
-    mutating func tick(flags: Set<Int>, isDead: Bool = false) {
+    /// Counts one simulation tick. The rule of the map may change the event flags of the scene.
+    mutating func tick(_ scene: inout MusicScene) {
         phase += Self.frameRate
         guard phase >= Self.ticksPerSecond else { return }
 
         phase -= Self.ticksPerSecond
-        layers.update(cue(flags: flags, isDead: isDead), raw: frames.tick())
+        scene.raw = frames.tick()
+        scene.elapsed = scene.raw
+        scene.song = song
+        scene.isSounding = layers.isSounding
+        scene.volumes = layers.volumes
+        layers.update(rule.cue(in: &scene), in: scene, isChanging: isChanging)
         if let next = nextSong, !layers.isSounding {
             song = next
             nextSong = nil
         }
-    }
-
-    private func cue(flags: Set<Int>, isDead: Bool) -> MusicCue {
-        guard nextSong == nil else { return .change }
-
-        return location == .cafe
-            ? .cafe(flags: flags, song: song, isDead: isDead) : .crashSite(flags: flags, isDead: isDead)
     }
 }
