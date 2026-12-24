@@ -76,8 +76,8 @@ func catalogDescribesTheSoundsInUse() throws {
     }
     for cue in StorySounds.Cue.crashSite + StorySounds.Cue.cafe {
         let effect = try #require(try catalog.effect(cue.rawValue))
-        #expect(effect.program == 0 && effect.note == cue.note, "\(cue)")
-        #expect((effect.bank == .common) == (cue.rawValue <= 1310), "\(cue)")
+        #expect(effect.program == cue.program && effect.note == cue.note, "\(cue)")
+        #expect((effect.bank == .common) == cue.isCommon, "\(cue)")
     }
     for cue in CombatCue.allCases {
         let effect = try #require(try catalog.effect(cue.id))

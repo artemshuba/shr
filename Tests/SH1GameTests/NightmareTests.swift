@@ -156,3 +156,40 @@ func nightmareSectorKeepsItsFloor() throws {
     #expect(height(before, -259, 232) == height(after, -259, 232))
     #expect(try TestDisc.map(.opening, loadStory: false).nightmare == nil)
 }
+
+// SysState_ReadMessage_Update. The children stand in the courtyard and live, although nobody sees them. The notes on the
+// wheelchair have AreaTransitionFlag_UnfreezeWorld, row 40 does not.
+@Test(.needsDisc)
+func sleepingChildrenHoldTheWorld() throws {
+    var walk = try walkToTheNightmare()
+    walk.world.events.setFlag(24)
+
+    /// What moves in a second of the remark: Harry, the rain, and everything that follows the clock of the picture.
+    func moves(during row: Int) throws -> [Bool] {
+        let trigger = walk.world.map.events.first { $0.row == row }?.trigger
+        guard case let .facing(center, _, _)? = trigger, let normal = trigger?.normal else {
+            throw FormatError("Row \(row) has no place.")
+        }
+
+        walk.world.player.place(
+            at: center - normal * 0.3, facing: normal.yaw, collision: walk.world.collision)
+        walk.use()
+        let active = walk.world.activeEvent?.row, text = walk.world.subtitle
+        #expect(active == row && text != nil)
+
+        func state() -> (pose: PoseSample?, rain: String, time: Double) {
+            let world = walk.world
+            return (world.presentation.player?.sample, "\(world.raindrops)", world.sceneTime)
+        }
+        let before = state()
+        walk.wait(120)
+        let after = state()
+        walk.world.finishForExploration()
+        walk.wait(10)
+        return [before.pose != after.pose, before.rain != after.rain, before.time != after.time]
+    }
+
+    #expect(try moves(during: 30) == [true, true, true])
+    #expect(try moves(during: 40) == [false, false, false])
+    #expect(try moves(during: 30) == [true, true, true])
+}

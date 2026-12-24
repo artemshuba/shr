@@ -62,9 +62,7 @@ func darknessFallsInTheCourtyard() throws {
     alley.update([-270, -254.9])
     #expect(alley.darkness.progress == 80 << 12 && alley.events.flags.contains(15))
 
-    // From here nine percent pass each second. A message holds the clock and a callback does not.
-    alley.update([-270, -254.9], raw: 4096, pace: .frozen)
-    #expect(alley.darkness.progress == 80 << 12)
+    // From here nine percent pass each second, in a callback as well.
     alley.update([-260, -240], raw: 4096, pace: .callback)
     #expect(alley.darkness.progress == 89 << 12)
     alley.update([-190, -224.8], raw: 4551)

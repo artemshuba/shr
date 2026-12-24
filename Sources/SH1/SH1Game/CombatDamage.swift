@@ -232,6 +232,12 @@ struct PlayerInjury: Sendable {
         return cue
     }
 
+    /// Player_ReceiveDamage takes no damage while he has no control, and the attack is gone when he gets it back.
+    mutating func dropContact() {
+        pending = 0
+        attacker = nil
+    }
+
     private mutating func spend() {
         health -= difficulty.damage(pending, at: location)
         pending = 0

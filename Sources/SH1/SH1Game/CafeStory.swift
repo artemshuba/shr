@@ -57,9 +57,14 @@ struct CafeStory: Sendable {
         return flightTime == end || offset.max() > Self.leash ? .ends : .none
     }
 
-    /// The two loops of the radio.
-    func radioMix(player: SIMD3<Float>, camera: CameraPose) -> CombatMix {
-        CombatMix(
-            loopAt: Self.radioSource, volume: radioVolume, range: Self.radioRange, player: player, camera: camera)
+    /// The two loops of the radio, each as loud as its own entry of the table lets it be.
+    func radio(player: SIMD3<Float>, camera: CameraPose) -> [StorySound] {
+        [.radioInterference, .radioStatic].map { cue in
+            StorySound(
+                cue: cue,
+                mix: CombatMix(
+                    loopAt: Self.radioSource, volume: radioVolume, range: Self.radioRange, trim: cue.trim,
+                    player: player, camera: camera))
+        }
     }
 }

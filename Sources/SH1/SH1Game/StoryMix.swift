@@ -17,14 +17,14 @@ extension CombatMix {
     }
 
     /// Sd_SfxPlay with a Q8 attenuation that the caller has already chosen.
-    package init(attenuation: Int, balance: Int = 0, trim: Int = 0) {
+    package init(attenuation: Int, balance: Int = 0, trim: Int = 0, fine: Int = 0) {
         let level = Self.fullVolume + trim
         let value = level - level * attenuation / 255
         volume = 255 - attenuation
         self.balance = balance
         left = value - ((value * max(0, balance)) >> 7)
         right = value - ((value * max(0, -balance)) >> 7)
-        fine = 0
+        self.fine = fine
     }
 
     /// Sfx_WithFalloffAndPitchPlay for a sound that loops at the table volume of 127. It fades evenly with the distance.
