@@ -29,6 +29,7 @@ final class StreetImpacts {
         let node = Node(name: "Impact debris")
         node.addComponent(particles)
         root.addChild(node)
+        ShaderWarmup.add([ImpactShader.id], to: root)
     }
 
     func update(_ frame: StreetFrame) {

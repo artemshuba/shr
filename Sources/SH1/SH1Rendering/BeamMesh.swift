@@ -49,6 +49,7 @@ final class BeamMesh {
         }
         install(sight, name: "Hyper Blaster sight", shader: CombatPalette.beamID, additive: true)
         install(starter, name: "Starter cord", shader: CombatPalette.cordID, additive: false)
+        if programmable { ShaderWarmup.add([CombatPalette.beamID, CombatPalette.cordID], to: parent) }
     }
 
     func update(_ beam: BlasterBeam?, cord: StarterCord?, view: CameraView, origin: V, fov: Float) {

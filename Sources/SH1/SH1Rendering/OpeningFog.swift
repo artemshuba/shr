@@ -69,12 +69,16 @@ enum OpeningFog {
         _ original: TextureMaterial, image: TextureAsset, enabled: Bool, actor: Bool = false,
         masked: Bool = false
     ) -> ShaderMaterial {
-        ShaderMaterial(
+        // Covers the street until the shader is ready. The engine's own surface is white.
+        var waiting = original.surface
+        waiting.baseColor = .zero
+
+        return ShaderMaterial(
             shaderID: id,
             parameters: ShaderMaterialParameters(
                 [SIMD4(masked ? .zero : color, enabled ? 1 : 0), SIMD4(tint, original.opacityThreshold)]
                     + LitStreet.parameters(actor: actor)), textures: [.generated(image, colorEncoding: .linear)],
-            fallbackSurface: original.surface,
+            fallbackSurface: waiting,
             fallbackLightingEnabled: false, nonRasterFallback: original, cullMode: original.cullMode)
     }
 }

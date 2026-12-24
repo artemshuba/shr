@@ -50,6 +50,7 @@ import simd
         let haze = Vector3(color.x, color.y, color.z)
         scene.environment.background = .color(haze, colorEncoding: .linear)
         scene.renderSettings.fog.color = haze
+        scene.renderSettings.fog.density = fog.density * dimming.fogDensity
         renderer.environmentIntensity = simd_dot(dimming.surfaces, OpeningLight.luminance)
         dim?(dimming)
     }

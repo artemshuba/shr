@@ -164,7 +164,6 @@ struct SHRApp: App {
                             Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
                         }
                     }
-                    .disabled(!game.canChangeGraphics)
                     Menu("Field of View") {
                         Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
                         Button("Narrower") { game.adjustFOV(by: -5) }.disabled(game.fov <= 35)

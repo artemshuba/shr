@@ -1,4 +1,5 @@
 import AtomicBase
+import SH1Rendering
 
 /// One transparent layer over the street that gives the fog the color of the sky behind it.
 ///
@@ -21,10 +22,12 @@ enum StreetAir {
                 library: library))
     }
 
+    /// Invisible until the shader is ready. The engine's own surface would be a white square in the distance.
     static func material() -> ShaderMaterial {
         ShaderMaterial(
             shaderID: id, parameters: ShaderMaterialParameters(StreetAtmosphere.airParameters(under: nil)),
-            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+            fallbackSurface: ShaderWarmup.clear, fallbackLightingEnabled: false,
+            rasterBlendMode: .alphaBlend, cullMode: .none)
     }
 
     /// The layer, to be attached to the camera.
@@ -35,7 +38,9 @@ enum StreetAir {
         let part = MeshComponent(
             mesh: Mesh(
                 vertices: corners.map {
-                    Vertex(position: Vector3($0.x, $0.y, -Self.distance), color: Vector3(1, 1, 1), uv: $0)
+                    Vertex(
+                        position: Vector3($0.x, $0.y, -Self.distance), color: Vector3(1, 1, 1),
+                        normal: Vector3(0, 0, 1), uv: $0)
                 }))
         part.material = material
         part.castsShadows = false

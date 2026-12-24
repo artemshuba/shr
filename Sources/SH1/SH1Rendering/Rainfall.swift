@@ -48,6 +48,7 @@ final class Rainfall {
         node.addComponent(part)
         node.isVisible = false
         parent.addChild(node)
+        ShaderWarmup.add([Self.id], to: parent)
     }
 
     /// A sprite with `image` that is added to the picture behind it, times its vertex color.

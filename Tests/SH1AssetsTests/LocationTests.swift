@@ -50,6 +50,7 @@ func originalMaps() throws {
         #expect(map.triangles == expected.triangles)
         let page = try #require(map.batches.first { $0.texture == expected.texture })
         #expect(!page.corners.isEmpty)
+        #expect(sharedGround(of: map) == [])
         #expect(
             map.batches.allSatisfy { batch in
                 batch.corners.count.isMultiple(of: 3) && batch.overlays.count.isMultiple(of: 3)
@@ -107,6 +108,65 @@ func originalMaps() throws {
     #expect(instance.transform.point([1, 2, 3]) == SIMD3<Float>(-38, 2, 242))
     let unknownModel = MapChunkFixture(modelIndex: 1).encode()
     #expect(throws: FormatError.self) { try MapChunk(unknownModel) }
+}
+
+/// A level triangle of the ground.
+private struct GroundFace {
+    let points: [SIMD2<Float>]
+    let low, high: SIMD3<Float>
+
+    init?(_ corners: ArraySlice<MapScene.Corner>) {
+        let positions = corners.map(\.position)
+        points = positions.map { SIMD2($0.x, $0.z) }
+        low = positions.reduce(positions[0], simd_min)
+        high = positions.reduce(positions[0], simd_max)
+        // From the café's sunken road to the lawns.
+        guard low.y > -0.2, high.y < 0.3, high.y - low.y < 0.001 else { return nil }
+    }
+
+    func contains(_ point: SIMD2<Float>) -> Bool {
+        let sides = (0..<3).map { side -> Float in
+            let start = points[side], way = points[(side + 1) % 3] - start, offset = point - start
+            return way.x * offset.y - way.y * offset.x
+        }
+        return sides.allSatisfy { $0 > 0 } || sides.allSatisfy { $0 < 0 }
+    }
+}
+
+/// Places where two ground tiles share a strip at the same height, so that the picture flickers between them.
+private func sharedGround(of map: MapScene) -> [SIMD3<Float>] {
+    /// A strip along a border is between one disc unit and 10 cm wide. Two corners may share a square of 2 cm.
+    let widths = Float(1.0 / 256)...0.1, samples = 7
+    var cells = [SIMD2<Int>: [GroundFace]]()
+    for corners in map.batches.map(\.drawnCorners) {
+        for start in stride(from: 0, to: corners.count, by: 3) {
+            guard let face = GroundFace(corners[start..<start + 3]) else { continue }
+
+            let low = SIMD2(Int((face.low.x / 4).rounded(.down)), Int((face.low.z / 4).rounded(.down)))
+            let high = SIMD2(Int((face.high.x / 4).rounded(.down)), Int((face.high.z / 4).rounded(.down)))
+            for x in low.x...high.x {
+                for z in low.y...high.y { cells[SIMD2(x, z), default: []].append(face) }
+            }
+        }
+    }
+
+    var places = [SIMD3<Float>]()
+    for faces in cells.values {
+        for (index, face) in faces.enumerated() {
+            for other in faces[(index + 1)...] where abs(face.low.y - other.low.y) < 0.001 {
+                let low = simd_max(face.low, other.low), size = simd_min(face.high, other.high) - low
+                guard widths.contains(min(size.x, size.z)), max(size.x, size.z) > widths.upperBound else { continue }
+
+                for sample in 1...samples {
+                    let place = low + size * (Float(sample) / Float(samples + 1))
+                    let point = SIMD2(place.x, place.z)
+                    if face.contains(point), other.contains(point) { places.append(place) }
+                }
+            }
+        }
+    }
+
+    return places
 }
 
 // THR0002 has two coincident quads for the wide part of the Bachman Rd sign.

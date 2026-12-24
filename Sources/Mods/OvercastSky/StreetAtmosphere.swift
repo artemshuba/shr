@@ -39,8 +39,8 @@ enum StreetAtmosphere {
     /// - Parameter dimming: `nil` for the light of the street.
     static func airParameters(under dimming: StreetDimming?) -> [SIMD4<Float>] {
         [
-            SIMD4(haze * (dimming?.haze ?? .one), fogDensity),
-            SIMD4(zenith * (dimming?.surfaces ?? .one), fogStart),
+            SIMD4(haze * (dimming?.haze ?? .one), fogDensity * (dimming?.fogDensity ?? 1)),
+            SIMD4(zenith * (dimming?.sky ?? .one), fogStart),
             SIMD4(sunSide.x, sunBias, sunSide.y, 0),
             SIMD4(skyBand.lowerBound, skyBand.upperBound, 0, 0),
         ]

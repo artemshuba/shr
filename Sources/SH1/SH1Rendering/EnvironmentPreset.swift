@@ -1,3 +1,4 @@
+import SH1Assets
 import simd
 
 /// The parts of a WORLD_ENV_PRESETS record that SHR draws. Lengths and factors are Q12, colors 8-bit.
@@ -25,6 +26,29 @@ struct EnvironmentPreset: Equatable {
     /// The brightest level that this light can give, where 128 keeps the color of a texture.
     var levelMax = 255
     var hasFog = true
+
+    /// The dark street of Combat Test. Its fog is black, and ``NightLight`` has the color of the snow.
+    init(_ night: LightEnvironment) {
+        self.init(
+            light: night.world, tint: night.tint, fog: .zero, distance: night.fogDistance, snow: 0, rain: 0,
+            brightness: 4096, spot: night.spot, levelMax: night.levelLimit, hasFog: night.hasFog)
+    }
+
+    private init(
+        light: Int, tint: SIMD3<Int>, fog: SIMD3<Int>, distance: Int, snow: Int, rain: Int, brightness: Int,
+        spot: Int = 0, levelMax: Int = 255, hasFog: Bool = true
+    ) {
+        self.light = light
+        self.tint = tint
+        self.fog = fog
+        self.distance = distance
+        self.snow = snow
+        self.rain = rain
+        self.brightness = brightness
+        self.spot = spot
+        self.levelMax = levelMax
+        self.hasFog = hasFog
+    }
 
     /// The change from ``dark`` to ``lighter`` by WorldEnv_StateLerp. The fog and the brightest level wait for the
     /// second half.

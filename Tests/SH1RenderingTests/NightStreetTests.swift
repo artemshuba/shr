@@ -137,6 +137,96 @@ import simd
     #expect(day.contrast > 4 * dark.contrast, "\(day.contrast) \(lamp.contrast) \(dark.contrast)")
 }
 
+/// Dynamic and Enhanced have a light for the flashlight. The night goes on when the lighting changes.
+@Test(.needsDisc, .needsMetal, arguments: [LightingMode.dynamic, .enhanced])
+@MainActor func nightUnderEveryLighting(_ mode: LightingMode) async throws {
+    let resources = try TestDisc.combatAssets()
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage { _ in }
+    stage.install(world)
+
+    func restart(_ time: TimeOfDay) {
+        var rules = CombatRules(opponents: .larvalStalkers)
+        rules.time = time
+        world.reset(combatRules: rules)
+        wait()
+    }
+    func wait() {
+        for _ in 0..<60 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+    }
+    func picture() async throws -> [UInt8] {
+        stage.render(
+            camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+            sceneTime: world.sceneTime, combat: world.combat)
+        let image = await stage.output.renderImage(size: CGSize(width: 320, height: 200), shaderTime: 0)
+        return try #require(image).rgba8Pixels
+    }
+    func mean(_ pixels: [UInt8]) -> Float {
+        let color = pixels.indices.filter { $0 % 4 != 3 }
+        return color.reduce(0) { $0 + Float(pixels[$1]) } / Float(color.count)
+    }
+    /// The intensity of the flashlight's light, or nil while it is off.
+    func beam() -> Float? {
+        let node = stage.output.scene.root.children.first { $0.name == "Flashlight light" && $0.isVisible }
+        return node?.getComponent(LightComponent.self)?.intensity
+    }
+    func isLit() -> Bool { beam() != nil }
+
+    restart(.night)
+    // The first frame may round one channel differently.
+    _ = try await picture()
+    let original = try await picture()
+    #expect(!isLit() && stage.lensFlare?.matchesLamp == false)
+
+    try stage.setLighting(mode)
+    let lamp = try await picture()
+    #expect(isLit() && lamp != original && stage.lensFlare?.matchesLamp == true)
+    // His arms would shade the whole street from the lamp on his chest.
+    #expect(!stage.harry.castsShadows && !stage.item.castsShadows)
+    // The switch works at once, while the original still fades.
+    let full = beam()
+    for isOn in [false, true] {
+        world.toggleFlashlight()
+        world.advance(seconds: 1.0 / 60, controls: [], running: false)
+        _ = try await picture()
+        #expect(beam() == (isOn ? full : nil))
+        #expect(isOn || world.combat?.night?.environment != .off)
+    }
+    wait()
+    let settled = try await picture()
+
+    try stage.setLighting(.original)
+    #expect(try await picture() != settled)
+    try stage.setLighting(mode)
+    #expect(try await picture() == settled)
+    world.toggleFlashlight()
+    wait()
+    let dark = try await picture()
+    #expect(!isLit() && stage.harry.castsShadows && stage.item.castsShadows)
+
+    restart(.day)
+    let day = try await picture()
+    #expect(!isLit() && stage.harry.castsShadows && stage.item.castsShadows)
+    #expect(mean(day) > 2 * mean(lamp), "\(mean(day)) \(mean(lamp))")
+    // The beam is narrow: it lights a part of the picture and leaves most of it dark.
+    let lit = zip(lamp, dark).count { Int($0) > Int($1) + 10 }
+    let share = Float(lit) / Float(lamp.count)
+    #expect(share > 0.03 && share < 0.4, "\(share)")
+
+    // The day after a night is the same as one without.
+    let fresh = try Stage { _ in }
+    fresh.install(world)
+    try fresh.setLighting(mode)
+    for _ in 0..<2 {
+        fresh.render(
+            camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+            sceneTime: world.sceneTime, combat: world.combat)
+        _ = await fresh.output.renderImage(size: CGSize(width: 320, height: 200), shaderTime: 0)
+    }
+    let plain = await fresh.output.renderImage(size: CGSize(width: 320, height: 200), shaderTime: 0)
+    #expect(try #require(plain).rgba8Pixels == day)
+}
+
 /// The states of the light. `burst` is a shot in the dark and `shot` one with the flashlight.
 private enum Night {
     case off, early, half, on, burst, shot

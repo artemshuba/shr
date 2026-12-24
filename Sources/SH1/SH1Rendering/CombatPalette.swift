@@ -175,9 +175,9 @@ enum CombatPalette {
             int intensity = int(round(in.color.y * 255.0f));
             float3 target = combat_display(previous.rgb, frame);
             bool fog = in.color.z > 0.5f;
-            int night = int(params.vector0.y);
-            if (night > 0) {
-                float3 rgb = combat_night(atlas, uv, kind, intensity, int3(params.vector1.xyz), night, target);
+            if (params.vector0.y > 0.5f) {
+                float3 rgb = combat_night(atlas, uv, kind, intensity, int3(params.vector1.xyz),
+                                          int(params.vector0.z), target);
                 return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
             }
             float3 rgb = kind == 2 && params.vector0.x > 0.5f
