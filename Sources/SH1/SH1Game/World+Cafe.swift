@@ -65,11 +65,11 @@ extension World {
     }
     package var shards: [GlassShard] { gameOver == nil ? cafe?.shards.shown ?? [] : [] }
     package var gameOverPicture: GameOverPicture? { gameOver?.picture }
-    /// The two loops of the radio while it is on.
-    package var radioMix: CombatMix? {
-        guard let cafe, events.flags.contains(CafeFlag.radioNoise), gameOver?.hasSilenced != true else { return nil }
+    /// The two loops of the radio, and nothing while it is off.
+    package var radio: [StorySound] {
+        guard let cafe, events.flags.contains(CafeFlag.radioNoise), gameOver?.hasSilenced != true else { return [] }
 
-        return cafe.radioMix(player: player.position, camera: camera)
+        return cafe.radio(player: player.position, camera: camera)
     }
     /// The camera holds the window until Harry walks away or the bird has passed.
     var windowShot: SceneTrack.Shot? {

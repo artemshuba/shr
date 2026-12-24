@@ -167,7 +167,9 @@ func sleepingChildrenHoldTheWorld() throws {
     /// What moves in a second of the remark: Harry, the rain, and everything that follows the clock of the picture.
     func moves(during row: Int) throws -> [Bool] {
         let trigger = walk.world.map.events.first { $0.row == row }?.trigger
-        guard case let .facing(center, normal, _)? = trigger else { throw FormatError("Row \(row) has no place.") }
+        guard case let .facing(center, _, _)? = trigger, let normal = trigger?.normal else {
+            throw FormatError("Row \(row) has no place.")
+        }
 
         walk.world.player.place(
             at: center - normal * 0.3, facing: normal.yaw, collision: walk.world.collision)

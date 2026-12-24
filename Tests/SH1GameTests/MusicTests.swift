@@ -95,6 +95,18 @@ func effectsMatchTheOriginalPlayer() throws {
     #expect(sums == expected)
 }
 
+// What PAL SLES-01514 gives to SpuSetKeyOnWithAttr for sounds 1321 and 1322 as the radio of the café comes on.
+@Test(.needsDisc)
+func radioMatchesTheOriginal() throws {
+    let sounds = try #require(try TestDisc.map(.cafe).sounds)
+    for (cue, pitch, attackDecay) in [(StorySounds.Cue.radioInterference, 1149, 0xb9ff), (.radioStatic, 1077, 0xa5ff)] {
+        let effect = try #require(sounds[cue])
+        #expect(MusicVoice.pitch(fine: effect.note * 128 + cue.fine, tone: effect.tone) == pitch)
+        #expect(effect.tone.attackDecay == attackDecay && effect.tone.sustainRelease == 0xdfee)
+        #expect(effect.sample.loopBlock != nil)
+    }
+}
+
 // Sd_SfxWithPitchPlay and Note2Pitch at pitches -16, 0, 1 and 15, evaluated apart from SHR.
 @Test(.needsDisc)
 func effectPitches() throws {

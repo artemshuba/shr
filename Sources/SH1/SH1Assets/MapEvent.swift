@@ -50,7 +50,17 @@ package struct MapEvent: Sendable {
         case strip(center: SIMD2<Float>, heading: Int, halfWidth: Int)
         /// A thing within reach that Harry looks at.
         case near(center: SIMD2<Float>)
-        case facing(center: SIMD2<Float>, normal: SIMD2<Float>, radius: Float)
+        /// A line on the front of a thing, half a metre before Harry. The angle has 256 to a turn, half the width
+        /// 16 to a metre.
+        case facing(center: SIMD2<Float>, heading: Int, halfWidth: Int)
+
+        /// Where Harry looks when he stands right before a ``facing(center:heading:halfWidth:)`` line.
+        package var normal: SIMD2<Float>? {
+            guard case .facing(_, let heading, _) = self else { return nil }
+
+            let angle = Float(heading) * .pi / 128
+            return [-sin(angle), cos(angle)]
+        }
     }
     package let row: Int
     package let requiredFlag, completeFlag, transitionFlags: Int
@@ -152,9 +162,7 @@ package struct MapEvent: Sendable {
         switch type {
         case 1: return .box(center: center, radii: SIMD2(Float(first), Float(second)) / 4)
         case 2: return .near(center: center)
-        case 3:
-            let angle = Float(first) * .pi / 128
-            return .facing(center: center, normal: [-sin(angle), cos(angle)], radius: Float(second) / 16)
+        case 3: return .facing(center: center, heading: first, halfWidth: second)
         case 4: return .strip(center: center, heading: first, halfWidth: second)
         default: throw FormatError("Unsupported event trigger.")
         }
