@@ -386,7 +386,7 @@ struct HitActor {
             return stalker.hold(
                 view, from: p, reach: reach, eye: CombatSpace.world(p) + [0, top, 0],
                 player: .harry(CombatSpace.world(view.point)), collision: collision, assets: assets, random: &random)
-        case .chase, .wander, .swipe:
+        case .haunt, .chase, .wander, .swipe:
             let probe = WallProbe(walls: [], from: [p.x, p.z], player: view.spot)
             var voice = voice
             stalker.pursue(

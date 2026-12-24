@@ -33,22 +33,27 @@ package struct SoundChip: Sendable {
 
     /// Starts an effect and returns its voice, or nil when all of them are busy.
     /// - Parameters:
+    ///   - id: Names the effect for ``release(_:)`` and ``update(_:left:right:pitchChange:)``.
     ///   - left: Up to 127, as `right`.
     ///   - fine: A change of the pitch in 1/128 semitones.
     @discardableResult
-    package mutating func play(_ effect: SoundEffect, left: Int, right: Int, fine: Int = 0) -> Int? {
-        sequencer.play(effect, left: left, right: right, fine: fine, on: &voices)
+    package mutating func play(
+        _ effect: SoundEffect, id: Int? = nil, left: Int, right: Int, fine: Int = 0
+    ) -> Int? {
+        sequencer.play(effect, id: id, left: left, right: right, fine: fine, on: &voices)
     }
 
-    /// `Sd_SfxStop` for a loop, which holds its voice until then. The envelope fades it out.
-    package mutating func release(voice index: Int) {
-        sequencer.release(voice: index, on: &voices)
+    /// `Sd_SfxStop`. The envelope fades the effect out.
+    package mutating func release(_ id: Int) {
+        sequencer.release(id, on: &voices)
     }
 
-    /// `Sd_SfxAttributesUpdate`, which leaves out the volumes of the bank. Both sides go up to 127.
-    package mutating func setVolume(ofVoice index: Int, left: Int, right: Int) {
-        voices[index].left = left << 7
-        voices[index].right = right << 7
+    /// `Sd_SfxAttributesUpdate`, which leaves out the volumes of the bank.
+    /// - Parameters:
+    ///   - left: Up to 127, as `right`.
+    ///   - pitchChange: Added to the pitch at the start, in units of 1/4096 of 44.1 kHz.
+    package mutating func update(_ id: Int, left: Int, right: Int, pitchChange: Int = 0) {
+        sequencer.update(id, left: left << 7, right: right << 7, pitchChange: pitchChange, on: &voices)
     }
 
     /// The next sample, with 16-bit full scale at ±32767.

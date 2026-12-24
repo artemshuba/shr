@@ -13,6 +13,11 @@ func openingSubtitleBitmaps() throws {
         try #require(SubtitleBitmap(message.text, font: track.subtitleFont))
     }
     #expect(SubtitleBitmap(track.redirectText, font: track.subtitleFont) != nil)
+    // A page that is still being typed keeps its size.
+    let whole = try #require(SubtitleBitmap(track.redirectText, font: track.subtitleFont))
+    let part = try #require(SubtitleBitmap(track.redirectText, font: track.subtitleFont, length: 1))
+    #expect(part.width == whole.width && part.height == whole.height && part.rgba != whole.rgba)
+    #expect(part.rgba.contains { $0 != 0 })
     #expect(frames.prefix(6).map(\.width) == [191, 77, 168, 149, 60, 89])
     #expect(frames.map(\.height) == [16, 16, 16, 32, 16, 16, 32, 16, 16])
     for frame in frames {

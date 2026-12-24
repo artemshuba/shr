@@ -45,11 +45,11 @@ func alleyRows() throws {
 @Test func roomChangeHoldsForOneSecond() {
     let point = RoomEntry.fixture
     var change = RoomChange(point)
-    #expect(change.isStarting && change.shade == 0)
+    #expect(change.isStarting && change.lostLevels == 0)
     let early = change.tick(raw: 4095)
     #expect(!early)
-    // 25 of 31 levels after 50 vertical blanks, less one Q12 unit of time.
-    #expect(!change.isStarting && change.shade == 4095 * 25 / 31)
+    // One level for every second of 50 vertical blanks, less one Q12 unit of time.
+    #expect(!change.isStarting && change.lostLevels == 24)
     let ready = change.tick(raw: 1)
     #expect(ready)
 }
@@ -82,14 +82,18 @@ func messagesAndLockedDoors() throws {
     // A press during the setup of a page does not skip it.
     #expect(subtitle(confirm: true) == "one")
     #expect(subtitle() == "one")
+    // The first press completes the page, the second one turns it.
+    #expect(subtitle(confirm: true) == "one")
     #expect(subtitle(confirm: true) == nil)
     #expect(subtitle() == "two" && !finished)
-    _ = subtitle(confirm: true)
-    #expect(finished)
+    // A page that has typed itself out needs only one.
+    for _ in 0..<10 { _ = subtitle() }
+    #expect(subtitle(confirm: true) == nil && finished)
 
     scene = MessageScene(["end"], stopsFirst: true)
     #expect(subtitle() == nil)
     #expect(subtitle() == "end")
+    #expect(subtitle(confirm: true) == "end")
     #expect(subtitle(confirm: true) == nil && !finished)
     #expect(subtitle() == nil && finished)
 
@@ -115,8 +119,7 @@ func alleyRoomsConnect() throws {
     walk.approach([-98, -247])
     walk.use()
     #expect(walk.world.subtitle == "I've got to follow her...")
-    walk.world.interact()
-    walk.wait(2)
+    walk.closeRemark()
     #expect(!walk.world.inCutscene)
 
     let toExit: [SIMD2<Float>] = [
@@ -147,7 +150,7 @@ func alleyRoomsConnect() throws {
     #expect(walk.remarks == ["That's strange,\nit's getting darker.", "......better than nothing,\nI guess."])
     #expect(walk.strikes == 1 && walk.world.visiblePlayer?.carriesLighter == true)
     #expect(walk.world.lighter.isBurning && walk.world.lighter.flame != nil && walk.world.lighter.light > 0.85)
-    // The row of the missing nightmare does not hold Harry or the doors.
+    // Without combat assets the row of the nightmare stays out, so Harry and the doors are free.
     #expect(!walk.world.inCutscene && walk.world.weather.drops > 0)
     #expect(walk.world.raindrops.count > walk.world.weather.drops * 8 / 10)
     try walk.go(to: depth.reversed() + [[-269.9, -255.4]])
@@ -157,8 +160,8 @@ func alleyRoomsConnect() throws {
     try walk.go(to: [[-189.5, -226.8], [-187, -227]])
     walk.approach([-184, -227], ticks: 150)
     #expect(walk.world.subtitle == "A dead end?\nWhat the hell!?")
-    walk.world.interact()
-    walk.wait(3)
+    walk.closeRemark()
+    walk.wait(1)
     #expect(!walk.world.inCutscene && walk.world.events.flags.contains(19))
     try walk.go(to: [[-189.5, -226.8], [-190, -224.7]])
     walk.approach([-190, -223])
@@ -213,7 +216,7 @@ private func checkGate(_ walk: inout AlleyWalk) throws {
     walk.wait(1)
     #expect(walk.world.doorCue == .opens && walk.world.events.flags.contains(13))
     walk.wait(60)
-    #expect(walk.world.doorCue == nil && walk.world.blackOpacity > 0.3 && walk.world.blackOpacity < 0.5)
+    #expect(walk.world.doorCue == nil && walk.world.blackOpacity == 0 && walk.world.lostLevels == 12)
     let held = walk.world.presentation
     #expect(held.player?.position == before && held.camera.position == picture.position)
 
@@ -272,10 +275,17 @@ struct AlleyWalk {
         #expect(world.borderOpacity == 0 && !world.isFramed)
         guard remark != nil else { return nil }
 
-        world.interact()
-        wait(3)
+        closeRemark()
         #expect(!world.inCutscene)
         return remark
+    }
+
+    /// One press completes the page, the next one turns it.
+    mutating func closeRemark() {
+        for _ in 0..<2 {
+            world.interact()
+            wait(2)
+        }
     }
 
     mutating func face(_ point: SIMD2<Float>) {
@@ -315,7 +325,7 @@ struct AlleyWalk {
             guard let subtitle = world.subtitle else { continue }
 
             #expect(world.borderOpacity == 1)
-            remarks.append(subtitle)
+            if remarks.last != subtitle { remarks.append(subtitle) }
             world.interact()
         }
         #expect(world.activeEvent == nil)

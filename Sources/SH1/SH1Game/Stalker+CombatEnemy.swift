@@ -63,6 +63,6 @@ private extension StalkerView {
         self.init(
             point: CombatSpace.native(turn.player.position), yaw: GroanerMovement.units(turn.player.yaw), lead: lead,
             noise: turn.frame.noise, light: turn.frame.light, alive: !harry.dead, protected: !turn.vulnerable,
-            held: harry.held || grabbed, struck: harry.struck, step: turn.step)
+            held: harry.held || grabbed, grabbed: grabbed, struck: harry.struck, step: turn.step)
     }
 }

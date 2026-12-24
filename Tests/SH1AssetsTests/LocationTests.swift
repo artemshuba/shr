@@ -13,11 +13,11 @@ import Testing
 
 @Test func invalidOpeningMessagePointers() {
     var overlay = AssetBytes(count: 160)
-    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(overlay.data) }
+    #expect(throws: FormatError.self) { try OpeningTrack.Message.timed(16...24, in: overlay.data) }
     // The table is in bounds but its first subtitle points outside the map.
     overlay.write(UInt32(0x800cb3b0), at: 0x34)
     overlay.write(UInt32.max, at: 0x80)
-    #expect(throws: FormatError.self) { try OpeningTrack.Message.decodeOpening(overlay.data) }
+    #expect(throws: FormatError.self) { try OpeningTrack.Message.timed(16...24, in: overlay.data) }
 }
 
 @Test(.needsDisc)
@@ -45,12 +45,14 @@ func originalMaps() throws {
             }
         #expect(map.chunks == expected.chunks)
         #expect(map.instances == expected.objects)
-        #expect(map.batches.count == expected.pages)
+        #expect(Set(map.batches.map(\.texture)).count == expected.pages)
+        // The courtyard shares six textures with the rest, but it can disappear on its own.
+        #expect(map.batches.count == expected.pages + (location == .opening ? 6 : 0))
         #expect(map.foliage?.sprites.count == expected.sprites)
         #expect(map.triangles == expected.triangles)
         let page = try #require(map.batches.first { $0.texture == expected.texture })
         #expect(!page.corners.isEmpty)
-        #expect(sharedGround(of: map) == [])
+        #expect(sharedGround(of: map.batches) == [])
         #expect(
             map.batches.allSatisfy { batch in
                 batch.corners.count.isMultiple(of: 3) && batch.overlays.count.isMultiple(of: 3)
@@ -100,6 +102,15 @@ func originalMaps() throws {
     }
 }
 
+@Test(.needsDisc) func nightmareSharesNoGround() throws {
+    let map = try TestDisc.library().map(.opening)
+    let change = try #require(map.nightmare)
+    let kept = map.batches.indices.filter { !change.removed.contains($0) }.map { map.batches[$0] }
+
+    #expect(sharedGround(of: map.batches) == [])
+    #expect(sharedGround(of: kept + change.batches) == [])
+}
+
 @Test func signedOriginsAndFixedPointTransforms() throws {
     let chunk = try MapChunk(MapChunkFixture().encode())
     let instance = try #require(chunk.instances.first)
@@ -134,11 +145,11 @@ private struct GroundFace {
 }
 
 /// Places where two ground tiles share a strip at the same height, so that the picture flickers between them.
-private func sharedGround(of map: MapScene) -> [SIMD3<Float>] {
+private func sharedGround(of batches: [MapScene.Batch]) -> [SIMD3<Float>] {
     /// A strip along a border is between one disc unit and 10 cm wide. Two corners may share a square of 2 cm.
     let widths = Float(1.0 / 256)...0.1, samples = 7
     var cells = [SIMD2<Int>: [GroundFace]]()
-    for corners in map.batches.map(\.drawnCorners) {
+    for corners in batches.map(\.drawnCorners) {
         for start in stride(from: 0, to: corners.count, by: 3) {
             guard let face = GroundFace(corners[start..<start + 3]) else { continue }
 
@@ -293,7 +304,7 @@ private func checkBachmanSign(_ map: MapScene) throws {
     #expect(throws: FormatError.self) { try MapEvent.decodeCrashSite(Data(repeating: 0, count: 48)) }
     let bank = Data(repeating: 0, count: 256)
     #expect(throws: FormatError.self) { try StorySounds(map: bank, base: bank) }
-    #expect(throws: FormatError.self) { try MapSound(bank: bank, toneIndex: 2, note: 5) }
+    #expect(throws: FormatError.self) { try SoundBank(bank) }
 }
 
 @Test(.needsDisc)
@@ -301,7 +312,7 @@ func openingMedia() throws {
     let map = try TestDisc.map(.opening)
     let media = try #require(map.media)
     #expect(media.frames.count == 119)
-    #expect(media.voices.map(\.count) == [55, 28, 27].map { 44 + $0 * 2016 * 4 })
+    #expect(media.voices.map(\.count) == [55, 28, 27, 30, 39].map { 44 + $0 * 2016 * 4 })
     // FFmpeg 7.1 psxstr -> rgb24. Mean red in each 52-line band,
     // allowing two levels for IDCT, chroma and RGB rounding differences.
     let checks: [Int: [Double]] = [

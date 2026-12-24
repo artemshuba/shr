@@ -21,6 +21,7 @@ package struct Wheelchair: Sendable {
     package private(set) var isPresent = false
     /// Whether Harry has been here. The sound of the street has stopped since.
     private(set) var hasStarted = false
+    package private(set) var isRemoved = false
     /// The part of a turn so far, in units with 12 fractional bits.
     private var turn = 0
     private var speed = 0
@@ -33,9 +34,15 @@ package struct Wheelchair: Sendable {
         return ViewAngles(yaw: Self.lean.yaw, pitch: Self.lean.pitch, roll: roll).rotation
     }
 
+    /// The nightmare takes the wheel away for good.
+    mutating func remove() {
+        isPresent = false
+        isRemoved = true
+    }
+
     /// - Parameter raw: Elapsed Q12 seconds. Zero while a message holds the world.
     mutating func update(raw: Int, player: SIMD2<Float>) {
-        isPresent = all(player .>= Self.low) && all(player .< Self.high)
+        isPresent = !isRemoved && all(player .>= Self.low) && all(player .< Self.high)
         guard isPresent else { return }
 
         hasStarted = true

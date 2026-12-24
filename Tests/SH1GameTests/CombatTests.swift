@@ -12,7 +12,7 @@ func combatBanks() throws {
     let assets = try TestDisc.combatAssets()
     let hero = assets.hero
     #expect(assets.cues.count == CombatCue.allCases.count)
-    #expect(assets.cues.values.allSatisfy { !$0.samples.isEmpty })
+    #expect(assets.cues.values.allSatisfy { $0.sample.blockCount > 0 })
     #expect(assets.deathPositions(PoseSample(frame: 678)) != assets.deathPositions(PoseSample(frame: 713)))
     let reactions = [718, 737, 758, 777].map { assets.deathPositions(PoseSample(frame: $0)) }
     #expect(Set(reactions).count == 4)
@@ -65,20 +65,20 @@ func combatBanks() throws {
             continue
         }
         let impact = try #require(arm.impact)
-        #expect(impact.count > 44 && impact != arm.attack)
+        #expect(impact.sample != arm.attack.sample)
         let ready = sample(579)
         #expect(!ready.isEmpty && ready.count == arm.model.uvs.count)
         #expect(ready != sample(600))
-        #expect(arm.attack.count > 44 && (arm.reload != nil) == !weapon.isMelee)
+        #expect((arm.reload != nil) == !weapon.isMelee)
         if weapon.isMelee {
             #expect(arm.empty == nil)
         } else {
             // g_Player_EquippedWeaponInfos 6/7/8 → 1285/1292/1289, EUR
             // g_Vab_InfoTable 5/12/9 → weapon program 0, tone 2, note 50.
             let name = weapon == .handgun ? "PISTOL" : (weapon == .rifle ? "RIFEL" : "SHOTGUN")
-            let dry = try MapSound(bank: disc.file("SND/\(name).VAB"), toneIndex: 2, note: 50)
-            #expect(dry.wave.count > 44 && arm.empty == dry.wave)
-            #expect(arm.empty != arm.attack && arm.empty != arm.reload)
+            let dry = try SoundBank(disc.file("SND/\(name).VAB")).effect(program: 0, note: 50)
+            #expect(arm.empty?.sample == dry.sample)
+            #expect(arm.empty?.sample != arm.attack.sample && arm.empty?.sample != arm.reload?.sample)
         }
     }
 }

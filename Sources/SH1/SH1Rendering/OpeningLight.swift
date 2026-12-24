@@ -95,7 +95,7 @@ struct OpeningLight: Equatable {
 
     /// The lights of Enhanced fall off to black. With all of ``lift``, the haze behind a wall would be brighter than
     /// the wall.
-    private var enhancedLift: Float {
+    var enhancedLift: Float {
         guard flashlight == nil else { return lift * (1 - Self.nightDepth) }
         guard let lamp else { return lift }
 

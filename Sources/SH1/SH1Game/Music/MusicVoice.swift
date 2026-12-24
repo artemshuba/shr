@@ -20,6 +20,10 @@ struct MusicVoice: Sendable {
     var state = State.free
     var channel = 0
     var note = 0
+    /// The ID of an effect that may change or stop later, as in `g_Sd_AudioPlayingIdxList`.
+    var effect: Int?
+    /// The pitch that an effect started with, as in `g_Sd_AudioPlayingPitchList`.
+    var pitch = 0
     var velocity = 0
     var program: SoundProgram?
     var tone: SoundTone?

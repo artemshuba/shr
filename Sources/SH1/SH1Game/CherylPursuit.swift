@@ -169,7 +169,7 @@ extension CherylPursuit {
 /// MAP0_S00 slots 7–12 share the stop gate and a single player waypoint.
 struct PursuitScene: Sendable {
     private let route: MapEvent.Callback
-    private let prompt: String
+    private var prompt: MessageReader
     private var steps = EventSteps()
     private var motion: FootstepMotion?
     private var facing = false
@@ -178,7 +178,8 @@ struct PursuitScene: Sendable {
     private(set) var command: CameraCommand?
     /// Whether the last shot of the regular entrance has begun.
     private var isFollowing = false
-    private(set) var subtitle: String?
+    var subtitle: String? { prompt.subtitle }
+    var rollout: TextRollout? { prompt.rollout }
     var cinematic: Bool { route == .alley || route == .sideAlley }
     var slow: Bool { route == .sideAlley && (3...5).contains(steps.main) }
 
@@ -195,7 +196,7 @@ struct PursuitScene: Sendable {
 
     init(_ route: MapEvent.Callback, prompt: String) {
         self.route = route
-        self.prompt = prompt
+        self.prompt = MessageReader([prompt])
     }
 
     private mutating func stop(raw: Int, player: inout TownPlayer, collision: TownCollision) {
@@ -215,7 +216,7 @@ struct PursuitScene: Sendable {
         guard motion?.advance(dt, player: &player, collision: collision) == true else { return }
         if facing {
             facing = false
-            motion?.beginRun()
+            motion?.begin()
         } else {
             motion = nil
             player.place(at: player.groundPosition, facing: player.yaw, collision: collision, blendToIdle: true)
@@ -260,12 +261,7 @@ struct PursuitScene: Sendable {
             stop(raw: raw, player: &player, collision: collision)
         case 3:
             player.stage(.idle, seconds: Float(dt), collision: collision)
-            if confirm && subtitle != nil {
-                subtitle = nil
-                steps.increment()
-            } else {
-                subtitle = prompt
-            }
+            if prompt.tick(raw: raw, confirm: confirm) { steps.increment() }
         case 4:
             path(to: target, heading: redirect.heading, dt: dt, player: &player, collision: collision)
         default: return true

@@ -4,7 +4,9 @@ import SH1Assets
 struct StalkerControl: Sendable {
     /// Native control IDs.
     enum State: Int, Sendable {
-        case chase = 3, wander, swipe, grab
+        /// Runs for Harry whether it notices him or not. Only the prologue has it.
+        case haunt = 2
+        case chase, wander, swipe, grab
         /// Reels from a hit and then stands.
         case stagger
         case rise
@@ -23,6 +25,8 @@ struct StalkerControl: Sendable {
         case hunting
         /// Step 11. Hunts Harry and mostly swipes.
         case swiping
+        /// Step 6. Never lets go of Harry, and swipes as often as it grabs.
+        case relentless
     }
 
     /// What it shouts. The voice decides whether anything is heard.
@@ -32,6 +36,8 @@ struct StalkerControl: Sendable {
 
     /// The head turns to Harry within 3 m and 45 degrees, by 45 degrees a second.
     private static let watchRange = 12288, watchAngle = 512
+    /// How much faster it runs while the camera does not see it. The prologue brings it back much sooner.
+    private static let unseenPace = 2, unseenHauntPace = 8
 
     var state = State.wander
     var clock: StalkerClock
@@ -57,6 +63,8 @@ struct StalkerControl: Sendable {
     let prefersSwipe: Bool
     /// How far it sees depends on its map.
     let shortSighted: Bool
+    /// Flag_1. It goes back to ``State/haunt`` after everything else.
+    let relentless: Bool
     /// Flag_3. A wandering Stalker turns to a new way.
     var turning = false
     /// Flag_4. A wandering Stalker turns away from an obstacle.
@@ -97,19 +105,26 @@ struct StalkerControl: Sendable {
         self.yaw = yaw
         target = point
         clock = StalkerClock(assets)
-        hostile = spawn == .hunting || spawn == .swiping
+        relentless = spawn == .relentless
+        hostile = spawn == .hunting || spawn == .swiping || spawn == .relentless
         prefersSwipe = spawn == .swiping
         shortSighted = assets.map.shortSighted
         strolling = spawn == .strolling
         // 2.5 s, enough to start the chase on the first lucky roll.
         if hostile { wait = 10240 }
+        if relentless {
+            state = .haunt
+            wait = 4096
+        }
     }
 
     /// The end of sharedFunc_800D6970, after the playback. The head follows Harry himself, not the point
     /// that the body runs for. It stays as it is while the Stalker has lost him.
     mutating func watch(_ view: StalkerView, from p: SIMD3<Int>) {
         let bearing = EnemyBearing(view.point &- p, yaw: yaw)
-        let watching = state == .chase && bearing.distance < Self.watchRange && abs(bearing.turn) < Self.watchAngle
+        let watching =
+            (state == .chase || state == .haunt) && bearing.distance < Self.watchRange
+            && abs(bearing.turn) < Self.watchAngle
         if watching && target != view.spot &+ view.lead { return }
 
         let goal = watching ? bearing.turn : 0, step = (view.step.delta * Self.watchAngle) >> 12
@@ -124,7 +139,8 @@ struct StalkerControl: Sendable {
         yaw = GroanerMovement.signed(yaw)
         let heading = slide ?? yaw
         brakeSlide(delta: delta)
-        let offset = EnemyStride.offset(speed: snapping ? speed * 2 : speed, delta: delta, along: heading)
+        let pace = !snapping ? 1 : state == .haunt ? Self.unseenHauntPace : Self.unseenPace
+        let offset = EnemyStride.offset(speed: speed * pace, delta: delta, along: heading)
         snapping = false
         defer { pull = .zero }
         return [offset.x + pull.x, (delta * fallSpeed) >> 12, offset.y + pull.y]

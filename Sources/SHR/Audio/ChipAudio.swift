@@ -3,7 +3,7 @@ import SH1Assets
 import SH1Game
 import Synchronization
 
-/// Plays the song and the effects of a story map through one model of the sound chip.
+/// Plays the song and every effect of a location through one model of the sound chip.
 @MainActor
 final class ChipAudio {
     /// The chip that the audio thread reads. The main thread holds the lock only for a command.
@@ -60,12 +60,12 @@ final class ChipAudio {
     /// The system refused to start the engine. Trying again on every update would stall the game.
     private var hasFailed = false
 
-    /// Nil if the map has no music, or if the system cannot play it.
+    /// Nil if the location has no sounds, or if the system cannot play them.
     init?(map: MapScene, output: SoundOutput) {
-        guard let music = map.music else { return nil }
+        guard map.opening != nil else { return nil }
 
         self.output = output
-        let source = Source(music)
+        let source = Source(map.music ?? .silentCrashSite)
         self.source = source
         guard output.attempt(Self.name, { try Self.connect(source, to: engine) }) != nil else { return nil }
     }
@@ -76,21 +76,24 @@ final class ChipAudio {
         start()
     }
 
-    /// Returns the voice of the effect, or nil when all of them are busy.
-    @discardableResult
-    func play(_ effect: SoundEffect, mix: CombatMix) -> Int? {
-        let voice = source.update { $0.play(effect, left: mix.left, right: mix.right, fine: mix.fine) }
-        start()
-        return voice
+    /// - Parameter id: Names the effect for ``update(_:mix:)`` and ``release(_:)``.
+    func play(_ effect: SoundEffect, id: Int? = nil, mix: CombatMix) {
+        perform { _ = $0.play(effect, id: id, left: mix.left, right: mix.right, fine: mix.fine) }
     }
 
-    func setVolume(ofVoice index: Int, _ mix: CombatMix) {
-        source.update { $0.setVolume(ofVoice: index, left: mix.left, right: mix.right) }
+    func update(_ id: Int, mix: CombatMix) {
+        source.update { $0.update(id, left: mix.left, right: mix.right) }
     }
 
     /// Lets an effect fade out as its envelope says.
-    func release(voice index: Int) {
-        source.update { $0.release(voice: index) }
+    func release(_ id: Int) {
+        source.update { $0.release(id) }
+    }
+
+    /// Runs several commands at once and starts the output.
+    func perform(_ commands: (inout SoundChip) -> Void) {
+        source.update(commands)
+        start()
     }
 
     /// Silences everything. The next mix starts the song from the beginning.
@@ -103,6 +106,8 @@ final class ChipAudio {
 
     /// A change of the output device stops the engine as well.
     private func start() {
+        guard !output.isMuted else { return }
+
         isStarted = true
         if !isPaused && !hasFailed && !engine.isRunning { resume() }
     }

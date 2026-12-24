@@ -98,8 +98,11 @@ package struct OpeningScene: Sendable {
     private var frame: Float = 0
     var holding: Bool { frame >= Float(track.keys.count - 1) }
     package var subtitle: String? { dialogue?.text }
+    var rollout: TextRollout? { dialogue?.rollout }
 
     init(_ track: OpeningTrack) { self.track = track }
+
+    mutating func completeLine() { dialogue?.complete() }
 
     mutating func tick(raw: Int, effective: Int, skip: Bool) -> OpeningSequence.Effect {
         var completed = false

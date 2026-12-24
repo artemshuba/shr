@@ -2,8 +2,7 @@ import Foundation
 
 /// The instruments of a song or a set of effects, a VAB with every program and sample.
 ///
-/// ``MapSound`` reads the single effects of combat from the same format. EUR libsd/smf_io.c `key_on`
-/// finds the tones of a program after those of every earlier program that has any.
+/// EUR libsd/smf_io.c `key_on` finds the tones of a program after those of every earlier program that has any.
 package struct SoundBank: Sendable {
     private enum Header {
         static let size = 32

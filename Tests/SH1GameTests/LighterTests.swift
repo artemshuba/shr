@@ -31,6 +31,9 @@ private struct Scene {
     mutating func read(_ text: String) {
         tick()
         #expect(scene.subtitle == text)
+        // The first press completes the page.
+        tick(confirm: true)
+        #expect(scene.subtitle == text)
         tick(confirm: true)
         #expect(scene.subtitle == nil)
     }
