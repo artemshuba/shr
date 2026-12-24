@@ -14,6 +14,8 @@ package struct MapMusic: Sendable {
     private static let crashSiteReverb = 20
     /// `g_Sd_ReverbDepths[1]`, for the ambience of MAP0_S01.
     private static let cafeReverb = 10
+    /// `g_Sd_ReverbDepths[6]`, set by load task 176 for the ambience of MAP1_S05.
+    private static let boilerRoomReverb = 60
 
     package let score: MusicScore
     package let bank: SoundBank
@@ -56,6 +58,11 @@ extension MapMusic {
 
     /// The reverb of MAP0_S00 without its song, for Combat Test.
     package static let silentCrashSite = MapMusic(silentWithReverb: crashSiteReverb)
+
+    /// The reverb of a map that plays no song.
+    package static func silence(at location: Location) -> MapMusic {
+        location == .boilerRoom ? MapMusic(silentWithReverb: boilerRoomReverb) : silentCrashSite
+    }
 
     private init(silentWithReverb depth: Int) {
         score = MusicScore(tracks: [])

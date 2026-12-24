@@ -32,9 +32,13 @@ struct SHRApp: App {
                     }
                     guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
                     let args = CommandLine.arguments
+                    let isArena = args.contains("--boiler-room")
                     session.open(
-                        disc, initial: args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening,
-                        combat: args.contains("--combat"))
+                        disc,
+                        initial: isArena
+                            ? .boilerRoom
+                            : args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening,
+                        combat: isArena || args.contains("--combat"))
                 }
         }
         .defaultSize(width: 1280, height: 720)
@@ -55,30 +59,30 @@ struct SHRApp: App {
                     .disabled(session.game == nil || session.loading || session.game?.combatStatus != nil)
                 if let game = session.game, let status = game.combatStatus {
                     Menu("Restart Combat") {
-                        Picker("Opponents", selection: game.restartOption(\.opponents, in: status.rules)) {
+                        Picker("Opponents", selection: restartOption(\.opponents, in: status.rules)) {
                             ForEach(CombatOpponents.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
-                        Picker("Difficulty", selection: game.restartOption(\.difficulty, in: status.rules)) {
+                        Picker("Difficulty", selection: restartOption(\.difficulty, in: status.rules)) {
                             Text("Easy").tag(CombatDifficulty.easy)
                             Text("Normal").tag(CombatDifficulty.normal)
                             Text("Hard").tag(CombatDifficulty.hard)
                         }
                         .pickerStyle(.inline)
                         if game.stage.supportsNight {
-                            Picker("Time", selection: game.restartOption(\.time, in: status.rules)) {
+                            Picker("Time", selection: restartOption(\.time, in: status.rules)) {
                                 Text("Day").tag(TimeOfDay.day)
                                 Text("Night").tag(TimeOfDay.night)
                             }
                             .pickerStyle(.inline)
                         }
                         Divider()
-                        Picker("Hyper Blaster", selection: game.restartOption(\.blasterColor, in: status.rules)) {
+                        Picker("Hyper Blaster", selection: restartOption(\.blasterColor, in: status.rules)) {
                             Text("Red").tag(BlasterColor.red)
                             Text("Yellow").tag(BlasterColor.yellow)
                             Text("Green").tag(BlasterColor.green)
                         }
-                        Toggle("Later Town Speed", isOn: game.restartOption(\.laterTown, in: status.rules))
-                        Toggle("Extra Auto Aiming", isOn: game.restartOption(\.extraAutoAiming, in: status.rules))
+                        Toggle("Later Town Speed", isOn: restartOption(\.laterTown, in: status.rules))
+                        Toggle("Extra Auto Aiming", isOn: restartOption(\.extraAutoAiming, in: status.rules))
                     }
                     .disabled(session.loading || !game.controlling)
                     Toggle(
@@ -107,7 +111,7 @@ struct SHRApp: App {
                 }
                 .pickerStyle(.menu)
                 Menu("Location") {
-                    ForEach(Location.allCases, id: \.self) { place in
+                    ForEach(Location.places, id: \.self) { place in
                         Button(place.rawValue) { session.select(place) }
                             .disabled(place == session.game?.map.location && session.game?.combatStatus == nil)
                     }
@@ -131,11 +135,14 @@ struct SHRApp: App {
                             Toggle("Enhanced", isOn: presetBinding(.enhanced, in: game)).keyboardShortcut("2")
                             Divider()
                         }
-                        Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
-                            Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(FogMode.original)
-                            if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
-                            Text("Off").tag(FogMode.off)
-                        }.pickerStyle(.menu)
+                        if game.stage.hasFog {
+                            Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
+                                Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(
+                                    FogMode.original)
+                                if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
+                                Text("Off").tag(FogMode.off)
+                            }.pickerStyle(.menu)
+                        }
                         if game.stage.supportsEnhancedLighting {
                             Picker("Lighting", selection: graphicsBinding(\.lighting, in: game)) {
                                 Text("Original").tag(LightingMode.original)
@@ -202,6 +209,19 @@ struct SHRApp: App {
         }
     }
 
+    private func restartOption<Value>(
+        _ field: WritableKeyPath<CombatRules, Value>, in settings: CombatRules
+    ) -> Binding<Value> {
+        Binding(
+            get: { (session.game?.combatStatus?.rules ?? settings)[keyPath: field] },
+            set: { value in
+                guard var rules = session.game?.combatStatus?.rules else { return }
+
+                rules[keyPath: field] = value
+                session.restartCombat(rules)
+            })
+    }
+
     private func graphicsBinding<Value>(
         _ option: WritableKeyPath<GraphicsSettings, Value>, in game: LocationSession
     ) -> Binding<Value> {
@@ -242,18 +262,5 @@ struct SHRApp: App {
         }
         guard let last, files.fileExists(atPath: last.path) else { return nil }
         return last
-    }
-}
-
-private extension LocationSession {
-    func restartOption<Value>(_ field: WritableKeyPath<CombatRules, Value>, in settings: CombatRules) -> Binding<Value>
-    {
-        Binding(
-            get: { (self.combatStatus?.rules ?? settings)[keyPath: field] },
-            set: { value in
-                guard self.controlling, var rules = self.combatStatus?.rules else { return }
-                rules[keyPath: field] = value
-                self.reset(combatRules: rules)
-            })
     }
 }

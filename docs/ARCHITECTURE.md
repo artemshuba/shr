@@ -22,7 +22,7 @@ Each location loads a new World off the main thread. Session owns a single stage
 
 ## Opening renderer
 
-[Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
+[Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. The boiler room takes [PitLights](../Sources/SH1/SH1Rendering/PitLights.swift) instead of the sky and has no Dynamic mode. In Enhanced its walls and floor use [PitSurface](../Sources/SH1/SH1Rendering/PitSurface.swift), a lean shader with the same result. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
 ## Mods
 

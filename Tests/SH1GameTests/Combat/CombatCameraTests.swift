@@ -177,7 +177,8 @@ func combatCameraAnchors() throws {
 
     var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
-    for opponents in CombatOpponents.allCases where opponents != .rompers {
+    // The arena of the Split Head has nobody to look at until he is ported.
+    for opponents in CombatOpponents.allCases where opponents != .rompers && opponents.areReady {
         let rows =
             switch opponents {
             // Row 21 of the table holds the lift of row 2.

@@ -40,6 +40,13 @@ struct MapEnvironment {
             fog = RendererFogSettings(
                 isEnabled: true, color: Vector3(0.59, 0.61, 0.63),
                 density: 0.045, startDistance: 3)
+        case .boilerRoom:
+            // NightStreet lights it. No fog hides the end of the room, and the grey of the brightness screen lies over the
+            // emptiness around it too.
+            light = Vector3(1, 1, 1)
+            let rgb = OpeningLight(night: .fire).background
+            background = Vector3(rgb.x, rgb.y, rgb.z)
+            fog = Self.openingFog(enabled: false)
         }
     }
 }

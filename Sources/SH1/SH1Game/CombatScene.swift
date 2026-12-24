@@ -59,7 +59,7 @@ package struct CombatScene: Sendable {
             unlimited: ammunition.unlimited, hp: injury.hp,
             enemies: group.enemies.count(where: \.isAlive),
             reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt,
-            flashlight: night?.isOn)
+            flashlight: night?.flashlight)
     }
 
     /// Whether a modern lock holds an enemy.
@@ -103,7 +103,7 @@ package struct CombatScene: Sendable {
     init(
         collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5, -146], [-8, -143]],
         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom(), rules: CombatRules = CombatRules(),
-        player: TownPlayer? = nil
+        player: TownPlayer? = nil, lamp: MapLamp? = nil
     ) {
         self.rig = rig
         isArmed = true
@@ -111,7 +111,7 @@ package struct CombatScene: Sendable {
         carried = Weapon.allCases
         light = .day
         arms = WeaponController(rules: rules)
-        night = rules.time == .night ? NightLight() : nil
+        night = lamp != nil || rules.time == .night ? NightLight(lamp: lamp) : nil
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         field = CombatField(random: random)
         group = CombatEnemyGroup(
@@ -169,7 +169,7 @@ package struct CombatScene: Sendable {
 
     /// SysState_Gameplay_Update ignores the button once Harry is dead.
     mutating func toggleFlashlight() {
-        guard injury.health > 0 else { return }
+        guard injury.health > 0, night?.flashlight != nil else { return }
 
         night?.isOn.toggle()
     }

@@ -122,20 +122,12 @@ public struct CharacterModel: Sendable {
             ? HeroStance(motion: motion, points: corners) : nil
     }
 
-    /// The mesh for the renderer: the body, then each interchangeable hand on its own.
-    package var skin: CharacterSkin {
-        let normals = OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals
-        func corners(_ indices: some Sequence<Int>) -> [CharacterSkin.Corner] {
-            indices.map {
-                .init(joint: points[$0].joint, point: points[$0].local, normal: normals[$0], uv: uvs[$0])
-            }
-        }
+    /// The mesh for the original light: the body, then each interchangeable hand on its own. It keeps the disc's normals.
+    package var skin: CharacterSkin { skin(normals: points.map(\.normal)) }
 
-        let body = points.indices.filter { index in !hands.values.contains { $0.contains(index) } }
-        let variants = hands.sorted { $0.key < $1.key }.map { id, range in
-            CharacterSkin.Part(variant: id, corners: corners(range))
-        }
-        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: corners(body))] + variants)
+    /// ``skin`` for a light that the port adds, which would show the wrong normals of the disc as spots.
+    package var litSkin: CharacterSkin {
+        skin(normals: OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals)
     }
 
     package func groanerPose(sample: PoseSample, flex: Float) -> CharacterPose {
@@ -214,5 +206,19 @@ public struct CharacterModel: Sendable {
             for i in range { result[i] = .zero }
         }
         return result
+    }
+
+    private func skin(normals: [SIMD3<Float>]) -> CharacterSkin {
+        func corners(_ indices: some Sequence<Int>) -> [CharacterSkin.Corner] {
+            indices.map {
+                .init(joint: points[$0].joint, point: points[$0].local, normal: normals[$0], uv: uvs[$0])
+            }
+        }
+
+        let body = points.indices.filter { index in !hands.values.contains { $0.contains(index) } }
+        let variants = hands.sorted { $0.key < $1.key }.map { id, range in
+            CharacterSkin.Part(variant: id, corners: corners(range))
+        }
+        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: corners(body))] + variants)
     }
 }

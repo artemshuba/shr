@@ -3,12 +3,14 @@ import SH1Game
 import simd
 
 /// The shared lights of Dynamic and Enhanced: the overcast sky, and the muzzle flash, the lighter and the flashlight
-/// while they are on.
+/// while they are on. A room has the flash alone.
 @MainActor
 final class StreetLights {
     /// Warm powder light, linear RGB.
     private static let flashColor = Vector3(1, 0.72, 0.4)
     private static let flashIntensity: Float = 5
+    /// The metal of a boiler room is darker than a road, and its fire is bright.
+    private static let roomFlashIntensity: Float = 20
     /// In metres. The fog hides almost everything beyond it.
     private static let flashRange: Float = 9
     /// In metres. Casters within three radii do not shadow the light, so the barrel does not block it.
@@ -49,12 +51,16 @@ final class StreetLights {
     private let flashlightGlow = Node(name: "Flashlight glow")
     private let beam, glow: LightComponent
     private let isEnhanced: Bool
+    private let flashIntensity: Float
 
-    init(parent: Node, sun: Float, isEnhanced: Bool) {
+    /// - Parameter sun: The strength of the sky, or nil under a roof.
+    init(parent: Node, sun: Float?, isEnhanced: Bool) {
         self.isEnhanced = isEnhanced
-        skyLight = LightComponent(type: .directional, intensity: sun)
+        flashIntensity = sun == nil ? Self.roomFlashIntensity : Self.flashIntensity
+        skyLight = LightComponent(type: .directional, intensity: sun ?? 0)
         skyLight.castsShadows = true
         sky.addComponent(skyLight)
+        sky.isVisible = sun != nil
         let direction = LitStreet.towardSky
         sky.lookAt(target: Vector3(-direction.x, -direction.y, -direction.z))
 
@@ -102,7 +108,7 @@ final class StreetLights {
 
         let center = effect.center - origin
         flash.position = Vector3(center.x, center.y, center.z)
-        flashLight.intensity = Self.flashIntensity * effect.brightness
+        flashLight.intensity = flashIntensity * effect.brightness
     }
 
     /// - Parameters:

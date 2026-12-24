@@ -65,7 +65,7 @@ final class ChipAudio {
         guard map.sounds != nil else { return nil }
 
         self.output = output
-        let source = Source(map.songs.isEmpty ? [.silentCrashSite] : map.songs)
+        let source = Source(map.songs.isEmpty ? [.silence(at: map.location)] : map.songs)
         self.source = source
         guard output.attempt(Self.name, { try Self.connect(source, to: engine) }) != nil else { return nil }
     }

@@ -45,8 +45,13 @@ package struct StorySounds: Sendable {
         /// Harry takes the pistol.
         case grip = 1386
 
+        // MAP105.VAB.
+        /// The fire in the pit of the boiler room.
+        case pit = 1478
+
         /// What a map without a story still plays.
         static let doors: [Self] = [.doorOpens, .doorCloses]
+        static let boilerRoom: [Self] = [.pit]
         package static let crashSite: [Self] = [
             .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain, .ambience,
         ]
@@ -92,6 +97,7 @@ package struct StorySounds: Sendable {
             case .shards: 62
             case .rise: 57
             case .grip: 63
+            case .pit: 43
             }
         }
     }

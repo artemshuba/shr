@@ -12,10 +12,14 @@ package struct LightEnvironment: Equatable, Sendable {
     package static let shot = Self(
         isDark: false, spot: 1433, world: 1638, tint: [2867, 3276, 4096], levelLimit: 80,
         hasFog: true, fogDistance: 163840, flare: 0)
+    /// Preset 9, for the fire of the boiler room. It is the same with and without the flashlight.
+    package static let fire = Self(
+        isDark: false, spot: 7372, world: 614, tint: [4096, 2867, 2457], levelLimit: 255,
+        hasFog: false, fogDistance: 163840, flare: 0)
 
     /// WorldEnvFlag_Dark. Enemies see little then, and Harry aims worse.
     package let isDark: Bool
-    /// The intensity of the flashlight.
+    /// The intensity of the flashlight, or of the lamp that a map has instead.
     package private(set) var spot: Int
     /// The light that is everywhere.
     package let world: Int
@@ -49,6 +53,13 @@ package struct LightEnvironment: Equatable, Sendable {
     package func brightened(by gain: Int) -> Self {
         var copy = self
         copy.spot += gain
+        return copy
+    }
+
+    /// - Parameter intensity: `g_SysWork.lightIntensity`, Q12. The light that is everywhere does not follow it.
+    package func flickering(at intensity: Int) -> Self {
+        var copy = self
+        copy.spot = (spot * intensity) >> 12
         return copy
     }
 
