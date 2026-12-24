@@ -66,8 +66,6 @@ final class NightStreet {
 
     /// The default of the brightness screen. Preset 1 leaves the screen quad out, both night presets draw it.
     static let brightness: Float = 28
-    /// What is left where nothing is drawn.
-    static let background = SIMD3<Float>(repeating: (brightness - 4) / 248)
 
     private var originals: [Original] = []
 
@@ -88,16 +86,23 @@ final class NightStreet {
                 shaderID: LensFlareMesh.id, fragmentFunctionName: "night_flare", library: library))
     }
 
-    /// A material for a character. ``update(_:lamp:bodies:)`` lights it.
+    /// A material for a character. ``light(_:_:lamp:fog:brightness:)`` lights it.
     static func body(image: TextureAsset, translucent: Bool, opacityThreshold: Float) -> ShaderMaterial {
         ShaderMaterial(
             shaderID: (translucent ? Surface.translucentBody : .body).rawValue,
             parameters: ShaderMaterialParameters([SIMD4(1, 0, 0, 0), SIMD4(0, 0, 0, opacityThreshold)]),
-            textures: [.generated(image, colorEncoding: .linear)], fallbackLightingEnabled: false,
+            textures: [.generated(image, colorEncoding: .linear)],
+            fallbackSurface: SurfaceProperties(baseColor: .zero), fallbackLightingEnabled: false,
             rasterBlendMode: translucent ? .alphaBlend : .opaque, cullMode: translucent ? .back : .none)
     }
 
-    static func light(_ material: ShaderMaterial, _ light: LightEnvironment, lamp: Lamp) {
+    /// Whether the material belongs to the night now.
+    static func draws(_ material: ShaderMaterial) -> Bool { Surface(rawValue: material.shaderID) != nil }
+
+    static func light(
+        _ material: ShaderMaterial, _ light: LightEnvironment, lamp: Lamp, fog: Bool = true,
+        brightness: Float = NightStreet.brightness
+    ) {
         let spot = Float(light.spot) / 4096
         // Each field with the precision the packets keep.
         let tint = SIMD3<Float>(Float(light.tint.x >> 5), Float(light.tint.y >> 5), Float(light.tint.z >> 5)) / 128
@@ -106,7 +111,7 @@ final class NightStreet {
         material.parameters.vector5 = SIMD4(lamp.direction, Float(light.levelLimit))
         material.parameters.vector6 = SIMD4(
             Float(light.world >> 5) / 128, Float(light.spot >> 8),
-            light.hasFog ? 4096 / Float(light.fogDistance) : 0, brightness)
+            light.hasFog && fog ? 4096 / Float(light.fogDistance) : 0, brightness)
     }
 
     /// Takes a material of the street until ``restore()``.
@@ -124,10 +129,7 @@ final class NightStreet {
         originals.removeAll()
     }
 
-    func update(_ light: LightEnvironment, lamp: Lamp, bodies: [CharacterMesh]) {
-        for original in originals { Self.light(original.material, light, lamp: lamp) }
-        for body in bodies {
-            if let material = body.material as? ShaderMaterial { Self.light(material, light, lamp: lamp) }
-        }
+    func update(_ light: LightEnvironment, lamp: Lamp, fog: Bool) {
+        for original in originals { Self.light(original.material, light, lamp: lamp, fog: fog) }
     }
 }

@@ -15,23 +15,59 @@ final class LensFlareMesh {
     /// How far from the eye the sprites in front of everything stand, just beyond the near plane.
     private static let front: Float = 0.06
 
+    /// The share of each channel in the brightness of a color on the screen.
+    private static let luma = SIMD3<Float>(0.299, 0.587, 0.114)
+
     /// The lines of the PAL picture, as in ``BeamMesh``.
     private static let screenHeight: Float = 255
 
+    /// The original's glow is yellow around a cold light. With this it takes the color of ``StreetLights``.
+    var matchesLamp = false {
+        didSet {
+            guard matchesLamp != oldValue else { return }
+
+            part.material = matchesLamp ? cold : warm
+        }
+    }
+
     private(set) var flare = LensFlare(strength: 0)
+    private let warm, cold: ShaderMaterial
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let node = Node(name: "Lens flare")
     private var previous: (camera: CameraPose, time: Double)?
 
     init(parent: Node, atlas: LensFlareAtlas) {
-        let texture = TextureAsset(
-            width: LensFlareAtlas.width, height: LensFlareAtlas.height, bytes: atlas.rgba)
-        part.material = ShaderMaterial(
-            shaderID: Self.id, textures: [.generated(texture, colorEncoding: .linear)],
-            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+        warm = Self.material(atlas.rgba)
+        cold = Self.material(Self.recolored(atlas.rgba))
+        part.material = warm
         part.castsShadows = false
         node.addComponent(part)
         parent.addChild(node)
+    }
+
+    private static func material(_ rgba: [UInt8]) -> ShaderMaterial {
+        let texture = TextureAsset(width: LensFlareAtlas.width, height: LensFlareAtlas.height, bytes: rgba)
+        return ShaderMaterial(
+            shaderID: id, textures: [.generated(texture, colorEncoding: .linear)],
+            fallbackSurface: ShaderWarmup.clear, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend,
+            cullMode: .none)
+    }
+
+    /// Gives the glow and the streaks the color of the lamp and keeps their brightness. The rings are reflections in
+    /// a lens and stay as they are.
+    static func recolored(_ rgba: [UInt8]) -> [UInt8] {
+        let lamp = StreetLights.lampColor
+        let color = SIMD3(lamp.x, lamp.y, lamp.z) / simd_dot(SIMD3(lamp.x, lamp.y, lamp.z), luma)
+        let ring = LensFlareAtlas.Picture.ring.column..<LensFlareAtlas.Picture.ring.column + LensFlareAtlas.cell
+        var result = rgba
+        for start in stride(from: 0, to: rgba.count, by: 4)
+        where !ring.contains(start / 4 % LensFlareAtlas.width) {
+            let texel = SIMD3(Float(rgba[start]), Float(rgba[start + 1]), Float(rgba[start + 2]))
+            let shade = simd_min(color * simd_dot(texel, luma), SIMD3(repeating: 255))
+            for channel in 0..<3 { result[start + channel] = UInt8(shade[channel]) }
+        }
+
+        return result
     }
 
     func remove() { node.removeFromParent() }
@@ -62,7 +98,7 @@ final class LensFlareMesh {
         flare.update(seen, intensity: intensity, centerVisible: isVisible, cut: cut, seconds: seconds)
         show(
             flare.sprites(seen, centerVisible: isVisible).flatMap {
-                Self.vertices($0, depth: seen.depth / 256, pixel: pixel, view: view)
+                vertices($0, depth: seen.depth / 256, pixel: pixel, view: view)
             })
     }
 
@@ -79,21 +115,27 @@ final class LensFlareMesh {
             || abs(new.pitch - old.pitch) > Self.largestPitch * frames || yaw > Self.largestYaw * frames
     }
 
-    private static func vertices(
+    private func vertices(
         _ sprite: LensFlare.Sprite, depth: Float, pixel: Float, view: CameraView
     ) -> [Vertex] {
         let distance: Float =
             switch sprite.layer {
-            case .front: front
+            case .front: Self.front
             case .lamp(let behind): depth + behind
             }
-        let picture = sprite.picture, color = sprite.color / 128
+        let picture = sprite.picture
+        var color = sprite.color / 128
+        // Only the sprite that corrects the yellow has a color of its own.
+        if matchesLamp, picture == .glow { color = SIMD3(repeating: color.sum() / 3) }
         let left = Float(picture.column) + 0.5, side = Float(picture.side) - 1
         return [0, 1, 2, 2, 1, 3].map { index in
             let corner = sprite.corners[index] * pixel * distance
             let point = view.eye + view.forward * distance + view.right * corner.x - view.up * corner.y
+            // The corners run clockwise, so the engine turns the normal around.
+            let normal = view.forward
             return Vertex(
                 position: Vector3(point.x, point.y, point.z), color: Vector3(color.x, color.y, color.z),
+                normal: Vector3(normal.x, normal.y, normal.z),
                 uv: Vector2(
                     (left + (index % 2 == 1 ? side : 0)) / Float(LensFlareAtlas.width),
                     (0.5 + (index > 1 ? side : 0)) / Float(LensFlareAtlas.height)),

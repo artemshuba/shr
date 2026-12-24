@@ -29,9 +29,10 @@ final class CombatParticles {
     }
 
     /// Draws the effects as in a dark map, without fog. `nil` for the day.
-    func setNight(_ environment: LightEnvironment?) {
+    /// - Parameter brightness: What the brightness screen adds to the picture. Blood does not go below it.
+    func setNight(_ environment: LightEnvironment?, brightness: Float = 0) {
         smokeTint = environment.map { $0.tint &>> 5 } ?? .zero
-        setDark(tint: environment.map { SIMD3<Float>($0.tint &>> 5) }, lift: NightStreet.brightness - 4)
+        setDark(tint: environment.map { SIMD3<Float>($0.tint &>> 5) }, lift: max(0, brightness - 4))
     }
 
     /// - Parameters:
@@ -59,6 +60,7 @@ final class CombatParticles {
             let node = Node(name: "Weapon and contact particles")
             node.addComponent(light)
             parent.addChild(node)
+            ShaderWarmup.add([CombatPalette.id], to: parent)
             return
         }
         // The fixed blend fallback approximates subtractive blood with

@@ -40,6 +40,7 @@ final class InsectSwarm {
         node.addComponent(part)
         node.isVisible = false
         parent.addChild(node)
+        ShaderWarmup.add([Self.id], to: parent)
     }
 
     static func register(on renderer: MetalRenderer) throws {

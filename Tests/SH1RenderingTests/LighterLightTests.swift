@@ -1,3 +1,4 @@
+import AtomicBase
 import CoreGraphics
 import SH1TestSupport
 import SHCore
@@ -94,6 +95,35 @@ import Testing
     #expect(enhanced.x > enhanced.z)
     try stage.setLighting(.original)
     #expect(try await picture(lighter) == lit)
+}
+
+/// A live frame draws a white surface for a shader that is not ready, so no effect may ask for its shader only when it
+/// appears.
+@Test(.needsDisc, .needsMetal)
+@MainActor func effectsHaveTheirShadersReady() throws {
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
+    let stage = try Stage { _ in }
+    stage.install(world)
+
+    var effects = Set<String>(), ready = Set<String>()
+    func visit(_ node: Node, isVisible: Bool) {
+        let isVisible = isVisible && node.isVisible
+        if let part = node.getComponent(MeshComponent.self), let material = part.material as? ShaderMaterial {
+            if node.name == "Shader warm-up" {
+                if isVisible { ready.insert(material.shaderID) }
+            } else if material.rasterBlendMode == .alphaBlend {
+                effects.insert(material.shaderID)
+            } else {
+                // The street itself waits in black.
+                #expect(material.fallbackSurface.baseColor == .zero)
+            }
+        }
+        for child in node.children { visit(child, isVisible: isVisible) }
+    }
+
+    visit(stage.output.scene.root, isVisible: true)
+    #expect(effects.count >= 6 && effects.isSubset(of: ready), "\(effects.subtracting(ready))")
+    #expect(ready.contains(TranslucentBody.id))
 }
 
 // Screen_BackgroundMotionBlur: every channel loses whole levels of 31, so the dark parts go black first.

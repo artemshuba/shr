@@ -15,11 +15,13 @@ package final class Stage {
 
     /// Characters have no soft edges, only holes.
     private static let cutout: Float = 0.4
+    /// By day the crowns keep the light that is painted on them.
+    private static let crownNormal = Vertex(position: .zero, color: .zero, uv: .zero).normal
     /// The plain Enhanced look, in linear light.
     private static let ambientLight = SIMD3<Float>(0.70, 0.71, 0.88)
 
-    private let harry: CharacterMesh
-    private let item: CharacterMesh
+    let harry: CharacterMesh
+    let item: CharacterMesh
     private var equipped: Weapon?
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
@@ -78,7 +80,9 @@ package final class Stage {
     private var sky: StreetSky?
     private var mapBackground: SceneBackground?
     private var lights: StreetLights?
-    /// The light of a dark street, while the game wants one.
+    /// Whether Combat Test shows its dark version of the street.
+    private var isNight = false
+    /// Draws the night in ``LightingMode/original``. The other modes have lights.
     private var night: NightStreet?
     private var hasNightShaders = false
     private(set) var lensFlare: LensFlareMesh?
@@ -87,6 +91,8 @@ package final class Stage {
     private var bodies: [LampOcclusion.Body] = []
     /// Building one smooths the normals, so keep them by model.
     private var skins: [String: CharacterSkin] = [:]
+    /// The characters and weapons that take no fog color.
+    private var maskedBodies = Set<ObjectIdentifier>()
     /// The street of the combat test has a dark version.
     package var supportsNight: Bool { opening != nil && isPractice && hasCombatPalette == true }
     private var hasLitStreet = false
@@ -142,7 +148,13 @@ package final class Stage {
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
         character.castsShadows = !model.translucent
-        if night != nil {
+        if model.masked {
+            maskedBodies.insert(ObjectIdentifier(character))
+        } else {
+            maskedBodies.remove(ObjectIdentifier(character))
+        }
+        // The other modes have no material for a body that lets the street through.
+        if night != nil || isNight && hasNightShaders && model.translucent {
             let material = NightStreet.body(
                 image: image, translucent: model.translucent, opacityThreshold: Self.cutout)
             character.install(model.skin, material: material, jointOrigins: true)
@@ -178,7 +190,9 @@ package final class Stage {
         let map = world.map
         clearOutdoorFog()
         clearLighting()
+        isNight = false
         night = nil
+        maskedBodies.removeAll()
         lensFlare = nil
         lampOcclusion = nil
         shadowStyle = .soft
@@ -220,6 +234,7 @@ package final class Stage {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
             hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
         }
+        if combatAssets != nil, hasTranslucentBody { ShaderWarmup.add([TranslucentBody.id], to: root) }
         beamMesh = combatAssets.map {
             BeamMesh(parent: root, atlas: $0.beamAtlas, programmable: hasCombatPalette == true)
         }
@@ -332,7 +347,7 @@ package final class Stage {
         let original = TextureMaterial(
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
             opacityThreshold: 0.4, cullMode: .back)
-        for (corners, bias) in [(batch.corners, MeshDepthBias.none), (batch.overlays, .decal)]
+        for (corners, bias) in [(batch.drawnCorners, MeshDepthBias.none), (batch.overlays, .decal)]
         where !corners.isEmpty {
             for group in groups(corners) {
                 let node = Node(name: batch.texture)
@@ -434,6 +449,7 @@ package final class Stage {
 
     package func setFog(_ mode: FogMode) throws {
         guard mode != fogMode else { return }
+        leaveNightStreet()
         if mode == .layered {
             guard supportsLayeredFog, let metal = runtime.renderer as? MetalRenderer else {
                 throw FogParticles.FogError.unavailable
@@ -496,6 +512,7 @@ package final class Stage {
     /// Switches the look of the current location. ``install(_:materialDirectory:)`` returns to the original one.
     package func setLighting(_ mode: LightingMode) throws {
         guard mode != lightingMode else { return }
+        leaveNightStreet()
         switch mode {
         case .original:
             break
@@ -540,7 +557,9 @@ package final class Stage {
         let enhanced = lightingMode == .enhanced
         let chosen = draw.surface.flatMap { surfaces[$0.name]?.look }
         let look = draw.looks.first { $0.name == chosen }
-        let painted = enhanced && look != nil && look?.material == nil
+        // A standard material would show the crowns of the trees in the same color everywhere, also in the flashlight.
+        let isCrown = isNight && !draw.enhanced.lightingEnabled
+        let painted = enhanced && (isCrown || look != nil && look?.material == nil)
         LitStreet.setDistanceFog(painted, on: draw.shader)
         draw.shader.shaderID = painted ? LitStreet.id : streetShader
         draw.shader.baked = enhanced && !painted ? look?.material ?? draw.enhanced : nil
@@ -564,7 +583,7 @@ package final class Stage {
         }
 
         let sun = sky?.sunLight ?? (enhanced ? StreetLights.enhancedSun : 1)
-        lights = StreetLights(parent: scene.root, sun: sun)
+        lights = StreetLights(parent: scene.root, sun: sun, isEnhanced: enhanced)
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
         if light != .street { applyLight() }
     }
@@ -575,12 +594,17 @@ package final class Stage {
     }
 
     /// Follows the darkness of the alley and Harry's lighter. The world has none anywhere else.
-    private func setLight(darkness: Float, lighter: Lighter, pose: CharacterPose?, placement: simd_float4x4) {
-        // The night of Combat Test has materials and a light of its own.
-        guard opening != nil, night == nil else { return }
+    private func setLight(
+        darkness: Float, lighter: Lighter, night: NightLight?, pose: CharacterPose?, placement: simd_float4x4
+    ) {
+        guard opening != nil else { return }
 
-        var next = OpeningLight(darkness: darkness, lighter: lighter.light)
-        if let pose { next.lamp?.follow(pose, placement: placement) }
+        let isOriginal = lightingMode == .original
+        var next =
+            night.map { OpeningLight(night: isOriginal ? $0.environment : $0.steady) }
+            ?? OpeningLight(darkness: darkness, lighter: lighter.light)
+        // The other modes have a light for the flashlight, and their materials do not ask where it is.
+        if let pose, night == nil || isOriginal { next.lamp?.follow(pose, placement: placement) }
         guard next != light else { return }
 
         light = next
@@ -596,11 +620,8 @@ package final class Stage {
             draw.enhanced.color = Vector3(light.gain.x, light.gain.y, light.gain.z)
         }
         for mesh in [harry, cherylActor, item] + enemies {
-            // A translucent body has a material of its own, which knows nothing of this light.
-            guard let material = mesh.material as? ShaderMaterial, material.shaderID != TranslucentBody.id else {
-                continue
-            }
-            applyLight(to: material)
+            guard let material = mesh.material as? ShaderMaterial else { continue }
+            applyLight(to: material, masked: maskedBodies.contains(ObjectIdentifier(mesh)))
         }
         for material in mods.materials { applyLight(to: material) }
         for material in mods.fogMaterials { light.applyFog(to: material, enhanced: lightingMode == .enhanced) }
@@ -609,8 +630,10 @@ package final class Stage {
         applyLightToScene()
     }
 
-    private func applyLight(to material: ShaderMaterial) {
-        light.apply(to: material, enhanced: lightingMode == .enhanced)
+    private func applyLight(to material: ShaderMaterial, masked: Bool = false) {
+        guard !NightStreet.draws(material), material.shaderID != TranslucentBody.id else { return }
+
+        light.apply(to: material, enhanced: lightingMode == .enhanced, masked: masked)
     }
 
     private func applyLightToScene() {
@@ -622,8 +645,9 @@ package final class Stage {
         }
 
         if let mapBackground { scene.environment.background = mapBackground }
-        let haze = MapEnvironment.openingFog(enabled: true, under: light).color
+        let fog = MapEnvironment.openingFog(enabled: true, under: light), haze = fog.color
         scene.renderSettings.fog.color = haze
+        scene.renderSettings.fog.density = fog.density
         guard lightingMode == .enhanced else { return }
 
         scene.environment.background = .color(haze, colorEncoding: .linear)
@@ -646,6 +670,7 @@ package final class Stage {
     package func setSurfaceLook(_ look: String?, for name: String) {
         guard let choice = surfaces[name], look.map(choice.looks.contains) ?? true else { return }
 
+        leaveNightStreet()
         surfaces[name]?.look = look
         for draw in openingMaterials {
             guard let surface = draw.surface, surface.name == name else { continue }
@@ -669,6 +694,7 @@ package final class Stage {
     /// - Parameter title: One of ``modTitles``.
     package func setMod(_ title: String, enabled: Bool) throws {
         guard enabled != mods.isShown(title) else { return }
+        leaveNightStreet()
         let addition: StreetAddition?
         if enabled {
             guard modTitles.contains(title), let street, let mapNode, let metal = runtime.renderer as? MetalRenderer
@@ -723,42 +749,117 @@ package final class Stage {
         runtime.requestRender()
     }
 
-    /// Changes between the day and the dark version of the street. The night has only the original look.
+    /// Changes between the day and the dark version of the street.
     private func setNight(_ enabled: Bool) {
-        guard enabled != (night != nil), !enabled || supportsNight else { return }
-        if let night {
-            night.restore()
-            self.night = nil
+        guard enabled != isNight, !enabled || supportsNight else { return }
+
+        isNight = enabled
+        if enabled {
+            guard let metal = runtime.renderer as? MetalRenderer, registerNightShaders(on: metal) else { return }
+
+            if let mapNode, let atlas = combatAssets?.lensFlare {
+                lensFlare = LensFlareMesh(parent: mapNode, atlas: atlas)
+            }
+            lampOcclusion = street.map { LampOcclusion(street: $0, origin: renderOrigin) }
+        } else {
+            leaveNightStreet()
             lensFlare?.remove()
             lensFlare = nil
             lampOcclusion = nil
             skins.removeAll()
             combatParticles?.setNight(nil)
-            if let mapBackground { scene.environment.background = mapBackground }
-        } else {
-            guard let metal = runtime.renderer as? MetalRenderer else { return }
-            if !hasNightShaders {
-                guard (try? NightStreet.register(on: metal)) != nil else { return }
-                hasNightShaders = true
-            }
-            let street = NightStreet()
-            let crowns = foliage?.1.material as? ShaderMaterial
-            for draw in openingMaterials { street.take(draw.shader, as: draw.shader === crowns ? .crown : .street) }
-            night = street
-            if let mapNode, let atlas = combatAssets?.lensFlare {
-                lensFlare = LensFlareMesh(parent: mapNode, atlas: atlas)
-            }
-            lampOcclusion = self.street.map { LampOcclusion(street: $0, origin: renderOrigin) }
-            let background = NightStreet.background
-            scene.environment.background = .color(Vector3(background.x, background.y, background.z))
+            beamMesh?.brightness = 0
+            lights?.updateFlashlight(nil, share: 0)
         }
 
-        beamMesh?.brightness = night == nil ? 0 : NightStreet.brightness
-        // They come back with the material of the new light.
+        for draw in openingMaterials where !draw.enhanced.lightingEnabled { light(draw) }
+        lastAngles = nil
+        clearBodies()
+        runtime.requestRender()
+    }
+
+    /// Moves the flashlight, and lights what no other light reaches.
+    private func lightNight(_ light: NightLight, lamp: NightStreet.Lamp) {
+        let environment = light.environment
+        let hasFog = fogMode != .off
+        // Enhanced is darker than what the brightness screen leaves.
+        let brightness = lightingMode == .enhanced ? 0 : NightStreet.brightness
+        night?.update(environment, lamp: lamp, fog: hasFog)
+        for body in [harry, item] + enemies {
+            guard let material = body.material as? ShaderMaterial, NightStreet.draws(material) else { continue }
+            NightStreet.light(material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
+        }
+
+        lights?.updateFlashlight(lamp, share: Self.share(of: light))
+        combatParticles?.setNight(environment, brightness: brightness)
+        beamMesh?.brightness = brightness
+    }
+
+    /// How far the flashlight has come on, from 0 to 1.
+    private static func share(of light: NightLight) -> Float {
+        Float(light.steady.spot) / Float(LightEnvironment.on.spot)
+    }
+
+    /// The lamp hangs on Harry's chest, so his arms and weapon would throw shadows across the whole picture whenever
+    /// he aims.
+    private func shadeHarry(night: NightLight?) {
+        let holdsLight = lightingMode != .original && night.map { Self.share(of: $0) > 0 } == true
+        for mesh in [harry, item] { mesh.castsShadows = !holdsLight }
+    }
+
+    private func updateSnow(
+        _ flakes: [SnowFlake], night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float
+    ) {
+        // Preset 1 has a grey for the snow, the others a color.
+        var color = night.map { SIMD3<Float>($0.snow) } ?? SIMD3(repeating: light.snow)
+        var beam: SnowBeam?
+        if lightingMode != .original, let night, let lamp {
+            color = SnowBeam.sky
+            beam = SnowBeam(lamp: lamp, share: Self.share(of: night))
+        }
+
+        snow?.update(flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam)
+    }
+
+    private func registerNightShaders(on metal: MetalRenderer) -> Bool {
+        guard !hasNightShaders else { return true }
+
+        hasNightShaders = (try? NightStreet.register(on: metal)) != nil
+        return hasNightShaders
+    }
+
+    /// Gives the street to ``NightStreet`` when the night has the original light. What a mod draws keeps its material,
+    /// which knows the lamp as well.
+    private func enterNightStreet() {
+        guard isNight, night == nil, lightingMode == .original, hasNightShaders else { return }
+
+        let street = NightStreet()
+        for draw in openingMaterials {
+            if !draw.enhanced.lightingEnabled {
+                street.take(draw.shader, as: .crown)
+            } else if !mods.hasLayer, draw.surface.flatMap({ surfaces[$0.name]?.look }) == nil {
+                street.take(draw.shader, as: .street)
+            }
+        }
+        night = street
+        clearBodies()
+    }
+
+    /// Before any option changes a material. The next frame enters again.
+    private func leaveNightStreet() {
+        guard let night else { return }
+
+        night.restore()
+        self.night = nil
+        clearBodies()
+        applyLight()
+    }
+
+    /// They come back with the material of the new light.
+    private func clearBodies() {
         for mesh in [harry, item] + enemies { mesh.clear() }
         equipped = nil
         enemyModels.removeAll()
-        runtime.requestRender()
     }
 
     private func updateActor(
@@ -776,7 +877,7 @@ package final class Stage {
                 BoneOrigins.apply(joints, to: material)
             }
             actor.pose(joints, variants: pose.variants)
-            if night != nil {
+            if isNight {
                 let skin = skins[model.name] ?? model.skin
                 skins[model.name] = skin
                 bodies.append(
@@ -924,7 +1025,10 @@ package final class Stage {
         closeUp thing: ItemCloseUp? = nil,
         hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
     ) {
-        setNight(combat?.night != nil)
+        // Only the original fades its flashlight. A lamp with a light of its own is on at once.
+        let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
+        setNight(night != nil)
+        enterNightStreet()
         bodies.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
         updateEnemies(combat)
@@ -935,9 +1039,11 @@ package final class Stage {
         }
         updateFigures(figures)
         let harryPose = updateHarry(player, combat: combat, weapon: weapon, prop: prop, hero: hero)
+        shadeHarry(night: night)
         harry.isVisible = !hidesHarry
         let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
-        setLight(darkness: darkness, lighter: lighter, pose: harryPose, placement: placement)
+        setLight(
+            darkness: darkness, lighter: lighter, night: night, pose: harryPose, placement: placement)
         if let cheryl, let model = cherylModel, mapNode != nil {
             let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
@@ -951,11 +1057,8 @@ package final class Stage {
         if let combat {
             combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
         }
-        if let night, let player, let harryPose, let light = combat?.night {
-            night.update(
-                light.environment, lamp: nightLamp(player, pose: harryPose), bodies: [harry, item] + enemies)
-            combatParticles?.setNight(light.environment)
-        }
+        let lamp = player.flatMap { player in harryPose.map { nightLamp(player, pose: $0) } }
+        if let lamp, let night { lightNight(night, lamp: lamp) }
         if night == nil {
             // The dark alley has no fog either.
             let lift = lightingMode == .enhanced ? light.enhancedLift : light.lift
@@ -965,16 +1068,14 @@ package final class Stage {
         updateFlame(
             lighter, pose: harryPose, placement: placement, time: sceneTime, view: view)
         mods.update(StreetFrame(view: view, strayShots: combat?.strayShots))
-        beamMesh?.isDark = combat?.night?.isOn == false
+        beamMesh?.isDark = night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
-        // Preset 1 has a grey for the snow, the others a color.
-        let snowColor = combat?.night.map { SIMD3<Float>($0.snow) } ?? SIMD3(repeating: light.snow)
-        snow?.update(flakes, view: view, origin: renderOrigin, fov: fov, color: snowColor)
-        if let harryPose, let player, let light = combat?.night?.environment {
+        updateSnow(flakes, night: night, lamp: lamp, view: view, fov: fov)
+        if let lamp, let light = night?.environment {
             // After everything that can stand in front of the lamp.
-            let lamp = nightLamp(player, pose: harryPose)
             let effects = LampOcclusion.Effects(particles: combatParticles, beams: beamMesh, snow: snow)
+            lensFlare?.matchesLamp = lightingMode != .original
             lensFlare?.update(
                 lamp: lamp, intensity: Float(light.flare) / 4096, camera: pose, view: view, fov: fov, time: sceneTime
             ) {
@@ -996,6 +1097,10 @@ package final class Stage {
                     for (k, offset) in [y, x, -x, -x, x, -y].enumerated() {
                         let v = sprite.center - renderOrigin + offset
                         vertices[i * 6 + k].position = Vector3(v.x, v.y, v.z)
+                        // Rounded toward the viewer at night, so that the flashlight finds a side to light.
+                        let normal = simd_normalize(simd_normalize(offset) - view.forward)
+                        vertices[i * 6 + k].normal =
+                            isNight ? Vector3(normal.x, normal.y, normal.z) : Self.crownNormal
                     }
                 }
             }

@@ -66,6 +66,9 @@ import SH1Assets
         mods.contains { $0.title == title && $0.needsEnhancedLighting }
     }
 
+    /// Whether a mod that is on draws over the surfaces.
+    var hasLayer: Bool { shown.contains { additions[$0]?.layer != nil } }
+
     func isShown(_ title: String) -> Bool { shown.contains(title) }
 
     func setFog(_ enabled: Bool) {

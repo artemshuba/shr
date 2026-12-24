@@ -65,6 +65,16 @@ import Testing
     #expect(light.snow == [16, 16, 24] && light.environment == .on)
 }
 
+/// A look with a lamp of its own skips the fade. The enemies do not.
+@Test func combatNightWithoutFade() {
+    var light = NightLight()
+    light.isOn = false
+    light.advance(CombatStep(delta: 68, control: 0), flash: false)
+    #expect(light.environment != .off && light.withoutFade.environment == .off && light.enemyLight == .lamp)
+    light.isOn = true
+    #expect(light.environment != .on && light.withoutFade.environment == .on)
+}
+
 /// func_8006FD90 with the arguments of Creeper_ControlIdle, Creeper_ControlWalkForward and Romper controls 1...4 at
 /// ae9ba34, compiled from C: 32 directions and 201 distances up to 25 m in each light.
 @Test func combatNightSight() {

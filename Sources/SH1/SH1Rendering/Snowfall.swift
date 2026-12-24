@@ -56,7 +56,11 @@ final class Snowfall {
     ///   - view: In the scene.
     ///   - origin: The renderer's origin on the map, where the flakes are.
     ///   - color: The color of the flakes, where the street has 48.
-    func update(_ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>) {
+    ///   - beam: What lights some of them more.
+    func update(
+        _ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>,
+        beam: SnowBeam? = nil
+    ) {
         let halfPixel = tan(fov * .pi / 360) / 255
         sprites.removeAll(keepingCapacity: true)
         for flake in flakes {
@@ -70,6 +74,7 @@ final class Snowfall {
             let radius = depth * halfPixel * pixels
             // The flake stands on its point, so that the ground does not cover half of it.
             // The renderer decodes the color of a vertex from sRGB, so this is the factor of the original.
+            let color = color + (beam?.light(at: point) ?? .zero)
             sprites.append(
                 Sprite(
                     middle: point + view.up * radius, radius: radius, depth: depth,

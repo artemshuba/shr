@@ -251,7 +251,7 @@ func modernAimStopsTheRun() async throws {
 @MainActor @Test(.needsDisc, .enabled(if: hasMetal))
 func flashlightWorksAtNightOnly() async throws {
     let host = try await Host(combat: true)
-    #expect(try !host.game.accepts(.flashlight) && host.game.canChangeGraphics)
+    #expect(try !host.game.accepts(.flashlight))
     var chosen = try host.game.graphics
     chosen.fog = .off
     chosen.lighting = .dynamic
@@ -260,7 +260,7 @@ func flashlightWorksAtNightOnly() async throws {
     var rules = try #require(try host.game.combatStatus?.rules)
     rules.time = .night
     try host.game.reset(combatRules: rules)
-    #expect(try !host.game.canChangeGraphics && host.game.graphics == GraphicsSettings())
+    #expect(try host.game.graphics == chosen)
     #expect(try host.game.combatStatus?.flashlight == true)
 
     host.session.press(.flashlight, on: .keyboard)
@@ -273,10 +273,13 @@ func flashlightWorksAtNightOnly() async throws {
     try host.run()
     #expect(try host.game.combatStatus?.flashlight == true)
 
-    // A restart keeps the night, and the day brings the chosen graphics back.
+    // The options stay free at night. A restart keeps the night, and the day keeps the options.
+    chosen.lighting = .original
+    try host.game.setGraphics(chosen)
+    #expect(try host.game.graphics == chosen)
     try host.game.reset()
-    #expect(try host.game.combatStatus?.flashlight == true && !host.game.canChangeGraphics)
+    #expect(try host.game.combatStatus?.flashlight == true)
     rules.time = .day
     try host.game.reset(combatRules: rules)
-    #expect(try host.game.canChangeGraphics && host.game.graphics == chosen)
+    #expect(try host.game.graphics == chosen)
 }

@@ -42,3 +42,16 @@ private struct FlakeColor {
     }
     #expect(simd_reduce_max(simd_abs(brightest - flakeColor.expected)) < 6, "\(brightest)")
 }
+
+/// Dynamic and Enhanced only light the flakes in front of Harry.
+@Test func flashlightLightsTheSnowAhead() {
+    let lamp = NightStreet.Lamp(position: [0, 1.3, 0], direction: [0, 0, -1])
+    let beam = SnowBeam(lamp: lamp, share: 1)
+    let ahead = beam.light(at: [0, 1.3, -3])
+    #expect(ahead.min() > 48)
+    #expect(all(beam.light(at: [1.5, 1.3, -3]) .< ahead) && beam.light(at: [1.5, 1.3, -3]).min() > 0)
+    #expect(all(beam.light(at: [0, 1.3, -12]) .< ahead))
+    #expect(beam.light(at: [0, 1.3, 3]) == .zero && beam.light(at: [3, 1.3, 0]) == .zero)
+    #expect(beam.light(at: [0, 1.3, -30]) == .zero && beam.light(at: lamp.position) == .zero)
+    #expect(SnowBeam(lamp: lamp, share: 0).light(at: [0, 1.3, -3]) == .zero)
+}

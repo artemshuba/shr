@@ -47,6 +47,18 @@ public struct MapScene: Sendable {
         public fileprivate(set) var overlays = [Corner]()
         /// One per triangle of ``corners`` and ``overlays``.
         package fileprivate(set) var surfaces = [MapSurface](), overlaySurfaces = [MapSurface]()
+        /// How far some of the ``corners`` go down in the picture, in meters. See ``GroundSeams``.
+        var dips = [Int: Float]()
+
+        /// The ``corners`` as they are drawn. Harry walks on the ground of the disc.
+        package var drawnCorners: [Corner] {
+            var drawn = corners
+            for (index, dip) in dips {
+                let corner = corners[index]
+                drawn[index] = Corner(position: corner.position - [0, dip, 0], normal: corner.normal, uv: corner.uv)
+            }
+            return drawn
+        }
     }
 
     public struct Sprite: Sendable {
@@ -123,6 +135,7 @@ extension Library {
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
         guard !builder.batches.isEmpty else { throw FormatError("No map geometry.") }
+        builder.layerGround()
 
         if loadStory {
             let items = MapProp.Kind.allCases.filter { $0.sector == nil && $0.location == location }
@@ -130,6 +143,7 @@ extension Library {
             if let bank { props += try items.map { try prop($0, in: bank) } }
         }
         let nightmare = try changes ? sectorChange(after: builder, grids: grids, global: global) : nil
+
         var foliage: MapScene.Foliage?
         if !builder.sprites.isEmpty {
             let atlas = try Atlas(file("TIM/BG_ETC.TIM"))
@@ -195,6 +209,8 @@ extension Library {
 
         var sector = MapBuilder(library: self)
         try sector.add(chunk, global: global)
+        sector.layerGround()
+
         let changed = try grids.dropLast() + [IPDRayGrid(data)]
         return SectorChange(
             removed: builder.sectorStart..<builder.batches.count, batches: sector.batches,
@@ -315,6 +331,8 @@ private struct MapBuilder {
     /// The folder of the textures.
     var folder = "BG"
     var batches = [MapScene.Batch]()
+    /// Which placed model each base triangle came from, by batch.
+    private var models = [[Int]]()
     var count = 0
     var corners = 0
 
@@ -373,7 +391,13 @@ private struct MapBuilder {
         guard batches.count < 48 else { throw FormatError("Too many background textures.") }
         let atlas = try Atlas(library.file("\(folder)/\(texture).TIM"))
         batches.append(MapScene.Batch(texture: texture, atlas: atlas))
+        models.append([])
         return batches.count - 1
+    }
+
+    /// Where the padding still leaves two ground tiles in one place, one is drawn under the other.
+    mutating func layerGround() {
+        GroundSeams(batches, models: models).apply(to: &batches, models: models)
     }
 
     // Street modules extend past their 4 m boundaries. Trim the padding in
@@ -437,6 +461,7 @@ private struct MapBuilder {
                     batches[index].overlaySurfaces += surfaces
                 } else {
                     batches[index].surfaces += surfaces
+                    models[index] += repeatElement(count, count: surfaces.count)
                 }
                 for c in order {
                     let v = d.u8(p + 12 + c), uv = p + [0, 4, 8, 10][c]

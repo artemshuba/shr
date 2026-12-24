@@ -81,8 +81,6 @@ final class LocationSession {
     private(set) var combatStatus: CombatStatus?
     private(set) var keys = Set<Control>()
     private(set) var graphics = GraphicsSettings()
-    /// The options to return to after the night, which has only the original look.
-    private var dayGraphics: GraphicsSettings?
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
     private(set) var borderOpacity = 0.0
@@ -113,8 +111,6 @@ final class LocationSession {
 
     /// The preset that matches every current option, if any.
     var preset: GraphicsPreset? { GraphicsPreset.allCases.first { stage.settings(for: $0) == graphics } }
-    /// The night has only the original look.
-    var canChangeGraphics: Bool { dayGraphics == nil }
     /// Some locations have no enhancements to choose.
     var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
 
@@ -265,31 +261,11 @@ final class LocationSession {
         storyAudio.stopVoice()
         world.reset(combatRules: combatRules)
         combatStatus = world.combatStatus
-        prepareNight()
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
         fov = world.defaultFOV
         gate.restart()
         render()
-        restoreDay()
         if controlling { prepareMovie() }
-    }
-
-    /// Before the first dark frame, while the street still has its day materials.
-    private func prepareNight() {
-        guard combatStatus?.flashlight != nil, dayGraphics == nil else { return }
-
-        let settings = graphics
-        do { try setGraphics(GraphicsSettings()) } catch { NSLog("Night keeps some options: %@", "\(error)") }
-        dayGraphics = settings
-    }
-
-    /// After the first frame by day, which has brought the day materials back.
-    private func restoreDay() {
-        guard combatStatus?.flashlight == nil, let settings = dayGraphics else { return }
-
-        dayGraphics = nil
-        do { try setGraphics(settings) } catch { NSLog("Some options are lost after the night: %@", "\(error)") }
-        render()
     }
 
     func controlHarry(_ enabled: Bool) {
