@@ -157,6 +157,40 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     #expect(pairs.count > 500 && pairs.allSatisfy { $1.point.y < $0.point.y && $0.point.y - $1.point.y < 0.06 })
 }
 
+/// Wind carries the flakes in the air, each a little differently, and leaves those on the ground alone. The fall, the
+/// number of flakes and how they fill the area stay as they are.
+@Test func windCarriesTheSnow() {
+    let weather = StreetWeather(), wind: AirFlow = { _ in [1.5, 0] }
+    var calm = SnowField(), windy = SnowField()
+    for _ in 0..<2 {
+        calm.step(weather, camera: still) { _ in 0 }
+        windy.step(weather, camera: still, wind: wind) { _ in 0 }
+    }
+    // One second later. The first flakes are still in the air, and nearly all of them inside the area.
+    for _ in 0..<30 {
+        calm.step(weather, camera: still) { _ in 0 }
+        windy.step(weather, camera: still, wind: wind) { _ in 0 }
+    }
+    let ways = zip(windy.flakes, calm.flakes).prefix(SnowField.spawnLimit).map { $0.point - $1.point }
+    #expect(ways.allSatisfy { $0.y == 0 })
+    let carried = ways.map(\.x).filter { (1.6...3.2).contains($0) }.sorted()
+    #expect(carried.count >= 9 && (carried.last ?? 0) - (carried.first ?? 0) > 0.4, "\(ways)")
+
+    for _ in 0..<300 {
+        calm.step(weather, camera: still) { _ in 0 }
+        windy.step(weather, camera: still, wind: wind) { _ in 0 }
+    }
+    #expect(abs(windy.flakes.count - calm.flakes.count) < 60)
+    let middle = WeatherView(still).center, flakes = windy.flakes
+    let upwind = flakes.count { $0.point.x < middle.x }
+    #expect((0.4...0.6).contains(Double(upwind) / Double(flakes.count)), "\(upwind) of \(flakes.count)")
+
+    let resting = Set(flakes.filter { $0.point.y == 0 && $0.brightness < 0.9 }.map(\.point))
+    windy.step(weather, camera: still, wind: wind) { _ in 0 }
+    let still = Set(windy.flakes.filter { $0.point.y == 0 && $0.brightness < 0.9 }.map(\.point))
+    #expect(resting.count > 100 && Double(resting.intersection(still).count) > 0.9 * Double(resting.count))
+}
+
 // The change to rain takes the flakes from the end of the buffer.
 @Test func snowThinsOutAsTheRainStarts() {
     var weather = StreetWeather(), field = SnowField()

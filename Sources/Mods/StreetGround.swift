@@ -4,20 +4,25 @@ import simd
 
 /// The height of the street on a grid, to find the ground and the walls around it.
 struct StreetGround {
-    /// Metres.
-    static let cell: Float = 0.25
+    /// Metres. Fine enough to place litter.
+    static let usualCell: Float = 0.25
+    /// Metres. Fine enough for litter in motion, which shows where a curb begins.
+    static let fineCell: Float = 0.1
     /// Metres. Excludes awnings, signs and the roofs of cars.
     private static let ceiling: Float = 0.7
     /// The least upward part of a normal that still counts as ground.
     private static let flatness: Float = 0.95
 
+    /// Metres.
+    let cell: Float
     let columns, rows: Int
     /// The corner of the first cell.
     private let origin: SIMD2<Float>
     /// Infinite where there is no ground.
     private var heights: [Float]
 
-    init(_ batches: [MapScene.Batch]) {
+    init(_ batches: [MapScene.Batch], cell: Float = usualCell) {
+        self.cell = cell
         var triangles = [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]()
         var low = SIMD2<Float>(repeating: .infinity), high = -low
         for corners in batches.map(\.corners) {
@@ -33,7 +38,7 @@ struct StreetGround {
                 }
             }
         }
-        let size = triangles.isEmpty ? .zero : (high - low) / Self.cell
+        let size = triangles.isEmpty ? .zero : (high - low) / cell
         origin = low
         columns = Int(size.x.rounded(.up))
         rows = Int(size.y.rounded(.up))
@@ -43,13 +48,21 @@ struct StreetGround {
 
     /// The center of a cell, as x and z in metres.
     func center(_ column: Int, _ row: Int) -> SIMD2<Float> {
-        origin + (SIMD2(Float(column), Float(row)) + 0.5) * Self.cell
+        origin + (SIMD2(Float(column), Float(row)) + 0.5) * cell
     }
 
     func height(_ column: Int, _ row: Int) -> Float? {
         guard (0..<columns).contains(column), (0..<rows).contains(row) else { return nil }
         let height = heights[row * columns + column]
         return height.isFinite ? height : nil
+    }
+
+    /// The height at x and z in metres.
+    func height(at point: SIMD2<Float>) -> Float? {
+        let place = (point - origin) / cell
+        guard place.x >= 0, place.y >= 0, place.x < Float(columns), place.y < Float(rows) else { return nil }
+
+        return height(Int(place.x), Int(place.y))
     }
 
     /// Whether the ground ends within two cells, at a wall or the edge of the map.
@@ -62,8 +75,8 @@ struct StreetGround {
 
     /// Fills the cells whose centers lie in the triangle. The highest surface wins.
     private mutating func add(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) {
-        let first = (SIMD2(min(a.x, b.x, c.x), min(a.z, b.z, c.z)) - origin) / Self.cell - 0.5
-        let last = (SIMD2(max(a.x, b.x, c.x), max(a.z, b.z, c.z)) - origin) / Self.cell - 0.5
+        let first = (SIMD2(min(a.x, b.x, c.x), min(a.z, b.z, c.z)) - origin) / cell - 0.5
+        let last = (SIMD2(max(a.x, b.x, c.x), max(a.z, b.z, c.z)) - origin) / cell - 0.5
         let e1 = SIMD2(b.x - a.x, b.z - a.z), e2 = SIMD2(c.x - a.x, c.z - a.z)
         let determinant = simd_cross(e1, e2).z
         guard abs(determinant) > 1e-9 else { return }

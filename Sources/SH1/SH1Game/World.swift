@@ -149,6 +149,8 @@ package struct World: Sendable {
     private var rain = RainField()
     /// `nil` where it never snows.
     private var snow: SnowField?
+    /// Carries the snow. Only a mod brings wind, the original has none here.
+    package var wind: AirFlow?
     package private(set) var lighter = Lighter()
     package private(set) var wheelchair = Wheelchair()
     package private(set) var insects = AlleyInsects()
@@ -966,7 +968,9 @@ package struct World: Sendable {
         guard darknessPace != .frozen else { return }
 
         let height = player.position.y
-        snow?.advance(seconds: seconds, weather: weather, camera: camera) { collision.ground($0) ?? height }
+        snow?.advance(seconds: seconds, weather: weather, camera: camera, wind: wind) {
+            collision.ground($0) ?? height
+        }
     }
 
     // Main gameplay updates the road camera before player control and

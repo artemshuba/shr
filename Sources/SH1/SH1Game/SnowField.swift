@@ -26,6 +26,10 @@ struct SnowField: Sendable {
     /// With this many flakes of the original or fewer, the snow is turning into rain and new flakes fall faster.
     private static let thinSnow = StreetWeather.particleCount / 2
     private static let heavySpeeds = 5...1000
+    /// The share of the wind that a flake takes on, from the heaviest to the lightest.
+    private static let lightness: ClosedRange<Float> = 0.7...1.1
+    /// The wind is given at the ground, which slows it. It gains this share up to the height where flakes start.
+    private static let aloft: Float = 1
     /// WeatherParticle_SnowInit runs this many pictures before the first one.
     private static let warmUp = 150
 
@@ -57,23 +61,28 @@ struct SnowField: Sendable {
         }
     }
 
-    /// - Parameter floor: The height of the ground at a renderer point.
+    /// - Parameters:
+    ///   - wind: Carries the flakes in the air. The original street has none.
+    ///   - floor: The height of the ground at a renderer point.
     mutating func advance(
-        seconds: Double, weather: StreetWeather, camera: CameraPose, floor: (SIMD2<Float>) -> Float
+        seconds: Double, weather: StreetWeather, camera: CameraPose, wind: AirFlow? = nil,
+        floor: (SIMD2<Float>) -> Float
     ) {
         if view == nil {
-            for _ in 0..<Self.warmUp { step(weather, camera: camera, floor: floor) }
+            for _ in 0..<Self.warmUp { step(weather, camera: camera, wind: wind, floor: floor) }
         }
 
         remainder += seconds * Double(StreetWeather.framesPerSecond)
         while remainder >= 1 {
             remainder -= 1
-            step(weather, camera: camera, floor: floor)
+            step(weather, camera: camera, wind: wind, floor: floor)
         }
     }
 
     /// Advances one picture.
-    mutating func step(_ weather: StreetWeather, camera: CameraPose, floor: (SIMD2<Float>) -> Float) {
+    mutating func step(
+        _ weather: StreetWeather, camera: CameraPose, wind: AirFlow? = nil, floor: (SIMD2<Float>) -> Float
+    ) {
         let now = WeatherView(camera), scatters = now.jumped(from: view ?? now)
         view = now
         last = slots
@@ -109,6 +118,7 @@ struct SnowField: Sendable {
             }
             // The original counts Z the other way.
             flake.place += SIMD2(Float(flake.drift.x), -Float(flake.drift.y)) * 4 / 4096
+            if let wind { flake.place += Self.drift(of: index, at: flake.height, in: wind(flake.place)) }
             flake.height -= (flake.speed >> 1) * 4
             if now.isOutside(flake.place, reach: Self.reach) {
                 flake.jumped = true
@@ -135,6 +145,14 @@ struct SnowField: Sendable {
     private mutating func hurry(_ flake: inout Flake, among count: Int) {
         let speed = flake.speed + 12 - (count >> 4) + random.rand16(.spawn) % 5 - 2
         flake.speed = min(max(speed, Self.heavySpeeds.lowerBound), Self.heavySpeeds.upperBound)
+    }
+
+    /// How far the wind carries a flake in one picture. Equal flakes would move like a sheet.
+    private static func drift(of index: Int, at height: Int, in flow: SIMD2<Float>) -> SIMD2<Float> {
+        let share = (Float(index) * 0.618_034).truncatingRemainder(dividingBy: 1)
+        let weight = lightness.lowerBound + (lightness.upperBound - lightness.lowerBound) * share
+        let gain = 1 + aloft * Float(max(0, height)) / Float(Self.height)
+        return flow * weight * gain / Float(StreetWeather.framesPerSecond)
     }
 
     private static func land(_ flake: inout Flake, on floor: (SIMD2<Float>) -> Float) {

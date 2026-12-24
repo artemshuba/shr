@@ -74,7 +74,7 @@ import simd
     var shots = StrayShots()
 
     func update() {
-        impacts.update(StreetFrame(view: view, strayShots: shots))
+        impacts.update(StreetFrame(view: view, strayShots: shots, time: 0, walkers: []))
     }
     /// A shell into the brick wall.
     func fire() {

@@ -7,23 +7,6 @@ import simd
 /// or a wall stops them.
 /// The same street always gets the same litter.
 struct LitterScatter {
-    enum Kind: Hashable {
-        case leaf(LitterLeaf), note, newspaper
-    }
-
-    struct Piece {
-        /// In metres in the coordinates of the disc.
-        let center: SIMD3<Float>
-        let kind: Kind
-        /// Chooses the color of a leaf or the picture of a paper.
-        let variant: Int
-        /// Half the longer side in metres, and the direction in radians.
-        let radius, yaw: Float
-        /// How far the halves of a leaf rise from the ground, as a slope. For paper, how high its wrinkles are in
-        /// metres.
-        let fold: Float
-    }
-
     /// Pieces in a cell of ``StreetGround``.
     private enum Density {
         /// Right below a tree.
@@ -55,9 +38,9 @@ struct LitterScatter {
     /// In metres. A piece farther from the ground hangs in the air or lies buried.
     private static let groundReach: Float = 0.05
 
-    private(set) var pieces = [Piece]()
+    private(set) var pieces = [LitterPiece]()
     private let trees: [SIMD2<Float>]
-    private var random = Random()
+    private var random = LitterRandom(state: 1999)
 
     init(_ batches: [MapScene.Batch], foliage: MapScene.Foliage?, gutters: StreetGutters) {
         trees = Self.trunks(foliage)
@@ -71,7 +54,7 @@ struct LitterScatter {
         pieces.removeAll { !Self.lies($0, on: street) }
     }
 
-    private static func lies(_ piece: Piece, on street: StreetRay) -> Bool {
+    private static func lies(_ piece: LitterPiece, on street: StreetRay) -> Bool {
         let reach = SIMD3<Float>(0, groundReach, 0)
         return street.first(from: piece.center + reach, along: -2 * reach) != nil
     }
@@ -113,7 +96,7 @@ struct LitterScatter {
         while random.next() < expected {
             expected -= 1
             let jitter = SIMD2(random.next(), random.next()) - 0.5
-            let place = point + jitter * StreetGround.cell
+            let place = point + jitter * ground.cell
             add(at: [place.x, height, place.y], tree: below, takesPaper: curb.map { $0 > Self.paperRoom } ?? wall)
         }
     }
@@ -126,7 +109,7 @@ struct LitterScatter {
 
     private mutating func add(at center: SIMD3<Float>, tree: Float, takesPaper: Bool) {
         let choice = random.next()
-        let kind: Kind
+        let kind: LitterPiece.Kind
         let radius, fold: Float
         switch choice {
         case ..<Self.newspapers where takesPaper:
@@ -151,21 +134,8 @@ struct LitterScatter {
         let tints = isGreen ? LitterArt.greens : LitterArt.browns
         let variant = tints.lowerBound + Int(random.next() * Float(tints.count))
         pieces.append(
-            Piece(
+            LitterPiece(
                 center: center, kind: kind, variant: variant, radius: radius,
                 yaw: random.next() * 2 * .pi, fold: fold))
-    }
-
-    /// SplitMix64, from 0 to 1.
-    private struct Random {
-        private var state: UInt64 = 1999
-
-        mutating func next() -> Float {
-            state &+= 0x9e37_79b9_7f4a_7c15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
-            z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
-            return Float((z ^ (z >> 31)) >> 40) / Float(1 << 24)
-        }
     }
 }

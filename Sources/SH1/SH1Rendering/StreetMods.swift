@@ -1,6 +1,7 @@
 import AtomicBase
 import Foundation
 import SH1Assets
+import SH1Game
 
 /// The mods of the street and what they have added to the current location.
 @MainActor struct StreetMods {
@@ -29,10 +30,12 @@ import SH1Assets
     /// Part of the street's shaders.
     let shaders: SurfaceShaders
     private let mods: [any StreetMod]
-    /// By title. Kept while an option is off, since building one can take a moment. Those with an update start anew.
+    /// By title. Kept while an option is off, since building one can take a moment. Those with an update can start anew.
     private var additions = [String: StreetAddition]()
     private var shown = Set<String>()
     private var withShaders = Set<String>()
+    /// The wind of the last frame.
+    private(set) var wind: AirFlow?
 
     var materials: [ShaderMaterial] { additions.values.flatMap(\.materials) }
     var fogMaterials: [ShaderMaterial] { additions.values.flatMap(\.fogMaterials) }
@@ -75,8 +78,11 @@ import SH1Assets
         for addition in additions.values { addition.setFog(enabled) }
     }
 
-    /// Runs the updates of the mods that are on, in the order of the list.
-    func update(_ frame: StreetFrame) {
+    /// Asks for the wind, then runs the updates of the mods that are on, in the order of the list.
+    mutating func update(_ frame: StreetFrame) {
+        var frame = frame
+        wind = titles.filter(shown.contains).compactMap { additions[$0]?.wind }.first.map { $0(frame) }
+        frame.wind = wind
         for title in titles where shown.contains(title) { additions[title]?.update?(frame) }
     }
 
@@ -99,7 +105,7 @@ import SH1Assets
         let addition = additions[title]
         addition?.node?.removeFromParent()
         shown.remove(title)
-        if addition?.update != nil { additions[title] = nil }
+        if let addition, addition.update != nil, addition.startsAnew { additions[title] = nil }
         return addition
     }
 
@@ -107,5 +113,6 @@ import SH1Assets
     mutating func clear() {
         additions.removeAll()
         shown.removeAll()
+        wind = nil
     }
 }

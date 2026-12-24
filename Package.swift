@@ -2,9 +2,13 @@
 import PackageDescription
 
 let atomic: Target.Dependency = .product(name: "AtomicBase", package: "Atomic")
+let wind: Target.Dependency = .product(name: "AtomicEnvironment", package: "Atomic")
 let core: Target.Dependency = .product(name: "SHCore", package: "SHEngine")
 let input: Target.Dependency = .product(name: "SHInput", package: "SHEngine")
 let rendering: Target.Dependency = .product(name: "SHRendering", package: "SHEngine")
+
+/// Code that runs for every frame. Debug builds optimise it too, or the game would not reach the display's rate.
+let everyFrame: [SwiftSetting] = [.unsafeFlags(["-O"], .when(configuration: .debug))]
 
 let package = Package(
     name: "SHR",
@@ -20,18 +24,19 @@ let package = Package(
     ],
     targets: [
         .target(name: "SH1Assets", dependencies: [core], path: "Sources/SH1/SH1Assets"),
-        .target(name: "SH1Game", dependencies: [core, "SH1Assets"], path: "Sources/SH1/SH1Game"),
+        .target(name: "SH1Game", dependencies: [core, "SH1Assets"], path: "Sources/SH1/SH1Game",
+                swiftSettings: everyFrame),
         .target(name: "SH1Rendering", dependencies: [core, rendering, "SH1Assets", "SH1Game", atomic],
                 path: "Sources/SH1/SH1Rendering", resources: [
                     .copy("Resources/CafeMaterials.png"), .copy("Resources/Shaders")
-                ]),
+                ], swiftSettings: everyFrame),
         .target(name: "Mods", dependencies: [
-            core, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic
+            core, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic, wind
         ], resources: [
             .copy("StreetAsphalt/AsphaltDetail.metal"), .copy("StreetAsphalt/Materials"),
             .copy("OvercastSky/StreetAir.metal"), .copy("StreetLitter/StreetSilt.metal"),
-            .copy("SurfaceImpacts/Impact.metal")
-        ]),
+            .copy("Litter/Litter.metal"), .copy("SurfaceImpacts/Impact.metal")
+        ], swiftSettings: everyFrame),
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic
         ]),
@@ -42,7 +47,7 @@ let package = Package(
             rendering, "SH1Rendering", "SH1Game", "SH1Assets", "SH1TestSupport"
         ]),
         .testTarget(name: "ModsTests", dependencies: [
-            core, rendering, "Mods", "SH1Rendering", "SH1Game", "SH1Assets", "SH1TestSupport"
+            core, rendering, wind, atomic, "Mods", "SH1Rendering", "SH1Game", "SH1Assets", "SH1TestSupport"
         ]),
         .testTarget(name: "SHRTests", dependencies: [core, "SHR", "SH1Game", "SH1TestSupport"])
     ]

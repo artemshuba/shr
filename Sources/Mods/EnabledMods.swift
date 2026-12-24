@@ -7,5 +7,6 @@ package enum EnabledMods {
         SurfaceImpacts(),
         OvercastSky(),
         StreetLitter(),
+        StreetWind(),
     ]
 }

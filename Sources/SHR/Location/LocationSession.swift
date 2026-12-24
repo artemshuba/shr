@@ -449,6 +449,7 @@ final class LocationSession {
         }
         readGamepad(seconds: seconds)
         let wasPlaying = world.openingAmbience
+        world.wind = stage.wind
         world.advance(
             seconds: seconds, controls: keys, stick: PlayerStick(tilt: gamepad.leftStick),
             running: isRunning)

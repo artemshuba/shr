@@ -91,6 +91,8 @@ package struct CombatScene: Sendable {
     private(set) var field: CombatField
     private(set) var finisher: FinisherPlayback?
     var enemies: [any CombatEnemy] { group.enemies }
+    /// Where the living enemies are, for what only decorates the street.
+    package var standing: [SIMD3<Float>] { enemies.filter(\.isAlive).map(\.position) }
     private var group: CombatEnemyGroup
     private var feet = PlayerFootsteps()
     private var struggle = StruggleInput()
