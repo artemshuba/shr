@@ -35,6 +35,7 @@ struct TownCollision: Sendable {
             switch location {
             case .opening, .town: guard batch.texture == "THR0001F" || batch.texture == "THR2201F" else { continue }
             case .cafe: guard batch.texture == "THRCF1" else { continue }
+            case .boilerRoom: continue
             }
             let corners = batch.corners
             for i in stride(from: 0, to: corners.count, by: 3) {
@@ -48,7 +49,7 @@ struct TownCollision: Sendable {
     }
 
     func ground(_ point: SIMD2<Float>) -> Float? {
-        isAlley(point) ? alleyGround(point) : grid.ground(point)
+        followsSurfaces(point) ? authoredGround(point) : grid.ground(point)
     }
 
     /// The floor type of the authored surface, 0 where there is none.
@@ -59,12 +60,12 @@ struct TownCollision: Sendable {
     }
 
     /// The rooms behind the gate have steps and no road texture to recognize the ground by.
-    /// They follow the authored collision surfaces instead, as Combat Test does.
-    private func isAlley(_ point: SIMD2<Float>) -> Bool {
-        location == .opening && point.x < Self.alley.x && point.y < Self.alley.y
+    /// They follow the authored collision surfaces instead, as Combat Test does. So do the arenas.
+    private func followsSurfaces(_ point: SIMD2<Float>) -> Bool {
+        location.isArena || location == .opening && point.x < Self.alley.x && point.y < Self.alley.y
     }
 
-    private func alleyGround(_ point: SIMD2<Float>) -> Float? {
+    private func authoredGround(_ point: SIMD2<Float>) -> Float? {
         let surface = surface(at: point)
         return surface.material == 0 ? nil : -GroanerMovement.metres(surface.height)
     }
@@ -76,7 +77,7 @@ struct TownCollision: Sendable {
     }
 
     func move(_ from: SIMD2<Float>, _ delta: SIMD2<Float>) -> SIMD2<Float> {
-        guard isAlley(from) else { return grid.move(from, delta) }
+        guard followsSurfaces(from) else { return grid.move(from, delta) }
 
         let next = grid.resolveWalls(from, delta, radius: Self.bodyRadius)
         return ground(next) == nil ? from : next

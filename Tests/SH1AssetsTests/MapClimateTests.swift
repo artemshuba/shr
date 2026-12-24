@@ -24,9 +24,10 @@ private let climates: [(light: Int, weather: Int)] = [
     }
 }
 
-@Test(.needsDisc) func locationsShareTheFoggyDay() throws {
-    for location in Location.allCases {
+@Test(.needsDisc) func placesShareTheFoggyDay() throws {
+    for location in Location.places {
         #expect(try TestDisc.map(location).climate == MapClimate(light: .day, weather: .heavySnow))
     }
+    #expect(try TestDisc.map(.boilerRoom).climate == MapClimate(light: .special, weather: .none))
     #expect(Location.allCases.filter(\.isOutdoors) == [.opening, .town])
 }

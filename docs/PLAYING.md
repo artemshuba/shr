@@ -128,6 +128,8 @@ Choose **Larval Stalkers** for a pair of small shadows from the school. They are
 
 Choose **Bloodsuckers** for three worms on one spot, from the hospital’s storeroom. No weapon can kill them, and in the original only a pack of blood keeps them busy. **Hungry** worms lash about when Harry comes within 2.5 m, and a bite throws him back. **Blood Pack** starts as they get the blood, **Fed** when they already have it. Then they leave Harry alone unless he touches them.
 
+Choose **Split Head — Arena Only** to go to the boiler room under the school, or launch with `--boiler-room`. The boss is not there yet, but the pit burns and every weapon works. The room has its own light, so **Time** and the flashlight have no effect. **Enhanced** lighting works here too: the fire gets flames and embers made in code, lights the room together with the lamp, and both throw shadows. There is no Dynamic lighting, fog or mod for it. Any other opponent takes Harry back to the street.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

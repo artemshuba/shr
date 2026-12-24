@@ -93,6 +93,9 @@ package struct TownPlayer: Sendable {
             // after Cybil leaves. Position in Q8, one turn is 4096 units.
             start = [489 / 256, -69136 / 256]
             yaw = -1934 * Float.pi / 2048
+        } else if collision.location == .boilerRoom {
+            // MAP_POINTS[0] of MAP1_S05, before the pit.
+            start = [19.72, 23.1]
         } else {
             start = [19.4, -51.5]
         }

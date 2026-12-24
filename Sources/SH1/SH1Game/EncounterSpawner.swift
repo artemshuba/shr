@@ -56,6 +56,7 @@ struct EncounterSpawner {
         case .bloodsuckers: bloodsuckers(.hungry, before: player, assets: assets.bloodsucker)
         case .bloodPack: bloodsuckers(.bloodPack, before: player, assets: assets.bloodsucker)
         case .fedBloodsuckers: bloodsuckers(.fed, before: player, assets: assets.bloodsucker)
+        case .splitHead: []
         }
     }
 

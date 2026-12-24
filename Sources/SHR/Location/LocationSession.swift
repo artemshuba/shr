@@ -116,6 +116,11 @@ final class LocationSession {
 
     /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
     func setGraphics(_ settings: GraphicsSettings) throws {
+        guard settings != graphics else { return }
+
+        // A paused game draws no frame of its own, and some options empty the scene until the next one.
+        defer { render() }
+
         if settings.fog != graphics.fog {
             try stage.setFog(settings.fog)
             graphics.fog = settings.fog
@@ -498,7 +503,7 @@ final class LocationSession {
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
             figures: world.figures, prop: world.sceneItem, parts: world.parts,
             lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown, shards: world.shards,
-            closeUp: world.closeUp,
+            closeUp: world.closeUp, pit: world.pit,
             hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
             lostLevels: world.lostLevels)
     }

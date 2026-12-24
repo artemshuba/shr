@@ -22,7 +22,14 @@ import Testing
 
 @Test(.needsDisc)
 func originalMaps() throws {
-    for location in Location.allCases {
+    typealias Counts = (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String)
+    let places: [(Location, Counts)] = [
+        (.opening, (16, 592, 25, 852, 57302, "THRB502H")),
+        (.cafe, (2, 78, 7, 48, 3834, "THRCF1")),
+        (.town, (9, 378, 15, 495, 37260, "THR1201F")),
+    ]
+    #expect(places.map(\.0) == Location.places)
+    for (location, expected) in places {
         let map = try TestDisc.map(location)
         try #require(map.cameraZones.count == 99)
         let street = map.cameraZones[26]
@@ -37,12 +44,6 @@ func originalMaps() throws {
         }
         #expect(abs(yaw + 57 * .pi / 128) < 0.0001)
         #expect(abs(pitch - 22 * .pi / 128) < 0.0001)
-        let expected: (chunks: Int, objects: Int, pages: Int, sprites: Int, triangles: Int, texture: String) =
-            switch location {
-            case .opening: (16, 592, 25, 852, 57302, "THRB502H")
-            case .cafe: (2, 78, 7, 48, 3834, "THRCF1")
-            case .town: (9, 378, 15, 495, 37260, "THR1201F")
-            }
         #expect(map.chunks == expected.chunks)
         #expect(map.instances == expected.objects)
         #expect(Set(map.batches.map(\.texture)).count == expected.pages)
@@ -150,7 +151,7 @@ private struct GroundFace {
 }
 
 /// Places where two ground tiles share a strip at the same height, so that the picture flickers between them.
-private func sharedGround(of batches: [MapScene.Batch]) -> [SIMD3<Float>] {
+func sharedGround(of batches: [MapScene.Batch]) -> [SIMD3<Float>] {
     /// A strip along a border is between one disc unit and 10 cm wide. Two corners may share a square of 2 cm.
     let widths = Float(1.0 / 256)...0.1, samples = 7
     var cells = [SIMD2<Int>: [GroundFace]]()

@@ -142,6 +142,18 @@ final class Session {
         game?.reset()
     }
 
+    /// Starts the practice encounter over, in the place where its opponents fight.
+    func restartCombat(_ rules: CombatRules) {
+        guard let game, game.controlling, game.combatStatus != nil else { return }
+
+        let location = rules.opponents.location
+        if location == game.map.location {
+            game.reset(combatRules: rules)
+        } else {
+            select(location, combat: true, rules: rules)
+        }
+    }
+
     func choose() {
         suspensions.insert(.panel)
         defer { suspensions.remove(.panel) }
@@ -180,37 +192,46 @@ final class Session {
         }
     }
 
-    /// - Parameter arrival: What Harry brings from the location before this one.
+    /// - Parameters:
+    ///   - rules: The settings of the practice encounter.
+    ///   - arrival: What Harry brings from the location before this one.
     private nonisolated static func load(
-        _ disc: Library, _ location: Location, combat: Bool, arrival: StorySave? = nil
+        _ disc: Library, _ location: Location, combat: Bool, rules: CombatRules? = nil, arrival: StorySave? = nil
     ) async throws -> World {
-        let practice = location == .opening && combat
+        let practice = combat && (location == .opening || location.isArena)
         async let map = disc.map(location, loadStory: !practice)
         // The story of the opening ends in a nightmare with enemies, and Harry leaves the café with weapons.
         async let combatAssets = location != .town || arrival != nil ? CombatAssets(disc) : nil
-        return try await World(map: map, combatAssets: combatAssets, isPractice: practice, arrival: arrival)
+        return try await World(
+            map: map, combatAssets: combatAssets, isPractice: practice, rules: rules, arrival: arrival)
     }
 
     /// - Parameters:
+    ///   - rules: The settings of the practice encounter.
     ///   - fadesIn: Whether the picture comes up from black, after a story that has led here.
     ///   - arrival: What Harry brings along.
     func select(
-        _ location: Location, combat: Bool = false, fadesIn: Bool = false, arrival: StorySave? = nil
+        _ location: Location, combat: Bool = false, rules: CombatRules? = nil, fadesIn: Bool = false,
+        arrival: StorySave? = nil
     ) {
         guard let library, let hero, let stage, !loading,
             location != game?.map.location || combat != (game?.combatStatus != nil)
         else { return }
         game?.stopMoving()
         loading = true
+        // The choice outlives the change of the place, as it does a restart.
+        let unlimited = rules == nil ? nil : game?.combatStatus?.unlimited
         Task {
             defer { loading = false }
             do {
                 let world = try await Task.detached(priority: .userInitiated) {
-                    var world = try await Self.load(library, location, combat: combat, arrival: arrival)
+                    var world = try await Self.load(
+                        library, location, combat: combat, rules: rules, arrival: arrival)
                     if fadesIn { world.fadeIn() }
                     return world
                 }.value
                 play(world, hero: hero, stage: stage)
+                if let unlimited { game?.setUnlimitedAmmunition(unlimited) }
             } catch { self.error = error.localizedDescription }
         }
     }

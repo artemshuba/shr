@@ -6,6 +6,14 @@ public enum Location: String, Sendable, CaseIterable {
     case opening = "Crash site"
     case cafe = "Café 5to2"
     case town = "Old Silent Hill"
+    /// The arena of the Split Head, under the school of the nightmare. Only Combat Test goes there.
+    case boilerRoom = "Boiler room"
+
+    /// The places to explore.
+    public static let places: [Self] = [.opening, .cafe, .town]
+
+    /// Whether the map has walls and a floor of its own instead of the streets, with no sky and no fog.
+    package var isArena: Bool { self == .boilerRoom }
 
     /// The map that a door leads to, by its number in the event rows. Nil for one that is not here.
     package init?(mapID: Int) {
@@ -23,6 +31,7 @@ public enum Location: String, Sendable, CaseIterable {
         case .opening: MapName(0, 0)
         case .cafe: MapName(0, 1)
         case .town: MapName(2, 0)
+        case .boilerRoom: MapName(1, 5)
         }
     }
 
@@ -31,7 +40,7 @@ public enum Location: String, Sendable, CaseIterable {
     package var isOutdoors: Bool {
         switch self {
         case .opening, .town: true
-        case .cafe: false
+        case .cafe, .boilerRoom: false
         }
     }
 
@@ -50,8 +59,12 @@ public enum Location: String, Sendable, CaseIterable {
             ].map { "THR" + $0 }
         case .cafe: ["THR0006", "THRFF06"]
         case .town: ["FF", "00", "01"].flatMap { x in ["00", "01", "02"].map { "THR" + x + $0 } }
+        case .boilerRoom: ["SU00FF"]
         }
     }
+
+    /// The models that all sectors of a map share. MAP_INFOS gives the school's cellar none.
+    fileprivate var globalModels: String? { isArena ? nil : "BG/THR_GLB.PLM" }
 }
 
 public struct MapScene: Sendable {
@@ -110,8 +123,12 @@ public struct MapScene: Sendable {
     package var songs: [MapMusic] = []
     /// The story of the café. Only the café has it, and only with its story.
     package var cafe: CafeTrack?
-    /// The door that Harry comes through. Only a map that he can reach through one has it.
-    package var doorSounds: StorySounds?
+    /// What a map without a story plays: the door that Harry comes through, or the fire of an arena.
+    package var ambientSounds: StorySounds?
+    /// The light of a map that has one of its own. Everywhere else Harry carries it.
+    package var lamp: MapLamp?
+    /// Only the boiler room has it.
+    package var fire: FireSprites?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -129,13 +146,13 @@ public struct MapScene: Sendable {
 extension MapScene {
     package var events: [MapEvent] { opening?.events ?? cafe?.events ?? [] }
     package var heroKeys: HeroKeys? { opening?.heroKeys ?? cafe?.heroKeys }
-    package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? doorSounds }
+    package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? ambientSounds }
     package var subtitleFont: Atlas? { opening?.subtitleFont ?? cafe?.subtitleFont }
 }
 
 extension Library {
     public func map(_ location: Location, loadStory: Bool = true) throws -> MapScene {
-        let global = try ModelBank(file("BG/THR_GLB.PLM"), base: 0)
+        let global = try location.globalModels.map { try ModelBank(file($0), base: 0) }
         var builder = MapBuilder(library: self)
         var grids = [IPDRayGrid]()
         var props = [MapProp]()
@@ -190,9 +207,9 @@ extension Library {
             props: props, nightmare: nightmare,
             songs: loadStory ? try songs(of: location) : [],
             cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
-            doorSounds: location == .town
-                ? try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors) : nil,
-            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count,
+            ambientSounds: try ambientSounds(of: location), lamp: location == .boilerRoom ? .boilerRoom : nil,
+            fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self, foliage: foliage,
+            location: location, batches: builder.batches, instances: builder.count,
             climate: try MapClimate(overlay: overlay))
     }
 
@@ -201,7 +218,7 @@ extension Library {
         let header = try SoundCatalog.MapHeader(overlay: file(location.name.file))
         let numbers =
             switch location {
-            case .opening, .town: header.song.map { [$0] } ?? []
+            case .opening, .town, .boilerRoom: header.song.map { [$0] } ?? []
             // `Map_BgmSongChange` of MAP0_S01: 9 while Harry talks to Cybil and 30 for the fight. It asks for a third
             // one after the fight, but keeps it silent.
             case .cafe: [9, 30]
@@ -211,6 +228,17 @@ extension Library {
         let catalog = try soundCatalog()
         return try numbers.map {
             try MapMusic(song: $0, ambience: header.ambience, catalog: catalog, library: self)
+        }
+    }
+
+    private func ambientSounds(of location: Location) throws -> StorySounds? {
+        switch location {
+        case .opening, .cafe: nil
+        case .town:
+            try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
+        case .boilerRoom:
+            try StorySounds(
+                map: file("SND/MAP105.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.boilerRoom)
         }
     }
 
@@ -228,13 +256,13 @@ extension Library {
         case .opening:
             try storyMedia(movie: "XA/M2_01190.XA", commands: OpeningTrack.voiceCommands(overlay))
         case .cafe: try storyMedia(movie: "XA/M3_02570.XA", commands: CafeTrack.voiceCommands(overlay))
-        case .town: nil
+        case .town, .boilerRoom: nil
         }
     }
 
     /// Builds the sector that takes the place of the last one of the opening.
     private func sectorChange(
-        after builder: MapBuilder, grids: [IPDRayGrid], global: ModelBank
+        after builder: MapBuilder, grids: [IPDRayGrid], global: ModelBank?
     ) throws -> SectorChange {
         let data = try MapChunk.moved(
             file("BG/\(SectorChange.nightmare).IPD"), to: file("BG/\(SectorChange.courtyard).IPD"))
@@ -413,10 +441,13 @@ private struct MapBuilder {
     /// From here on, corners go to batches of their own, so that they can disappear together.
     mutating func beginSector() { sectorStart = batches.count }
 
-    mutating func add(_ chunk: MapChunk, global: ModelBank) throws {
+    /// - Parameter global: Nil for a map whose sectors bring all their models.
+    mutating func add(_ chunk: MapChunk, global: ModelBank?) throws {
         for instance in chunk.instances {
-            try add(
-                instance.name, in: instance.external ? global : chunk.local, transform: instance.transform)
+            guard let bank = instance.external ? global : chunk.local else {
+                throw FormatError("Missing shared model \(instance.name).")
+            }
+            try add(instance.name, in: bank, transform: instance.transform)
         }
     }
 

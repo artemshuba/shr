@@ -154,6 +154,10 @@ package struct World: Sendable {
     package private(set) var lighter = Lighter()
     package private(set) var wheelchair = Wheelchair()
     package private(set) var insects = AlleyInsects()
+    /// Nil where nothing burns.
+    package private(set) var pit: FirePit?
+    /// The loop of the fire.
+    package var pitMix: CombatMix? { pit.map { _ in FirePit.mix(player: player.position, camera: camera) } }
     /// The loop of the wheel, while Harry is close to it.
     package var wheelMix: CombatMix? { wheelchair.mix(player: player.position, camera: camera) }
     package private(set) var cheryl: OpeningCheryl?
@@ -312,9 +316,11 @@ package struct World: Sendable {
 
     /// - Parameter isPractice: Whether the assets are for the practice encounter. The story needs them for its
     ///   nightmare, and leaves it out without them.
+    /// - Parameter rules: The settings of the practice encounter.
     /// - Parameter arrival: What Harry brings from the map before this one.
     package init(
-        map: MapScene, combatAssets: CombatAssets? = nil, isPractice: Bool = true, arrival: StorySave? = nil
+        map: MapScene, combatAssets: CombatAssets? = nil, isPractice: Bool = true, rules: CombatRules? = nil,
+        arrival: StorySave? = nil
     ) {
         self.arrival = arrival
         self.combatAssets = combatAssets
@@ -324,7 +330,7 @@ package struct World: Sendable {
         collision = TownCollision(map: map)
         player = TownPlayer(collision: collision, opening: map.opening)
         controlling = true
-        restart(from: arrival)
+        restart(rules: rules, from: arrival)
         closesDoor = arrival != nil
     }
 
@@ -357,21 +363,25 @@ package struct World: Sendable {
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()
+        pit = map.fire == nil ? nil : FirePit()
         pursuit = CherylPursuit()
         let unlimited = encounter?.scene.arms.ammunition.unlimited ?? true
-        var settings = rules ?? encounter?.scene.arms.rules ?? CombatRules()
+        var settings =
+            rules ?? encounter?.scene.arms.rules ?? CombatRules(opponents: .first(at: map.location))
         settings.aim.dark = false
         encounter = nil
         if isPractice, let combatAssets {
             encounter = Encounter(
-                CombatScene(collision: collision, rig: CombatRig(combatAssets), rules: settings, player: player))
+                CombatScene(
+                    collision: collision, rig: CombatRig(combatAssets), rules: settings, player: player, lamp: map.lamp)
+            )
         }
         if isPractice { encounter?.scene.arms.ammunition.unlimited = unlimited }
         cafe = map.cafe == nil ? nil : CafeStory()
         gameOver = nil
         presses = []
         departure = nil
-        openingAmbience = isPractice
+        openingAmbience = isPractice && map.opening != nil
         storyMusic =
             map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location.name, songs: map.songs.map(\.number))
         nextLocation = nil
@@ -687,6 +697,7 @@ package struct World: Sendable {
                 case .cafe: CameraPose(position: [3.4, 1.55, -265.9], yaw: 0.08, pitch: 0.12)
                 case .opening: CameraPose(position: [-5.5, 1.65, -155.5], yaw: .pi, pitch: 0.1)
                 case .town: CameraPose(position: [18.7, 1.65, -51.5], yaw: 0.42, pitch: -0.07)
+                case .boilerRoom: CameraPose(position: [19.7, 1.65, 26.5], yaw: 0, pitch: 0)
                 }
         }
     }
@@ -1096,6 +1107,7 @@ package struct World: Sendable {
                 let raw = eventClock.tick()
                 defer { screen.advance(raw: raw) }
                 updateAlley(raw: raw)
+                pit?.update(raw: raw)
                 if isPractice {
                     advanceCombat(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
                     continue
