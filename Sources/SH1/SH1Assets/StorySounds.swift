@@ -1,9 +1,17 @@
 import Foundation
 
-/// The sound effects that the story of MAP0_S00 plays on the sound chip.
+/// The sound effects that the story of a map plays on the sound chip.
 package struct StorySounds: Sendable {
-    /// SFX IDs of `g_Vab_InfoTable`, all in program 0 of MAP000.VAB.
-    package enum Cue: Int, CaseIterable, Sendable {
+    /// SFX IDs of `g_Vab_InfoTable`, all in program 0 of their banks.
+    package enum Cue: Int, Sendable {
+        // BASE.VAB, which every map has.
+        /// Another answer of a question.
+        case choice = 1305
+        case declines = 1306, accepts = 1307
+        /// The door of the café.
+        case doorOpens = 1309, doorCloses = 1310
+
+        // MAP000.VAB.
         /// Cheryl's step.
         case footstep = 1353
         /// The gate to the alley and every other door that opens.
@@ -17,8 +25,54 @@ package struct StorySounds: Sendable {
         case rain = 1360
         case ambience = 1361
 
+        // MAP001.VAB.
+        /// Cybil leaves the café.
+        case cafeDoor = 1357
+        /// Cybil bars Harry's way.
+        case slam = 1368
+        /// The pistol leaves its holster and disappears in Harry's jacket.
+        case pistol = 1369
+        /// Cybil sits down.
+        case seat = 1370
+        case radioInterference = 1371
+        case radioStatic = 1372
+        /// The Air Screamer taps on the first window.
+        case crack = 1373
+        /// The other window bursts.
+        case glass = 1374, shards = 1375
+        /// Harry gets up.
+        case rise = 1385
+        /// Harry takes the pistol.
+        case grip = 1386
+
+        /// What a map without a story still plays.
+        static let doors: [Self] = [.doorOpens, .doorCloses]
+        package static let crashSite: [Self] = [
+            .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain, .ambience,
+        ]
+        package static let cafe: [Self] = [
+            .choice, .declines, .accepts, .doorOpens, .doorCloses, .cafeDoor, .slam, .pistol, .seat,
+            .radioInterference, .radioStatic, .crack, .glass, .shards, .rise, .grip,
+        ]
+
+        /// EUR `g_Vab_InfoTable.volumeMin`, where a caller has no need to give its own.
+        package var trim: Int {
+            switch self {
+            case .choice, .declines: -10
+            case .doorCloses: -20
+            default: 0
+            }
+        }
+
+        fileprivate var isCommon: Bool { rawValue <= Self.doorCloses.rawValue }
+
         var note: Int {
             switch self {
+            case .choice: 49
+            case .declines: 50
+            case .accepts: 51
+            case .doorOpens: 53
+            case .doorCloses: 54
             case .footstep: 5
             case .alley: 51
             case .lockedDoor: 52
@@ -27,6 +81,17 @@ package struct StorySounds: Sendable {
             case .darkness: 58
             case .rain: 60
             case .ambience: 61
+            case .cafeDoor: 54
+            case .slam: 48
+            case .pistol: 49
+            case .seat: 50
+            case .radioInterference: 53
+            case .radioStatic: 55
+            case .crack: 56
+            case .glass: 59
+            case .shards: 62
+            case .rise: 57
+            case .grip: 63
             }
         }
     }
@@ -37,11 +102,14 @@ package struct StorySounds: Sendable {
     package let steps: [CombatCue: SoundEffect]
     private let effects: [Cue: SoundEffect]
 
-    init(map: Data, base: Data) throws {
-        let mapBank = try SoundBank(map), baseBank = try SoundBank(base)
+    /// - Parameter map: The map's own bank. Nil if none of the cues needs it.
+    init(map: Data?, base: Data, cues: [Cue]) throws {
+        let mapBank = try map.map { try SoundBank($0) }, baseBank = try SoundBank(base)
         effects = try Dictionary(
-            uniqueKeysWithValues: Cue.allCases.map {
-                ($0, try mapBank.effect(program: Self.program, note: $0.note))
+            uniqueKeysWithValues: cues.map { cue in
+                guard let bank = cue.isCommon ? baseBank : mapBank else { throw FormatError("Missing sound bank.") }
+
+                return (cue, try bank.effect(program: Self.program, note: cue.note))
             })
         steps = try Dictionary(
             uniqueKeysWithValues: CombatCue.footsteps.map {

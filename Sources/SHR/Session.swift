@@ -124,8 +124,12 @@ final class Session {
         for button in current.released(since: previous) { release(button, in: padLayout) }
         for button in current.pressed(since: previous) {
             // Skipping a scene must not go on to pause the game behind it.
-            guard let action = padLayout.actions(for: button).first(where: accepts) else { continue }
+            let actions = padLayout.actions(for: button).filter(accepts)
+            guard let action = actions.first else { continue }
+
             press(action, on: .gamepad)
+            // The original reads one button for things in reach and for an attack.
+            if action == .interact, actions.contains(.attack) { press(.attack, on: .gamepad) }
         }
 
         if PlayerStick(tilt: current.leftStick).isEngaged && device != .gamepad { device = .gamepad }
@@ -174,16 +178,23 @@ final class Session {
         }
     }
 
-    private nonisolated static func load(_ disc: Library, _ location: Location, combat: Bool) async throws -> World {
+    /// - Parameter arrival: What Harry brings from the location before this one.
+    private nonisolated static func load(
+        _ disc: Library, _ location: Location, combat: Bool, arrival: StorySave? = nil
+    ) async throws -> World {
         let practice = location == .opening && combat
         async let map = disc.map(location, loadStory: !practice)
-        // The story of the opening ends in a nightmare with enemies.
-        async let combatAssets = location == .opening ? CombatAssets(disc) : nil
-        return try await World(map: map, combatAssets: combatAssets, isPractice: practice)
+        // The story of the opening ends in a nightmare with enemies, and Harry leaves the café with weapons.
+        async let combatAssets = location != .town || arrival != nil ? CombatAssets(disc) : nil
+        return try await World(map: map, combatAssets: combatAssets, isPractice: practice, arrival: arrival)
     }
 
-    /// - Parameter fadesIn: Whether the picture comes up from black, after a story that has led here.
-    func select(_ location: Location, combat: Bool = false, fadesIn: Bool = false) {
+    /// - Parameters:
+    ///   - fadesIn: Whether the picture comes up from black, after a story that has led here.
+    ///   - arrival: What Harry brings along.
+    func select(
+        _ location: Location, combat: Bool = false, fadesIn: Bool = false, arrival: StorySave? = nil
+    ) {
         guard let library, let hero, let stage, !loading,
             location != game?.map.location || combat != (game?.combatStatus != nil)
         else { return }
@@ -193,7 +204,7 @@ final class Session {
             defer { loading = false }
             do {
                 let world = try await Task.detached(priority: .userInitiated) {
-                    var world = try await Self.load(library, location, combat: combat)
+                    var world = try await Self.load(library, location, combat: combat, arrival: arrival)
                     if fadesIn { world.fadeIn() }
                     return world
                 }.value
@@ -206,7 +217,7 @@ final class Session {
         game = LocationSession(
             world: world, hero: hero, stage: stage, isMuted: isMuted,
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
-            onLeaving: { [weak self] in self?.select($0, fadesIn: true) })
+            onLeaving: { [weak self] in self?.select($0, fadesIn: true, arrival: $1) })
         paused = false
         game?.padLayout = padLayout
         game?.movement = movement

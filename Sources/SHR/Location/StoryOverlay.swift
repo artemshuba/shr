@@ -13,11 +13,14 @@ struct StoryOverlay: View {
     }
 
     private static let barHeight: CGFloat = 46
+    /// Where the first answer starts, in pixels from the middle.
+    private static let choice = CGSize(width: -128, height: -14)
     /// Columns of the PAL picture.
     private static let columns: CGFloat = 320
 
     let subtitle: String?
     let image: CGImage?
+    let choice: CGImage?
     let borderOpacity: Double
     let isFramed: Bool
 
@@ -32,6 +35,9 @@ struct StoryOverlay: View {
                 text(subtitle, at: isFramed ? .framed : .open)
                     .padding(.vertical, isFramed ? Self.barHeight : 0)
             }
+        }
+        .overlay {
+            if let choice { PlacedText(image: choice, corner: Self.choice) }
         }
     }
 

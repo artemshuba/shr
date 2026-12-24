@@ -229,7 +229,7 @@ func droneStartsAfterTheMovie() throws {
 private func songSums(
     seconds: Int, flags: (Double) -> Set<Int>, effects: (inout SoundChip, Int) -> Void = { _, _ in }
 ) throws -> (sums: [[Int]], first: Int?) {
-    let music = try #require(try TestDisc.map(.opening).music)
+    let music = try #require(try TestDisc.map(.opening).songs.first)
     var player = SoundChip(music), playback = Playback()
     var sums = [[Int]](), first: Int?
 

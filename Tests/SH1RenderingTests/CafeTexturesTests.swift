@@ -18,7 +18,8 @@ func cafeSurfaceAssignments() throws {
     var seen = Set<CafeTextures.Surface>()
     var floorUVs: [SIMD3<Float>: SIMD2<Float>] = [:]
     var repeatedCorners = 0
-    for batch in map.batches {
+    // The windows have parts of their own, which change in the story.
+    for batch in map.batches + map.props.flatMap(\.batches) {
         for corners in [batch.corners, batch.overlays] where !corners.isEmpty {
             let groups = CafeTextures.groups(corners, batch: batch)
             #expect(groups.reduce(0) { $0 + $1.1.count } == corners.count)

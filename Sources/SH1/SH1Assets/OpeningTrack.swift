@@ -16,9 +16,9 @@ public struct OpeningTrack: Sendable {
         }
     }
     package let keys: [Key]
-    package let messages: [Message]
+    package let messages: [StoryMessage]
     /// What Harry says to the sight in the courtyard. PAL 28 and 29.
-    package let nightmareMessages: [Message]
+    package let nightmareMessages: [StoryMessage]
     package let events: [MapEvent]
     package let sounds: StorySounds
     package let darknessPath: DarknessPath
@@ -29,8 +29,9 @@ public struct OpeningTrack: Sendable {
     private let notes: [Int: [String]]
     package let redirectText: String
     package let subtitleFont: Atlas
-    let animation: Data
-    static let firstMapFrame = 676
+    package let heroKeys: HeroKeys
+    /// The pictures of OPEN.DMS.
+    private static let pictures = 0...72
     package static let searchFrames = 926...972
     /// Harry takes out the lighter and holds it up. HARRY_M0S00_ANIM_INFOS[31].
     package static let lighterFrames = 973...993
@@ -38,64 +39,31 @@ public struct OpeningTrack: Sendable {
     package static let darkerMessage = 26, lighterMessage = 31
 
     init(
-        dms d: Data, animation: Data, overlay: Data, font: Data, bank: Data, baseBank: Data, sprites: Data,
+        dms: Data, animation: Data, overlay: Data, font: Data, bank: Data, baseBank: Data, sprites: Data,
         flame: Data
     ) throws {
-        try d.check(0, 44)
-        let segment = d.u32(8), hero = d.u32(24), camera = 28
-        try d.check(segment, 4)
-        try d.check(hero, 16)
-        guard d.u8(1) == 1, d.u8(2) == 1, d.u16(segment) == 0, d.u16(segment + 2) == 73,
-            d[hero + 4..<hero + 8].elementsEqual("HERO".utf8),
-            d.u16(camera) == 73, d.u8(camera + 2) == 0
-        else {
-            throw FormatError("Unexpected OPEN.DMS tracks.")
-        }
-        let count = d.u16(hero), holds = d.u32(hero + 8), actor = d.u32(hero + 12), lens = d.u32(camera + 12)
-        try d.check(holds, d.u8(hero + 2) * 6)
-        try d.check(actor, count * 12)
-        try d.check(lens, 73 * 16)
-        func origin(_ p: Int) -> Float { Float(Int32(bitPattern: UInt32(d.u32(p)))) }
-        let base = SIMD3(origin(12), origin(16), origin(20))
-        func point(_ p: Int) -> SIMD3<Float> {
-            let v = SIMD3(Float(d.i16(p)), Float(d.i16(p + 2)), Float(d.i16(p + 4)))
-            return (base + v) * SIMD3<Float>(1, -1, -1) / 256
-        }
-        var indices = Array(0...72)
-        var last = -1
-        for i in 0..<d.u8(hero + 2) {
-            let p = holds + i * 6
-            let a = d.u16(p), b = d.u16(p + 2), key = d.u16(p + 4)
-            guard a > last, a <= b, b < indices.count, key == indices[a] else {
-                throw FormatError("Invalid OPEN.DMS hold.")
+        let scene = try SceneTrack(dms)
+        keys = try Self.pictures.map { picture in
+            guard let harry = scene.place(of: "HERO", at: picture * 4096) else {
+                throw FormatError("Harry is not in OPEN.DMS.")
             }
-            for j in a...b { indices[j] = key }
-            for j in (b + 1)..<indices.count { indices[j] -= b - a }
-            last = b
-        }
-        keys = try indices.enumerated().map { frame, index in
-            let a = actor + index * 12, c = lens + frame * 16
-            guard index < count, d.i16(c + 14) > 0 else { throw FormatError("Invalid OPEN.DMS key.") }
+
+            let shot = scene.shot(at: picture * 4096)
             return Key(
-                position: point(a), eye: point(c), target: point(c + 6),
-                yaw: Float(d.i16(a + 8)) * .pi / 2048, projection: Float(d.i16(c + 14)))
+                position: harry.position, eye: shot.eye, target: shot.target, yaw: harry.yaw,
+                projection: shot.projection)
         }
-        // HB_M0S00 is a headerless continuation of HERO's 156-byte keys.
-        try animation.check(0, (Self.lighterFrames.upperBound - Self.firstMapFrame + 1) * HeroAnimation.keySize)
-        self.animation = animation
-        subtitleFont = try Atlas(font)
-        guard subtitleFont.width == 256, subtitleFont.height == 96, subtitleFont.palettes == 1 else {
-            throw FormatError("Invalid PAL FONT16 atlas.")
-        }
+        heroKeys = try HeroKeys(bank: animation, story: [Self.searchFrames, Self.lighterFrames])
+        subtitleFont = try .subtitles(font)
         events = try MapEvent.decodeCrashSite(overlay)
-        messages = try Message.timed(16...24, in: overlay)
-        nightmareMessages = try Message.timed(28...29, in: overlay)
+        messages = try StoryMessage.timed(16...24, in: overlay)
+        nightmareMessages = try StoryMessage.timed(28...29, in: overlay)
         // PAL 25 is an untimed page. It waits for the action button.
-        let prompt = try Message.raw(25, in: overlay)
+        let prompt = try StoryMessage.raw(25, in: overlay)
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
         redirectText = String(prompt.dropLast(3))
         notes = try Self.notes(for: events, in: overlay)
-        sounds = try StorySounds(map: bank, base: baseBank)
+        sounds = try StorySounds(map: bank, base: baseBank, cues: StorySounds.Cue.crashSite)
         darknessPath = try DarknessPath(overlay: overlay)
         rainSprites = try RainSprites(sprites)
         insectSprites = try InsectSprites(sprites)
@@ -106,77 +74,26 @@ public struct OpeningTrack: Sendable {
 extension OpeningTrack {
     /// Slot 14 shows this message itself, without a ReadMessage row of its own.
     package static let deadEndMessage = 27
-
-    /// Whether HB_M0S00 holds this key of the story.
-    static func isScripted(_ frame: Int) -> Bool { searchFrames.contains(frame) || lighterFrames.contains(frame) }
+    /// The place of the first line of the nightmare among the voices of the map. Three of the sighting come first.
+    package static let firstNightmareVoice = 3
 
     package func pages(from message: Int) -> [String] { notes[message] ?? [] }
+
+    /// What both scenes pass to SD_Call for their voices, in the English PAL overlay.
+    static func voiceCommands(_ overlay: Data) throws -> [Int] {
+        let sighting = 0x800e1834 - MapEvent.overlayBase, nightmare = sighting + 12
+        try overlay.check(sighting, 16)
+        return [sighting, sighting + 2, sighting + 4, nightmare, nightmare + 2].map { overlay.u16($0) }
+    }
 
     private static func notes(for events: [MapEvent], in overlay: Data) throws -> [Int: [String]] {
         var notes = [Int: [String]]()
         for id in [deadEndMessage, darkerMessage, lighterMessage] {
-            notes[id] = try Message.pages(from: id, in: overlay)
+            notes[id] = try StoryMessage.pages(from: id, in: overlay)
         }
         for case .message(let id) in events.map(\.target) where notes[id] == nil {
-            notes[id] = try Message.pages(from: id, in: overlay)
+            notes[id] = try StoryMessage.pages(from: id, in: overlay)
         }
         return notes
-    }
-}
-
-extension OpeningTrack {
-    package struct Message: Sendable {
-        package let text: String
-        package let duration: Double
-        package let endsGroup: Bool
-
-        // SLES-01514 stores absolute PS1 addresses in the MAP0_S00 message table.
-        static func raw(_ id: Int, in overlay: Data) throws -> String {
-            let base = MapEvent.overlayBase
-            try overlay.check(0x34, 4)
-            let table = overlay.u32(0x34) - base
-            try overlay.check(table, (id + 1) * 4)
-            let offset = overlay.u32(table + id * 4) - base
-            try overlay.check(offset, 1)
-            let bytes = overlay[offset...].prefix(256)
-            guard let end = bytes.firstIndex(of: 0),
-                let text = String(data: bytes[..<end], encoding: .ascii)
-            else {
-                throw FormatError("Invalid map message.")
-            }
-            return text
-        }
-
-        /// Untimed pages from an index through the one that ends with {E}.
-        static func pages(from id: Int, in overlay: Data) throws -> [String] {
-            let longestGroup = 4
-            var pages = [String]()
-            for index in id..<id + longestGroup {
-                var text = try raw(index, in: overlay).replacingOccurrences(of: "\t", with: "")
-                let isLast = text.hasSuffix("{E}")
-                if isLast { text.removeLast(3) }
-                guard !text.contains("{") else { throw FormatError("Unsupported control code in message \(index).") }
-                pages.append(text)
-                if isLast { return pages }
-            }
-            throw FormatError("Unterminated message \(id).")
-        }
-
-        /// Pages that turn on their own.
-        static func timed(_ ids: ClosedRange<Int>, in overlay: Data) throws -> [Message] {
-            try ids.map { id in
-                let raw = try raw(id, in: overlay)
-                guard raw.hasPrefix("{J0("), let close = raw.range(of: ")}"),
-                    let seconds = Double(raw[..<close.lowerBound].dropFirst(4)),
-                    seconds >= 1.0 / 4096, seconds <= Double(Int32.max) / 4096
-                else {
-                    throw FormatError("Invalid opening message \(id).")
-                }
-                var text = String(raw[close.upperBound...]).replacingOccurrences(of: "\t", with: "")
-                let endsGroup = text.hasSuffix("{E}")
-                if endsGroup { text.removeLast(3) }
-                return Message(text: text, duration: seconds, endsGroup: endsGroup)
-            }
-        }
     }
 }

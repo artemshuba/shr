@@ -11,22 +11,29 @@ final class StoryAudio {
     private static let ambienceMix = CombatMix(attenuation: 144, trim: CombatMix.storyTrim)
     /// SD_Call plays a door without attenuation or position.
     private static let doorMix = CombatMix(attenuation: 0, trim: CombatMix.storyTrim)
+    /// movie_main sets the CD to 80, and SdSetSerialVol gives a voice 84.
+    private static let movieVolume: Float = 80.0 / 84
     /// EUR g_Vab_InfoTable.volumeMin of the siren, sound 1359.
     private static let sirenTrim = -100
+
+    private static let radio: [StorySounds.Cue] = [.radioInterference, .radioStatic]
 
     private let output: SoundOutput
     private let chip: ChipAudio?
     private let sounds: StorySounds?
     private let voices: [Data]
     private var voice: AVAudioPlayer?
+    private let soundtrack: Data?
+    private var movie: AVAudioPlayer?
     /// The loops that have started. Each of them starts once.
     private var loops = Set<StorySounds.Cue>()
 
     init(map: MapScene, chip: ChipAudio?, output: SoundOutput) {
         self.output = output
         self.chip = chip
-        sounds = map.opening?.sounds
+        sounds = map.sounds
         voices = map.media?.voices ?? []
+        soundtrack = map.media?.soundtrack
     }
 
     /// Does nothing while the ambience is already playing.
@@ -42,9 +49,16 @@ final class StoryAudio {
             return
         }
 
+        // An earlier save is on.
+        if world.hasRestored {
+            stop()
+            stopVoice()
+        }
+
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
         if world.wheelchair.isRemoved { stopWheel() } else if let mix = world.wheelMix { playWheel(mix) }
+        if world.stopsVoice { stopVoice() }
         if let cue = world.voiceCue { speak(cue) }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
@@ -61,12 +75,28 @@ final class StoryAudio {
         case nil: break
         }
         if let mix = world.rainMix { playRain(mix) }
+        if let mix = world.radioMix { playRadio(mix) } else { stopRadio() }
         for step in world.footsteps { play(step) }
-        if let mix = world.musicMix { chip?.apply(mix) }
+        for sound in world.sceneSounds { play(sound.cue, mix: sound.mix) }
+        chip?.apply(world.musicMix)
     }
 
     func stopVoice() {
         output.stop(voice)
+    }
+
+    /// Starts the sound of the movie, if it has any.
+    func playMovie() {
+        guard let soundtrack else { return }
+
+        movie = output.player(for: soundtrack, named: "movie")
+        movie?.volume = Self.movieVolume
+        output.play(movie, named: "movie")
+    }
+
+    func stopMovie() {
+        output.stop(movie)
+        movie = nil
     }
 
     /// Silences the song and the effects. The next update starts the song over.
@@ -83,6 +113,21 @@ final class StoryAudio {
     private func stopWheel() {
         chip?.release(StorySounds.Cue.wheel.rawValue)
         loops.remove(.wheel)
+    }
+
+    /// Both loops of the radio sound at once.
+    private func playRadio(_ mix: CombatMix) {
+        for cue in Self.radio {
+            if loops.insert(cue).inserted {
+                play(cue, mix: mix)
+            } else {
+                chip?.update(cue.rawValue, mix: mix)
+            }
+        }
+    }
+
+    private func stopRadio() {
+        for cue in Self.radio where loops.remove(cue) != nil { chip?.release(cue.rawValue) }
     }
 
     private func playRain(_ mix: CombatMix) {
@@ -110,7 +155,7 @@ final class StoryAudio {
     private func play(_ step: StoryFootstep) {
         let effect =
             switch step.walker {
-            case .harry(let cue): sounds?.steps[cue]
+            case .harry(let cue), .cybil(let cue): sounds?.steps[cue]
             case .cheryl: sounds?[.footstep]
             }
         guard let effect else { return }

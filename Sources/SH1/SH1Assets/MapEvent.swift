@@ -1,6 +1,6 @@
 import Foundation
 
-/// One PAL MAP0_S00 row. Parameters are scoped to their system state.
+/// One row of a map's event table. Parameters are scoped to their system state.
 package struct MapEvent: Sendable {
     package enum Callback: Int, Sendable {
         case wake = 2, west, center, east, spotted
@@ -8,16 +8,38 @@ package struct MapEvent: Sendable {
         case darkness, deadEnd, nightmare, collapse
         case lockedDoor = 0
     }
+    /// The functions that MAP0_S01 calls, by their slots.
+    package enum CafeCallback: Int, Sendable {
+        /// One of the two health drinks.
+        case drink = 2
+        /// Harry wakes up and talks to Cybil.
+        case awakening
+        /// The Air Screamer breaks in.
+        case attack = 5
+        case knife, flashlight, map, radio
+        /// What Harry says over the dead Air Screamer.
+        case aftermath = 11
+    }
+
     package enum Target: Equatable, Sendable {
         case callback(Callback)
+        case cafe(CafeCallback)
         case movie(Int)
         case setFlag
         /// Moves Harry to another room of the same map.
         case room(RoomEntry)
         /// Shows untimed pages from this message on.
         case message(Int)
-        /// Loads another map. Parameter is one of its own points.
-        case map(Int, point: Int)
+        /// Loads another map. The entry is where Harry then stands in it.
+        case map(Int, entry: RoomEntry, sound: MapSound)
+        /// Opens the save menu.
+        case save
+    }
+    /// What a door between two maps sounds like, the first rows of SFX_PAIRS.
+    package enum MapSound: Int, Sendable {
+        case silent = 0
+        /// Sound 1309 as Harry leaves and 1310 once he is there.
+        case door = 1
     }
     package enum Activation: Int, Sendable {
         case automatic = 0, exclusive = 1, button = 2
@@ -26,6 +48,8 @@ package struct MapEvent: Sendable {
         case tick
         case box(center: SIMD2<Float>, radii: SIMD2<Float>)
         case strip(center: SIMD2<Float>, heading: Int, halfWidth: Int)
+        /// A thing within reach that Harry looks at.
+        case near(center: SIMD2<Float>)
         case facing(center: SIMD2<Float>, normal: SIMD2<Float>, radius: Float)
     }
     package let row: Int
@@ -46,74 +70,111 @@ package struct MapEvent: Sendable {
         case .room, .map, .setFlag: true
         case .message(let id): id <= Self.lastDarkParameter
         case .callback(let slot): slot.rawValue <= Self.lastDarkParameter
+        case .cafe(let slot): slot.rawValue <= Self.lastDarkParameter
         case .movie(let id): id <= Self.lastDarkParameter
+        // Its parameter is 1.
+        case .save: true
         }
     }
 
     static let overlayBase = 0x800cb370
 
     private static let lastDarkParameter = 1
+    /// SFX_PAIRS[4] opens with sound 1354 and closes in silence. The rooms of MAP0_S00 use no other pair.
+    private static let gateSoundPair = 4
 
-    /// Rows up to the terminator, the whole MAP0_S00 table.
-    private static let rowCount = 71
     private static let rowSize = 12
+    /// The activation of the row that ends a table.
+    private static let terminator = 15
 
+    /// The table of MAP0_S00.
     static func decodeCrashSite(_ data: Data) throws -> [Self] {
+        try decode(data) { Callback(rawValue: $0).map { .callback($0) } }
+    }
+
+    /// The table of MAP0_S01.
+    static func decodeCafe(_ data: Data) throws -> [Self] {
+        try decode(data) { CafeCallback(rawValue: $0).map { .cafe($0) } }
+    }
+
+    /// - Parameter callback: What a slot of the map's own functions stands for.
+    private static func decode(_ data: Data, callback: (Int) -> Target?) throws -> [Self] {
         try data.check(0x20, 12)
         let points = data.u32(0x20) - overlayBase
-        let events = data.u32(0x28) - overlayBase
-        try data.check(events, rowCount * rowSize)
-        return try (0..<rowCount).map { index in
-            let p = events + index * rowSize, behavior = data.u32(p + 8)
-            guard let activation = Activation(rawValue: data.u8(p + 4) >> 4) else {
-                throw FormatError("Unsupported crash site activation.")
-            }
-            let target: Target
-            let parameter = behavior >> 5 & 0xff
-            switch behavior & 31 {
-            case 11: target = .setFlag
-            case 5: target = .map(behavior >> 25, point: parameter)
-            case 6:
-                let entry = try RoomEntry(
-                    data, point: points + parameter * 12, sound: behavior >> 19 & 31,
-                    hasDoorCamera: behavior >> 24 & 1 != 0)
-                target = .room(entry)
-            case 7: target = .message(parameter)
-            case 4:
-                target = .movie(parameter)
-            case 10:
-                guard let callback = Callback(rawValue: parameter) else {
-                    throw FormatError("Invalid crash site callback.")
-                }
-                target = .callback(callback)
-            default:
-                throw FormatError("Unsupported crash site system state.")
-            }
-            let trigger: Trigger
-            let type = data.u8(p + 4) & 15
-            if type == 0 {
-                trigger = .tick
-            } else {
-                let q = points + data.u8(p + 5) * 12
-                try data.check(points, 12)
-                try data.check(q, 12)
-                func coordinate(_ i: Int) -> Float { Float(Int32(bitPattern: UInt32(data.u32(i)))) / 4096 }
-                let center = SIMD2(coordinate(q), -coordinate(q + 8))
-                let a = Float(data.u8(q + 6)), b = Float(data.u8(q + 7))
-                switch type {
-                case 1: trigger = .box(center: center, radii: SIMD2(a, b) / 4)
-                case 4:
-                    trigger = .strip(center: center, heading: data.u8(q + 6), halfWidth: data.u8(q + 7))
-                case 3:
-                    let angle = a * .pi / 128
-                    trigger = .facing(center: center, normal: [-sin(angle), cos(angle)], radius: b / 16)
-                default: throw FormatError("Unsupported crash site trigger.")
-                }
-            }
-            return Self(
-                row: index, requiredFlag: data.i16(p), completeFlag: data.i16(p + 2),
-                transitionFlags: behavior >> 13 & 63, target: target,
-                trigger: trigger, activation: activation)
+        var rows = [Self](), row = data.u32(0x28) - overlayBase
+        while true {
+            try data.check(row, rowSize)
+            guard data.u8(row + 4) != terminator else { break }
+
+            rows.append(try Self(data, at: row, index: rows.count, points: points, callback: callback))
+            row += rowSize
         }
+        guard !rows.isEmpty else { throw FormatError("Empty event table.") }
+
+        return rows
+    }
+
+    fileprivate static func target(
+        of behavior: Int, in data: Data, points: Int, callback: (Int) -> Target?
+    ) throws -> Target {
+        let parameter = behavior >> 5 & 0xff, sound = behavior >> 19 & 31
+        switch behavior & 31 {
+        case 4: return .movie(parameter)
+        case 5:
+            guard let sound = MapSound(rawValue: sound) else { throw FormatError("Unsupported sound of a door.") }
+
+            return .map(behavior >> 25, entry: try RoomEntry(data, point: points + parameter * 12), sound: sound)
+        case 6:
+            guard sound == gateSoundPair else { throw FormatError("Unsupported sound of a room.") }
+
+            return .room(
+                try RoomEntry(data, point: points + parameter * 12, hasDoorCamera: behavior >> 24 & 1 != 0))
+        case 7: return .message(parameter)
+        case 8: return .save
+        case 10:
+            guard let target = callback(parameter) else { throw FormatError("Invalid event callback.") }
+
+            return target
+        case 11: return .setFlag
+        default: throw FormatError("Unsupported event system state.")
+        }
+    }
+
+    fileprivate static func trigger(_ data: Data, at row: Int, points: Int) throws -> Trigger {
+        let type = data.u8(row + 4) & 15
+        if type == 0 { return .tick }
+
+        let point = points + data.u8(row + 5) * 12
+        try data.check(points, 12)
+        try data.check(point, 12)
+        let center = SIMD2(Float(data.i32(point)), -Float(data.i32(point + 8))) / 4096
+        let first = data.u8(point + 6), second = data.u8(point + 7)
+        switch type {
+        case 1: return .box(center: center, radii: SIMD2(Float(first), Float(second)) / 4)
+        case 2: return .near(center: center)
+        case 3:
+            let angle = Float(first) * .pi / 128
+            return .facing(center: center, normal: [-sin(angle), cos(angle)], radius: Float(second) / 16)
+        case 4: return .strip(center: center, heading: first, halfWidth: second)
+        default: throw FormatError("Unsupported event trigger.")
+        }
+    }
+}
+
+// The rows of tests come from the memberwise initializer.
+extension MapEvent {
+    fileprivate init(_ data: Data, at row: Int, index: Int, points: Int, callback: (Int) -> Target?) throws {
+        guard let activation = Activation(rawValue: data.u8(row + 4) >> 4) else {
+            throw FormatError("Unsupported event activation.")
+        }
+
+        let behavior = data.u32(row + 8)
+        self.row = index
+        requiredFlag = data.i16(row)
+        completeFlag = data.i16(row + 2)
+        transitionFlags = behavior >> 13 & 63
+        target = try Self.target(of: behavior, in: data, points: points, callback: callback)
+        trigger = try Self.trigger(data, at: row, points: points)
+        self.activation = activation
     }
 }

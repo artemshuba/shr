@@ -6,9 +6,9 @@ import simd
 /// A loaded location, independent of the window and render loop.
 package struct World: Sendable {
     package let map: MapScene
-    package private(set) var camera = CameraPose(position: .zero, yaw: 0, pitch: 0)
+    package internal(set) var camera = CameraPose(position: .zero, yaw: 0, pitch: 0)
     package private(set) var controlling: Bool
-    private enum ActiveScript: Sendable {
+    enum ActiveScript: Sendable {
         case opening(OpeningScene)
         case footsteps(FootstepsScene)
         case movie(ticks: Int)
@@ -22,16 +22,21 @@ package struct World: Sendable {
         case collapse
         case room(RoomChange)
         case map(LoadingShade)
+        indirect case talk(CafeTalkScene)
+        case item(ItemTakeScene)
+        case paperMap(MapTakeScene)
+        indirect case attack(AttackScene)
+        case aftermath(AftermathScene)
     }
 
-    private static let hz = 120
+    static let hz = 120
     /// The gap where Cheryl disappears. func_800DC8D8.
     private static let alleySource = SIMD3<Float>(-57, 1, -47)
     /// Metres above the ground for the rattle of a locked door. func_800D9610.
     private static let doorSoundHeight: Float = 1.2
     /// Entry 1356 of the sound table has no trim.
     private static let lighterTrim = 0
-    private var script: ActiveScript?
+    var script: ActiveScript?
     private var pursuit = CherylPursuit()
     private var confirmPrompt = false
     /// Cheryl vanishing at the end of the alley.
@@ -39,21 +44,62 @@ package struct World: Sendable {
     package private(set) var doorCue: DoorCue?
     /// Harry striking the lighter.
     package private(set) var lighterCue: CombatMix?
-    private var storyMusic: StoryMusic?
-    /// The volumes of ``MapScene/music``. Nil while the map has not started it.
+    var storyMusic: StoryMusic?
+    /// The volumes of ``MapScene/songs``. Nil while the map has not started it.
     package var musicMix: MusicMix? { storyMusic?.mix }
-    private(set) var events = EventDispatcher([])
+    var events = EventDispatcher([])
     var activeEvent: MapEvent? { events.current }
     package var opening: OpeningScene? {
         if case let .opening(scene) = script { return scene }
         return nil
     }
+    private var talk: CafeTalkScene? {
+        if case let .talk(scene) = script { return scene }
+        return nil
+    }
+    private var attack: AttackScene? {
+        if case let .attack(scene) = script { return scene }
+        return nil
+    }
+    /// The picture of a scene that has its own track for the camera.
+    private var trackShot: SceneTrack.Shot? { talk?.shot ?? attack?.shot }
+    /// What the story of the café keeps. Nil elsewhere.
+    var cafe: CafeStory?
+    /// Harry is dead, and nothing else goes on.
+    var gameOver: GameOverScene?
+    /// The hints that the player has seen. They outlive a restart.
+    var seenTips = Set<Int>()
+    /// The last autosave.
+    var autosave: StorySave?
+    /// Presses for a question or the end of the game, until a tick takes them.
+    var presses = [PromptReader.Key]()
+    private var heldDirections = Set<Control>()
+    /// Whether an autosave has brought back an earlier world since the last display update.
+    package internal(set) var hasRestored = false
+    /// What the next map starts from. Nil if it begins anew.
+    package internal(set) var departure: StorySave?
+    /// What this map has started from.
+    let arrival: StorySave?
+    /// The door that closes behind Harry in a new map.
+    private var closesDoor = false
+    /// Those whom a scene shows besides Harry.
+    package var figures: [StoryFigure] {
+        guard let cafe = map.cafe, let cybil = talk?.cybil, cybil.isVisible else { return [] }
+
+        return [
+            StoryFigure(
+                model: cafe.cybil, position: cybil.place.position, yaw: cybil.place.yaw, sample: cybil.figure.sample,
+                blend: cybil.figure.blend, hands: cybil.hands)
+        ]
+    }
+    /// What Harry holds in a scene.
+    package var sceneItem: Weapon? { talk?.showsPistol == true ? .handgun : nil }
     /// Set by Harry's death in the nightmare. The row for the next map waits for it.
     private static let deathFlag = 25
     /// Whether this is the practice encounter. The story has no enemies before its nightmare.
     package let isPractice: Bool
     /// The map that the story goes on in, once this one is over and the picture is black.
-    package private(set) var nextLocation: Location?
+    package internal(set) var nextLocation: Location?
     /// Whether the nightmare has changed the end of the courtyard.
     package private(set) var hasChangedSector = false
     /// Whether the story has silenced this map for good.
@@ -68,21 +114,24 @@ package struct World: Sendable {
     package var spottedCheryl: Bool { events.flags.contains(4) }
     package var movieFrame: Int? {
         guard case let .movie(ticks) = script else { return nil }
-        return ticks * OpeningMedia.fps / Self.hz
+        return ticks * StoryMedia.fps / Self.hz
     }
-    package private(set) var voiceCue: Int?
+    package internal(set) var voiceCue: Int?
+    /// Whether the voice that is on has to stop.
+    package private(set) var stopsVoice = false
+    /// The effects of the scenes since the last display update.
+    package internal(set) var sceneSounds = [StorySound]()
     /// The picture of this tick. The player's look only turns the camera of a road.
-    private var eye: CameraPose {
+    var eye: CameraPose {
         roadCamera.isDirected
             ? roadCamera.pose : manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
     }
-    private var lens = EventLens()
-    private var combatClock = CombatClock()
+    var lens = EventLens()
+    var combatClock = CombatClock()
     private var eventClock = EventClock(hz: World.hz)
-    private var skipRequested = false
-    private var black = 0
-    private var revealing = false
-    package var blackOpacity: Double { Double(black) / 4095 }
+    var skipRequested = false
+    var screen = BlackScreen.clear
+    package var blackOpacity: Double { screen.opacity }
     /// The levels of 31 that every channel of the held picture has lost while another place loads.
     package var lostLevels: Int {
         switch script {
@@ -106,15 +155,18 @@ package struct World: Sendable {
     /// The loop of the wheel, while Harry is close to it.
     package var wheelMix: CombatMix? { wheelchair.mix(player: player.position, camera: camera) }
     package private(set) var cheryl: OpeningCheryl?
-    package var borderOpacity: Double { opening != nil ? 1 : lens.shade }
+    package var borderOpacity: Double { isStaged ? 1 : lens.shade }
     /// Text moves up while the black bars of a scene cover the lower edge.
-    package var isFramed: Bool { opening != nil || lens.isFramed }
+    package var isFramed: Bool { isStaged || lens.isFramed }
+    /// Whether a scene has the whole picture to itself.
+    var isStaged: Bool { opening != nil || trackShot != nil }
 
     package func fieldOfView(gameplay: Float) -> Float {
-        opening?.fov ?? lens.fov(gameplay: gameplay)
+        opening?.fov ?? (trackShot ?? windowShot).map { PALCamera.fov(projection: $0.projection) }
+            ?? lens.fov(gameplay: gameplay)
     }
 
-    package var inCutscene: Bool { activeEvent != nil }
+    package var inCutscene: Bool { activeEvent != nil || gameOver != nil }
     package var subtitle: String? {
         switch script {
         case let .opening(scene): scene.subtitle
@@ -124,6 +176,11 @@ package struct World: Sendable {
         case let .message(scene): scene.subtitle
         case let .lighter(scene): scene.subtitle
         case let .nightmare(scene): scene.subtitle
+        case let .talk(scene): scene.subtitle
+        case let .item(scene): scene.isAsking && scene.reader.rollout != nil ? scene.reader.prompt.text : nil
+        case let .paperMap(scene): scene.isAsking && scene.reader.rollout != nil ? scene.reader.prompt.text : nil
+        case let .attack(scene): scene.subtitle
+        case let .aftermath(scene): scene.subtitle
         case .movie, .lockedDoor, .collapse, .room, .map, nil: nil
         }
     }
@@ -138,12 +195,17 @@ package struct World: Sendable {
             case let .message(scene): scene.rollout
             case let .lighter(scene): scene.rollout
             case let .nightmare(scene): scene.rollout
+            case let .talk(scene): scene.rollout
+            case let .item(scene): scene.reader.rollout
+            case let .paperMap(scene): scene.reader.rollout
+            case let .attack(scene): scene.rollout
+            case let .aftermath(scene): scene.rollout
             case .movie, .lockedDoor, .collapse, .room, .map, nil: nil
             }
         return rollout?.length ?? 0
     }
     private var feet = PlayerFootsteps()
-    private var random = CombatRandom()
+    var random = CombatRandom()
     /// Footsteps since the last display update, in simulation order.
     package private(set) var footsteps: [StoryFootstep] = []
     private var clock = SimulationClock(hz: World.hz)
@@ -161,9 +223,9 @@ package struct World: Sendable {
         return PALCamera.fov()
     }
 
-    private var collision: TownCollision
-    private var player: TownPlayer
-    private var roadCamera: RoadCamera
+    var collision: TownCollision
+    var player: TownPlayer
+    var roadCamera: RoadCamera
     private var manualLook = CameraLook(style: .limited)
     package var lookStyle: LookStyle {
         get { manualLook.style }
@@ -177,12 +239,12 @@ package struct World: Sendable {
     private var trail = CameraTrail()
     package var movement = MovementStyle.original
     package var assist = ControlAssist()
-    private var previousStep: (player: TownPlayer, camera: CameraPose)?
+    var previousStep: (player: TownPlayer, camera: CameraPose)?
 
     /// Present Harry and the camera on the same clock, one simulation tick
     /// behind wall time. Live mouse input still applies immediately.
     package var presentation: (player: TownPlayer?, camera: CameraPose) {
-        guard controlling, opening == nil, let old = previousStep else {
+        guard controlling, !isStaged, let old = previousStep else {
             return (visiblePlayer, camera)
         }
         let t = clock.fraction
@@ -196,7 +258,7 @@ package struct World: Sendable {
     // Keep the entire encounter off small worker stacks. The story
     // has none before its nightmare. A single-element buffer gives snapshots native
     // copy-on-write semantics, including nested scene mutations.
-    private struct Encounter: Sendable {
+    struct Encounter: Sendable {
         private var storage: ContiguousArray<CombatScene>
 
         init(_ value: CombatScene) { storage = [value] }
@@ -207,7 +269,7 @@ package struct World: Sendable {
         }
     }
 
-    private var encounter: Encounter?
+    var encounter: Encounter?
     /// The children of the nightmare before it. Stalker_Control_1 gives them no picture, no body and no voice.
     private var children = [any CombatEnemy]()
     var sleepingChildren: Int { children.count }
@@ -231,7 +293,10 @@ package struct World: Sendable {
         if controlling { encounter?.scene.cycleWeapon(by: step) }
     }
 
+    /// The rounds of the story are counted.
     package mutating func setUnlimitedAmmunition(_ enabled: Bool) {
+        guard isPractice else { return }
+
         encounter?.scene.arms.ammunition.unlimited = enabled
     }
 
@@ -243,7 +308,11 @@ package struct World: Sendable {
 
     /// - Parameter isPractice: Whether the assets are for the practice encounter. The story needs them for its
     ///   nightmare, and leaves it out without them.
-    package init(map: MapScene, combatAssets: CombatAssets? = nil, isPractice: Bool = true) {
+    /// - Parameter arrival: What Harry brings from the map before this one.
+    package init(
+        map: MapScene, combatAssets: CombatAssets? = nil, isPractice: Bool = true, arrival: StorySave? = nil
+    ) {
+        self.arrival = arrival
         self.combatAssets = combatAssets
         self.isPractice = isPractice && combatAssets != nil
         self.map = map
@@ -251,16 +320,20 @@ package struct World: Sendable {
         collision = TownCollision(map: map)
         player = TownPlayer(collision: collision, opening: map.opening)
         controlling = true
-        restart()
+        restart(from: arrival)
+        closesDoor = arrival != nil
     }
 
-    /// The picture comes up from black, after a map that has ended in it.
+    /// The picture comes up from black, after a map that has ended in it. A movie has the screen to itself, and what
+    /// follows it fades in on its own.
     package mutating func fadeIn() {
-        black = 4095
-        revealing = true
+        screen = .black
+        if movieFrame == nil { screen.start(.reveals) }
     }
 
-    private mutating func restart(rules: CombatRules? = nil) {
+    /// - Parameter save: What the map starts with. Nil for its beginning.
+    mutating func restart(rules: CombatRules? = nil, from save: StorySave? = nil) {
+        if let save { player.place(at: save.position, facing: save.yaw, collision: collision) }
         previousStep = nil
         lens = EventLens()
         clock = SimulationClock(hz: World.hz)
@@ -289,32 +362,83 @@ package struct World: Sendable {
             encounter = Encounter(
                 CombatScene(collision: collision, rig: CombatRig(combatAssets), rules: settings, player: player))
         }
-        encounter?.scene.arms.ammunition.unlimited = unlimited
+        if isPractice { encounter?.scene.arms.ammunition.unlimited = unlimited }
+        cafe = map.cafe == nil ? nil : CafeStory()
+        gameOver = nil
+        presses = []
+        departure = nil
         openingAmbience = isPractice
-        storyMusic = map.music != nil && !isPractice ? StoryMusic() : nil
+        storyMusic = map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location)
         nextLocation = nil
         isSilenced = false
         voiceCue = nil
+        stopsVoice = false
+        sceneSounds = []
         feet = PlayerFootsteps()
         cheryl = nil
-        revealing = false
-        black = map.opening == nil || isPractice ? 0 : 4095
-        let rows = isPractice ? [] : map.opening?.events ?? []
+        screen = map.events.isEmpty || isPractice ? .clear : .black
+        let rows = isPractice ? [] : map.events
         let hasNightmare = combatAssets != nil && map.nightmare != nil
-        // Without its scene the row stays out of the scan, so that the doors around it still work.
-        events = EventDispatcher(rows.filter { hasNightmare || $0.callback != .nightmare })
+        // A row that nothing can answer stays out of the scan, so that the others still work: the nightmare without its
+        // enemies, and the notebooks until there is a save menu.
+        events = EventDispatcher(
+            rows.filter { $0.target != .save && (hasNightmare || $0.callback != .nightmare) }, flags: save?.flags ?? [])
         script = nil
         confirmPrompt = false
         footsteps = []
+        if let save { resume(save) }
         // Prime the first image without committing the callback's entry flag.
         _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
         prepareSelection()
-        if let opening { camera = opening.camera } else { startFollowing() }
+        if let opening {
+            camera = opening.camera
+        } else {
+            startFollowing(entrance: save?.hasDoorCamera == true ? .standard : nil)
+        }
     }
 
     private mutating func prepareSelection() {
-        guard case let .selected(row) = events.state, let track = map.opening else { return }
+        guard case let .selected(row) = events.state else { return }
+
         releaseMotor()
+        if let track = map.opening {
+            prepare(row, of: track)
+        } else if let cafe = map.cafe {
+            prepare(row, of: cafe)
+        }
+    }
+
+    private mutating func prepare(_ row: MapEvent, of cafe: CafeTrack) {
+        switch row.target {
+        case .movie where map.media != nil: script = .movie(ticks: 0)
+        case .cafe(.awakening): script = .talk(CafeTalkScene(cafe))
+        case .cafe(.drink): ask(.healthDrink, for: .healthDrink, flag: row.completeFlag)
+        case .cafe(.knife): ask(.knife, for: .knife, flag: row.completeFlag)
+        case .cafe(.flashlight): ask(.flashlight, for: .flashlight, flag: row.completeFlag)
+        case .cafe(.radio): ask(.radio, for: .radio, flag: row.completeFlag)
+        case .cafe(.map): script = cafe.prompts[.map].map { .paperMap(MapTakeScene($0)) }
+        case .cafe(.attack) where encounter != nil:
+            autosave = saveStory(at: player.groundPosition, facing: player.yaw)
+            script = .attack(AttackScene(cafe))
+        case .cafe(.aftermath): script = .aftermath(AftermathScene(cafe))
+        case .message(let id):
+            script = .message(MessageScene(cafe.pages(from: id)))
+            return
+        case .map(_, _, let sound):
+            script = .map(LoadingShade())
+            if sound == .door { playInterface(.doorOpens) }
+            return
+        default: break
+        }
+        guard script != nil else {
+            events.suspendSelection()
+            return
+        }
+
+        manualLook = CameraLook(style: manualLook.style)
+    }
+
+    private mutating func prepare(_ row: MapEvent, of track: OpeningTrack) {
         switch row.target {
         case .callback(.wake):
             script = .opening(OpeningScene(track))
@@ -361,7 +485,7 @@ package struct World: Sendable {
         case .map where encounter != nil:
             script = .map(LoadingShade())
             return
-        case .movie, .setFlag, .map:
+        case .movie, .setFlag, .map, .cafe, .save:
             events.suspendSelection()
             return
         }
@@ -370,7 +494,9 @@ package struct World: Sendable {
 
     package mutating func interact() {
         guard controlling else { return }
-        if awaitsConfirmation {
+        if takesPresses {
+            presses.append(.accept)
+        } else if awaitsConfirmation {
             confirmPrompt = true
         } else if subtitle != nil {
             completeLine()
@@ -394,6 +520,15 @@ package struct World: Sendable {
         case .nightmare(var scene):
             scene.completeLine()
             script = .nightmare(scene)
+        case .talk(var scene):
+            scene.completeLine()
+            script = .talk(scene)
+        case .attack(var scene):
+            scene.completeLine()
+            script = .attack(scene)
+        case .aftermath(var scene):
+            scene.completeLine()
+            script = .aftermath(scene)
         default: break
         }
     }
@@ -407,7 +542,7 @@ package struct World: Sendable {
         }
     }
 
-    private mutating func completeEvent() {
+    mutating func completeEvent() {
         script = nil
         confirmPrompt = false
         events.returnToGameplay(at: player.groundPosition, yaw: player.yaw)
@@ -415,7 +550,12 @@ package struct World: Sendable {
     }
 
     package mutating func skipCutscene() {
-        if opening != nil {
+        if takesPresses {
+            // A question wants an answer.
+            if gameOver != nil { decline() }
+            return
+        }
+        if isStaged {
             skipRequested = true
             return
         }
@@ -423,6 +563,9 @@ package struct World: Sendable {
         case .message, .lighter:
             confirmPrompt = awaitsConfirmation
             return
+        // Neither the voice over the bird nor a door can be hurried.
+        case .aftermath: return
+        case .map where map.cafe != nil: return
         default: break
         }
 
@@ -437,9 +580,10 @@ package struct World: Sendable {
 
     /// The debug camera can leave even while OPEN is loading.
     mutating func finishForExploration() {
-        guard inCutscene else { return }
+        guard inCutscene, gameOver == nil else { return }
+
         skipRequested = false
-        black = 0
+        screen = .clear
         if opening != nil { cheryl = OpeningCheryl(collision: collision) }
         voiceCue = nil
         // Host shortcut. Commit each selected row in order and run the
@@ -447,7 +591,9 @@ package struct World: Sendable {
         while let active = script {
             _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
             switch active {
-            case .opening, .movie, .message, .lockedDoor: break
+            case .opening, .movie, .message, .lockedDoor, .item, .paperMap: break
+            case .attack(let scene): finish(scene)
+            case .aftermath: finishAftermath()
             case .nightmare(var scene):
                 changeSector()
                 var timer = EventClock(hz: Self.hz)
@@ -458,9 +604,9 @@ package struct World: Sendable {
                 }
                 wakeChildren()
             case .collapse: silence()
+            case .talk: leaveTalk()
             case .map:
-                black = 4095
-                nextLocation = .cafe
+                leaveMap()
                 return
             case .room(let change):
                 enter(change.entry)
@@ -547,7 +693,7 @@ package struct World: Sendable {
     }
 
     /// - Parameter entrance: See ``RoadCamera/init(zones:entrance:)``.
-    private mutating func startFollowing(returningFromOpening: Bool = false, entrance: CameraDoor.Sway? = nil) {
+    mutating func startFollowing(returningFromOpening: Bool = false, entrance: CameraDoor.Sway? = nil) {
         lens = EventLens()
         if returningFromOpening { lens.returnFromOpening() }
         roadCamera = RoadCamera(zones: map.cameraZones, entrance: entrance)
@@ -674,7 +820,10 @@ package struct World: Sendable {
 
     /// A script moves Harry with the story's own controls. His body stays where he has fallen.
     private mutating func releaseMotor() {
-        guard encounter?.scene.injury.dead == false, player.motor != nil else { return }
+        guard encounter?.scene.injury.dead == false else { return }
+
+        encounter?.scene.standDown()
+        guard player.motor != nil, encounter?.scene.injury.reacting != true else { return }
 
         player.place(at: player.groundPosition, facing: player.yaw, collision: collision, blendToIdle: true)
     }
@@ -688,6 +837,11 @@ package struct World: Sendable {
             combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)
         guard encounter?.scene.injury.dead == true else { return }
+
+        guard map.location == .opening else {
+            if encounter?.scene.fallIsOver == true { beginGameOver() }
+            return
+        }
 
         // Map_RoomBgmInit clears it at every update of a dead Harry.
         events.clearFlag(MusicCue.firstBoxFlag)
@@ -719,15 +873,80 @@ package struct World: Sendable {
         var shade = incoming
         if shade.isStarting {
             previousStep = nil
-            revealing = false
         }
 
         let isOver = shade.tick(raw: raw)
         script = .map(shade)
-        guard isOver else { return }
+        if isOver { leaveMap() }
+    }
 
-        black = 4095
-        nextLocation = .cafe
+    /// The host loads the map of the row that is on.
+    private mutating func leaveMap() {
+        screen = .black
+        guard case let .map(id, entry, _) = activeEvent?.target else { return }
+
+        nextLocation = Location(mapID: id)
+        // The café begins with a movie, whatever Harry has done before.
+        guard map.location != .opening else { return }
+
+        departure = saveStory(at: entry.position, facing: entry.yaw, hasDoorCamera: entry.hasDoorCamera)
+    }
+
+    // MARK: - Café
+
+    private mutating func advanceTalk(_ incoming: CafeTalkScene, raw: Int) {
+        var scene = incoming
+        let ear = camera
+        scene.tick(raw: raw, skip: skipRequested, screen: screen, player: &player)
+        skipRequested = false
+        script = .talk(scene)
+        camera = CameraPose(scene.shot)
+        for noise in scene.noises { play(noise, heardFrom: ear) }
+        for effect in scene.effects {
+            switch effect {
+            case .fade(let fade): screen.start(fade)
+            case .speak(let message): voiceCue = CafeTrack.voice(of: message)
+            case .stopVoice: stopsVoice = true
+            // His pockets are filled as control returns, which a skip also comes to.
+            case .giveHandgun: break
+            case .leave:
+                leaveTalk()
+                completeEvent()
+                startFollowing(returningFromOpening: true)
+            }
+        }
+    }
+
+    /// Player_ControlUnfreeze(false), and the flag for everything that comes after the talk.
+    private mutating func leaveTalk() {
+        guard let end = map.cafe?.talk.place(of: "HERO", at: SceneTimer.pictures(CafeTalkScene.lastPicture)) else {
+            return
+        }
+
+        player.place(
+            at: [end.position.x, end.position.z], facing: end.yaw, collision: collision, blendToIdle: true)
+        events.setFlag(CafeFlag.talkEnded)
+        storyMusic?.fadeOut()
+        armHarry()
+    }
+
+    mutating func play(_ noise: SceneNoise, heardFrom ear: CameraPose) {
+        switch noise.source {
+        case .sound(let cue):
+            let mix = CombatMix(
+                source: noise.position, volume: noise.volume, pitch: nil, trim: 0, player: player.position,
+                camera: ear, attenuate: noise.fades)
+            sceneSounds.append(StorySound(cue: cue, mix: mix))
+        case .harryStep, .cybilStep:
+            let floor = collision.material(at: [noise.position.x, noise.position.z])
+            let pitch = PlayerFootsteps.pitches(on: floor, random: &random).low
+            let cue = PlayerFootsteps.sound(on: floor)
+            let walker: StoryFootstep.Walker = if case .harryStep = noise.source { .harry(cue) } else { .cybil(cue) }
+            footsteps.append(
+                StoryFootstep(
+                    walker, at: noise.position, volume: noise.volume, pitch: pitch, player: player.position,
+                    camera: ear))
+        }
     }
 
     // MARK: - Alley
@@ -830,7 +1049,15 @@ package struct World: Sendable {
         doorCue = nil
         lighterCue = nil
         darknessCue = nil
+        stopsVoice = false
+        sceneSounds = []
+        hasRestored = false
         encounter?.scene.clearSounds()
+        if closesDoor {
+            closesDoor = false
+            playInterface(.doorCloses)
+        }
+        readDirections(stick.steer(controls))
         guard seconds.isFinite, seconds > 0 else { return }
         let delta = clock.advance(seconds)
         let dt = Float(clock.step)
@@ -839,9 +1066,7 @@ package struct World: Sendable {
             let locked = inCutscene
             for _ in 0..<clock.steps(for: delta) {
                 let raw = eventClock.tick()
-                defer {
-                    if revealing && black > 0 { black = max(0, black - 3 * raw) }
-                }
+                defer { screen.advance(raw: raw) }
                 updateAlley(raw: raw)
                 if isPractice {
                     advanceCombat(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
@@ -849,8 +1074,9 @@ package struct World: Sendable {
                 }
                 advanceStory(
                     raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
+                updateCafe(raw: raw)
             }
-            if opening == nil { camera = eye }
+            if !isStaged { camera = eye }
         } else {
             moveFreeCamera(delta: delta, controls: stick.steer(controls), strength: stick.strength)
         }
@@ -862,6 +1088,11 @@ package struct World: Sendable {
     private mutating func advanceStory(
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool, locked: Bool
     ) {
+        if let gameOver {
+            advance(gameOver, raw: raw)
+            return
+        }
+
         // vwGetViewPosition still observes the last committed pose
         // when Map_WorldObjectsUpdate runs, including callback exits.
         let lastEye = spottedCheryl && !events.flags.contains(6) ? eye : roadCamera.pose
@@ -878,6 +1109,11 @@ package struct World: Sendable {
         let pace = darknessPace, moved = isScripted
         // Among enemies the encounter plays his steps itself.
         if encounter == nil || script != nil { stepHarry(scripted: moved, eye: lastEye) }
+
+        if isFrozen {
+            advanceFrozen(raw: raw)
+            return
+        }
 
         var effective = raw
         var cinematic = true
@@ -916,6 +1152,20 @@ package struct World: Sendable {
         case .map(let shade):
             advanceMap(shade, raw: raw)
             return
+        case .talk(let scene):
+            advanceTalk(scene, raw: raw)
+            return
+        case .item(let scene):
+            cinematic = false
+            advance(scene, raw: raw)
+        case .paperMap(let scene):
+            cinematic = false
+            advance(scene, raw: raw)
+        case .attack(let scene):
+            advance(scene, raw: raw)
+            return
+        case .aftermath(let scene):
+            advance(scene, raw: raw)
         case nil:
             if !spottedCheryl { cheryl?.advance(raw: raw) }
             let controls = locked ? [] : controls, stick = locked ? .neutral : stick
@@ -938,7 +1188,7 @@ package struct World: Sendable {
     }
 
     /// The original plays the movie and loads a room without running its frame loop.
-    private var holdsFrames: Bool {
+    var holdsFrames: Bool {
         switch script {
         case .movie, .room, .map: true
         default: false
@@ -995,7 +1245,7 @@ package struct World: Sendable {
     }
 
     private mutating func advanceMovie(_ ticks: Int) {
-        if (ticks + 1) * OpeningMedia.fps >= (map.media?.frames.count ?? 0) * Self.hz {
+        if (ticks + 1) * StoryMedia.fps >= (map.media?.frames.count ?? 0) * Self.hz {
             completeEvent()
         } else {
             script = .movie(ticks: ticks + 1)
@@ -1031,7 +1281,20 @@ package struct World: Sendable {
         if done { completeEvent() } else { script = .pursuit(scene) }
     }
 
-    private mutating func advanceMessage(_ incoming: MessageScene, raw: Int) {
+    /// Two answers stand above each other. A press counts once, however long it lasts.
+    private mutating func readDirections(_ controls: Set<Control>) {
+        let held = controls.intersection([.forward, .backward])
+        if takesPresses {
+            let pressed = held.subtracting(heldDirections)
+            if pressed.contains(.forward) { presses.append(.up) }
+            if pressed.contains(.backward) { presses.append(.down) }
+        } else {
+            presses = []
+        }
+        heldDirections = held
+    }
+
+    mutating func advanceMessage(_ incoming: MessageScene, raw: Int) {
         var scene = incoming
         let done = scene.tick(raw: raw, confirm: confirmPrompt, player: &player, collision: collision)
         confirmPrompt = false
@@ -1077,9 +1340,9 @@ package struct World: Sendable {
             previousStep = nil
         }
 
-        revealing = change.tick(raw: raw)
-        if revealing {
-            black = 4095
+        if change.tick(raw: raw) {
+            screen = .black
+            screen.start(.reveals)
             enter(change.entry)
         } else {
             script = .room(change)
@@ -1109,7 +1372,7 @@ package struct World: Sendable {
         skipRequested = false
         switch effect {
         case .start: openingAmbience = true
-        case .loadCheryl: revealing = true
+        case .loadCheryl: screen.start(.reveals)
         case .exit(let skipped):
             if skipped { player.resumeOpening(at: shot.key) }
             cheryl = OpeningCheryl(collision: collision)

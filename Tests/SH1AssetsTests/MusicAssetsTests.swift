@@ -66,7 +66,7 @@ import Testing
 // SLES-01514 SND/B.KDT and B.VAB, counted by a separate Python reader. Steps are four units.
 @Test(.needsDisc)
 func crashSiteSong() throws {
-    let music = try #require(try TestDisc.map(.opening).music)
+    let music = try #require(try TestDisc.map(.opening).songs.first)
     let tracks = music.score.tracks
     try #require(tracks.count == 17)
 
@@ -135,7 +135,7 @@ func storySounds() throws {
     #expect(Set(sounds.steps.filter(\.value.tone.hasReverb).keys) == [.concrete, .metal, .floor8])
 
     let looping: [StorySounds.Cue] = [.wheel, .darkness, .rain, .ambience]
-    for cue in StorySounds.Cue.allCases {
+    for cue in StorySounds.Cue.crashSite {
         #expect((sounds[cue]?.sample.loopBlock != nil) == looping.contains(cue), "\(cue)")
     }
     #expect(sounds[.ambience]?.sample.blockCount == 992 && sounds[.ambience]?.sample.loopBlock == 3)

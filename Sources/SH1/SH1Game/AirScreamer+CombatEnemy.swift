@@ -18,7 +18,7 @@ extension AirScreamer: CombatEnemy {
         _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
     ) -> EnemyStrike? {
         // This kind plays the previous update's sounds before it moves.
-        if healthQ12 >= 0 {
+        if healthQ12 >= 0 && !isMuted {
             let point = position
             voice.emit(species == .airScreamer ? frames.sounds : frames.nightSounds, health: healthQ12) {
                 sample, volume in

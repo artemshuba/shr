@@ -1,0 +1,410 @@
+import SH1TestSupport
+import SHCore
+import simd
+import Testing
+@testable import SH1Assets
+@testable import SH1Game
+
+/// The café from the moment that Cybil has left.
+private struct Cafe {
+    var world: World
+    var cues = [StorySounds.Cue]()
+    var voices = [Int]()
+    var lines = [String]()
+
+    init() throws {
+        world = World(map: try TestDisc.map(.cafe), combatAssets: try TestDisc.combatAssets(), isPractice: false)
+        world.finishForExploration()
+        run(2)
+    }
+
+    mutating func run(_ seconds: Double, controls: Set<Control> = []) {
+        for _ in 0..<Int(seconds * 120) { tick(controls) }
+    }
+
+    /// Goes on until the condition holds. Returns the seconds that it has taken.
+    @discardableResult
+    mutating func run(atMost seconds: Double, until isDone: (World) -> Bool) -> Double {
+        for tick in 0..<Int(seconds * 120) {
+            if isDone(world) { return Double(tick) / 120 }
+            self.tick([])
+        }
+        Issue.record("Nothing has happened in \(seconds) s.")
+        return seconds
+    }
+
+    mutating func tick(_ controls: Set<Control>) {
+        world.advance(seconds: 1 / 120, controls: controls, running: false)
+        cues += world.sceneSounds.map(\.cue)
+        if let voice = world.voiceCue { voices.append(voice) }
+        if let line = world.subtitle, lines.last != line { lines.append(line) }
+    }
+
+    /// Puts Harry where the button finds the row, and presses it. Things lie so close together on the counter that the
+    /// first row of the table wins from most places.
+    mutating func use(_ row: Int) throws {
+        let trigger = try #require(world.map.events.first { $0.row == row }?.trigger)
+        let center: SIMD2<Float>
+        var way: Float = 0
+        switch trigger {
+        case .near(let point): center = point
+        case .facing(let point, let normal, _):
+            center = point
+            way = normal.yaw
+        default: throw FormatError("Row \(row) has no place.")
+        }
+        guard stand(at: center, facing: way, for: row) else { throw FormatError("Row \(row) is out of reach.") }
+
+        world.interact()
+        tick([])
+        tick([])
+        let active = world.activeEvent?.row
+        #expect(active == row, "Row \(row)")
+    }
+
+    private mutating func stand(at center: SIMD2<Float>, facing way: Float, for row: Int) -> Bool {
+        for step in 0..<24 {
+            let yaw = way + Float(step) * .pi / 12
+            for distance: Float in [0.3, 0.5, 0.65, 0] {
+                let place = center - .forward(yaw) * distance
+                guard world.events.next(at: place, yaw: yaw, action: true)?.row == row else { continue }
+
+                world.player.place(at: place, facing: yaw, collision: world.collision)
+                if world.events.next(at: world.player.groundPosition, yaw: yaw, action: true)?.row == row {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// Waits for the answers of a question and gives one.
+    mutating func answer(_ accepts: Bool) {
+        run(atMost: 10) { $0.choice != nil }
+        if accepts { world.interact() } else { world.decline() }
+        run(atMost: 5) { $0.activeEvent == nil }
+    }
+
+    /// A remark is on the screen, and the button ends it.
+    mutating func readRemark(_ row: Int) throws {
+        try use(row)
+        let count = lines.count
+        run(atMost: 2) { $0.subtitle != nil }
+        #expect(lines.count >= count)
+        world.finishForExploration()
+        run(0.1)
+        let isOver = world.activeEvent == nil
+        #expect(isOver)
+    }
+
+    /// The flashlight lies on the map.
+    mutating func takeMap() throws {
+        try use(11)
+        answer(true)
+        try use(12)
+        answer(true)
+    }
+
+    /// Through the knife, the map and the flight of the bird, up to the attack.
+    mutating func reachAttack() throws {
+        try use(10)
+        answer(true)
+        try takeMap()
+        run(9)
+        try use(4)
+    }
+
+    /// A copy first. The test library would describe the whole world for a requirement that fails on it.
+    func livingBird() throws -> AirScreamer {
+        let bird = bird
+        return try #require(bird)
+    }
+
+    var bird: AirScreamer? { world.combat?.enemies.lazy.compactMap { $0 as? AirScreamer }.first }
+}
+
+@Test(.needsDisc)
+func harryLeavesTheTalkWithAPistolInHisPocket() throws {
+    let cafe = try Cafe()
+    let combat = try #require(cafe.world.combat)
+    #expect(!combat.isArmed && combat.carried == [.handgun] && combat.enemies.isEmpty)
+    #expect(combat.arms.ammunition[.handgun] == .init(loaded: 15, reserve: 0) && !combat.arms.ammunition.unlimited)
+    #expect(cafe.world.combatStatus == nil && cafe.world.canFight)
+    #expect(cafe.world.parts == [.window, .knife, .flashlight, .map, .radio, .nearDrink, .farDrink])
+}
+
+@Test(.needsDisc)
+func harryDrawsHisPistolAndPutsItAway() throws {
+    var cafe = try Cafe()
+    cafe.world.combatKey(.select(.knife), down: true)
+    cafe.run(0.1)
+    #expect(cafe.world.combat?.isArmed == false)
+
+    cafe.world.cycleWeapon(by: 1)
+    cafe.run(0.1)
+    #expect(cafe.world.combat?.isArmed == true && cafe.world.combat?.weapon == .handgun)
+    cafe.world.combatKey(.aim, down: true)
+    cafe.world.combatKey(.attack, down: true)
+    cafe.run(3)
+    cafe.world.stopCombatInput()
+    let left = try #require(cafe.world.combat?.arms.ammunition[.handgun].loaded)
+    #expect(left < 15)
+    cafe.run(2)
+    cafe.world.combatKey(.select(.handgun), down: true)
+    cafe.run(0.1)
+    #expect(cafe.world.combat?.isArmed == false && cafe.world.combat?.arms.ammunition[.handgun].loaded == left)
+}
+
+@Test(
+    .needsDisc,
+    arguments: [
+        (10, 35, StoryItem.knife), (11, 36, .flashlight), (0, 596, .healthDrink), (1, 597, .healthDrink),
+    ])
+func thingsAreTakenOrLeft(row: Int, flag: Int, item: StoryItem) throws {
+    var cafe = try Cafe()
+    try cafe.use(row)
+    let growth = cafe.run(atMost: 2) { $0.closeUp?.scale == 1 }
+    #expect(abs(growth - 0.25) < 0.05 && cafe.world.closeUp?.item == item && cafe.world.events.flags.contains(flag))
+    cafe.answer(false)
+    #expect(!cafe.world.events.flags.contains(flag) && cafe.world.closeUp == nil && cafe.cues == [.declines])
+
+    cafe.cues = []
+    try cafe.use(row)
+    cafe.run(atMost: 10) { $0.choice != nil }
+    #expect(cafe.world.choice?.selection == 0 && cafe.world.subtitleColors.count == cafe.world.subtitle?.utf8.count)
+    // One press moves once, however long it is.
+    cafe.run(0.2, controls: [.backward])
+    #expect(cafe.world.choice?.selection == 1 && cafe.cues == [.choice])
+    cafe.run(0.2, controls: [.forward])
+    cafe.answer(true)
+    #expect(cafe.cues == [.choice, .choice, .accepts] && cafe.world.events.flags.contains(flag))
+    let belongings = try #require(cafe.world.cafe?.belongings)
+    switch item {
+    case .knife: #expect(cafe.world.combat?.carried == [.handgun, .knife])
+    case .flashlight: #expect(belongings.hasFlashlight)
+    default: #expect(belongings.healthDrinks == 1)
+    }
+}
+
+@Test(.needsDisc)
+func mapShowsTheBirdBehindTheWindow() throws {
+    var cafe = try Cafe()
+    try cafe.use(11)
+    cafe.answer(true)
+    try cafe.use(12)
+    cafe.run(atMost: 5) { $0.showsPaperMap }
+    cafe.answer(false)
+    #expect(!cafe.world.events.flags.contains(38) && cafe.world.windowShot == nil && cafe.bird == nil)
+    #expect(cafe.world.blackOpacity < 1)
+
+    cafe.run(1)
+    try cafe.use(12)
+    cafe.answer(true)
+    #expect(cafe.world.events.flags.contains(38) && cafe.world.windowShot?.projection == 263)
+    #expect(cafe.world.cafe?.belongings.hasTownMap == true && !cafe.world.parts.contains(.map))
+    #expect(simd_distance(cafe.world.player.groundPosition, CafeStory.mapPlace) < 0.001)
+    let camera = cafe.world.camera
+
+    // Nothing happens for seven and a half seconds, and then the bird passes.
+    let wait = cafe.run(atMost: 10) { $0.events.flags.contains(41) }
+    #expect((6...7.6).contains(wait) && simd_distance(cafe.world.camera.position, camera.position) < 0.001)
+    let start = try cafe.livingBird().position
+    let flight = cafe.run(atMost: 6) { $0.events.flags.contains(42) }
+    #expect((0.5...3).contains(flight) && cafe.world.windowShot == nil)
+    let end = try cafe.livingBird().positionQ12
+    #expect(end.y == -10 * 4096 && end.z == 280 * 4096 && simd_distance(start, [0, 10, -280]) > 3)
+    cafe.run(0.1)
+    #expect(simd_distance(cafe.world.camera.position, camera.position) > 0.5)
+    #expect(cafe.world.combat?.sounds.isEmpty == true)
+}
+
+@Test(.needsDisc)
+func doorWaitsForTheKnifeAndTheMap() throws {
+    var cafe = try Cafe()
+    // The message of the door, as long as Harry has too little with him.
+    try cafe.use(9)
+    cafe.world.finishForExploration()
+    try cafe.use(10)
+    cafe.answer(true)
+    cafe.run(0.1)
+    #expect(!cafe.world.events.flags.contains(43))
+    try cafe.takeMap()
+    cafe.run(0.1)
+    #expect(cafe.world.events.flags.contains(43))
+}
+
+@Test(.needsDisc)
+func birdBreaksIn() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    let place = cafe.world.player.groundPosition
+    #expect(cafe.world.autosave?.flags.contains(CafeFlag.fights) == false)
+    cafe.voices = []
+    cafe.cues = []
+    cafe.run(0.5)
+    #expect(cafe.world.isFramed && cafe.world.borderOpacity == 1 && cafe.world.radioMix?.isAudible == true)
+    #expect(cafe.world.events.flags.isSuperset(of: [50, 52]) && !cafe.world.events.flags.contains(45))
+
+    cafe.run(atMost: 40) { $0.events.flags.contains(45) }
+    #expect(cafe.world.parts.contains(.windowOutside) && cafe.voices == [44, 45])
+    cafe.run(atMost: 20) { $0.events.flags.contains(46) }
+    #expect(cafe.world.parts.contains(.window))
+    cafe.run(atMost: 10) { !$0.shards.isEmpty }
+    #expect(cafe.world.shards.count > 60)
+    cafe.run(atMost: 20) { $0.activeEvent == nil }
+    #expect(cafe.cues == [.crack, .glass, .shards] && cafe.world.events.flags.contains(47))
+    #expect(cafe.world.parts.contains(.brokenWindow) && cafe.world.shards.count > 100)
+
+    // He falls on his back, gasps and gets up again.
+    #expect(cafe.world.combat?.reacting == true && cafe.world.combat?.injury.hp == 100)
+    let start = cafe.world.player.groundPosition, yaw = cafe.world.player.yaw
+    var gasps = 0
+    for _ in 0..<(120 * 4) where cafe.world.combat?.reacting == true {
+        cafe.tick([.forward])
+        gasps += cafe.world.combat?.sounds.filter { $0.sample == .cue(.gasp) }.count ?? 0
+    }
+    let way = cafe.world.player.groundPosition - start
+    #expect(gasps == 1 && cafe.world.combat?.reacting == false && simd_dot(way, .forward(yaw)) < -0.3)
+    #expect(cafe.bird?.healthQ12 ?? 0 > 0 && simd_distance(place, start) < 6)
+    #expect(cafe.world.musicMix?.song == 1)
+}
+
+@Test(.needsDisc)
+func textStopsTheFight() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    try cafe.use(1)
+    let bird = try cafe.livingBird()
+    cafe.run(3)
+    #expect(cafe.bird?.positionQ12 == bird.positionQ12 && cafe.world.closeUp != nil)
+    cafe.answer(true)
+    cafe.run(2)
+    #expect(cafe.bird?.positionQ12 != bird.positionQ12)
+}
+
+@Test(.needsDisc)
+func harrySpeaksOverTheBird() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    cafe.voices = []
+    cafe.world.encounter?.scene.direct(AirScreamer.self) {
+        $0.take(EnemyDamage(amountQ12: 4096 * 5000, attack: 40, heading: 0, impulse: .zero))
+    }
+    cafe.run(atMost: 40) { $0.events.flags.contains(48) }
+    #expect(cafe.world.events.flags.isDisjoint(with: [49, 50]))
+    cafe.run(atMost: 20) { $0.events.flags.contains(51) }
+    #expect(cafe.voices == [46] && cafe.world.radioMix == nil && !cafe.world.events.flags.contains(52))
+
+    // The radio is his now, and it opens the door to the town.
+    try cafe.use(13)
+    cafe.answer(true)
+    #expect(cafe.world.cafe?.belongings.hasRadio == true && !cafe.world.parts.contains(.radio))
+    cafe.cues = []
+    try cafe.use(6)
+    cafe.run(atMost: 3) { $0.nextLocation != nil }
+    #expect(cafe.world.nextLocation == .town && cafe.cues == [.doorOpens] && cafe.world.blackOpacity == 1)
+
+    let departure = cafe.world.departure
+    let save = try #require(departure)
+    var town = World(
+        map: try TestDisc.map(.town), combatAssets: try TestDisc.combatAssets(), isPractice: false, arrival: save)
+    town.fadeIn()
+    #expect(simd_distance(town.player.groundPosition, [21.8, -56.5]) < 0.1)
+    #expect(town.combat?.carried == [.handgun, .knife])
+    town.advance(seconds: 1 / 120, controls: [], running: false)
+    #expect(town.sceneSounds.map(\.cue) == [.doorCloses])
+    for _ in 0..<120 { town.advance(seconds: 1 / 120, controls: [.forward], running: false) }
+    #expect(town.sceneSounds.isEmpty && town.blackOpacity == 0)
+}
+
+@Test(.needsDisc)
+func deathGoesBackToTheAutosave() throws {
+    var cafe = try Cafe()
+    try cafe.reachAttack()
+    let autosave = cafe.world.autosave
+    let save = try #require(autosave)
+    cafe.world.finishForExploration()
+    cafe.run(3)
+    cafe.world.encounter?.scene.injury.contact(4096 * 500, from: 0)
+    let fall = cafe.run(atMost: 15) { $0.gameOver != nil }
+    #expect(fall > 2 && cafe.world.inCutscene && cafe.world.gameOverPicture == nil)
+
+    let words = cafe.run(atMost: 5) { $0.gameOverPicture == .words }
+    cafe.run(0.1)
+    #expect((1.9...2.3).contains(words) && cafe.world.musicMix == nil)
+    let tip = cafe.run(atMost: 10) { if case .tip = $0.gameOverPicture { true } else { false } }
+    #expect((4.4...5).contains(tip) && cafe.world.radioMix == nil && cafe.world.seenTips.count == 1)
+    cafe.run(1)
+    cafe.world.interact()
+    let restart = cafe.run(atMost: 3) { $0.hasRestored }
+    #expect((0.4...0.8).contains(restart))
+
+    #expect(cafe.world.gameOver == nil && cafe.world.events.flags == save.flags && cafe.world.seenTips.count == 1)
+    #expect(simd_distance(cafe.world.player.groundPosition, save.position) < 0.01)
+    #expect(cafe.world.combat?.injury.hp == 100 && cafe.world.combat?.carried == [.handgun, .knife])
+    #expect(cafe.bird?.gliding == true && cafe.world.parts.contains(.window))
+    cafe.run(1)
+    #expect(cafe.world.blackOpacity == 0 && cafe.world.activeEvent == nil)
+
+    // The attack comes again.
+    cafe.world.interact()
+    cafe.run(0.1)
+    #expect(cafe.world.activeEvent?.row == 4)
+}
+
+@Test
+func hintsComeUpOnceEach() {
+    var seen = Set<Int>(), random = CombatRandom()
+    for count in 1...15 {
+        _ = GameOverScene(seen: &seen, usesFlashlight: true, random: &random)
+        #expect(seen.count == count)
+    }
+    _ = GameOverScene(seen: &seen, usesFlashlight: true, random: &random)
+    #expect(seen.count == 1)
+}
+
+@Test
+func glassFallsToTheFloor() {
+    var glass = GlassShards(), random = CombatRandom()
+    glass.smash(.first, random: &random)
+    let first = glass.shown.count
+    glass.smash(.second, random: &random)
+    #expect(first > 60 && glass.shown.count > first && glass.shown.count <= 300)
+    #expect(glass.shown.allSatisfy { $0.corners.count == 4 && $0.cell.max() < 4 && $0.cell.min() >= 0 })
+
+    for _ in 0..<(120 * 4) { glass.advance(raw: 34, random: &random) }
+    #expect(glass.isEmpty)
+}
+
+/// Rows 7 to 9, 14 to 16 and 18 to 21, after the talk, in the fight and after it.
+@Test(.needsDisc)
+func thingsAroundTheCafeHaveRemarks() throws {
+    var cafe = try Cafe()
+    for row in [9, 15, 18, 19, 20, 21] { try cafe.readRemark(row) }
+    try cafe.reachAttack()
+    cafe.world.finishForExploration()
+    cafe.run(0.5)
+    for row in [8, 14, 16] {
+        // Nobody reads while he lies on the floor.
+        cafe.run(atMost: 10) { $0.combat?.reacting == false }
+        try cafe.readRemark(row)
+    }
+    #expect(Set(cafe.lines).count >= 7)
+}
+
+// Nothing answers the notebook yet, and it must not keep the rest of the café from working.
+@Test(.needsDisc)
+func notebookDoesNotStopTheStory() throws {
+    var cafe = try Cafe()
+    let point = try #require(cafe.world.map.events.first { $0.target == .save })
+    guard case .facing(let center, let normal, _) = point.trigger else { throw FormatError("The notebook has moved.") }
+
+    cafe.world.player.place(at: center - normal * 0.4, facing: normal.yaw, collision: cafe.world.collision)
+    cafe.world.interact()
+    cafe.run(0.1)
+    try cafe.use(10)
+}

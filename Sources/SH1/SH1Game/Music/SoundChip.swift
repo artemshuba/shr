@@ -1,6 +1,6 @@
 import SH1Assets
 
-/// Turns the song and the effects of a map into 44.1 kHz stereo sound, independent of any audio device.
+/// Turns the songs and the effects of a map into 44.1 kHz stereo sound, independent of any audio device.
 ///
 /// Both share 24 voices and one reverb, as on the PlayStation. The host asks for samples at
 /// its own pace. In between it sets the ``MusicMix`` and starts effects.
@@ -11,19 +11,38 @@ package struct SoundChip: Sendable {
     /// `smf_timer_set` counts 7328 units of eight cycles, for 577.7 interrupts a second.
     private static let cyclesPerInterrupt = 7328 * 8
 
+    private let songs: [MapMusic]
+    /// The place of the song that is loaded.
+    private var song = 0
+    private var isSounding = false
     private var sequencer: MusicSequencer
     private var voices = [SoundVoice](repeating: SoundVoice(), count: MusicSequencer.voiceCount)
     private var reverb: RoomReverb
     /// Cycles since the next interrupt was due.
     private var clock = 0
 
-    package init(_ music: MapMusic) {
-        sequencer = MusicSequencer(music)
-        reverb = RoomReverb(depth: music.reverbDepth)
+    package init(_ music: MapMusic) { self.init([music]) }
+
+    /// - Parameter songs: Those of one map, all with the same reverb. There is at least one.
+    package init(_ songs: [MapMusic]) {
+        self.songs = songs
+        sequencer = MusicSequencer(songs[0])
+        reverb = RoomReverb(depth: songs[0].reverbDepth)
     }
 
-    /// The first mix starts the song.
-    package mutating func apply(_ mix: MusicMix) {
+    /// The first mix of a song starts it from the beginning, and nil ends it.
+    package mutating func apply(_ mix: MusicMix?) {
+        guard let mix else {
+            if isSounding { sequencer.load(songs[song], on: &voices) }
+            isSounding = false
+            return
+        }
+
+        if mix.song != song {
+            song = mix.song
+            sequencer.load(songs[song], on: &voices)
+        }
+        isSounding = true
         for (layer, volume) in mix.layers.enumerated().dropFirst() {
             sequencer.setLayer(layer, volume: volume, on: &voices)
         }

@@ -10,12 +10,12 @@ final class ChipAudio {
     private final class Source: Sendable {
         private static let fullScale: Float = 32768
 
-        private let music: MapMusic
+        private let songs: [MapMusic]
         private let chip: Mutex<SoundChip>
 
-        init(_ music: MapMusic) {
-            self.music = music
-            chip = Mutex(SoundChip(music))
+        init(_ songs: [MapMusic]) {
+            self.songs = songs
+            chip = Mutex(SoundChip(songs))
         }
 
         func update<Value: Sendable>(_ command: (inout SoundChip) -> Value) -> Value {
@@ -23,7 +23,7 @@ final class ChipAudio {
         }
 
         func rewind() {
-            let first = SoundChip(music)
+            let first = SoundChip(songs)
             chip.withLock { $0 = first }
         }
 
@@ -62,18 +62,18 @@ final class ChipAudio {
 
     /// Nil if the location has no sounds, or if the system cannot play them.
     init?(map: MapScene, output: SoundOutput) {
-        guard map.opening != nil else { return nil }
+        guard map.sounds != nil else { return nil }
 
         self.output = output
-        let source = Source(map.music ?? .silentCrashSite)
+        let source = Source(map.songs.isEmpty ? [.silentCrashSite] : map.songs)
         self.source = source
         guard output.attempt(Self.name, { try Self.connect(source, to: engine) }) != nil else { return nil }
     }
 
-    /// Sets the volumes of the song. The first mix starts it.
-    func apply(_ mix: MusicMix) {
+    /// Sets the volumes of a song. Its first mix starts it, and nil ends it.
+    func apply(_ mix: MusicMix?) {
         source.update { $0.apply(mix) }
-        start()
+        if mix != nil { start() }
     }
 
     /// - Parameter id: Names the effect for ``update(_:mix:)`` and ``release(_:)``.

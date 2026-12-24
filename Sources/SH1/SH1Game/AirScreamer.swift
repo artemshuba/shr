@@ -26,6 +26,10 @@ package struct AirScreamer: Sendable {
     var voice = AirVoice()
     var pain = false
     var hasDetectedPlayer = true
+    /// AirScreamerFlag_16. A scene moves the bird without a sound.
+    var isMuted = false
+    /// The bird of the café does not get up again.
+    var bleedsOut = false
     package private(set) var pose: AirPose
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
     var healthQ12: Int { life.value }
@@ -34,10 +38,27 @@ package struct AirScreamer: Sendable {
     var body: BodyVolume { hull.volume(at: positionQ12) }
     var yaw: Int { movement.yaw }
     var shape: Shape { frames[clock.key].shape }
-    var attack: AirAttack? { AirAttack.allCases.first { $0.control == control } }
+    var attack: AirAttack? {
+        control == .cafeBite ? .hoverBite : AirAttack.allCases.first { $0.control == control }
+    }
     var standing: Bool { clock.active && (clock.motion == .standing || clock.motion == .walk) }
     var hovering: Bool { clock.active && clock.motion == .hover }
     var gliding: Bool { clock.active && clock.motion == .glide }
+
+    /// The bird of the café, which waits for its scenes. See ``AirScreamer/fly(_:delta:)``.
+    init(
+        cafeAt p: Vector, yaw: Int, field: AirField, assets: CombatAssets, random: inout CombatRandom
+    ) {
+        self.init(.hoverBite, at: p, yaw: yaw, field: field, assets: assets, random: &random)
+        control = .freeFlight
+        step = 0
+        mode = 3
+        alert = true
+        isMuted = true
+        bleedsOut = true
+        life.knockdown = 0
+        clock = AirPlayback(.standing)
+    }
 
     init(
         _ kind: AirAttack, species: AirSpecies = .airScreamer, at p: Vector, yaw: Int, field: AirField,
@@ -91,6 +112,10 @@ package struct AirScreamer: Sendable {
         pain = false
         let incoming = shape
         timer = max(0, timer - delta)
+        if control == .freeFlight {
+            fly(field, delta: delta)
+            return nil
+        }
         sense.update(
             field: field, at: positionQ12, movement: movement, top: hull.top, control: control,
             shape: incoming, motion: clock.motion, mode: mode, alert: alert)
@@ -108,9 +133,7 @@ package struct AirScreamer: Sendable {
             fall: movement.fall, altitude: field.floor(positionQ12) - positionQ12.y,
             dead: healthQ12 < 1)
         clock.advance(delta: delta, driver: driver)
-        pose = AirPose(
-            model: model, sample: clock.sample, position: positionQ12,
-            yaw: yaw, pitch: movement.pitch, roll: movement.roll, bend: movement.bend)
+        updatePose()
         var result: Contact?
         if let kind = attack, let player = field.playerBody.inner,
             let hit = strike.update(
@@ -123,6 +146,13 @@ package struct AirScreamer: Sendable {
         }
         hull = AirHull(pose: pose, position: positionQ12, shape: incoming, frames: frames)
         return result
+    }
+
+    /// - Parameter isStaged: Whether a scene has placed the bird, by its root instead of its body.
+    mutating func updatePose(isStaged: Bool = false) {
+        pose = AirPose(
+            model: model, sample: clock.sample, position: positionQ12,
+            yaw: yaw, pitch: movement.pitch, roll: movement.roll, bend: movement.bend, shiftRoot: !isStaged)
     }
 
     func route(_ field: AirField) -> AirRoute {
@@ -140,6 +170,8 @@ package struct AirScreamer: Sendable {
         case .groundRecoil, .groundFall, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall, .glideRecoil,
             .glideFall:
             return reaction(field, delta: delta, random: &random)
+        case .cafeAmbush, .cafePursue, .cafeWithdraw, .cafeBite, .cafeRecoil, .cafeFall:
+            return fightInCafe(field, delta: delta, random: &random)
         default: break
         }
         if let kind = attack {

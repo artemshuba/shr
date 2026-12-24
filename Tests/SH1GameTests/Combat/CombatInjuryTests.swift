@@ -541,12 +541,12 @@ import Testing
     var player = TownPlayer(collision: street)
     player.place(at: .zero, facing: 0, collision: street)
     player.stage(.idle, seconds: 0, speed: 3, collision: street)
-    player.startInjury(carrySpeed: true, collision: street)
-    player.moveDuringInjury(step, carrySpeed: true, actors: [], collision: street)
+    player.startInjury(momentum: .stumble, collision: street)
+    player.moveDuringInjury(step, momentum: .stumble, actors: [], collision: street)
     // 3.0 Q12 minus (1638 * 163 / 136) / 2, then integrate.
     #expect(player.speed * 4096 == 11307 && player.position.z * 4096 == -449)
     for _ in 0..<12 {
-        player.moveDuringInjury(step, carrySpeed: true, actors: [], collision: street)
+        player.moveDuringInjury(step, momentum: .stumble, actors: [], collision: street)
     }
     #expect(player.speed == 0)
 }
