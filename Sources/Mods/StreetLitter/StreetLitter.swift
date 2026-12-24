@@ -1,7 +1,7 @@
 import AtomicBase
 import SH1Rendering
 
-/// Leaves, paper and gutter dirt on the opening street. The original street is bare.
+/// Leaves, paper and gutter dirt on the streets. The original streets are bare.
 struct StreetLitter: StreetMod {
     let title = "Leaves and Litter"
 

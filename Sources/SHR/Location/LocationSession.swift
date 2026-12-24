@@ -180,7 +180,7 @@ final class LocationSession {
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =
-            map.location == .opening
+            map.location.isOutdoors
             // The art lives next to the game's folder, not in it.
             ? SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: "Art/Street/Local") }
                 .first { FileManager.default.fileExists(atPath: $0.path) }

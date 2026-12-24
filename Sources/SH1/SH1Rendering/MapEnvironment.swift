@@ -7,7 +7,7 @@ struct MapEnvironment {
     let background: Vector3
     let fog: RendererFogSettings
 
-    /// Match the opening background at full opacity. Atomic blends fog in linear RGB over radial distance.
+    /// Match the background of the streets at full opacity. Atomic blends fog in linear RGB over radial distance.
     static func openingFog(enabled: Bool, under light: OpeningLight = .street) -> RendererFogSettings {
         let rgb = light.linearBackground
         let color = Vector3(rgb.x, rgb.y, rgb.z)
@@ -29,17 +29,12 @@ struct MapEnvironment {
             // Fit Atomic's exponential-squared falloff to the PS1 depth ramp
             // in the room. 13.5 m is the ramp length, not its starting point.
             fog = RendererFogSettings(isEnabled: true, color: color, density: 1.65 / 13.5, startDistance: 0.65)
-        case .opening:
+        case .opening, .town:
+            // Both maps have preset 1, and OpeningFog has its fog.
             let rgb = OpeningFog.background
             background = Vector3(rgb.x, rgb.y, rgb.z)
             light = Vector3(1, 1, 1)
             fog = Self.openingFog(enabled: false)
-        case .town:
-            light = Vector3(1.44, 1.44, 1.44)
-            background = Vector3(0.792, 0.802, 0.815)
-            fog = RendererFogSettings(
-                isEnabled: true, color: Vector3(0.59, 0.61, 0.63),
-                density: 0.045, startDistance: 3)
         }
     }
 }

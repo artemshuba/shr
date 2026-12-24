@@ -20,7 +20,9 @@ The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
 
-## Opening renderer
+## Street renderer
+
+`Location.isOutdoors` decides whether a location gets the look of the streets: their fog shader, Enhanced lighting and the mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow outdoors where the header names heavy snow. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
 
 [Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
@@ -32,7 +34,7 @@ The modules that run in every frame, SHCore, SHRendering, SH1Game, SH1Rendering 
 
 A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the list to Stage. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
 
-A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the opening street. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
+A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor locations. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
 
 - **Objects.** `addition(to:)` receives the map, its disc and the render origin as a [StreetScene](../Sources/SH1/SH1Rendering/StreetScene.swift) and returns a node. Materials from `StreetScene.material(_:image:)` follow the lighting and fog of the street.
 - **A layer over the surfaces.** `surfaceLayer()` returns a Metal function that changes the color of the road, curbs and walls inside their own shader. [SurfaceLayer](../Sources/SH1/SH1Rendering/SurfaceLayer.swift) describes the function, its texture and its two vectors. An Atomic shader material has four texture slots and the look of a surface can use three, so only one enabled mod can have a layer. A second one is refused at the start. Surfaces with a standard Atomic material, such as Physical asphalt or any surface in its original look under Enhanced lighting, show no layer.

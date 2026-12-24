@@ -220,6 +220,7 @@ package struct World: Sendable {
     package var raindrops: [RainDrop] {
         weather.drops > 0 ? rain.drops(at: weather.pictureFraction) : []
     }
+    package var hasSnow: Bool { snow != nil }
     package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
@@ -352,7 +353,8 @@ package struct World: Sendable {
         weather = StreetWeather()
         rainMix = nil
         rain = RainField()
-        snow = map.location == .opening ? SnowField() : nil
+        // The café has snow too, but only outside its windows.
+        snow = map.location.isOutdoors && map.climate.weather == .heavySnow ? SnowField() : nil
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()

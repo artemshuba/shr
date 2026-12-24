@@ -223,7 +223,11 @@ func snowLiesOnTheStreet() throws {
             return abs(flake.point.y - ground) < 0.001
         })
 
+    // The town has the same weather. The café has it only outside its windows, where SHR has none yet.
     var town = World(map: try TestDisc.map(.town, loadStory: false))
     town.advance(seconds: 1.0 / 60, controls: [], running: false)
-    #expect(town.snowflakes.isEmpty)
+    #expect(town.snowflakes.count > 1000)
+    var cafe = World(map: try TestDisc.map(.cafe, loadStory: false))
+    cafe.advance(seconds: 1.0 / 60, controls: [], running: false)
+    #expect(!cafe.hasSnow && cafe.snowflakes.isEmpty)
 }

@@ -26,6 +26,15 @@ public enum Location: String, Sendable, CaseIterable {
         }
     }
 
+    /// Whether the map lies in the open. Its header does not tell: the café has the light, the fog and the snow of the
+    /// streets around it.
+    package var isOutdoors: Bool {
+        switch self {
+        case .opening, .town: true
+        case .cafe: false
+        }
+    }
+
     var files: [String] {
         switch self {
         case .opening:
@@ -105,6 +114,7 @@ public struct MapScene: Sendable {
     public let location: Location
     public let batches: [Batch]
     public let instances: Int
+    package var climate = MapClimate(light: .day, weather: .none)
     public var triangles: Int {
         2 * (foliage?.sprites.count ?? 0) + batches.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 }
     }
@@ -159,7 +169,7 @@ extension Library {
             let uvs = try [(128, 0), (191, 0), (128, 63), (191, 63)].map { try atlas.uv($0.0, $0.1, 2) }
             foliage = .init(atlas: atlas, sprites: builder.sprites, uvs: uvs)
         }
-        let overlay = try file(location == .opening ? "VIN/MAP0_S00.BIN" : "VIN/MAP0_S01.BIN")
+        let overlay = try file(location.name.file)
         let zones = try CameraZone.decode(overlay)
         let opening =
             location == .opening
@@ -178,7 +188,8 @@ extension Library {
             cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
             doorSounds: location == .town
                 ? try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors) : nil,
-            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count)
+            disc: self, foliage: foliage, location: location, batches: builder.batches, instances: builder.count,
+            climate: try MapClimate(overlay: overlay))
     }
 
     /// The songs that a map can ask for, all with the reverb of its ambience.
