@@ -2,15 +2,12 @@ import AtomicBase
 import SH1Game
 import simd
 
-/// The shared lights of Dynamic and Enhanced: the overcast sky, and the muzzle flash, the lighter and the flashlight
-/// while they are on. A room has the flash alone.
+/// The shared lights of Dynamic and Enhanced: the overcast sky of the streets, and the muzzle flash, the lighter and
+/// the flashlight while they are on.
 @MainActor
 final class StreetLights {
     /// Warm powder light, linear RGB.
     private static let flashColor = Vector3(1, 0.72, 0.4)
-    private static let flashIntensity: Float = 5
-    /// The metal of a boiler room is darker than a road, and its fire is bright.
-    private static let roomFlashIntensity: Float = 20
     /// In metres. The fog hides almost everything beyond it.
     private static let flashRange: Float = 9
     /// In metres. Casters within three radii do not shadow the light, so the barrel does not block it.
@@ -38,12 +35,13 @@ final class StreetLights {
     private static let glowRange: Float = 5
     private static let glowPlace = SIMD2<Float>(-1.4, 0.9)
 
+    static let flashIntensity: Float = 5
     /// The sun of the plain Enhanced look, relative to ``LightingMode/dynamic``.
     static let enhancedSun: Float = 1.65
 
     private let sky = Node(name: "Overcast sky")
-    private let skyLight: LightComponent
-    private let flash = Node(name: "Muzzle flash light")
+    private let skyLight: LightComponent?
+    private let flashNode = Node(name: "Muzzle flash light")
     private let flashLight: LightComponent
     private let lighter = Node(name: "Lighter light")
     private let lighterLight: LightComponent
@@ -53,14 +51,14 @@ final class StreetLights {
     private let isEnhanced: Bool
     private let flashIntensity: Float
 
-    /// - Parameter sun: The strength of the sky, or nil under a roof.
-    init(parent: Node, sun: Float?, isEnhanced: Bool) {
+    /// - Parameters:
+    ///   - sun: The strength of the sky, or `nil` under a roof.
+    ///   - flash: The strength of a shot's light.
+    init(parent: Node, sun: Float?, flash: Float = StreetLights.flashIntensity, isEnhanced: Bool) {
         self.isEnhanced = isEnhanced
-        flashIntensity = sun == nil ? Self.roomFlashIntensity : Self.flashIntensity
-        skyLight = LightComponent(type: .directional, intensity: sun ?? 0)
-        skyLight.castsShadows = true
-        sky.addComponent(skyLight)
-        sky.isVisible = sun != nil
+        flashIntensity = flash
+        skyLight = sun.map { LightComponent(type: .directional, intensity: $0, castsShadows: true) }
+        if let skyLight { sky.addComponent(skyLight) }
         let direction = LitStreet.towardSky
         sky.lookAt(target: Vector3(-direction.x, -direction.y, -direction.z))
 
@@ -68,8 +66,8 @@ final class StreetLights {
         flashLight.range = Self.flashRange
         flashLight.sourceRadius = Self.flashRadius
         flashLight.castsShadows = true
-        flash.addComponent(flashLight)
-        flash.isVisible = false
+        flashNode.addComponent(flashLight)
+        flashNode.isVisible = false
 
         lighterLight = LightComponent(type: .point, color: Self.lighterColor)
         lighterLight.range = Self.lighterRange
@@ -86,28 +84,28 @@ final class StreetLights {
         flashlight.isVisible = false
         flashlightGlow.addComponent(glow)
         flashlightGlow.isVisible = false
-        for node in [sky, flash, lighter, flashlight, flashlightGlow] { parent.addChild(node) }
+        for node in [sky, flashNode, lighter, flashlight, flashlightGlow] { parent.addChild(node) }
     }
 
     /// - Parameter gain: How much of the sky's light is left, in linear RGB.
     func dim(_ gain: SIMD3<Float>) {
-        skyLight.color = Vector3(gain.x, gain.y, gain.z)
+        skyLight?.color = Vector3(gain.x, gain.y, gain.z)
     }
 
     func remove() {
         sky.removeFromParent()
-        flash.removeFromParent()
+        flashNode.removeFromParent()
         lighter.removeFromParent()
         flashlight.removeFromParent()
         flashlightGlow.removeFromParent()
     }
 
     func update(_ effect: CombatEffects.Flash?, origin: SIMD3<Float>) {
-        flash.isVisible = effect != nil
+        flashNode.isVisible = effect != nil
         guard let effect else { return }
 
         let center = effect.center - origin
-        flash.position = Vector3(center.x, center.y, center.z)
+        flashNode.position = Vector3(center.x, center.y, center.z)
         flashLight.intensity = flashIntensity * effect.brightness
     }
 

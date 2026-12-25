@@ -45,6 +45,8 @@ final class PitLights {
     /// How far from height 0 the layers of the floor lie at most, in metres.
     private static let floorDepth: Float = 1.0 / 64
 
+    /// The light of a shot. The metal of the room is darker than a road, and its fire is bright.
+    static let flashIntensity: Float = 20
     /// The light that no lamp gives, in linear RGB.
     static let ambient = SIMD3<Float>(0.066, 0.047, 0.042)
 

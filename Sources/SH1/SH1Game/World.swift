@@ -359,8 +359,7 @@ package struct World: Sendable {
         weather = StreetWeather()
         rainMix = nil
         rain = RainField()
-        // The café has snow too, but only outside its windows.
-        snow = map.location.isOutdoors && map.climate.weather == .heavySnow ? SnowField() : nil
+        snow = map.climate.weather == .heavySnow ? SnowField(wall: map.location.snowWall) : nil
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()

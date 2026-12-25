@@ -176,7 +176,9 @@ final class Session {
                 }.value
                 let stage =
                     try self.stage
-                    ?? Stage(mods: EnabledMods.street) { [weak owner = self] seconds in owner?.tick(seconds: seconds) }
+                    ?? Stage(mods: EnabledMods.street, rooms: EnabledMods.rooms) { [weak owner = self] seconds in
+                        owner?.tick(seconds: seconds)
+                    }
                 self.stage = stage
                 library = disc
                 self.hero = hero
