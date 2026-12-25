@@ -11,7 +11,9 @@ import simd
     #expect(map.chunks == 1 && map.instances == 5 && map.triangles == 1556)
     #expect(Set(map.batches.map(\.texture)) == ["SUBFB1", "SUBFB2", "SUBFBH"])
     #expect(map.foliage == nil || map.foliage?.sprites.isEmpty == true)
-    #expect(map.opening == nil && map.nightmare == nil && map.songs.isEmpty)
+    #expect(map.opening == nil && map.nightmare == nil)
+    // The fight has its music without the story.
+    #expect(map.songs.map(\.number) == [26])
 
     let positions = map.batches.flatMap { $0.corners + $0.overlays }.map(\.position)
     let low = positions.reduce(positions[0], simd_min), high = positions.reduce(positions[0], simd_max)

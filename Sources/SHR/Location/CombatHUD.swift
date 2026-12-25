@@ -51,11 +51,7 @@ struct CombatHUD: View {
             HStack(spacing: 16) {
                 Text("HP \(status.hp)").foregroundStyle(status.hurt || status.hp <= 30 ? .red : .white)
                 Text("\(Self.name(status.weapon))\(ammunition)")
-                if status.rules.opponents.areReady {
-                    Text("\(status.rules.opponents.name) \(status.enemies)")
-                } else {
-                    Text(status.rules.opponents.title)
-                }
+                Text("\(status.rules.opponents.name) \(status.enemies)")
                 if status.hit { Text("Hit").foregroundStyle(.yellow) }
                 if status.reloading { Text("Reloading…") }
             }

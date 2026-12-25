@@ -384,7 +384,8 @@ package struct World: Sendable {
         departure = nil
         openingAmbience = isPractice && map.opening != nil
         storyMusic =
-            map.songs.isEmpty || isPractice ? nil : StoryMusic(map.location.name, songs: map.songs.map(\.number))
+            map.songs.isEmpty || isPractice && !map.location.isArena
+            ? nil : StoryMusic(map.location.name, songs: map.songs.map(\.number))
         nextLocation = nil
         isSilenced = false
         voiceCue = nil
@@ -837,6 +838,7 @@ package struct World: Sendable {
 
         var scene = MusicScene(flags: events.flags, song: music.song)
         scene.isDead = isDead
+        scene.boss = encounter?.scene.boss ?? scene.boss
         music.tick(&scene)
         storyMusic = music
         events.replaceFlags(with: scene.flags)
@@ -1027,6 +1029,7 @@ package struct World: Sendable {
             combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)
         recenterLook(after: subject, from: oldView, seconds: dt)
+        tickMusic(isDead: encounter?.scene.injury.dead == true)
     }
 
     private func trailPace(brisk: Bool) -> CameraTrail.Pace {

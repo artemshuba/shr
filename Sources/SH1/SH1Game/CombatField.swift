@@ -17,6 +17,9 @@ struct CombatField: Sendable {
     /// The noise that enemies hear. It halves on each player update.
     var noise: UInt8 = 0
 
+    /// XA voice 4731, Harry in the jaws of the Split Head. It sounds until ``CombatScene/clearSounds()``.
+    var harryScreams = false
+
     init(random: CombatRandom) {
         self.random = random
     }

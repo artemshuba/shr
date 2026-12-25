@@ -67,6 +67,13 @@ struct PlayerInjury: Sendable {
     static let fullHealth = 100 * 4096
     /// HARRY_BASE_ANIM_INFOS[47], Harry falls on his back and gets up again.
     private static let fallClip = CombatClip(418...456, 20), fallLinkRate = 30
+    /// Rows 61 and 62, a boss pushes him backward or from behind.
+    private static let pushBackClip = CombatClip(390...412, 20), pushFrontClip = CombatClip(423...451, 20)
+    private static let deathKeys = 678...713
+    /// Row 50, PlayerState_InstantDeath. The fall is the same, but far slower.
+    private static let swallowedClip = CombatClip(deathKeys, 3), swallowedLinkRate = 1
+    /// How many keys before the end of that fall the game is over.
+    private static let swallowedRest = 25
 
     init(
         difficulty: CombatDifficulty = .normal, location: Location = .opening, health: Int = Self.fullHealth
@@ -88,6 +95,12 @@ struct PlayerInjury: Sendable {
     private(set) var headReaction = false
     /// Where a Bloodsucker has thrown Harry, a turn from the way he faces.
     private var push: Int?
+    /// How the body of a boss pushes him about.
+    var shove = PlayerShove()
+    /// Whether he staggers from such a push, and which way.
+    private(set) var staggersForward: Bool?
+    /// PlayerState_InstantDeath. The jaws of the Split Head hold what is left of him.
+    private(set) var isSwallowed = false
     /// The bank of the current action. Death keeps the one that it blends from.
     private(set) var bank = HarryReaction.torso
 
@@ -96,6 +109,12 @@ struct PlayerInjury: Sendable {
     var reacting: Bool { animation != nil && !dead }
     /// Whether something has thrown Harry on his back. The gasp on the ground is still to come at first.
     private var isFalling = false, hasGasped = false
+    /// Harry lies still, or the jaws are done with him.
+    var fallIsOver: Bool {
+        guard dead, let key = animation?.key else { return false }
+
+        return key >= Self.deathKeys.upperBound - (isSwallowed ? Self.swallowedRest : 0)
+    }
     /// What keeps Harry going while he has no control.
     var momentum: InjuryMomentum {
         if isFalling && !dead { return .fall }
@@ -151,14 +170,84 @@ struct PlayerInjury: Sendable {
 
     // Player_ReceiveDamage uses the difference of the two actors' Q12
     // rotations. The MAP0_S00 remap table selects rows 210 through 213.
-    static func reaction(_ heading: Int) -> CombatClip {
-        switch heading & 4095 {
-        case 512..<1536: CombatClip(777...789, 15)
-        case 1536..<2560: CombatClip(718...732, 15)
-        case 2560..<3584: CombatClip(758...770, 15)
-        default: CombatClip(737...751, 15)
+    // MAP1_S05 plays the same keys faster.
+    static func reaction(_ heading: Int, at location: Location = .opening) -> CombatClip {
+        let (along, aside): (Float, Float) = location == .boilerRoom ? (25, 20) : (15, 15)
+        return switch heading & 4095 {
+        case 512..<1536: CombatClip(777...789, aside)
+        case 1536..<2560: CombatClip(718...732, along)
+        case 2560..<3584: CombatClip(758...770, aside)
+        default: CombatClip(737...751, along)
         }
     }
+
+    // MARK: - The body of a boss
+
+    /// sharedFunc_800D2E8C. A boss presses into Harry and moves him by `offset`. The damage ignores the difficulty.
+    ///
+    /// - Parameters:
+    ///   - force: How hard it hits him, or nil between two frames of the original.
+    ///   - offset: Where he has to go, native Q12.
+    /// - Returns: What he cries out.
+    mutating func press(
+        _ force: SIMD2<Int>?, offset: SIMD2<Int>, yaw: Int, changingGait: Bool, isBossAlive: Bool
+    ) -> [CombatCue] {
+        if let force { shove.press(force) }
+        if offset != .zero { shove.offset = offset }
+        guard let force, force != .zero, isBossAlive, !dead, !changingGait else { return [] }
+
+        let impact = PlayerShove.Impact(force)
+        var cries = [CombatCue]()
+        switch shove.strike(force, yaw: yaw) {
+        case .stagger(let forward) where staggersForward == nil:
+            shove.blow = .stagger(forward: forward)
+            cries.append(.wound)
+        case .knock(let turn) where !reacting: shove.blow = .knock(turn: turn)
+        case .knock, .stagger, .death, .swallowed, nil: break
+        }
+        if impact.knocks && impact.isLight && !shove.hasCried {
+            shove.hasCried = true
+            cries.append(.bite)
+        }
+        health -= impact.damage
+        if dead { shove.blow = .death }
+        return cries
+    }
+
+    /// The jaws of the Split Head have closed on him.
+    mutating func swallow() {
+        if !dead { shove.blow = .swallowed }
+    }
+
+    /// Starts what the last push has done to him. Returns false when there is nothing, or when it has to wait.
+    mutating func receiveBlow(changingGait: Bool) -> Bool {
+        guard let blow = shove.blow, blow != .swallowed || !changingGait || reacting else { return false }
+
+        shove.blow = nil
+        staggersForward = nil
+        headReaction = false
+        push = nil
+        isFalling = false
+        cueActive = false
+        bank = .torso
+        switch blow {
+        case .knock(let turn):
+            animation = CombatPlayback(Self.reaction(turn, at: location), linkRate: 10)
+        case .stagger(let forward):
+            staggersForward = forward
+            animation = CombatPlayback(forward ? Self.pushFrontClip : Self.pushBackClip, linkRate: 10)
+        case .death:
+            health = -1
+            animation = CombatPlayback(CombatClip(Self.deathKeys, 10), linkRate: 10)
+        case .swallowed:
+            health = -1
+            isSwallowed = true
+            animation = CombatPlayback(Self.swallowedClip, linkRate: Self.swallowedLinkRate)
+        }
+        return true
+    }
+
+    // MARK: - Attacks
 
     /// The attacker's heading is read when Harry processes the contact.
     /// A gait link defers the attack. A hit during a torso reaction still
@@ -187,7 +276,7 @@ struct PlayerInjury: Sendable {
             headReaction = !dead && (pendingAttack == 41 || pendingAttack == 42)
             let clip: CombatClip
             if dead {
-                clip = CombatClip(678...713, 10)
+                clip = CombatClip(Self.deathKeys, 10)
             } else {
                 bank = pendingAttack == 53 ? .feet : .torso
                 if bank == .feet {
@@ -195,7 +284,7 @@ struct PlayerInjury: Sendable {
                     // is Q12_ANGLE(179.95), one unit short of half a turn.
                     clip = CombatClip((heading & 4095) < 2047 ? 816...830 : 801...815, 18)
                 } else {
-                    clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading)
+                    clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading, at: location)
                 }
             }
             push = !dead && pendingAttack == Bloodsucker.bite.rawValue ? GroanerMovement.signed(heading) : nil
@@ -227,7 +316,7 @@ struct PlayerInjury: Sendable {
             self.pin = nil
             cueActive = false
             animation = pin.playback
-            animation?.link(to: CombatPlayback(CombatClip(678...713, 10), linkRate: 10))
+            animation?.link(to: CombatPlayback(CombatClip(Self.deathKeys, 10), linkRate: 10))
         }
         return cue
     }
@@ -278,7 +367,9 @@ struct PlayerInjury: Sendable {
         }
         guard let current = animation else { return nil }
         var cue: CombatCue?
-        if dead {
+        if isSwallowed {
+            // Nothing of the fall is heard in there.
+        } else if dead {
             // func_80071620 uses one latch shared by the two sound keys.
             let offset = current.key - current.clip.keys.lowerBound
             let hit = offset == 12 || offset >= 32
@@ -291,6 +382,8 @@ struct PlayerInjury: Sendable {
                 headReaction = false
                 push = nil
                 isFalling = false
+                staggersForward = nil
+                shove.hasCried = false
                 bank = .torso
                 return nil
             }

@@ -127,6 +127,8 @@ package final class Stage {
     /// The light of the streets, which fades in the alley.
     private var light = OpeningLight.street
     private var pitFire: PitFireMesh?
+    /// What drips from the Split Head.
+    private var drool: DroolMesh?
     private var pitFlame: PitFlame?
     private var pitEmbers: PitEmberMesh?
     /// The figures of a scene by the names of their models.
@@ -276,6 +278,7 @@ package final class Stage {
         flameMotion = FlameMotion()
         shade = map.opening != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
+        drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
@@ -1206,6 +1209,10 @@ package final class Stage {
         shade?.update(levels: lostLevels, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
+        drool?.update(
+            combat?.effects,
+            light: night.flatMap { night in night.lamp.map { LampLevel($0, environment: night.environment) } },
+            shot: DroolMesh.Shot(view: view, origin: renderOrigin, fov: fov))
         if let (layer, part) = foliage, lastAngles != pose.angles {
             lastAngles = pose.angles
             part.mesh.mutateVertices { vertices in

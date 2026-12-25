@@ -221,6 +221,11 @@ func combatPCM() throws {
         (.doctorShot, 9828, -121249, 12123), (.puppetStep, 3108, 122561, 12123),
         // Program 0 of the same bank. Both repeat, from blocks 4 and 6 on.
         (.wormHum, 25060, 10106, 10670), (.wormGurgle, 31528, 20935, 11057),
+        // PAL SND/MAP105.VAB sector 26551, program 0. The jaws that close repeat from block 700 on.
+        (.splitCall, 19572, -2188896, 8398), (.splitGrunt, 3500, -68407, 7063),
+        (.splitHeadbutt, 15428, -1784613, 14976), (.splitStep, 4452, -3232, 8904), (.splitKill, 44100, 124380, 10584),
+        (.splitBite, 22120, -174990, 11219), (.droolDrop, 6384, -373828, 6665), (.splitRoar, 28448, -498038, 9421),
+        (.splitDeath, 52444, -2648972, 7063),
     ]
     for (cue, count, sum, rate) in cues {
         try check(assets.cues[cue], count, sum, rate)

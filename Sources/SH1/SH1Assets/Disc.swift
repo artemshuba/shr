@@ -129,7 +129,7 @@ public struct Library: Sendable {
 
     /// The movie of a map and the voices that its commands play.
     func storyMedia(movie path: String, commands: [Int]) throws -> StoryMedia {
-        guard let movie = entries[path], let dialogue = entries[VoiceClip.stream] else {
+        guard let movie = entries[path], let dialogue = entries[VoiceClip.Stream.dialogue.path] else {
             throw FormatError("Missing \(path) or the voices.")
         }
 
@@ -138,6 +138,16 @@ public struct Library: Sendable {
         return try StoryMedia(
             movie: (movie.lba, frames), commands: commands, dialogue: dialogue.lba,
             read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
+    }
+
+    /// A voice that SD_Call plays, as a WAVE file.
+    func voice(command: Int) throws -> Data {
+        guard let clip = VoiceClip(command: command), let entry = entries[clip.stream.path] else {
+            throw FormatError("Unknown voice.")
+        }
+
+        return try clip.wave(
+            from: entry.lba, read: sectors.xaReader(through: entry.lba + clip.stream.length - 1))
     }
 
     func file(_ path: String) throws -> Data {

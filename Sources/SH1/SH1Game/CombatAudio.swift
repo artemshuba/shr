@@ -37,8 +37,8 @@ package struct CombatSound: Sendable, Equatable {
             case 1296, 1300, 1313: -50
             case 1299, 1312, 1318, 1320: -40
             case 1319, 1332: -60
-            case 1330, 1405, 1512: -80
-            case 1331, 1383, 1413, 1509, 1516, 1579, 1580, 1584: -30
+            case 1330, 1405, 1476, 1512: -80
+            case 1331, 1383, 1413, 1472, 1509, 1516, 1579, 1580, 1584: -30
             case 1525, 1527, 1578, 1581, 1582: -20
             default: 0
             }
@@ -61,7 +61,7 @@ package struct CombatSound: Sendable, Equatable {
         self.pitch = pitch
         mix = CombatMix(
             source: position, volume: volume, pitch: pitch, trim: sample.trim,
-            player: player, camera: camera, attenuate: sample != .cue(.breath))
+            player: player, camera: camera, attenuate: sample != .cue(.breath) && sample != .cue(.splitKill))
     }
 }
 

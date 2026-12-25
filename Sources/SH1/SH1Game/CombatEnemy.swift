@@ -23,6 +23,8 @@ protocol CombatEnemy: Sendable {
     /// The outer volume for movement.
     var cylinder: ActorCylinder { get }
     var collidable: Bool { get }
+    /// Whether ``cylinder`` stops the others. A boss may have another way to keep them out.
+    var isSolid: Bool { get }
     /// CharaFlag_Unk2, a knocked down enemy. Aim prefers the others.
     var lowAimPriority: Bool { get }
     /// The camera prefers an enemy that stands. A Stalker keeps it while it lies.
@@ -53,6 +55,7 @@ protocol CombatEnemy: Sendable {
 extension CombatEnemy {
     var finishRadius: Int { 3481 }
     var collidable: Bool { healthQ12 >= 0 }
+    var isSolid: Bool { collidable }
     var yieldsCamera: Bool { lowAimPriority }
     var isAlive: Bool { healthQ12 > 0 }
     var hp: Int { (healthQ12 + 4095) >> 12 }

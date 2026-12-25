@@ -201,7 +201,7 @@ extension Library {
             opening: opening, media: loadStory ? try storyMedia(of: location, overlay: overlay) : nil,
             cheryl: cheryl, cameraZones: zones, barriers: grids.flatMap(\.barriers), rayGrids: grids,
             props: props, nightmare: nightmare,
-            songs: loadStory ? try songs(of: location) : [],
+            songs: loadStory || location.isArena ? try songs(of: location) : [],
             cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
             ambientSounds: try ambientSounds(of: location), lamp: location == .boilerRoom ? .boilerRoom : nil,
             fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self, foliage: foliage,

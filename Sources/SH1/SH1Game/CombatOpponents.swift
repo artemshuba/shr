@@ -9,8 +9,6 @@ package enum CombatOpponents: CaseIterable, Sendable {
 
     /// Where they fight. Every boss has a room of its own, and the others come to the street.
     package var location: Location { self == .splitHead ? .boilerRoom : .opening }
-    /// Whether they are there yet. Without them only the arena is.
-    package var areReady: Bool { self != .splitHead }
 
     /// Whom a place starts with.
     static func first(at location: Location) -> Self {
@@ -38,7 +36,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .bloodsuckers: "Bloodsuckers — Hungry"
         case .bloodPack: "Bloodsuckers — Blood Pack"
         case .fedBloodsuckers: "Bloodsuckers — Fed"
-        case .splitHead: "Split Head — Arena Only"
+        case .splitHead: "Split Head"
         }
     }
 
@@ -49,9 +47,8 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .ground, .hover, .glide: "Air Screamer"
         case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
         case .bloodsuckers, .bloodPack, .fedBloodsuckers: "Bloodsuckers"
-        case .splitHead: "Split Head"
         case .creepers, .rompers, .stalkers, .mumblers, .wormheads, .nightFlutter, .nurses, .doctor,
-            .larvalStalkers:
+            .larvalStalkers, .splitHead:
             title
         }
     }

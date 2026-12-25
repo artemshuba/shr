@@ -27,7 +27,8 @@ final class PitFireMesh {
         }
     }
 
-    private static let id = "shr.map1_s05.fire"
+    /// The shader. The fragments add up like texture page 0x6D, which the drool of the boss uses as well.
+    static let id = "shr.map1_s05.fire"
     /// The picture is this many lines high.
     private static let logicalLines: Float = 256
     /// Sprites with this color show their picture as it is.

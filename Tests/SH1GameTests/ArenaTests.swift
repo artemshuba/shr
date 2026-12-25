@@ -18,22 +18,21 @@ extension World {
 
 /// Every opponent has a place, and every place that has opponents starts with one of its own.
 @Test func opponentsHaveTheirPlace() {
-    #expect(CombatOpponents.splitHead.location == .boilerRoom && !CombatOpponents.splitHead.areReady)
+    #expect(CombatOpponents.splitHead.location == .boilerRoom)
     for opponents in CombatOpponents.allCases where opponents != .splitHead {
-        #expect(opponents.location == .opening && opponents.areReady)
+        #expect(opponents.location == .opening)
     }
     #expect(CombatOpponents.first(at: .boilerRoom) == .splitHead && CombatOpponents.first(at: .opening) == .groaners)
     #expect(!Location.places.contains(.boilerRoom))
 }
 
-/// MAP_POINTS[0], in the light of the pit with nobody around.
+/// MAP_POINTS[0], in the light of the pit, with the boss of chara_spawns.h on the other side.
 @Test(.needsDisc) func arenaStart() throws {
     var world = try arena()
     #expect(simd_distance(world.player.position, [19.72, 0, 23.1]) < 0.001 && world.player.yaw == 0)
     #expect(!world.openingAmbience && world.snowflakes.isEmpty && world.wheelMix == nil && world.pitMix != nil)
     let status = try #require(world.combatStatus)
-    // The fight has not ended, it has not begun.
-    #expect(status.enemies == 0 && status.hp == 100 && !status.isOver && status.flashlight == nil)
+    #expect(status.enemies == 1 && status.hp == 100 && !status.isOver && status.flashlight == nil)
 
     // Not a whole second, after which the first wave of the lamp is back at its start.
     world.wait(updates: 100)

@@ -73,7 +73,7 @@ struct Stalker: Sendable {
     static func pose(_ state: StalkerControl, at p: Vector, assets: StalkerAssets) -> EnemyPose {
         EnemyPose(
             model: assets.model, sample: state.clock.playback.sample, position: p, yaw: state.yaw,
-            turn: .init(joint: head, yaw: state.twist, axes: .joint))
+            turns: [.init(joint: head, yaw: state.twist, axes: .joint)])
     }
 
     mutating func hit(_ amount: Int, push: Vector) {

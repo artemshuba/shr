@@ -181,7 +181,7 @@ final class LocationSession {
         let chip = ChipAudio(map: world.map, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
-        combatAudio = CombatAudio(chip: chip)
+        combatAudio = CombatAudio(chip: chip, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =

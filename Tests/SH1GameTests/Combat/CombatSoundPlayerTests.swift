@@ -70,7 +70,7 @@ func combatMotorsRepeatTheirEnd() throws {
     #expect(motors.map { $0?.blockCount } == [682, 794, 555, 184, 794])
     #expect(motors.map { $0?.loopBlock } == [463, 2, 507, 1, 2])
     let loops = assets.cues.compactMapValues(\.sample.loopBlock)
-    #expect(loops == [.wormHum: 4, .wormGurgle: 6])
+    #expect(loops == [.wormHum: 4, .wormGurgle: 6, .splitKill: 700])
 }
 
 @Test(.needsDisc)

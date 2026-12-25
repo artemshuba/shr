@@ -50,7 +50,7 @@ package struct Romper: Sendable {
     static func pose(_ state: RomperControl, at position: Vector, assets: RomperAssets) -> EnemyPose {
         EnemyPose(
             model: assets.model, sample: state.clock.sample, position: position, yaw: state.yaw,
-            turn: .init(joint: hips, yaw: state.twist))
+            turns: [.init(joint: hips, yaw: state.twist)])
     }
 
     /// `held` is Harry's side of the grab, `harry` his current cylinder. `others` keeps the slot order

@@ -20,6 +20,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
+    case splitCall = 1422, splitGrunt = 1474, splitHeadbutt = 1471, splitStep = 1472, splitKill = 1473
+    case splitBite = 1475, droolDrop = 1476, splitRoar = 1477, splitDeath = 1479
     case bugBite = 1424, bugHurt = 1425, bugChirp = 1426, bugCall = 1427
     case larvalFright = 1429
     case nurseTriumph = 1506, nurseMoan = 1507, nurseGroan = 1508, nurseCut = 1509, nurseBruise = 1510
@@ -44,6 +46,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case night = "SND/MAP402.VAB"
         case nowhere = "SND/MAP702.VAB"
         case hospital = "SND/MAP303.VAB"
+        case boiler = "SND/MAP105.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
@@ -59,6 +62,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1363...1366: .nowhere
         case ..<1376: .standard
         case 1400...1405: .central
+        case 1422, 1471...1479: .boiler
         case 1506...1519, 1525, 1527: .hospital
         case 1424...1427, 1578...1584: .sewer
         default: .outdoor
@@ -80,6 +84,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
         case .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
+        case .splitCall, .splitGrunt, .splitHeadbutt, .splitStep, .splitKill, .splitBite, .droolDrop: 0
+        case .splitRoar, .splitDeath: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
         }
     }
@@ -121,6 +127,15 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .leap: 54
         case .step: 25
         case .fall: 56
+        case .splitHeadbutt: 36
+        case .splitStep: 5
+        case .splitKill: 37
+        case .splitCall: 38
+        case .splitGrunt: 39
+        case .splitBite: 40
+        case .droolDrop: 41
+        case .splitRoar: 42
+        case .splitDeath: 44
         case .bugBite, .bugHurt, .bugChirp, .bugCall: rawValue - 1424 + 48
         case .larvalFright: 55
         case .puppetDrag: 35
@@ -270,6 +285,7 @@ package final class CombatAssets: Sendable {
     package let stalker, mumbler: StalkerAssets
     package let larvalStalker: LarvalStalkerAssets
     package let bloodsucker: BloodsuckerAssets
+    package let splitHead: SplitHeadAssets
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
     package let nurse, doctor: PuppetAssets
@@ -297,6 +313,7 @@ package final class CombatAssets: Sendable {
     package let ceilings: [AirFrames.Ceiling]
     package let dogCollision: GroanerCollision
     package let effects: Atlas
+    package let drool: DroolSprites
     package let beamAtlas: BeamAtlas
     package let lensFlare: LensFlareAtlas
     private let weapons: [Armament]
@@ -378,6 +395,7 @@ package final class CombatAssets: Sendable {
         mumbler = try StalkerAssets(library, map: .map1S00)
         larvalStalker = try LarvalStalkerAssets(library)
         bloodsucker = try BloodsuckerAssets(library)
+        splitHead = try SplitHeadAssets(library)
         child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)
@@ -436,6 +454,7 @@ package final class CombatAssets: Sendable {
         guard effects.width == 256, effects.height == 256, effects.palettes == 16 else {
             throw FormatError("Unexpected BLD effects atlas.")
         }
+        drool = try DroolSprites(effects: effects, strands: library.file("TIM/EF.TIM"))
         let base = try library.file("ANIM/HB_BASE.ANM")
         let motion = try Motion(base)
         guard motion.frames == HeroAnimation.firstWeaponKey, motion.stride == HeroAnimation.keySize,

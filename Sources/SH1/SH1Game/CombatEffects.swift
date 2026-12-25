@@ -75,7 +75,7 @@ package struct CombatEffects: Sendable {
     }
 
     private enum Particle: Sendable {
-        case empty, flash(Flash), sprite(Sprite), drop(Drop), stain(Stain), pool(Pool)
+        case empty, flash(Flash), sprite(Sprite), drop(Drop), stain(Stain), pool(Pool), drool(DroolDrop)
     }
 
     private struct Anchor: Sendable {
@@ -111,6 +111,11 @@ package struct CombatEffects: Sendable {
     package private(set) var sprites: [Sprite] = []
     package private(set) var stains: [Stain] = []
     package private(set) var pools: [Pool] = []
+    package private(set) var drool: [DroolDrop] = []
+    /// The threads in the jaws of the Split Head. It sets them on each of its updates.
+    package internal(set) var strands: [DroolStrand] = []
+    /// Where drops of drool have hit the floor in the last update.
+    private(set) var splashes: [SIMD3<Float>] = []
 
     private mutating func freeSlot() -> Int? {
         guard activeCount < slots.count else { return nil }
@@ -209,7 +214,9 @@ package struct CombatEffects: Sendable {
         // The three weapon tables, finishers and Groaner use sizes 2–4.
         let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
         let source = ParticlePoint(particle: point)
-        let index = anchors.firstIndex { $0.flags == 0 } ?? 24
+        // The blood of the Split Head does not follow it.
+        let isFree = blood == .splitHead && owner >= 0
+        let index = isFree ? 24 : anchors.firstIndex { $0.flags == 0 } ?? 24
         if index < 24 { anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor)) }
         for _ in 0..<min(3, size) {
             guard let slot = freeSlot() else { return }
@@ -310,7 +317,7 @@ package struct CombatEffects: Sendable {
     // Game_NpcUpdate precedes func_8005E89C. Iterate by particle slot,
     // including slots allocated by this tick's attacks.
     mutating func advance(
-        _ step: CombatStep, camera: CameraPose, rain: Bool = false,
+        _ step: CombatStep, camera: CameraPose, player: SIMD3<Float> = .zero, rain: Bool = false,
         ownerCount: Int = .max,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom,
         center: (Int) -> SIMD3<Float>
@@ -321,6 +328,8 @@ package struct CombatEffects: Sendable {
         sprites.removeAll(keepingCapacity: true)
         stains.removeAll(keepingCapacity: true)
         pools.removeAll(keepingCapacity: true)
+        drool.removeAll(keepingCapacity: true)
+        splashes.removeAll(keepingCapacity: true)
         guard activeCount > 0 else { return }
         let eye = View(camera).eye
         updateAnchors(delta: step.delta, center: center)
@@ -338,6 +347,7 @@ package struct CombatEffects: Sendable {
             case .drop(let drop): advance(drop, in: i, step: step, surface: surface, random: &random)
             case .stain(let mark): advance(mark, in: i, step: step, eye: eye, rain: rain)
             case .flash(let value): advance(value, in: i, step: step)
+            case .drool(let drop): advance(drop, in: i, step: step, player: player, surface: surface)
             case .sprite(let sprite) where sprite.smoke: advanceSmoke(sprite, in: i, step: step, random: &random)
             case .sprite(let sprite): advanceBlood(sprite, in: i, step: step)
             }
@@ -398,6 +408,30 @@ package struct CombatEffects: Sendable {
             slots[slot] = .stain(mark)
         case .hidden: slots[slot] = .stain(mark)
         case .remove: release(slot)
+        }
+    }
+
+    /// Particle_DroolSpawn
+    mutating func drip(_ drop: SplitHeadDrool.Drop, random: inout CombatRandom) {
+        guard let slot = freeSlot() else { return }
+
+        slots[slot] = .drool(DroolDrop(drop, random: &random))
+    }
+
+    /// The last picture is drawn even when the update clears the slot.
+    private mutating func advance(
+        _ incoming: DroolDrop, in slot: Int, step: CombatStep, player: SIMD3<Float>,
+        surface: (SIMD2<Int>) -> BloodSurface
+    ) {
+        var drop = incoming
+        let event = drop.advance(step, surface: surface)
+        if drop.isVisible(from: player) { drool.append(drop) }
+        switch event {
+        case .none: slots[slot] = .drool(drop)
+        case .lands:
+            splashes.append(drop.point)
+            slots[slot] = .drool(drop)
+        case .ends: release(slot)
         }
     }
 

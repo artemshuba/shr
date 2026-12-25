@@ -75,6 +75,10 @@ package struct TownPlayer: Sendable {
     private var chordHeld = false
     private var blocked = false
     private var fallSpeedQ12 = 0
+    /// How far the body of a boss moves him with his next step, native Q12.
+    var shove = SIMD2<Int>.zero
+    /// The part of the last ``shove`` that a wall has taken, turned back.
+    private(set) var recoil = SIMD2<Int>.zero
     private var lastFloorQ12: Int?
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
@@ -241,10 +245,13 @@ package struct TownPlayer: Sendable {
         actors: [ActorCylinder], collision: TownCollision
     ) -> SIMD3<Int> {
         fallSpeedQ12 += time.gravityQ12
-        let offset = SIMD3(travel.x, (fallSpeedQ12 * time.delta) >> 12, travel.y)
+        let way = travel &+ shove
+        let offset = SIMD3(way.x, (fallSpeedQ12 * time.delta) >> 12, way.y)
         let result = collision.combatMove(
             body ?? .harry(position), at: position, offset: offset, actors: actors,
             playerYaw: GroanerMovement.units(yaw))
+        recoil = Self.recoil(from: shove, way: way, taken: [result.offset.x, result.offset.z])
+        shove = .zero
         let y = GroanerMovement.q(-position.y)
         let floor = result.material == 0 ? (lastFloorQ12 ?? y) : result.height
         lastFloorQ12 = floor
@@ -254,6 +261,16 @@ package struct TownPlayer: Sendable {
         position += SIMD3(Float(result.offset.x), 0, -Float(result.offset.z)) / 4096
         position.y = -GroanerMovement.metres(min(dy, floor))
         return result.offset
+    }
+
+    /// Player_PositionUpdate in MAP1_S05. What Harry cannot give way by, the boss has to.
+    private static func recoil(from shove: SIMD2<Int>, way: SIMD2<Int>, taken: SIMD2<Int>) -> SIMD2<Int> {
+        func rest(_ shove: Int, _ way: Int, _ taken: Int) -> Int {
+            guard shove != 0, (way < 0) != (taken < 0) || abs(way) >= abs(taken) else { return 0 }
+
+            return taken - way
+        }
+        return [rest(shove.x, way.x, taken.x), rest(shove.y, way.y, taken.y)]
     }
 
     /// The hold decides where Harry is and how he turns. Gravity and walls still apply.

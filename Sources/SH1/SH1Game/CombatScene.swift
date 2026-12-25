@@ -14,15 +14,14 @@ package struct CombatScene: Sendable {
     /// Where a lock looks from, metres above the ground.
     private static let eyeHeight: Float = 1.4
 
-    /// The row that ends Harry's death: its last key.
-    private static let lastFallKey = 713
-
     /// What Harry has in his hands.
     enum Grip: Equatable, Sendable {
         case empty
         case weapon(Weapon)
     }
 
+    /// Q8(1/2)
+    private static let splashVolume = 128
     /// Q8(1/8), and the noise of a fall.
     private static let gaspVolume = 32, gaspNoise: UInt8 = 128
 
@@ -36,7 +35,7 @@ package struct CombatScene: Sendable {
     /// What he takes in his hands next, or an empty hand.
     private(set) var nextGrip: Grip?
     /// Harry lies still. The story goes on from here.
-    var fallIsOver: Bool { injury.dead && injury.animation?.key == Self.lastFallKey }
+    var fallIsOver: Bool { injury.fallIsOver }
     /// Whether an enemy, or what it did, keeps Harry from acting on his own.
     /// Player_IsBusy. A raised weapon, a kick or a hit keeps him from every button of an event.
     var isBusy: Bool {
@@ -65,6 +64,8 @@ package struct CombatScene: Sendable {
             flashlight: night?.flashlight)
     }
 
+    /// Whether Harry has cried out in the jaws of the Split Head since the last ``clearSounds()``.
+    package var harryScreams: Bool { field.harryScreams }
     /// Whether a modern lock holds an enemy.
     package var isTargetLocked: Bool { arms.aim.focus?.slot != nil }
     var isWeaponReady: Bool { arms.phase != .lowered || arms.input.aim }
@@ -94,6 +95,12 @@ package struct CombatScene: Sendable {
     private(set) var field: CombatField
     private(set) var finisher: FinisherPlayback?
     var enemies: [any CombatEnemy] { group.enemies }
+    /// The boss as the music hears it.
+    var boss: MusicScene.Boss? {
+        enemies.lazy.compactMap { $0 as? SplitHead }.first.map { boss in
+            MusicScene.Boss(health: boss.health, height: boss.positionQ12.y, isOpen: boss.hasOpened)
+        }
+    }
     /// Where the living enemies are, for what only decorates the street.
     package var standing: [SIMD3<Float>] { enemies.filter(\.isAlive).map(\.position) }
     private var group: CombatEnemyGroup
@@ -185,6 +192,7 @@ package struct CombatScene: Sendable {
 
     mutating func clearSounds() {
         field.sounds.removeAll(keepingCapacity: true)
+        field.harryScreams = false
     }
 
     mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
@@ -237,11 +245,16 @@ package struct CombatScene: Sendable {
         defer { advanceEffects(step, player: player, collision: collision) }
         // Death in a hold does not end it. JACK keeps draining until game over.
         // In the story the enemies go on around his body as well.
-        guard isStory || !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
+        guard goesOn else { return }
 
+        player.shove = injury.shove.offset
+        injury.shove.offset = .zero
         if injury.pin != nil {
             hold(step, &player, pressed: pressed, collision: collision)
         } else if injured {
+            if poll, let forward = injury.staggersForward {
+                player.faceInCombat(injury.shove.turned(GroanerMovement.units(player.yaw), forward: forward))
+            }
             player.moveDuringInjury(
                 step, momentum: injury.momentum, actors: group.obstacles, collision: collision)
             if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
@@ -252,8 +265,15 @@ package struct CombatScene: Sendable {
                 collision: collision, demoSeed: demoSeed)
         }
 
+        injury.shove.recoil = player.recoil
         field.random.restoreDemoSeed(demoSeed)
         advanceEnemies(step, player: player, collision: collision)
+    }
+
+    /// Whether the fight continues. A boss does not stop over his body, and neither do the enemies of the story.
+    private var goesOn: Bool {
+        isStory || !injury.dead || injury.location == .boilerRoom
+            || injury.pin?.expired(health: injury.health) == false
     }
 
     private mutating func advanceEnemies(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
@@ -282,11 +302,13 @@ package struct CombatScene: Sendable {
     /// Runs after both sides, including on updates that end early with Harry's death.
     private mutating func advanceEffects(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
         field.effects.advance(
-            step, camera: field.listener.camera, ownerCount: group.enemies.count, surface: collision.bloodSurface,
+            step, camera: field.listener.camera, player: player.position, ownerCount: group.enemies.count,
+            surface: collision.bloodSurface,
             random: &field.random
         ) { owner in
             owner == -1 ? player.bloodAnchor : group[owner].body.center
         }
+        for point in field.effects.splashes { field.play(.cue(.droolDrop), at: point, volume: Self.splashVolume) }
     }
 
     // MARK: - Harry in control
@@ -521,6 +543,7 @@ package struct CombatScene: Sendable {
     /// damage tick starts the hurt cue and resets the noise envelope. In a
     /// hold only the catch interrupts Harry, the drain leaves his pose alone.
     private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
+        receiveBlow(player: &player, collision: collision)
         guard let slot = injury.attacker ?? captor else { return false }
 
         let linking = injury.pin?.playback.active == false
@@ -543,6 +566,18 @@ package struct CombatScene: Sendable {
         field.play(.cue(injury.hurtSound), at: player.position, volume: 32)
         markers.markHurt()
         return true
+    }
+
+    /// The body of a boss has pushed him out of what he was doing.
+    private mutating func receiveBlow(player: inout TownPlayer, collision: TownCollision) {
+        let from = fullBody ?? player.sample
+        guard injury.receiveBlow(changingGait: player.changingGait) else { return }
+
+        if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
+        beginAction(from: from)
+        player.startInjury(momentum: injury.momentum, collision: collision)
+        markers.markHurt()
+        if injury.isSwallowed { field.harryScreams = true }
     }
 
     /// Takes the whole body from the weapon and any finishing move. Without

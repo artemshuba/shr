@@ -11,5 +11,5 @@ package struct CombatStatus: Equatable, Sendable {
     /// Whether the flashlight is on, or nil by day.
     package let flashlight: Bool?
 
-    package var isOver: Bool { hp == 0 || enemies == 0 && rules.opponents.areReady }
+    package var isOver: Bool { hp == 0 || enemies == 0 }
 }

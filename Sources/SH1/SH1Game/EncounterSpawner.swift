@@ -11,6 +11,8 @@ struct EncounterSpawner {
     private static let flightHeight = 6553
     /// Half the distance between the two actors of a pair, Q12 metres.
     private static let pairSpread = 3072
+    /// Where MAP1_S05 puts its boss, 19.72 and -13.1 in Q12 metres.
+    private static let splitHeadPlace = SIMD3(80773, 0, -53657)
 
     let rules: CombatRules
     let form: GroanerForm
@@ -56,7 +58,7 @@ struct EncounterSpawner {
         case .bloodsuckers: bloodsuckers(.hungry, before: player, assets: assets.bloodsucker)
         case .bloodPack: bloodsuckers(.bloodPack, before: player, assets: assets.bloodsucker)
         case .fedBloodsuckers: bloodsuckers(.fed, before: player, assets: assets.bloodsucker)
-        case .splitHead: []
+        case .splitHead: splitHead(before: player, assets: assets.splitHead)
         }
     }
 
@@ -115,6 +117,15 @@ struct EncounterSpawner {
         var point = CombatSpace.native(player.position) &+ AirField.offset(Self.far, yaw)
         point.y = collision.streetSurface([point.x, point.z]).height
         return (0..<3).map { Bloodsucker($0, spawn: spawn, at: point, yaw: (yaw + 2048) & 4095, assets: assets) }
+    }
+
+    /// The one place in MAP1_S05 where the boss waits. The scene that brings Harry in belongs to the story.
+    private func splitHead(before player: TownPlayer, assets: SplitHeadAssets) -> [any CombatEnemy] {
+        var point = Self.splitHeadPlace
+        point.y = collision.streetSurface([point.x, point.z]).height
+        return [
+            SplitHead(at: point, yaw: 2048, player: CombatSpace.native(player.position), assets: assets)
+        ]
     }
 
     private func groaners(
