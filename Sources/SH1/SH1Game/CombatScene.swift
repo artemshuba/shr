@@ -30,6 +30,8 @@ package struct CombatScene: Sendable {
     package var isArmed: Bool
     /// The story goes on around his body, and hands him his weapons one by one.
     let isStory: Bool
+    /// Whether a menu covers the world.
+    private(set) var isHidden = false
     /// The weapons that he can take in his hands.
     var carried: [Weapon]
     /// What he takes in his hands next, or an empty hand.
@@ -48,7 +50,7 @@ package struct CombatScene: Sendable {
     package var effects: CombatEffects { field.effects }
     package var strayShots: StrayShots { field.strayShots }
     package var gasVoices: [GasVoice] {
-        arms.gas.voices(weapon, player: field.listener.player, camera: field.listener.camera)
+        isHidden ? [] : arms.gas.voices(weapon, player: field.listener.player, camera: field.listener.camera)
     }
     /// One figure per slot. The slot numbers are stable for the whole encounter.
     package var figures: [EnemyFigure?] { group.enemies.map(\.figure) }
@@ -90,6 +92,16 @@ package struct CombatScene: Sendable {
 
     /// The light of the dark map, or nil by day.
     package var night: NightLight?
+    /// ItemToggleFlag_FlashlightOff, while the map has no use for the flashlight.
+    private var keepsFlashlightOn = true
+    /// Whether the flashlight is on, or would be in the dark.
+    var isFlashlightOn: Bool {
+        get { night?.isOn ?? keepsFlashlightOn }
+        set {
+            keepsFlashlightOn = newValue
+            night?.isOn = newValue
+        }
+    }
     var arms: WeaponController
     var injury: PlayerInjury
     private(set) var field: CombatField
@@ -144,7 +156,9 @@ package struct CombatScene: Sendable {
         arms.ammunition = condition.ammunition
         isArmed = condition.weaponInHand != nil
         if let weapon = condition.weaponInHand { arms.hold(weapon) }
-        injury = PlayerInjury(difficulty: difficulty, location: location, health: condition.health)
+        injury = PlayerInjury(
+            difficulty: difficulty, location: location, health: condition.health, healing: condition.healing)
+        keepsFlashlightOn = condition.isFlashlightOn
         field = CombatField(random: random)
         group = CombatEnemyGroup(enemies)
     }
@@ -190,6 +204,18 @@ package struct CombatScene: Sendable {
         arms.releaseInput()
     }
 
+    /// func_8003943C. A menu covers the world and silences the motor of a gas tool and the worms. The Split Head
+    /// roars on.
+    mutating func hide() {
+        guard !isHidden else { return }
+
+        isHidden = true
+        for cue in [CombatCue.wormHum, .wormGurgle] { field.stopLoop(cue) }
+        direct(Bloodsucker.self) { $0.interruptVoice() }
+    }
+
+    mutating func show() { isHidden = false }
+
     mutating func clearSounds() {
         field.sounds.removeAll(keepingCapacity: true)
         field.harryScreams = false
@@ -234,6 +260,7 @@ package struct CombatScene: Sendable {
         let pressed = struggle.sample(
             StruggleInput.buttons(controls: controls, aim: arms.input.aim, run: running, action: arms.input.attack),
             poll: poll)
+        injury.heal(delta: step.delta)
         if let cue = injury.advance(delta: step.delta) {
             field.play(.cue(cue), at: player.position, volume: 128)
             field.noise = 64
@@ -654,8 +681,31 @@ package struct CombatScene: Sendable {
     /// What a save keeps of Harry.
     var condition: StoryCondition {
         StoryCondition(
-            health: injury.health, weapons: carried, weaponInHand: isArmed ? weapon : nil,
-            ammunition: arms.ammunition, isFlashlightOn: night?.isOn ?? true)
+            health: injury.health, healing: injury.healing, weapons: carried, weaponInHand: isArmed ? weapon : nil,
+            ammunition: arms.ammunition, isFlashlightOn: isFlashlightOn)
+    }
+
+    /// Player_IsAttacking
+    var isAttacking: Bool {
+        finisher != nil || ![.lowered, .raising, .aiming, .switching, .lowering].contains(arms.phase)
+    }
+
+    /// Inventory_ExitAnimFixes: what Harry has done in the inventory.
+    mutating func resume(with condition: StoryCondition, player: inout TownPlayer) {
+        injury.recover(to: condition.health, healing: condition.healing)
+        arms.ammunition = condition.ammunition
+        isFlashlightOn = condition.isFlashlightOn
+        nextGrip = nil
+        let hasChanged = condition.weaponInHand != (isArmed ? weapon : nil)
+        if hasChanged {
+            arms.interrupt()
+            player.releaseWeapon()
+            isArmed = condition.weaponInHand != nil
+            condition.weaponInHand.map { arms.hold($0) }
+        }
+        guard !injury.reacting, injury.pin == nil, hasChanged || arms.phase == .lowered else { return }
+
+        player.standStill()
     }
 
     /// Harry finds a weapon. A second one of its kind is of no use to him.
@@ -683,20 +733,18 @@ package struct CombatScene: Sendable {
     /// - Parameters:
     ///   - lamp: What the map has instead of the flashlight.
     ///   - isPutOut: Whether the map switches the flashlight off.
-    ///   - isOn: Whether the flashlight is on in a map that has just become dark.
-    mutating func light(
-        by lights: (off: LightPreset, on: LightPreset), lamp: MapLamp?, isPutOut: Bool, isOn: Bool
-    ) {
+    mutating func light(by lights: (off: LightPreset, on: LightPreset), lamp: MapLamp?, isPutOut: Bool) {
         let off = lights.off.environment, on = lights.on.environment
         light = !lights.on.allowsFlashlight ? .day : off.isDark ? .dark : .lamp
+        if isPutOut { isFlashlightOn = false }
         guard lights.on.hasLamp else {
+            keepsFlashlightOn = isFlashlightOn
             night = nil
             return
         }
 
-        if night == nil { night = NightLight(isOn: isOn, off: off, on: on) }
+        if night == nil { night = NightLight(isOn: keepsFlashlightOn, off: off, on: on) }
         night = night?.changed(to: off, on, lamp: lamp?.shining(in: on))
-        if isPutOut { night?.isOn = false }
     }
 
     /// Another enemy, or none, takes a slot.
@@ -729,6 +777,7 @@ package struct CombatScene: Sendable {
         guard step.delta > 0 else { return }
 
         beginFrame(step, player: player, camera: camera)
+        injury.heal(delta: step.delta)
         field.noise >>= 1
         advanceEnemies(step, player: player, collision: collision)
         advanceEffects(step, player: player, collision: collision)

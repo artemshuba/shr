@@ -8,7 +8,9 @@ extension World {
 
     /// Whether the text on the screen holds the world.
     var isFrozen: Bool {
-        switch script {
+        guard menu == nil else { return true }
+
+        return switch script {
         case .message where !isCallback:
             (activeEvent?.transitionFlags ?? 0) & Self.unfreezeBit == 0 && canFreeze
         case .item, .remark: canFreeze

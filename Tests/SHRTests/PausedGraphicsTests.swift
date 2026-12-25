@@ -15,7 +15,7 @@ func pausedGameShowsNewGraphics() throws {
     let world = World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources)
     let game = LocationSession(
         world: world, hero: resources.hero, stage: try Stage { _ in }, isMuted: true, onSoundFailure: { _ in },
-        onLeaving: { _, _ in })
+        onRequest: { _ in })
     game.isPaused = true
 
     for preset in [GraphicsPreset.enhanced, .original] {

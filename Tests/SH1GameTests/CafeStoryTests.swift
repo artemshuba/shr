@@ -493,17 +493,29 @@ func edgeOfTheReachMatchesTheOriginal() throws {
     }
 }
 
-// Nothing answers the notebook yet, and it must not keep the rest of the café from working.
+/// The list of saves opens over the notebook, and the rest of the café goes on after it.
 @Test(.needsDisc)
-func notebookDoesNotStopTheStory() throws {
+func notebookOpensTheSaves() throws {
     var cafe = try Cafe()
-    let point = try #require(cafe.world.map.events.first { $0.target == .save })
+    let point = try #require(cafe.world.map.events.first { if case .save = $0.target { true } else { false } })
     guard case .facing(let center, _, _) = point.trigger, let normal = point.trigger.normal else {
         throw FormatError("The notebook has moved.")
     }
 
     cafe.world.player.place(at: center - normal * 0.4, facing: normal.yaw, collision: cafe.world.collision)
     cafe.world.interact()
-    cafe.run(0.1)
+    for _ in 0..<10 where cafe.world.saveScreen == nil {
+        cafe.world.menuKey(.enter, down: true)
+        cafe.run(0.1)
+        cafe.world.menuKey(.enter, down: false)
+        cafe.run(0.5)
+    }
+    #expect(cafe.world.saveScreen != nil)
+
+    cafe.world.menuKey(.cancel, down: true)
+    cafe.run(1)
+    cafe.world.menuKey(.cancel, down: false)
+    cafe.run(0.5)
+    #expect(!cafe.world.inCutscene)
     try cafe.use(10)
 }

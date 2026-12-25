@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// The model of a ``StoryItem``, a TMD with one object.
 package struct ItemModel: Sendable {
@@ -8,25 +9,31 @@ package struct ItemModel: Sendable {
         /// Of length one.
         package let normal: SIMD3<Float>
         package let uv: SIMD2<Float>
-        /// Whether the face lets half of what is behind it through.
+        /// Whether the face has texels that let half of what is behind it through.
         package let isTranslucent: Bool
     }
 
+    /// Gfx_Items_Display draws these as solid things. All others mix the colors that are marked for it.
+    private static let solids: Set<StoryItem> = [
+        .healthDrink, .firstAidKit, .ampoule, .knife, .pipe, .hammer, .chainsaw, .axe, .handgun, .rifle, .shotgun,
+        .handgunBullets, .rifleShells, .shotgunShells, .flashlight, .radio,
+    ]
+
     /// A face of the file. Every one is a triangle with a normal at each corner.
     private struct Face {
-        /// The words of the header, without the bit for ``isTranslucent``.
+        /// The words of the header, without the bit for faces that mix their colors: the drawing sets it for the whole
+        /// thing.
         static let textured = 0x3400_0609, plain = 0x3000_0406
-        static let translucent = 0x0200_0000
+        static let mixing = 0x0200_0000
 
-        let isTextured, isTranslucent: Bool
+        let isTextured: Bool
         /// The bytes with its header.
         var size: Int { isTextured ? 28 : 20 }
         /// Where the normals and vertices begin.
         var indices: Int { isTextured ? 16 : 8 }
 
         init(header: Int) throws {
-            isTranslucent = header & Self.translucent != 0
-            switch header & ~Self.translucent {
+            switch header & ~Self.mixing {
             case Self.textured: isTextured = true
             case Self.plain: isTextured = false
             default: throw FormatError("Unexpected face of an item model.")
@@ -85,25 +92,40 @@ package struct ItemModel: Sendable {
 
                 // Only the gasoline tank has faces without a texture, six of them in one gray.
                 if !face.isTextured { plainColor = data[start + 4] }
-                let uv = SIMD2(Float(data.u8(texel)), Float(data.u8(texel + 1)))
+                let uv = SIMD2<Float>(SIMD2(Int(data[texel]), Int(data[texel + 1])) &- (sheet?.origin ?? .zero))
                 corners.append(
                     Corner(
                         position: vector(vertices + vertex * Self.vertexSize),
                         normal: vector(normals + normal * Self.vertexSize) / Self.unit,
-                        uv: face.isTextured ? uv : Self.plainTexel, isTranslucent: face.isTranslucent))
+                        uv: face.isTextured ? uv : Self.plainTexel, isTranslucent: false))
             }
             start += face.size
         }
         guard !corners.isEmpty, let sheet else { throw FormatError("Empty item model.") }
 
-        var picture = try sheet.picture(for: map, in: library)
+        var picture = try sheet.picture(for: map, mixes: !Self.solids.contains(item), in: library)
         if let plainColor { picture = picture.addingRow(gray: plainColor) }
         let size = SIMD2(Float(picture.width), Float(picture.height))
-        self.corners = corners.map {
-            Corner(
-                position: $0.position, normal: $0.normal, uv: ($0.uv + 0.5) / size, isTranslucent: $0.isTranslucent)
+        guard corners.allSatisfy({ all($0.uv .>= 0) && all($0.uv .< size) }) else {
+            throw FormatError("An item model reaches beyond its picture.")
+        }
+
+        self.corners = corners.indices.map { index in
+            let corner = corners[index], face = corners[index / 3 * 3..<index / 3 * 3 + 3]
+            return Corner(
+                position: corner.position, normal: corner.normal, uv: (corner.uv + 0.5) / size,
+                isTranslucent: Self.mixes(face.map(\.uv), in: picture))
         }
         self.picture = picture
         tilt = try library.program.tilt(ofItem: item.rawValue)
+    }
+    /// Whether the part of a picture around a face has colors that let half through.
+    private static func mixes(_ texels: [SIMD2<Float>], in picture: DiscPicture) -> Bool {
+        let low = texels.reduce(texels[0], simd_min), high = texels.reduce(texels[0], simd_max)
+        return (Int(low.y)...min(Int(high.y), picture.height - 1)).contains { y in
+            (Int(low.x)...min(Int(high.x), picture.width - 1)).contains { x in
+                picture.rgba[(y * picture.width + x) * 4 + 3] == DiscPicture.seeThrough
+            }
+        }
     }
 }

@@ -45,6 +45,9 @@ struct SHRApp: App {
             CommandMenu("Game") {
                 Toggle("Pause", isOn: $session.paused)
                     .disabled(session.game == nil || session.loading || session.game?.inCutscene == true)
+                Button("Saved Games…") { session.openSavedGames() }
+                    .keyboardShortcut("l")
+                    .disabled(session.loading || session.game?.canOpenSavedGames != true)
                 Button("Restart Scene") { session.restart() }
                     .keyboardShortcut("r")
                     .disabled(session.game == nil || session.loading)

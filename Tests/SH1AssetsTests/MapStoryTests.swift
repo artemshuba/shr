@@ -62,6 +62,15 @@ struct MapStoryTests {
         }
     }
 
+    /// D_800A9074: the picture of the last things begins in the middle of its page.
+    @Test(arguments: [88, 119, 120, 121, 130, 134, 163, 226]) func colorsOfTheLastThings(_ item: Int) throws {
+        let library = try TestDisc.library()
+        let model = try ItemModel(StoryItem(rawValue: item), map: Location.cafe.name, in: library)
+        #expect(model.picture.width == 128)
+        // Before the shift every corner lay behind the right edge.
+        #expect(Set(model.corners.map(\.uv.x)).count > 1 && model.corners.allSatisfy { $0.uv.x < 1 })
+    }
+
     /// Every map but the first can be reached, and Harry stands on its ground then.
     @Test func everyMapHasAnEntrance() throws {
         let library = try TestDisc.library()

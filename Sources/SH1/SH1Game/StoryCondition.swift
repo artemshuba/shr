@@ -4,10 +4,12 @@ import SH1Assets
 struct StoryCondition: Sendable {
     /// Q12.
     var health = PlayerInjury.fullHealth
+    /// The seconds in Q12 that an ampoule still heals.
+    var healing = 0
     var weapons = [Weapon]()
     var weaponInHand: Weapon?
     var ammunition = Self.noAmmunition
-    var isFlashlightOn = true
+    var isFlashlightOn = false
 
     /// What a game starts with.
     static let noAmmunition = CombatAmmunition(

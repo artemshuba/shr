@@ -20,24 +20,21 @@ struct Belongings: Sendable {
     /// func_8004F190 joins the medicine up to this, and drops the second one of everything else.
     private static let limit = 100
 
-    /// `e_PaperMapIdx`
-    private enum PaperMap: Int {
-        case otherPlaces, oldTown, centralTown, otherCentralTown, resortTown
-        case schoolBasement, schoolGround, schoolUpper, schoolRoof
-        case otherSchoolBasement, otherSchoolGround, otherSchoolUpper, otherSchoolRoof
-        case sewer, lowerSewer, otherSewer
-        case hospitalBasement, hospitalGround, hospitalSecond, hospitalThird
-        case otherHospitalBasement, otherHospitalGround, otherHospitalSecond, otherHospitalThird
-    }
-
     /// By `e_InvItemId`.
     private(set) var counts = [StoryItem: Int]()
     /// By `e_PaperMapIdx`.
     private(set) var paperMaps = Set<Int>()
+    /// The paper map of the place where Harry is, `paperMapIdx`.
+    var paperMap = PaperMap.oldTown.rawValue
+    /// ItemToggleFlag_RadioOn
+    var isRadioOn = false
+    /// The thing that the inventory opens with.
+    var selectedSlot = 0
 
     var healthDrinks: Int { counts[.healthDrink] ?? 0 }
     var hasFlashlight: Bool { has(.flashlight) }
     var hasRadio: Bool { has(.radio) }
+    var hasPaperMap: Bool { paperMaps.contains(paperMap) }
     var hasTownMap: Bool { paperMaps.contains(PaperMap.oldTown.rawValue) }
 
     func has(_ item: StoryItem) -> Bool { counts[item, default: 0] > 0 }
@@ -46,6 +43,7 @@ struct Belongings: Sendable {
     mutating func take(_ item: StoryItem, count: Int = 1) {
         guard item.weapon == nil, item.ammunition == nil else { return }
 
+        if item == .radio { isRadioOn = true }
         let isMedicine = [StoryItem.healthDrink, .firstAidKit, .ampoule].contains(item)
         guard let owned = counts[item] else {
             counts[item] = count
@@ -70,6 +68,11 @@ struct Belongings: Sendable {
             inventory[item.rawValue] = condition.ammunition[weapon].reserve
         }
         return inventory
+    }
+
+    /// What the inventory leaves. The weapons and their rounds go back to the encounter.
+    mutating func replace(with counts: [StoryItem: Int]) {
+        self.counts = counts.filter { $0.key.weapon == nil && $0.key.ammunition == nil && $0.value > 0 }
     }
 
     /// Player_ItemRemove

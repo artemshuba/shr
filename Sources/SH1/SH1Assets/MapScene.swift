@@ -67,6 +67,8 @@ public struct MapScene: Sendable {
     package var cafe: CafeTrack?
     /// The story of any other map, only with its story.
     package var story: MapStory?
+    /// What the menus show. Only a map with its story has it.
+    package var menus: MenuAssets?
     /// What the functions of the map can put into it.
     package var objects: MapObjects?
     /// Empty for a map that is one piece.
@@ -182,6 +184,7 @@ extension Library {
             scene.story = try MapStory(location.name, overlay: overlay, library: self)
             scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
         }
+        if loadStory { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
         return scene
     }
 

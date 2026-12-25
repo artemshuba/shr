@@ -4,29 +4,33 @@ import SHCore
 package enum PadLayout: String, CaseIterable, Sendable {
     /// DEFAULT_CONTROLLER_CONFIGS[0] for PAL, settings_reset.c 43–58.
     ///
-    /// Triangle (map) stays free until that feature exists.
-    /// L3 and R3 have no default in the original. They and Select, which opens the
-    /// inventory there, stand in for the weapon keys of Combat Test.
+    /// L3 and R3 have no default in the original. They and Select, which only the story needs for the
+    /// inventory, stand in for the weapon keys of Combat Test.
     case original
     /// Custom. The triggers aim and attack, and running leaves the right thumb on the camera.
-    /// View and the vertical D-pad stay free for the map and items.
+    /// View opens the inventory, and up on the D-pad the paper map.
     case modern
 
     private static let originalActions: [GamepadButton: [PlayerAction]] = [
         .up: [.move(.forward)], .down: [.move(.backward)], .left: [.move(.left)], .right: [.move(.right)],
-        .leftShoulder: [.move(.stepLeft)], .rightShoulder: [.move(.stepRight)],
+        .leftShoulder: [.menu(.leftShoulder), .move(.stepLeft)],
+        .rightShoulder: [.menu(.rightShoulder), .move(.stepRight)],
         .leftTrigger: [.move(.farView)], .rightTrigger: [.aim],
-        .south: [.interact, .attack], .west: [.run], .east: [.decline, .flashlight],
-        .menu: [.skip, .pause],
-        .options: [.nextWeapon], .rightStick: [.previousWeapon], .leftStick: [.reload],
+        .south: [.menu(.action), .interact, .attack], .west: [.menu(.cancel), .run],
+        .east: [.menu(.cancel), .decline, .flashlight], .north: [.menu(.map)],
+        .menu: [.menu(.enter), .skip, .pause],
+        .options: [.menu(.inventory), .nextWeapon], .rightStick: [.previousWeapon], .leftStick: [.reload],
     ]
     private static let modernActions: [GamepadButton: [PlayerAction]] = [
-        .left: [.previousWeapon], .right: [.nextWeapon],
-        .leftShoulder: [.move(.stepLeft)], .rightShoulder: [.move(.stepRight)],
+        .up: [.menu(.up), .menu(.map)], .down: [.menu(.down)],
+        .left: [.menu(.left), .previousWeapon], .right: [.menu(.right), .nextWeapon],
+        .leftShoulder: [.menu(.leftShoulder), .move(.stepLeft)],
+        .rightShoulder: [.menu(.rightShoulder), .move(.stepRight)],
         .leftTrigger: [.aim], .rightTrigger: [.attack],
-        .south: [.interact], .east: [.decline, .run], .west: [.reload], .north: [.flashlight],
+        .south: [.menu(.action), .interact], .east: [.menu(.cancel), .decline, .run], .west: [.reload],
+        .north: [.flashlight], .options: [.menu(.inventory)],
         .leftStick: [.toggleRun], .rightStick: [.move(.farView)],
-        .menu: [.skip, .pause],
+        .menu: [.menu(.enter), .skip, .pause],
     ]
 
     /// Everything that ``heldActions(in:)`` can return.

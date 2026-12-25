@@ -5,7 +5,7 @@ import simd
 /// The maps whose tables and functions tell their story: ``MapStory``.
 extension World {
     /// The difficulty of the story, which SHR does not let the player choose yet.
-    private static let difficulty = CombatDifficulty.normal
+    static let difficulty = CombatDifficulty.normal
     /// EventFlag_134 and EventFlag_250. See ``StoryEnemyFactory``.
     private static let laterTownFlag = 134, fedWormsFlag = 250
     /// EventFlag_129: the fire of the boiler room burns.
@@ -87,7 +87,7 @@ extension World {
 
     /// Map_WorldObjectsUpdate
     private mutating func look() {
-        let situation = situation, isOn = arrival?.condition.isFlashlightOn ?? true
+        let situation = situation
         guard let surroundings = visit?.look(at: situation) else { return }
 
         surroundings.setFlags.forEach { events.setFlag($0) }
@@ -98,9 +98,7 @@ extension World {
         let burns = situation.flags.contains(Self.pitFireFlag)
         pit?.isBurning = burns
         let lamp = pit != nil && burns ? map.lamp : surroundings.lamp
-        encounter?.scene.light(
-            by: lights, lamp: lamp, isPutOut: surroundings.turnsFlashlightOff,
-            isOn: isOn)
+        encounter?.scene.light(by: lights, lamp: lamp, isPutOut: surroundings.turnsFlashlightOff)
     }
 
     // MARK: - Enemies
@@ -167,7 +165,7 @@ extension World {
                 slot: slot, position: [enemy.position.x, 0, enemy.position.z],
                 distance: simd_distance(enemy.point, harry))
         }
-        visit?.radio.update(sources, isOn: belongings.hasRadio, isInterior: isInterior)
+        visit?.radio.update(sources, isOn: belongings.isRadioOn, isInterior: isInterior)
     }
 
     // MARK: - What the map asks
@@ -188,8 +186,7 @@ extension World {
         scene.position = place
         scene.allowsFlashlight = visit.lights?.on.allowsFlashlight ?? false
         scene.hasExaminationRoomKey = belongings.has(.examinationRoomKey)
-        scene.hasRadioNoise = belongings.hasRadio && visit.radio.isDisturbed
-        scene.elapsed = isFrozen ? 0 : scene.elapsed
+        scene.hasRadioNoise = belongings.isRadioOn && visit.radio.isDisturbed
     }
 
     // MARK: - Events
@@ -206,7 +203,8 @@ extension World {
             // SysState_EventCallback_Update sets it before the function runs.
             if row.transitionFlags != 0 { situation.flags.insert(row.completeFlag) }
             if let action = story.action(of: row, in: situation) { begin(action, of: story) }
-        case .movie, .setFlag, .callback, .cafe, .save: break
+        case .save(let place): startSaving(at: place)
+        case .movie, .setFlag, .callback, .cafe: break
         }
 
         switch script {

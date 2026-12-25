@@ -43,6 +43,7 @@ struct MusicScene: Sendable {
     var volumes = [Int](repeating: 0, count: 8)
     /// The length of the frame in Q12 seconds. Events hold `elapsed` at zero.
     var raw = 0, elapsed = 0
+    var holdsTime = false
     /// Harry has no health left.
     var isDead = false
     /// The inventory, the map or the options are open.
