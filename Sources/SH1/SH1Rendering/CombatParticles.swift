@@ -28,6 +28,9 @@ final class CombatParticles {
         didSet { (light.material as? ShaderMaterial)?.parameters.vector0.x = fadesSmoothly ? 1 : 0 }
     }
 
+    /// Leaves out the flash and the smoke of the weapons, because a mod draws its own.
+    var hidesGunfire = false
+
     /// Draws the effects as in a dark map, without fog. `nil` for the day.
     /// - Parameter brightness: What the brightness screen adds to the picture. Blood does not go below it.
     func setNight(_ environment: LightEnvironment?, brightness: Float = 0) {
@@ -140,8 +143,9 @@ final class CombatParticles {
     }
 
     func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool) {
-        let visible =
-            effects.flash != nil || !effects.sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
+        let flash = hidesGunfire ? nil : effects.flash
+        let sprites = hidesGunfire ? effects.sprites.filter { !$0.smoke } : effects.sprites
+        let visible = flash != nil || !sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
         guard visible || active else { return }
 
         active = visible
@@ -154,7 +158,7 @@ final class CombatParticles {
         func add(_ tile: CombatTile, top: V, bottom: V, across: V) {
             add(tile, [top - across, top + across, bottom - across, bottom + across])
         }
-        if let f = effects.flash {
+        if let f = flash {
             for i in 0..<6 { add(f.tile, f.strip(i).map { $0 - origin }) }
         }
         // The PS1 packet carries a +12 depth bias. Keep the floor
@@ -181,7 +185,7 @@ final class CombatParticles {
             let z = V(0, 0, radius)
             add(stain.tile, top: point - z, bottom: point + z, across: V(radius, 0, 0))
         }
-        for sprite in effects.sprites {
+        for sprite in sprites {
             var point = sprite.point - origin
             var radius = sprite.radius
             if !sprite.smoke {

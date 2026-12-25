@@ -21,11 +21,13 @@ enum LitRoom {
 
     /// ``RoomProbes`` for the graphics chip.
     struct Light {
+        let probes: RoomProbes
         let low: SIMD3<Float>
         let counts: SIMD3<Int>
         let textures: [TextureReference]
 
         init(_ probes: RoomProbes) {
+            self.probes = probes
             low = probes.low
             counts = probes.counts
             textures = probes.textures().map { .generated($0, colorEncoding: .linear) }

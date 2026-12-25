@@ -450,7 +450,7 @@ package struct CombatScene: Sendable {
                 yaw: twist, reaction: reaction)
         else { return }
 
-        if puff { field.effects.smoke(at: hands.exhaust, weapon: weapon, random: &field.random) }
+        if puff { field.effects.exhaust(at: hands.exhaust, weapon: weapon, random: &field.random) }
         if pulling {
             field.effects.starterCord = StarterCord(right: hands.right, left: hands.left, player: player.position)
         }

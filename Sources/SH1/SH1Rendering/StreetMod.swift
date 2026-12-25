@@ -16,8 +16,12 @@ package protocol StreetMod: Sendable {
     /// Whether the option has an effect only with ``LightingMode/enhanced``. The menu then disables it in other modes.
     var needsEnhancedLighting: Bool { get }
 
-    /// Whether the option is offered only in locations with combat.
+    /// Whether the option is offered only in locations where Harry can fight.
     var needsCombat: Bool { get }
+
+    /// Whether the option is offered in interiors too. Their ``StreetScene`` holds the map of the room, and they have
+    /// neither a sky nor surfaces for a mod.
+    var worksIndoors: Bool { get }
 
     /// The shader of a layer over the surfaces of the street, or `nil` for a mod without one. It is compiled into the
     /// shaders of the street, so ``Stage`` asks once at the start.
@@ -43,6 +47,7 @@ extension StreetMod {
     package var hasSwitch: Bool { true }
     package var needsEnhancedLighting: Bool { false }
     package var needsCombat: Bool { false }
+    package var worksIndoors: Bool { false }
 
     package func surfaceLayer() throws -> SurfaceLayer? { nil }
 

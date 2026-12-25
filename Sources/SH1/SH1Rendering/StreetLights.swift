@@ -20,7 +20,7 @@ final class StreetLights {
     private static let lighterRange: Float = 10
 
     /// The tint of the original flashlight, nearly white.
-    static let lampColor = Vector3(0.92, 1, 1.12)
+    nonisolated static let lampColor = Vector3(0.92, 1, 1.12)
     private static let beamIntensity: Float = 7
     /// Standard materials return less of a light than ``LitStreet``.
     private static let enhancedBeamIntensity: Float = 13
