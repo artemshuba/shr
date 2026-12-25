@@ -1124,7 +1124,9 @@ package final class Stage {
             beam = SnowBeam(lamp: lamp, share: Self.share(of: night))
         }
 
-        snow?.update(flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam)
+        snow?.update(
+            flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam,
+            isRound: lightingMode != .original)
     }
 
     private func registerNightShaders(on metal: MetalRenderer) -> Bool {

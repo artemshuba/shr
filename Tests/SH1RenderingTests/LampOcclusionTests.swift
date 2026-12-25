@@ -247,7 +247,7 @@ import simd
     let snow = Snowfall(parent: root)
     snow.update(
         [SnowFlake(point: lamp * 0.27 - view.up * 0.009, brightness: 1)], view: view, origin: .zero, fov: 56,
-        color: [48, 48, 48])
+        color: [48, 48, 48], isRound: false)
 
     func hides(_ effects: LampOcclusion.Effects) -> Bool {
         occlusion.hides(
@@ -295,10 +295,10 @@ import simd
     let snow = Snowfall(parent: Node(name: "Root")),
         ray = try #require(LampOcclusion.Ray(to: view.forward * 4, view: view))
     func layers(at distance: Float) -> [WhitePixel.Layer] {
-        // It stands on its point, so its middle is half of its 4 or 3 pixels higher.
-        let height = distance * tan(28 * .pi / 180) / 255 * (distance < 2 ? 4 : 3)
+        // It stands on its point, so its middle is half of its 3 or 2 pixels higher.
+        let height = distance * tan(28 * .pi / 180) / 255 * (distance < 2 ? 3 : 2)
         let flake = SnowFlake(point: view.forward * distance - view.up * height, brightness: 1)
-        snow.update([flake], view: view, origin: .zero, fov: 56, color: [48, 48, 48])
+        snow.update([flake], view: view, origin: .zero, fov: 56, color: [48, 48, 48], isRound: false)
         return snow.layers(on: ray, view: view)
     }
     let faint = WhitePixel.Layer(depth: 2, paint: .subtracts([1, 1, 0]))

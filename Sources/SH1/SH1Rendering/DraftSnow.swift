@@ -65,7 +65,7 @@ final class DraftSnow {
         let shown = flakes.joined().map { flake in
             SnowFlake(point: flake.point, brightness: 1 - (flake.rest ?? 0) / Self.melting)
         }
-        sprites.update(shown, view: view, origin: origin, fov: fov, color: color)
+        sprites.update(shown, view: view, origin: origin, fov: fov, color: color, isRound: true)
     }
 
     private func advance(_ index: Int, by step: Float, at time: Float) {
