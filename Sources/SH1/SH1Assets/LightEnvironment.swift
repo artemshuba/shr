@@ -67,7 +67,7 @@ package struct LightEnvironment: Equatable, Sendable {
         return copy
     }
 
-    private static func average(_ a: Int, _ b: Int, _ weight: Int) -> Int {
+    static func average(_ a: Int, _ b: Int, _ weight: Int) -> Int {
         ((a * (4096 - weight)) >> 12) + ((b * weight) >> 12)
     }
 }

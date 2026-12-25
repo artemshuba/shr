@@ -1,3 +1,5 @@
+import SH1Assets
+
 /// `Screen_FadeStart`: the picture behind black or white, which it leaves or enters.
 struct BlackScreen: Equatable, Sendable {
     enum Fade: Sendable { case reveals, covers }
@@ -22,12 +24,44 @@ struct BlackScreen: Equatable, Sendable {
     /// Screen_IsFadeFinished.
     var isBlack: Bool { level == Self.covered && fade == nil }
 
+    /// g_Screen_FadeStatus, for the functions of a map.
+    var programFade: ProgramState.Fade {
+        switch fade {
+        case .reveals: .reveals
+        case .covers: .covers
+        case nil: level == 0 ? .clear : .black
+        }
+    }
+    /// The same screen once its fade is over.
+    var finished: Self {
+        switch fade {
+        case .reveals: .clear
+        case .covers: .black
+        case nil: self
+        }
+    }
+
     private init(level: Int) { self.level = level }
 
     mutating func start(_ next: Fade, speed: Double = usualSpeed) {
         fade = next
         self.speed = speed
         rest = 0
+    }
+
+    /// Goes on from what a function of a map has made of g_Screen_FadeStatus.
+    mutating func follow(_ state: ProgramState) {
+        let speed = state.fadeSpeed == 0 ? Self.usualSpeed : Double(state.fadeSpeed) / 4096
+        switch state.fade {
+        case .clear: self = .clear
+        case .black: self = .black
+        case .covers:
+            if state.restartsFade { level = 0 }
+            start(.covers, speed: speed)
+        case .reveals:
+            if state.restartsFade { level = Self.covered }
+            start(.reveals, speed: speed)
+        }
     }
 
     mutating func advance(raw: Int) {

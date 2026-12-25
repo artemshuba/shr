@@ -3,6 +3,8 @@ package struct MapSurroundings: Sendable, Equatable {
     package var objects = [PlacedObject]()
     /// The light with the flashlight off and on, by numbers of WORLD_ENV_PRESETS. Nil if the map leaves it alone.
     package var lights: SIMD2<Int>?
+    /// The light that ``lights`` goes over to. Nil while it stays.
+    package var nextLights: SIMD2<Int>?
     /// The lamp that takes the place of Harry's flashlight. Its environment follows from ``lights``.
     package var lamp: MapLamp?
     /// Which of the switchable surfaces are there. The first bit belongs to the map itself.

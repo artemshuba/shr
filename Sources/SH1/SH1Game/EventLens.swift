@@ -65,6 +65,17 @@ struct EventLens: Sendable {
         if next < 1e-10 { shade = 0 } else if next > 1 - 1e-10 { shade = 1 } else { shade = next }
     }
 
+    /// The bars as the functions of a map set them: g_SysWork.cutsceneBorderState.
+    var bars: ProgramState.Bars {
+        if isFramed { return shade == 1 ? .shown : .appear }
+        return shade > 0 ? .leave : .hidden
+    }
+
+    /// Bars that a scene shows, or lets go of, are there in full at once.
+    mutating func jump(to bars: ProgramState.Bars) {
+        if bars == .shown || bars == .leave { shade = 1 }
+    }
+
     func fov(gameplay: Float) -> Float {
         guard openingShade == nil, shade > 0 else { return gameplay }
         if shade == 1 { return PALCamera.fov(projection: Self.closeProjection) }

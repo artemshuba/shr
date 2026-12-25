@@ -84,6 +84,11 @@ package struct MapEvent: Sendable {
     /// The song of the room behind the door. Zero keeps the one that plays.
     package var song = 0
 
+    /// The slot of the function that the row runs. Nil for a row that needs none.
+    package var slot: Int? {
+        if case .function(let slot) = target { slot } else { nil }
+    }
+
     /// What the door to another room or map sounds like.
     package var doorSound: MapSound {
         if case let .map(_, _, sound) = target { sound } else { sound }

@@ -180,8 +180,10 @@ struct ScreenCanvas {
 
     private mutating func dot(at corner: SIMD2<Int>, _ color: SIMD4<Float>) {
         let pixel = Self.pixel(color)
-        for y in max(0, corner.y)..<max(0, min(height, corner.y + scale.y)) {
-            for x in max(0, corner.x)..<max(0, min(width, corner.x + scale.x)) { pixels[y * width + x] = pixel }
+        let rows = (0..<height).clamped(to: corner.y..<corner.y + scale.y)
+        let columns = (0..<width).clamped(to: corner.x..<corner.x + scale.x)
+        for y in rows {
+            for x in columns { pixels[y * width + x] = pixel }
         }
     }
 

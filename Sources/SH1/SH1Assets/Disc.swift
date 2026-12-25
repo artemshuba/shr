@@ -141,25 +141,29 @@ public struct Library: Sendable {
 
     /// The movie of a map and the voices that its commands play.
     func storyMedia(movie path: String, commands: [Int]) throws -> StoryMedia {
-        guard let movie = entries[path], let dialogue = entries[VoiceClip.Stream.dialogue.path] else {
-            throw FormatError("Missing \(path) or the voices.")
-        }
+        guard let movie = entries[path] else { throw FormatError("Missing \(path).") }
 
         // The size counts ten sectors as one block of 256 bytes.
         let frames = movie.size / 256
         return try StoryMedia(
-            movie: (movie.lba, frames), commands: commands, dialogue: dialogue.lba,
+            movie: (movie.lba, frames), voices: commands.map(voice),
             read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
     }
 
+    /// `g_FileXaLoc` in the executable: the first sectors of the streams with voices.
+    private static let voiceStreams = 0x125b4
+    /// The names of the streams, such as `XA/05_02152.XA`, end with their length in sectors.
+    private static let streamLengthDigits = 5
+
     /// A voice that SD_Call plays, as a WAVE file.
     func voice(command: Int) throws -> Data {
-        guard let clip = VoiceClip(command: command), let entry = entries[clip.stream.path] else {
-            throw FormatError("Unknown voice.")
-        }
+        let clip = try VoiceClip(command: command, in: program)
+        let start = executable.u32(Self.voiceStreams + 4 * clip.stream)
+        guard let path = entries.first(where: { $0.key.hasPrefix("XA/") && $0.value.lba == start })?.key,
+            let length = Int(path.dropLast(".XA".count).suffix(Self.streamLengthDigits))
+        else { throw FormatError("Missing the voice \(command).") }
 
-        return try clip.wave(
-            from: entry.lba, read: sectors.xaReader(through: entry.lba + clip.stream.length - 1))
+        return try clip.wave(from: start, length: length, read: sectors.xaReader(through: start + length - 1))
     }
 
     func file(_ path: String) throws -> Data {

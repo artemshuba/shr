@@ -1,0 +1,63 @@
+/// What the game and the functions of a map tell each other for one picture.
+package struct ProgramState: Sendable, Equatable {
+    package enum Key: Sendable, CaseIterable { case accept, cancel, skip, up, down }
+
+    /// `g_Screen_FadeStatus`
+    package enum Fade: Int, Sendable {
+        case clear = 1, covers = 3, black = 5, reveals = 7
+    }
+
+    /// `e_CutsceneBorderState`: the black bars above and below a scene.
+    package enum Bars: Int, Sendable {
+        case hidden = 1, appear = 19, shown = 21, leave = 23
+    }
+
+    package var situation: MapSituation
+    /// `mapEnemyStates`: one bit for each enemy that has not died for good, for all maps. A map may keep notes of its
+    /// own in the place of another one.
+    package var enemies: [UInt32]
+    /// Metres above the ground plane.
+    package var height: Float
+    /// Harry's direction on the axes of the original, with 4096 units to a turn.
+    package var yaw: Int
+    /// Q12.
+    package var health: Int
+    /// Q12 seconds since the last picture.
+    package var elapsed: Int
+    /// The time that has passed for the world. A function stops it with a zero.
+    package var worldTime: Int
+    package var isStanding = true
+    /// The floor under Harry's feet, a value of `e_FloorType`.
+    package var floor = 0
+    package var keys = Set<Key>()
+    package var fade = Fade.clear
+    /// Whether ``fade`` starts over, whatever the picture looks like now.
+    package var restartsFade = false
+    /// Q12 shares of the picture in a second, or zero for the usual speed. Only the functions change it.
+    package internal(set) var fadeSpeed = 0
+    package var bars = Bars.hidden
+    /// How far the light has gone over to that of ``ProgramRequest/lightChange(_:)``, from 0 to 1.
+    package var lightShare: Float?
+    /// The health of the enemies around Harry, Q12.
+    package var healthAround = [Int]()
+    /// Whether the functions keep new enemies away.
+    package var bansEnemies = false
+    package var isHarryVisible = true
+    /// BgmStatusFlag_Pause: whether a function keeps the world out of this picture without a call that does.
+    package internal(set) var isWorldHidden = false
+    /// Whether a scene moves Harry.
+    package var isHarryDirected = false
+
+    package init(
+        _ situation: MapSituation, enemies: [UInt32], height: Float = 0, yaw: Int = 0,
+        health: Int = 100 << 12, elapsed: Int = 0
+    ) {
+        self.situation = situation
+        self.enemies = enemies
+        self.height = height
+        self.yaw = yaw
+        self.health = health
+        self.elapsed = elapsed
+        worldTime = elapsed
+    }
+}

@@ -126,6 +126,8 @@ struct MapBuilder {
         // The café posters use group 0 even where they sit flush against
         // the wall. Give them the same depth treatment as MAT_NEAR.
         let overlay = priority == 1 || Self.cafePosters.contains(name)
+        // func_800571D0: the groups after it go further and further behind the ordinary one.
+        let depth = max(priority - 1, 0)
         try d.check(meshes, d.u8(h + 8) * 24)
         // Some café placements are stretched. Their inverse transpose keeps normals square to the surface.
         let normalBasis = transform.basis.inverse.transpose
@@ -161,6 +163,10 @@ struct MapBuilder {
                 if overlay {
                     batches[index].overlaySurfaces += surfaces
                 } else {
+                    if depth > 0 {
+                        let first = batches[index].surfaces.count
+                        for triangle in first..<first + surfaces.count { batches[index].depths[triangle] = depth }
+                    }
                     batches[index].surfaces += surfaces
                     models[index] += repeatElement(count, count: surfaces.count)
                 }

@@ -2,7 +2,7 @@ import SHCore
 import SH1Assets
 
 extension HangedScratcher: CombatEnemy {
-    var blood: BloodSource { .scratcher }
+    var blood: BloodSource? { .scratcher }
     var facing: Int { yaw }
     var hasDetectedPlayer: Bool { true }
     var isSilentOnRadio: Bool { true }

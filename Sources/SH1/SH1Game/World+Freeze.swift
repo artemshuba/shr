@@ -16,6 +16,7 @@ extension World {
         case .item, .remark: canFreeze
         // Event_PaperMapTake stops the time whoever is there.
         case .foundMap: true
+        case .program(let scene): scene.holdsTime
         default: false
         }
     }
@@ -25,7 +26,8 @@ extension World {
     private var canFreeze: Bool {
         guard cafe == nil || events.flags.contains(CafeFlag.fightBegan) else { return false }
 
-        return sleepingChildren > 0 || encounter?.scene.enemies.contains { $0.healthQ12 > 0 } == true
+        let isFighting = encounter?.scene.enemies.contains { $0.healthQ12 > 0 && !($0 is Padlock) } == true
+        return sleepingChildren > 0 || isFighting
     }
 
     /// A callback with a text of its own never touches the time.
@@ -39,6 +41,7 @@ extension World {
         case .message(let scene): advanceMessage(scene, raw: raw)
         case .remark(let scene): advance(scene, raw: raw)
         case .foundMap(let scene): advance(scene, raw: raw)
+        case .program(let scene): advance(scene, raw: raw)
         default: break
         }
     }

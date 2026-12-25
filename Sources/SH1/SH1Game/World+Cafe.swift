@@ -38,8 +38,11 @@ extension World {
     }
     /// The thing that Harry may take, in front of the camera.
     package var closeUp: ItemCloseUp? {
-        if case let .item(scene) = script { return scene.closeUp }
-        return nil
+        switch script {
+        case .item(let scene): scene.closeUp
+        case .program(let scene): scene.closeUp
+        default: nil
+        }
     }
     /// Whether the paper map has the screen.
     package var showsPaperMap: Bool {
@@ -47,21 +50,19 @@ extension World {
         return false
     }
     /// The question that is on the screen.
-    private var question: PromptReader? {
+    var question: PromptReader? {
         switch script {
         case let .item(scene) where scene.isAsking: scene.reader
         case let .paperMap(scene) where scene.isAsking: scene.reader
         case let .foundMap(scene) where scene.isAsking: scene.reader
+        case let .program(scene): scene.text.question
         default: nil
         }
     }
     /// The color of every character of ``subtitle``. Empty for text that is all white.
     package var subtitleColors: [TextColor] { question?.prompt.colors ?? page?.colors ?? [] }
     package var choice: StoryChoice? {
-        guard !isWorldHidden, let question, let color = question.choiceColor, let answers = map.answers
-        else { return nil }
-
-        return StoryChoice(answers: answers, selection: question.selection.rawValue, color: color)
+        isWorldHidden ? nil : question.flatMap { StoryChoice($0, usual: map.answers) }
     }
     package var shards: [GlassShard] { gameOver == nil ? cafe?.shards.shown ?? [] : [] }
     package var gameOverPicture: GameOverPicture? { gameOver?.picture }
@@ -84,7 +85,7 @@ extension World {
     package var takesPresses: Bool {
         if gameOver != nil { return true }
         switch script {
-        case .item, .paperMap, .foundMap: return true
+        case .item, .paperMap, .foundMap, .program: return true
         default: return false
         }
     }
@@ -101,7 +102,7 @@ extension World {
         save.saveCount = saveCount
         save.playTime = playTime
         save.livingEnemies = arrival?.livingEnemies ?? [:]
-        if let visit { save.livingEnemies[map.location.name] = visit.livingEnemies }
+        if let visit { save.livingEnemies = Dictionary(uniqueKeysWithValues: zip(MapName.all, visit.enemies)) }
         return save
     }
 

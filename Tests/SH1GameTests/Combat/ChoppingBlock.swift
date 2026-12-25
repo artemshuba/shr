@@ -8,7 +8,7 @@ struct ChoppingBlock: CombatEnemy {
     let position: SIMD3<Float>
     private(set) var takenQ12 = 0
 
-    let blood = BloodSource.scratcher
+    let blood: BloodSource? = .scratcher
     let facing = 0
     let healthQ12 = 4096
     let lowAimPriority = false

@@ -249,10 +249,12 @@ package struct CombatEffects: Sendable {
     }
 
     mutating func hit(
-        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource = .harry,
+        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource? = .harry,
         anchor: SIMD3<Float>, camera: CameraPose,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
     ) {
+        guard let blood else { return }
+
         // The three weapon tables, finishers and Groaner use sizes 2–4.
         let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
         let source = ParticlePoint(particle: point)

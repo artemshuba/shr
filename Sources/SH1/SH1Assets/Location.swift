@@ -9,6 +9,8 @@ public struct Location: Hashable, Sendable {
 extension Location {
     public static let opening = Self(MapName(0, 0))
     public static let cafe = Self(MapName(0, 1))
+    /// The insides of a few houses of the old town.
+    public static let townHouses = Self(MapName(0, 2))
     /// The arena of the Split Head, under the school of the nightmare. Only Combat Test goes there.
     public static let boilerRoom = Self(MapName(1, 5))
     public static let town = Self(MapName(2, 0))
@@ -73,11 +75,7 @@ extension Location {
     package var isOutdoors: Bool { self == .opening || self == .town }
 
     /// Whether SHR has the snow and the rain of the map. Each map has code of its own that keeps them out of its houses.
-    package var hasWeather: Bool { self == .opening || self == .cafe || self == .town }
-
-    /// The X behind which no snow falls, in metres, or `nil` for a location without such a wall. It stands a little
-    /// outside the windows of the café: g_WeatherParticle_Box of MAP0_S01.
-    package var snowWall: Float? { self == .cafe ? -0.3 : nil }
+    package var hasWeather: Bool { Self.places.contains(self) || self == .townHouses }
 
     /// The map that a door leads to, by its number in the event rows. Nil for one that the game does not have.
     package init?(mapID: Int) {

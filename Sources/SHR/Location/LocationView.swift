@@ -23,6 +23,7 @@ struct LocationView: View {
             .overlay {
                 StoryOverlay(
                     subtitle: session.subtitle, image: session.subtitleImage, choice: session.choiceImage,
+                    choiceRow: session.choiceRow,
                     borderOpacity: session.borderOpacity, isFramed: session.isFramed
                 )
                 .allowsHitTesting(false)

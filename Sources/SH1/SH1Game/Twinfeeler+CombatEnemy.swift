@@ -10,7 +10,7 @@ extension Twinfeeler: CombatEnemy {
     /// func_8006DC18 looks a metre ahead and past posts thinner than 0.3 m, Q12 and Q8.
     private static let wallReach = 4096, leastPost = 76
 
-    var blood: BloodSource { .twinfeeler }
+    var blood: BloodSource? { .twinfeeler }
     var facing: Int { control.yaw }
     var healthQ12: Int { control.health }
     /// Under the floor nothing can hit it, but it is still there.

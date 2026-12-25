@@ -2,8 +2,8 @@ import Foundation
 
 /// The processor of the console, just enough of it to run one function of a map.
 ///
-/// The function runs until it returns. A call that leaves the map does not run: it is handed to an observer, whose
-/// answer the function gets instead. So nothing of the main program has to work here.
+/// The function runs until it returns. A call that leaves the code given to the machine does not run: it is handed to an
+/// observer, whose answer the function gets instead. So little of the main program has to work here.
 struct MapMachine {
     /// How a function ends that did not return on its own.
     struct Failure: Error {}
@@ -21,15 +21,19 @@ struct MapMachine {
     private static let instructionLimit = 400_000
 
     var memory: ConsoleMemory
-    /// The addresses of the map itself.
-    private let map: Range<UInt32>
+    /// The addresses of everything that runs here.
+    private let code: [Range<UInt32>]
+    /// The part of ``code`` that the last instruction came from. The next one is nearly always there too.
+    private var home: Range<UInt32>
     private var registers = [UInt32](repeating: 0, count: 32)
     private var high: UInt32 = 0, low: UInt32 = 0
     private var next: UInt32 = 0
 
-    init(memory: ConsoleMemory, map: Range<UInt32>) {
+    /// - Parameter code: The addresses of the map and of those functions of the main program that run with it.
+    init(memory: ConsoleMemory, code: [Range<UInt32>]) {
         self.memory = memory
-        self.map = map
+        self.code = code
+        home = code.first ?? 0..<0
     }
 
     /// - Parameter observe: Gets every call to the outside and returns its answer.
@@ -48,7 +52,7 @@ struct MapMachine {
         for _ in 0..<Self.instructionLimit {
             if address == Self.end { return registers[Register.answer] }
 
-            if map.contains(address) {
+            if runs(address) {
                 let following = next
                 next = following &+ 4
                 try step(memory.word(address), at: address)
@@ -61,6 +65,14 @@ struct MapMachine {
             }
         }
         throw Failure()
+    }
+
+    private mutating func runs(_ address: UInt32) -> Bool {
+        if home.contains(address) { return true }
+        guard let other = code.first(where: { $0.contains(address) }) else { return false }
+
+        home = other
+        return true
     }
 
     private func call(to address: UInt32) -> MapCall {

@@ -13,14 +13,18 @@ struct StoryOverlay: View {
     }
 
     private static let barHeight: CGFloat = 46
-    /// Where the first answer starts, in pixels from the middle.
-    private static let choice = CGSize(width: -128, height: -14)
+    /// The left edge of the answers, in pixels from the middle.
+    private static let choiceLeft: CGFloat = -128
+    /// The row of the original's text that is in the middle of the picture.
+    private static let middleRow = 112
     /// Columns of the PAL picture.
     private static let columns: CGFloat = 320
 
     let subtitle: String?
     let image: CGImage?
     let choice: CGImage?
+    /// The row that the first answer starts in.
+    var choiceRow = Self.middleRow
     let borderOpacity: Double
     let isFramed: Bool
 
@@ -37,7 +41,11 @@ struct StoryOverlay: View {
             }
         }
         .overlay {
-            if let choice { PlacedText(image: choice, corner: Self.choice) }
+            if let choice {
+                PlacedText(
+                    image: choice,
+                    corner: CGSize(width: Self.choiceLeft, height: CGFloat(choiceRow - Self.middleRow)))
+            }
         }
     }
 

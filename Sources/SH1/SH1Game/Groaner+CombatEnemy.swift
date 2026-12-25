@@ -2,7 +2,7 @@ import SHCore
 import SH1Assets
 
 extension Groaner: CombatEnemy {
-    var blood: BloodSource { .groaner }
+    var blood: BloodSource? { .groaner }
     var facing: Int { movement.yaw }
     var body: BodyVolume { form.body(self) }
     var cylinder: ActorCylinder { form.cylinder(self) }

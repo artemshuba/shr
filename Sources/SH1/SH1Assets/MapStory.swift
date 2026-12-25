@@ -1,14 +1,17 @@
 import Foundation
 
-/// The story of a map as far as its tables and functions tell it: doors, remarks, pictures, things and enemies.
+/// The story of a map as its tables and functions tell it: doors, remarks, pictures, things, enemies and scenes.
 ///
-/// ``OpeningTrack`` and ``CafeTrack`` have scenes that SHR has written out. In the other maps a scene of their own stays
-/// away, and ``unportedRows`` names it. A class, for the same reason as ``CafeTrack``.
+/// ``OpeningTrack`` and ``CafeTrack`` have scenes that SHR has written out. In the other maps ``MapProgram`` runs them. A
+/// scene that calls something SHR does not know stays away, and ``missingCalls`` names it. A class, for the same reason as
+/// ``CafeTrack``.
 package final class MapStory: Sendable {
     package let code: MapCode
     package let events: [MapEvent]
-    /// The rows of ``events`` whose function has a scene of its own.
-    package let unportedRows: Set<Int>
+    /// The rows of ``events`` that ``MapProgram`` has to run, because nothing simpler says what they do.
+    package let sceneRows: Set<Int>
+    /// What the scenes call that SHR does not know, by the slots of their functions.
+    package let missingCalls: [Int: Set<UInt32>]
     /// The song that the map starts with. Nil if ``MapCode/song(in:)`` picks it.
     package let song: Int?
     package let sounds: StorySounds
@@ -17,6 +20,8 @@ package final class MapStory: Sendable {
     package let answers: [String]
     /// The hints after Harry's death, in the order of the files.
     package let tips: [DiscPicture]
+    /// What Harry does in the scenes of the map. Nil if he does nothing of his own.
+    package let heroKeys: HeroKeys?
 
     /// Whether the map consists of rooms. See ``MapArea/isInterior``.
     package let isInterior: Bool
@@ -38,7 +43,11 @@ package final class MapStory: Sendable {
         self.code = code
         let events = try MapEvent.decode(overlay)
         self.events = events
-        unportedRows = Set(events.filter { Self.isUnported($0, code: code) }.map(\.row))
+        let scenes = events.filter { Self.isScene($0, code: code) }
+        sceneRows = Set(scenes.map(\.row))
+        missingCalls = Dictionary(
+            Set(scenes.compactMap(\.slot)).map { ($0, code.missingCalls(ofSlot: $0)) }, uniquingKeysWith: { $1 }
+        ).filter { !$0.value.isEmpty }
 
         isInterior = try MapArea(overlay: overlay, program: library.program).isInterior
         light = try MapClimate(overlay: overlay).light
@@ -48,6 +57,7 @@ package final class MapStory: Sendable {
         subtitleFont = try Atlas.subtitles(library.file("1ST/FONT16.TIM"))
         answers = try StoryPrompt.answers(in: overlay)
         tips = try library.tips()
+        heroKeys = try library.heroKeys(of: map)
     }
 
     /// The rows that the game can answer without a scene of the map's own.
@@ -56,27 +66,29 @@ package final class MapStory: Sendable {
         return events.filter { event in
             switch event.target {
             case .movie: event.row == movie
-            default: !unportedRows.contains(event.row)
+            default: event.slot.flatMap { missingCalls[$0] } == nil || !sceneRows.contains(event.row)
             }
         }
     }
 
-    /// What the function of a row does. Nil for a scene that has no port.
+    /// What the function of a row does. Nil for a scene of its own.
     package func action(of row: MapEvent, in situation: MapSituation) -> EventAction? {
-        guard case .function(let slot) = row.target else { return nil }
+        guard let slot = row.slot else { return nil }
 
         return code.action(ofRow: row.row, slot: slot, in: situation)
     }
 
     /// WorldEnv_MapPresetSet: the light with the flashlight off and on, unless the functions of the map have changed it.
-    package func lights(in surroundings: MapSurroundings) -> (off: LightPreset, on: LightPreset)? {
+    ///
+    /// - Parameter numbers: What the functions have chosen. Nil for the light of the map.
+    package func lights(_ numbers: SIMD2<Int>?) -> (off: LightPreset, on: LightPreset)? {
         let usual: SIMD2<Int> =
             switch light {
             case .day: SIMD2(repeating: isInterior ? LightPreset.dayIndoors : LightPreset.day)
             case .dark: isInterior ? LightPreset.darkIndoors : LightPreset.dark
             case .special: SIMD2(repeating: LightPreset.special)
             }
-        let numbers = surroundings.lights ?? usual
+        let numbers = numbers ?? usual
         guard let off = try? LightPreset(numbers.x, in: library.program),
             let on = try? LightPreset(numbers.y, in: library.program)
         else { return nil }
@@ -94,8 +106,8 @@ package final class MapStory: Sendable {
     }
 
     /// The flags that a row waits for can change what its function does.
-    private static func isUnported(_ row: MapEvent, code: MapCode) -> Bool {
-        guard case .function(let slot) = row.target else { return false }
+    private static func isScene(_ row: MapEvent, code: MapCode) -> Bool {
+        guard let slot = row.slot else { return false }
 
         let flags: Set<Int> = row.requiredFlag == 0 ? [] : [row.requiredFlag]
         return code.action(ofRow: row.row, slot: slot, in: MapSituation(flags: flags)) == nil
@@ -117,6 +129,9 @@ extension MapStory {
     package func picture(_ file: Int) -> DiscPicture? {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
     }
+
+    /// A line that SD_Call plays, as a WAVE file.
+    package func voice(_ command: Int) -> Data? { try? library.voice(command: command) }
 
     package func paperMap(_ map: Int) -> DiscPicture? { library.paperMap(map) }
 

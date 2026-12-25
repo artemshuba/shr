@@ -5,47 +5,12 @@ import Foundation
 /// SHR runs them from the disc instead of repeating their numbers. A function that uses more of the console than the
 /// calls in ``SharedFunction`` has no answer here: such a scene needs a port of its own.
 package struct MapCode: Sendable {
-    /// `s_MapOverlayHdr`, from the start of the overlay.
-    private enum Header {
-        static let room = 0x08, music = 0x14, functions = 0x24, events = 0x28
-        static let initObjects = 0x40, updateObjects = 0x44, spawnEvent = 0x4c
-        static let enemyGroups = 0x24c, enemies = 0x250
-        static let end = 0x250 + 32 * 12
-    }
-
-    /// Variables of the main program.
-    private enum Address {
-        static let savegamePointer: UInt32 = 0x8002_5878, savegame: UInt32 = 0x800b_c024
-        static let work: UInt32 = 0x800b_95b0
-        static let eventData: UInt32 = 0x800b_c3c8
-    }
-
-    /// `s_Savegame`
-    private enum Savegame {
-        static let items: UInt32 = 0, itemSize: UInt32 = 4, itemCount = 40
-        static let map: UInt32 = 0xa4, room: UInt32 = 0xa5, itemSlots: UInt32 = 0xab
-        static let enemies: UInt32 = 0xb0, flags: UInt32 = 0x168, flagWords = 52
-        static let health: UInt32 = 0x240, difficulty: UInt32 = 0x260, difficultyShift: UInt32 = 28
-        static let fullHealth: UInt32 = 100 << 12
-        static let noItem: UInt8 = 0xff
-    }
-
-    /// `s_SysWork`
-    private enum Work {
-        static let steps: UInt32 = 0x0c, positionX: UInt32 = 0x64, positionZ: UInt32 = 0x6c
-        static let enemySlots: UInt32 = 0x2280, usualEnemySlots: UInt8 = 5
-        static let lampPosition: UInt32 = 0x2360, lampPitch: UInt32 = 0x2370, lampYaw: UInt32 = 0x2372
-        static let lampIntensity: UInt32 = 0x2378
-    }
-
-    /// `s_SpawnInfo`
-    private enum EnemyRow {
-        static let count = 32, group = 16, size = 12
-        static let character: UInt32 = 4, yaw: UInt32 = 5, start: UInt32 = 6, difficulty: UInt32 = 7, z: UInt32 = 8
-    }
+    private typealias Header = ConsoleLayout.Header
+    private typealias Address = ConsoleLayout.Address
+    private typealias Work = ConsoleLayout.Work
+    private typealias EnemyRow = ConsoleLayout.EnemyRow
 
     private static let base = MapEvent.overlayBase
-    private static let eventSize = 12
     /// The program of the console starts here, and its file has a header before it.
     private static let executableBase = 0x8001_0000, executableHeader = 0x800
     /// Steps of an event at which a function that only shares an event function still does the same.
@@ -54,9 +19,9 @@ package struct MapCode: Sendable {
     ]
 
     /// The console with the map loaded and nothing started.
-    private let memory: ConsoleMemory
-    private let range: Range<UInt32>
-    private let mapNumber: Int
+    let memory: ConsoleMemory
+    let range: Range<UInt32>
+    let mapNumber: Int
 
     init(overlay: Data, program: GameProgram, executable: Data, map: MapName) throws {
         try overlay.check(0, Header.end)
@@ -71,7 +36,7 @@ package struct MapCode: Sendable {
 
     /// What the function behind a row of the event table does. Nil if the scene is the map's own.
     package func action(ofRow row: Int, slot: Int, in situation: MapSituation) -> EventAction? {
-        let functions = memory.word(address(Header.functions))
+        let functions = memory.word(Header.address(Header.functions))
         let function = memory.word(functions &+ 4 * UInt32(slot))
         guard range.contains(function), let action = action(function, row: row, at: .zero, in: situation) else {
             return nil
@@ -83,6 +48,12 @@ package struct MapCode: Sendable {
         return isSteady ? action : nil
     }
 
+    /// What the function in a slot calls that no scene of SHR can answer, by the addresses.
+    func missingCalls(ofSlot slot: Int) -> Set<UInt32> {
+        let functions = memory.word(Header.address(Header.functions))
+        return MapProgram.unknownCalls(of: memory.word(functions &+ 4 * UInt32(slot)), in: self)
+    }
+
     /// What stands around Harry.
     package func surroundings(in situation: MapSituation) -> MapSurroundings {
         var machine = machine(in: situation)
@@ -90,7 +61,7 @@ package struct MapCode: Sendable {
         var names = [UInt32: String]()
 
         for header in [Header.initObjects, Header.updateObjects] {
-            let function = memory.word(address(header))
+            let function = memory.word(Header.address(header))
             guard range.contains(function) else { continue }
 
             // Whatever the function has placed until it fails stands there.
@@ -100,7 +71,7 @@ package struct MapCode: Sendable {
             }
         }
 
-        let flags = flags(in: machine.memory)
+        let flags = machine.memory.flags
         surroundings.setFlags = flags.subtracting(situation.flags)
         surroundings.clearedFlags = situation.flags.subtracting(flags)
         surroundings.lamp = Self.lamp(in: machine.memory)
@@ -112,39 +83,22 @@ package struct MapCode: Sendable {
         var machine = machine(in: situation)
         let slots = Address.work &+ Work.enemySlots
         machine.memory.write(Work.usualEnemySlots, at: slots)
-        let table = address(Header.enemies)
         for header in [Header.initObjects, Header.spawnEvent] {
-            let function = memory.word(address(header))
+            let function = memory.word(Header.address(header))
             guard range.contains(function) else { continue }
 
             _ = try? machine.run(function) { call, memory in
-                Self.changeEnemies(call, table: table, memory: &memory)
+                Self.changeEnemies(call, memory: &memory)
                 return Self.answer(to: call)
             }
         }
 
-        let groups = address(Header.enemyGroups)
-        let rows: [EnemySpawn] = (0..<EnemyRow.count).compactMap { index in
-            let row = table &+ UInt32(index * EnemyRow.size), memory = machine.memory
-            let start = Int(Int8(bitPattern: memory.byte(row &+ EnemyRow.start)))
-            let ownCharacter = Int(Int8(bitPattern: memory.byte(row &+ EnemyRow.character)))
-            let group = Int(memory.byte(groups &+ (index < EnemyRow.group ? 0 : 1)))
-            let character = ownCharacter > 0 ? ownCharacter : group
-            guard start != 0, character > 0 else { return nil }
-
-            return EnemySpawn(
-                row: index, character: character,
-                position: Self.point(memory.signedWord(row), memory.signedWord(row &+ EnemyRow.z)),
-                yaw: Float(memory.byte(row &+ EnemyRow.yaw)) * .pi / 128, start: start,
-                // Four signed bits.
-                difficulty: Int(Int8(bitPattern: memory.byte(row &+ EnemyRow.difficulty) << 4) >> 4))
-        }
-        return EnemyTable(rows: rows, slots: Int(machine.memory.byte(slots)))
+        return EnemyTable(in: machine.memory)
     }
 
     /// The song that the map picks for the state of the story. Nil if its header names one, or if none changes.
     package func song(in situation: MapSituation) -> Int? {
-        let function = memory.word(address(Header.music))
+        let function = memory.word(Header.address(Header.music))
         guard range.contains(function) else { return nil }
 
         var machine = machine(in: situation), song: Int?
@@ -157,70 +111,28 @@ package struct MapCode: Sendable {
 
     /// `mapRoomIdxGet`, by which a map tells its rooms apart. Zero for a map that does not.
     package func room(at position: SIMD2<Float>) -> Int {
-        var machine = MapMachine(memory: memory, map: range)
+        var machine = MapMachine(memory: memory, code: [range])
         return room(at: position, machine: &machine)
     }
 }
 
 /// How a function runs.
 extension MapCode {
-    private func address(_ header: Int) -> UInt32 { UInt32(Self.base + header) }
-
     /// The console as the game leaves it to the functions of a map.
     private func machine(in situation: MapSituation) -> MapMachine {
-        var machine = MapMachine(memory: memory, map: range)
+        var machine = MapMachine(memory: memory, code: [range])
         let room = room(at: situation.position, machine: &machine)
         machine.memory = memory
 
-        let save = Address.savegame, place = Self.fixed(situation.position)
-        machine.memory.write(save, at: Address.savegamePointer)
-        machine.memory.write(UInt8(mapNumber), at: save &+ Savegame.map)
-        machine.memory.write(UInt8(truncatingIfNeeded: room), at: save &+ Savegame.room)
-        for map in 0..<MapName.all.count {
-            machine.memory.write(
-                map == mapNumber ? situation.enemies : .max, at: save &+ Savegame.enemies &+ 4 * UInt32(map))
-        }
-        write(situation.items, to: &machine.memory)
-        write(situation.flags, to: &machine.memory)
-        machine.memory.write(Savegame.fullHealth, at: save &+ Savegame.health)
+        machine.memory.write(situation)
+        machine.memory.write(map: mapNumber, room: room)
         machine.memory.write(
-            UInt32(bitPattern: Int32(situation.difficulty)) << Savegame.difficultyShift, at: save &+ Savegame.difficulty
-        )
-        machine.memory.write(place.x, at: Address.work &+ Work.positionX)
-        machine.memory.write(place.y, at: Address.work &+ Work.positionZ)
+            enemies: MapName.all.indices.map { $0 == mapNumber ? situation.enemies : .max })
         return machine
     }
 
-    private func write(_ items: [Int: Int], to memory: inout ConsoleMemory) {
-        let slots = items.sorted { $0.key < $1.key }.prefix(Savegame.itemCount)
-        for index in 0..<Savegame.itemCount {
-            let slot = Address.savegame &+ Savegame.items &+ UInt32(index) * Savegame.itemSize
-            let item = index < slots.count ? slots[index] : nil
-            memory.write(item.map { UInt8($0.key) } ?? Savegame.noItem, at: slot)
-            memory.write(item.map { UInt8(clamping: $0.value) } ?? 0, at: slot &+ 1)
-        }
-        memory.write(UInt8(Savegame.itemCount), at: Address.savegame &+ Savegame.itemSlots)
-    }
-
-    private func write(_ flags: Set<Int>, to memory: inout ConsoleMemory) {
-        var words = [UInt32](repeating: 0, count: Savegame.flagWords)
-        for flag in flags where words.indices.contains(flag >> 5) { words[flag >> 5] |= 1 << UInt32(flag & 31) }
-        for (index, word) in words.enumerated() {
-            memory.write(word, at: Address.savegame &+ Savegame.flags &+ 4 * UInt32(index))
-        }
-    }
-
-    private func flags(in memory: ConsoleMemory) -> Set<Int> {
-        var flags = Set<Int>()
-        for index in 0..<Savegame.flagWords {
-            let word = memory.word(Address.savegame &+ Savegame.flags &+ 4 * UInt32(index))
-            for bit in 0..<32 where word >> UInt32(bit) & 1 != 0 { flags.insert(index * 32 + bit) }
-        }
-        return flags
-    }
-
     private func room(at position: SIMD2<Float>, machine: inout MapMachine) -> Int {
-        let function = memory.word(address(Header.room)), place = Self.fixed(position)
+        let function = memory.word(Header.address(Header.room)), place = ConsoleMemory.fixed(position)
         guard range.contains(function) else { return 0 }
 
         let room = try? machine.run(function, arguments: [place.x, place.y]) { call, _ in Self.answer(to: call) }
@@ -231,8 +143,8 @@ extension MapCode {
         _ function: UInt32, row: Int, at steps: SIMD3<UInt32>, in situation: MapSituation
     ) -> EventAction? {
         var machine = machine(in: situation)
-        let table = memory.word(address(Header.events))
-        machine.memory.write(table &+ UInt32(row * Self.eventSize), at: Address.eventData)
+        let table = memory.word(Header.address(Header.events))
+        machine.memory.write(table &+ UInt32(row * Header.eventSize), at: Address.eventData)
         for step in 0..<3 {
             machine.memory.write(steps[step], at: Address.work &+ Work.steps &+ 4 * UInt32(step))
         }
@@ -250,7 +162,7 @@ extension MapCode {
         }
         guard result != nil, isKnown, scenes.count == 1 else { return nil }
 
-        let flags = flags(in: machine.memory)
+        let flags = machine.memory.flags
         return EventAction(
             scene: scenes[0], usedItems: usedItems, setFlags: flags.subtracting(situation.flags),
             clearedFlags: situation.flags.subtracting(flags))
@@ -259,22 +171,8 @@ extension MapCode {
 
 /// What the calls mean.
 extension MapCode {
-    /// Q12, with Z on the axis of the original.
-    private static func fixed(_ point: SIMD2<Float>) -> SIMD2<UInt32> {
-        func word(_ value: Float) -> UInt32 { UInt32(bitPattern: Int32((value * 4096).rounded())) }
-        return [word(point.x), word(-point.y)]
-    }
-
-    private static func point(_ x: Int, _ z: Int) -> SIMD2<Float> { SIMD2(Float(x), -Float(z)) / 4096 }
-
-    private static func vector(_ pointer: UInt32, in memory: ConsoleMemory) -> SIMD3<Float> {
-        SIMD3(
-            Float(memory.signedWord(pointer)), Float(memory.signedWord(pointer &+ 4)),
-            Float(memory.signedWord(pointer &+ 8))) / 4096
-    }
-
     /// The mathematics that a function relies on. Everything else gets zero.
-    private static func answer(to call: MapCall) -> UInt32 {
+    static func answer(to call: MapCall) -> UInt32 {
         let first = Double(call.number(0)), turn = 2 * Double.pi / 4096
         let value: Double
         switch call.function {
@@ -288,12 +186,12 @@ extension MapCode {
     }
 
     /// Nil as long as no function has placed one.
-    private static func lamp(in memory: ConsoleMemory) -> MapLamp? {
+    static func lamp(in memory: ConsoleMemory) -> MapLamp? {
         func angle(_ address: UInt32) -> Float {
             Float(Int16(bitPattern: memory.half(Address.work &+ address))) * .pi / 2048
         }
 
-        let position = vector(Address.work &+ Work.lampPosition, in: memory)
+        let position = memory.vector(at: Address.work &+ Work.lampPosition)
         guard position != .zero else { return nil }
 
         return MapLamp(
@@ -305,7 +203,7 @@ extension MapCode {
     private static func scene(_ call: MapCall, in memory: ConsoleMemory) -> EventAction.Scene? {
         switch call.function {
         case .messageWithSound:
-            let place = vector(call.arguments[2], in: memory)
+            let place = memory.vector(at: call.arguments[2])
             return .remark(message: call.number(0), sound: call.number(1), place: place * [1, -1, -1])
         case .picture:
             return .picture(
@@ -333,7 +231,7 @@ extension MapCode {
         }
     }
 
-    private static func note(
+    static func note(
         _ call: MapCall, in memory: ConsoleMemory, names: inout [UInt32: String],
         surroundings: inout MapSurroundings
     ) {
@@ -344,9 +242,12 @@ extension MapCode {
 
             let turn = (0..<3).map { Int32(Int16(bitPattern: memory.half(call.arguments[2] &+ 2 * $0))) }
             let object = PlacedObject(
-                model: name, position: vector(call.arguments[1], in: memory), turn: SIMD3(turn))
+                model: name, position: memory.vector(at: call.arguments[1]), turn: SIMD3(turn))
             if !surroundings.objects.contains(object) { surroundings.objects.append(object) }
-        case .lightPresets: surroundings.lights = [call.number(0), call.number(1)]
+        case .lightPresets:
+            surroundings.lights = [call.number(0), call.number(1)]
+            surroundings.nextLights = nil
+        case .lightChange: surroundings.nextLights = [call.number(0), call.number(1)]
         case .flashlightOff: surroundings.turnsFlashlightOff = true
         case .surfacesOn: surroundings.surfaces |= call.number(0) & 0xffff
         case .surfacesOff: surroundings.surfaces = surroundings.surfaces & ~call.number(0) | 1
@@ -356,10 +257,10 @@ extension MapCode {
     }
 
     /// Chara_SpawnFlagsSet and Chara_SpawnPositionSet. The group of a character is the first one with its number.
-    private static func changeEnemies(_ call: MapCall, table: UInt32, memory: inout ConsoleMemory) {
+    static func changeEnemies(_ call: MapCall, memory: inout ConsoleMemory) {
         guard call.function == .spawnFlags || call.function == .spawnPosition else { return }
 
-        let groups = UInt32(base + Header.enemyGroups)
+        let table = Header.address(Header.enemies), groups = Header.address(Header.enemyGroups)
         let group = memory.byte(groups) == UInt8(truncatingIfNeeded: call.number(0)) ? 0 : 1
         let row = table &+ UInt32((group * EnemyRow.group + call.number(1) & 31) * EnemyRow.size)
         if call.function == .spawnFlags {

@@ -477,7 +477,7 @@ package final class Stage {
         groups: ([MapScene.Corner]) -> [SurfaceGroup]
     ) {
         let atlas = batch.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.smoothPixels)
         // LM packets already have CCW winding after import. A street sign
         // has separate coplanar faces for its lettering and plain backing.
         let diffuse = TextureReference.generated(image)
@@ -485,8 +485,8 @@ package final class Stage {
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
             opacityThreshold: CutoutMap.threshold, cullMode: .back)
         let cutouts = street == nil ? nil : CutoutMap(atlas)
-        for (corners, bias) in [(batch.drawnCorners, MeshDepthBias.none), (batch.overlays, .decal)]
-        where !corners.isEmpty {
+        let layers = batch.layers.sorted { $0.key < $1.key }.map { ($0.value, MeshDepthBias.layer($0.key)) }
+        for (corners, bias) in layers + [(batch.overlays, .decal)] where !corners.isEmpty {
             for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
                 let node = Node(name: batch.texture)
                 let mesh = Mesh(
@@ -1377,7 +1377,7 @@ package final class Stage {
         figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [], shards: [GlassShard] = [],
         closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [], day: DayLight? = nil,
-        hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
+        hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1389,7 +1389,8 @@ package final class Stage {
         roomShades.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
         updateEnemies(combat)
-        let weapon = player != nil && combat?.isArmed == true && combat?.fall == nil ? combat?.weapon : nil
+        let isArmed = player != nil && combat?.isArmed == true && combat?.fall == nil && !hidesWeapon
+        let weapon = isArmed ? combat?.weapon : nil
         if equipped != weapon ?? prop {
             item.clear()
             equipped = weapon ?? prop

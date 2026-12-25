@@ -16,7 +16,7 @@ struct StorySpawner: Sendable {
     /// Where a helper begins, in metres east of Harry, and its first step.
     private static let helperDistance: Float = 20, helperStart = 10
 
-    private let table: EnemyTable
+    private(set) var table: EnemyTable
     /// The row of the enemy in each slot. Nil for a free one.
     private(set) var rows: [Int?]
     /// `field_228C`: the rows that are there. A helper of the birds shares one with another enemy, and the first of
@@ -27,6 +27,12 @@ struct StorySpawner: Sendable {
     init(_ table: EnemyTable = EnemyTable(rows: [], slots: 0)) {
         self.table = table
         rows = [Int?](repeating: nil, count: table.slots)
+    }
+
+    /// The map has changed its enemies while Harry is there. Those in the slots stay.
+    mutating func change(to table: EnemyTable) {
+        self.table = table
+        rows += [Int?](repeating: nil, count: max(0, table.slots - rows.count))
     }
 
     /// Whether an enemy is too far from Harry to stay.
@@ -46,7 +52,7 @@ struct StorySpawner: Sendable {
     ) -> [Arrival] {
         var arrivals = [Arrival]()
         for spawn in table.rows {
-            guard let slot = rows.firstIndex(of: nil) else { break }
+            guard let slot = rows.prefix(table.slots).firstIndex(of: nil) else { break }
             guard living >> UInt32(spawn.row) & 1 != 0, !present.contains(spawn.row), spawn.difficulty <= difficulty
             else { continue }
 
@@ -64,7 +70,8 @@ struct StorySpawner: Sendable {
     ///
     /// - Returns: Nil if no slot is free.
     mutating func call(to leader: Int, harry: SIMD2<Float>, character: Int) -> Arrival? {
-        guard let row = rows[leader].map({ $0 + 1 }), let slot = rows.firstIndex(of: nil) else { return nil }
+        guard let row = rows[leader].map({ $0 + 1 }), let slot = rows.prefix(table.slots).firstIndex(of: nil)
+        else { return nil }
 
         rows[slot] = row
         present.insert(row)

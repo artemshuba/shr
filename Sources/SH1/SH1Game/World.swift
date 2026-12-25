@@ -30,6 +30,8 @@ package struct World: Sendable {
         case remark(RemarkScene)
         case picture(PictureShow)
         case foundMap(PaperMapScene)
+        /// The function of the map runs from the disc.
+        case program(ProgramScene)
         /// The menu has everything that goes on.
         case saving
     }
@@ -134,8 +136,11 @@ package struct World: Sendable {
     package private(set) var isSilenced = false
     /// Whether the camera stands where Harry does.
     package var hidesHarry: Bool {
-        if case .nightmare(let scene) = script { return scene.hidesHarry }
-        return false
+        switch script {
+        case .nightmare(let scene): scene.hidesHarry
+        case .program: hidesHarryInProgram
+        default: false
+        }
     }
     /// How far the light of the street has given way to the dark one, from 0 to 1.
     package var darknessWeight: Float { darkness.weight }
@@ -145,8 +150,14 @@ package struct World: Sendable {
         return ticks * StoryMedia.fps / Self.hz
     }
     package internal(set) var voiceCue: Int?
+    /// The voice that a function of the map has begun, by its number for SD_Call.
+    package internal(set) var voiceCommand: Int?
     /// Whether the voice that is on has to stop.
-    package private(set) var stopsVoice = false
+    package internal(set) var stopsVoice = false
+    /// Whether a function of the map has taken the weapon out of Harry's hand.
+    package internal(set) var hidesWeapon = false
+    /// Whether the scene of a function shows black bars, and whether it hides Harry.
+    var framesProgram = false, hidesHarryInProgram = false
     /// The effects of the scenes since the last display update.
     package internal(set) var sceneSounds = [StorySound]()
     /// The picture of this tick. The player's look only turns the camera of a road.
@@ -228,6 +239,7 @@ package struct World: Sendable {
         case let .attack(scene): scene.subtitle
         case let .aftermath(scene): scene.subtitle
         case let .foundMap(scene): scene.isAsking && scene.reader.rollout != nil ? scene.reader.prompt.text : nil
+        case let .program(scene): scene.text.question?.prompt.text ?? scene.text.page?.text
         case .remark, .picture: page?.text
         case .movie, .lockedDoor, .collapse, .room, .map, .saving, nil: nil
         }
@@ -240,6 +252,7 @@ package struct World: Sendable {
         case let .message(scene): scene.page
         case let .remark(scene): scene.page
         case let .picture(scene): scene.page
+        case let .program(scene): scene.text.page
         default: nil
         }
     }
@@ -264,6 +277,7 @@ package struct World: Sendable {
             case let .remark(scene): scene.rollout
             case let .picture(scene): scene.rollout
             case let .foundMap(scene): scene.reader.rollout
+            case let .program(scene): scene.text.rollout
             case .movie, .lockedDoor, .collapse, .room, .map, .saving, nil: nil
             }
         return rollout?.length ?? 0
@@ -424,8 +438,8 @@ package struct World: Sendable {
         weather = StreetWeather()
         rainMix = nil
         rain = RainField()
-        let snows = map.location.hasWeather && map.climate.weather == .heavySnow
-        snow = snows ? SnowField(wall: map.location.snowWall) : nil
+        snow = nil
+        startSnow(in: 0)
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()
@@ -463,6 +477,10 @@ package struct World: Sendable {
         nextLocation = nil
         isSilenced = false
         voiceCue = nil
+        voiceCommand = nil
+        hidesWeapon = false
+        framesProgram = false
+        hidesHarryInProgram = false
         stopsVoice = false
         sceneSounds = []
         feet = PlayerFootsteps()
@@ -669,6 +687,11 @@ package struct World: Sendable {
         // The original has no way to skip it.
         guard mothFall == nil else { return }
 
+        if case .program = script {
+            presses.append(.skip)
+            return
+        }
+
         if takesPresses {
             // A question wants an answer.
             if gameOver != nil { decline() }
@@ -720,6 +743,7 @@ package struct World: Sendable {
                 .saving:
                 break
             case .attack(let scene): finish(scene)
+            case .program(let scene): finish(scene)
             case .aftermath: finishAftermath()
             case .nightmare(var scene):
                 changeSector()
@@ -1132,9 +1156,23 @@ package struct World: Sendable {
         insects.update(raw: raw, player: player.groundPosition, flame: player.lighterHand)
     }
 
+    /// WeatherParticle_SystemUpdate as a room loads.
+    mutating func startSnow(in room: Int) {
+        guard map.location.hasWeather, map.climate.weather == .heavySnow else {
+            snow = nil
+            return
+        }
+
+        var walls = snow?.walls ?? SnowWalls()
+        walls.enter(room, of: map.location)
+        snow = SnowField(walls: walls)
+    }
+
     private mutating func updateSnow(seconds: Double) {
         guard !isFrozen else { return }
 
+        let harry = CombatSpace.native(player.position), room = visit?.room ?? 0, location = map.location
+        snow?.walls.follow(harry, in: room, of: location)
         let height = player.position.y
         snow?.advance(seconds: seconds, weather: weather, camera: camera, wind: wind) {
             collision.ground($0) ?? height
@@ -1220,6 +1258,7 @@ package struct World: Sendable {
     ) {
         footsteps = []
         voiceCue = nil
+        voiceCommand = nil
         alleyCue = nil
         doorCue = nil
         lighterCue = nil
@@ -1253,6 +1292,8 @@ package struct World: Sendable {
                     continue
                 }
 
+                let isShort = hidesWorld
+                visit?.tick(hidesWorld: isShort)
                 updateAlley(raw: raw)
                 pit?.update(raw: raw)
                 if isPractice {
@@ -1362,6 +1403,9 @@ package struct World: Sendable {
         case .foundMap(let scene):
             cinematic = false
             advance(scene, raw: raw)
+        case .program(let scene):
+            advance(scene, raw: raw)
+            cinematic = framesProgram
         case .saving: break
         case nil:
             if !spottedCheryl { cheryl?.advance(raw: raw) }
@@ -1382,7 +1426,10 @@ package struct World: Sendable {
             updatePursuit(raw: effective, eye: lastEye, scripted: moved)
             updateDarkness(raw: effective, pace: pace)
         }
-        lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
+        // The bars wait behind a picture of the disc.
+        if picture == nil {
+            lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
+        }
         followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
     }
 
@@ -1413,7 +1460,7 @@ package struct World: Sendable {
     private mutating func stepHarry(scripted: Bool, eye: CameraPose) {
         let steps = feet.advance(
             player.footing(scripted: scripted), material: collision.material(at: player.groundPosition),
-            random: &random)
+            in: map.location, at: player.groundPosition, random: &random)
         for step in steps {
             footsteps.append(
                 StoryFootstep(

@@ -220,7 +220,7 @@ func combatStalkerSwipeBlood() throws {
 private struct Striker: CombatEnemy {
     let strike: EnemyStrike
 
-    let blood = BloodSource.scratcher
+    let blood: BloodSource? = .scratcher
     let position = SIMD3<Float>.zero
     let facing = 0
     let healthQ12 = 4096

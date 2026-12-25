@@ -23,7 +23,7 @@ struct PictureShow: Sendable {
         guard (3...6).contains(steps.main) else { return nil }
 
         let isDimmed = dimmed != nil && steps.main > 4
-        return StoryPicture(subject: .file(scene.file), shade: isDimmed ? Self.dimmedShade : 0)
+        return .file(scene.file, shade: isDimmed ? Self.dimmedShade : 0)
     }
     /// Whether a press ends the picture or its page.
     var awaitsConfirmation: Bool { [4, 5].contains(steps.main) }

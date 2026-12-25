@@ -50,17 +50,27 @@ struct PlayerFootsteps: Sendable {
     // A prompt run-to-walk link can start after the footfall that the walk would repeat.
     mutating func skipSecondContact() { second = true }
 
-    // Player_FootstepSfxGet. Floor 2 belongs to another bank, and floor 5 has another sound in MAP4_S02.
-    static func sound(on material: Int) -> CombatCue {
+    /// Player_FootstepSfxGet. The later maps have more places of their own, and floor 5 has another sound in MAP4_S02.
+    ///
+    /// - Parameters:
+    ///   - location: The map, where it matters.
+    ///   - point: Where the foot lands.
+    static func sound(on material: Int, in location: Location? = nil, at point: SIMD2<Float> = .zero) -> CombatCue {
         switch material {
+        case 2: .floor2
         case 3: .grass
         case 4: .floor4
         case 5: .hallStep
         case 6, 10, 11: .metal
-        case 8: .floor8
-        case 9: .floor9
+        case 8: location == .town && isOnBoards(point) ? .floor2 : .floor8
+        case 9: location == .townHouses ? .houseFloor9 : .floor9
         default: .concrete
         }
+    }
+
+    /// The one place of the town whose floor 8 sounds like floor 2.
+    private static func isOnBoards(_ point: SIMD2<Float>) -> Bool {
+        (95...105).contains(point.x) && (28...33).contains(point.y)
     }
 
     /// The pitches of a walking and a running step from Player_FootstepSfxGet.
@@ -144,12 +154,12 @@ struct PlayerFootsteps: Sendable {
     }
 
     mutating func advance(
-        _ frame: Frame, material: Int, wall: Int = 0, grounded: Bool = true,
-        random: inout CombatRandom
+        _ frame: Frame, material: Int, wall: Int = 0, grounded: Bool = true, in location: Location? = nil,
+        at point: SIMD2<Float> = .zero, random: inout CombatRandom
     ) -> [Request] {
         if previous != frame.motion { runStepCount = 0 }
         previous = frame.motion
-        let cue = Self.sound(on: material)
+        let cue = Self.sound(on: material, in: location, at: point)
         // Both pitches are drawn even when this key produces no sound.
         let (low, high) = Self.pitches(on: material, random: &random)
         var requests = [Request]()

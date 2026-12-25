@@ -18,9 +18,8 @@ package struct StoryMedia: Sendable {
 
     /// - Parameters:
     ///   - movie: The first sector of the movie and its pictures.
-    ///   - commands: What the map passes to SD_Call for its voices.
-    ///   - dialogue: The first sector of the stream with the voices.
-    init(movie: (sector: Int, frames: Int), commands: [Int], dialogue: Int, read: (Int) throws -> Data) throws {
+    ///   - voices: What the map says, as WAVE files.
+    init(movie: (sector: Int, frames: Int), voices: [Data], read: (Int) throws -> Data) throws {
         var pictures = [Data](), sound = StereoXA()
         for frame in 0..<movie.frames {
             var bytes = Data()
@@ -51,11 +50,7 @@ package struct StoryMedia: Sendable {
         }
         frames = pictures
         soundtrack = sound.isSilent ? nil : sound.wave
-        voices = try commands.map { command in
-            guard let clip = VoiceClip(command: command) else { throw FormatError("Unknown dialogue command.") }
-
-            return try clip.wave(from: dialogue, read: read)
-        }
+        self.voices = voices
     }
 
     private static func isSoundtrack(_ sector: Data) -> Bool {
