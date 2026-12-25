@@ -67,7 +67,7 @@ struct PuppetHull: Equatable, Sendable {
     }
 
     /// sharedFunc_800CD7F8. How far the cylinder still lags behind the box.
-    private static func shorten(_ lag: SIMD2<Int>) -> SIMD2<Int> {
+    static func shorten(_ lag: SIMD2<Int>) -> SIMD2<Int> {
         let square = ((lag.x * lag.x) >> 12) + ((lag.y * lag.y) >> 12)
         guard square > 4 else { return .zero }
 

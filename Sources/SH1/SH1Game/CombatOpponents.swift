@@ -5,10 +5,16 @@ package enum CombatOpponents: CaseIterable, Sendable {
     case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers, stalkers, mumblers
     case wormheads, nightFlutter, nurses, doctor, larvalStalkers
     case bloodsuckers, bloodPack, fedBloodsuckers
-    case splitHead
+    case splitHead, twinfeeler
 
     /// Where they fight. Every boss has a room of its own, and the others come to the street.
-    package var location: Location { self == .splitHead ? .boilerRoom : .opening }
+    package var location: Location {
+        switch self {
+        case .splitHead: .boilerRoom
+        case .twinfeeler: .mall
+        default: .opening
+        }
+    }
 
     /// Whom a place starts with.
     static func first(at location: Location) -> Self {
@@ -37,6 +43,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .bloodPack: "Bloodsuckers — Blood Pack"
         case .fedBloodsuckers: "Bloodsuckers — Fed"
         case .splitHead: "Split Head"
+        case .twinfeeler: "Twinfeeler"
         }
     }
 
@@ -48,7 +55,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
         case .bloodsuckers, .bloodPack, .fedBloodsuckers: "Bloodsuckers"
         case .creepers, .rompers, .stalkers, .mumblers, .wormheads, .nightFlutter, .nurses, .doctor,
-            .larvalStalkers, .splitHead:
+            .larvalStalkers, .splitHead, .twinfeeler:
             title
         }
     }

@@ -100,6 +100,10 @@ package struct TownPlayer: Sendable {
         } else if collision.location == .boilerRoom {
             // MAP_POINTS[0] of MAP1_S05, before the pit.
             start = [19.72, 23.1]
+        } else if collision.location == .mall {
+            // Where the scene of MAP4_S03 before the fight leaves him.
+            start = [120, -141.5]
+            yaw = -.pi / 4
         } else {
             start = [19.4, -51.5]
         }
@@ -250,13 +254,13 @@ package struct TownPlayer: Sendable {
     }
 
     mutating func moveDuringInjury(
-        _ time: CombatStep, momentum: InjuryMomentum, actors: [ActorCylinder],
+        _ time: CombatStep, momentum: InjuryMomentum, jolt: SIMD2<Int> = .zero, actors: [ActorCylinder],
         collision: TownCollision
     ) {
         let remaining = momentum == .none ? 0 : max(0, GroanerMovement.q(speed) - momentum.drag(time.delta))
         speed = GroanerMovement.metres(remaining)
         let travel = GroanerMovement.offset((remaining * time.delta) >> 12, along: GroanerMovement.units(travelHeading))
-        moveInCombat(time, travel: travel, actors: actors, collision: collision)
+        moveInCombat(time, travel: travel &+ jolt, actors: actors, collision: collision)
     }
 
     @discardableResult

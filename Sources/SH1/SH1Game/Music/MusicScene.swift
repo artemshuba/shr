@@ -57,4 +57,10 @@ struct MusicScene: Sendable {
     }
 
     func has(_ flag: Int) -> Bool { flags.contains(flag) }
+
+    /// Combat Test knows neither the rooms of a map nor the scene before the fight in MAP4_S03, which sets the flag.
+    mutating func enterWormFight() {
+        room = OtherShoppingMusic.wormHall
+        flags.insert(OtherShoppingMusic.wormAwake)
+    }
 }

@@ -50,6 +50,9 @@ final class PitLights {
     /// The light that no lamp gives, in linear RGB.
     static let ambient = SIMD3<Float>(0.066, 0.047, 0.042)
 
+    /// What the lamp gives to smoke right under it, in linear light.
+    private static let airColor = SIMD3<Float>(0.13, 0.07, 0.052)
+
     private let lampNode = Node(name: "Boiler room lamp"), fireNode = Node(name: "Pit fire light")
     private let lamp, fire: LightComponent
 
@@ -71,6 +74,11 @@ final class PitLights {
         fireNode.addComponent(fire)
         fireNode.position = Vector3(pit.x, pit.y + Self.fireHeight, pit.z)
         for node in [lampNode, fireNode] { parent.addChild(node) }
+    }
+
+    /// The light of the lamp in the air, in every ``LightingMode``.
+    static func air(under lamp: NightStreet.Lamp) -> AirLight.Lamp {
+        AirLight.Lamp(position: lamp.position, color: airColor, range: lampRange)
     }
 
     /// Splits triangles by the shadow that they throw.

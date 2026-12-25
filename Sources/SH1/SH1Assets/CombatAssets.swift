@@ -7,7 +7,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case concrete = 1311, grass = 1312, floor4 = 1313, stumble = 1314, finish = 1316
     /// Harry falls on his back.
     case gasp = 1317
-    case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, beak = 1329
+    case collapse = 1318, ground = 1319, breath = 1320, wound = 1326, bite = 1327, burn = 1328, beak = 1329
     case floor8 = 1330, floor9 = 1331, metal = 1332, stumbleMetal = 1333
     case stalkerNotice = 1363, stalkerAttack = 1364, stalkerHurt = 1365, stalkerGrab = 1366
     // The Stalker's IDs plus 65536. The school's VABs hold other samples there.
@@ -29,6 +29,9 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case doctorTriumph = 1513, doctorMoan = 1514, doctorGroan = 1515, doctorCut = 1516, doctorBruise = 1517
     case doctorShot = 1518
     case wormHum = 1525, wormGurgle = 1527
+    /// A step on the floor of the hall under the mall.
+    case hallStep = 1557
+    case feelerCry = 1558, feelerBurrow = 1559, feelerAcid = 1561, feelerRise = 1566, feelerCrawl = 1567
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
 
@@ -47,6 +50,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case nowhere = "SND/MAP702.VAB"
         case hospital = "SND/MAP303.VAB"
         case boiler = "SND/MAP105.VAB"
+        case mall = "SND/MAP403.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
@@ -65,6 +69,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1422, 1471...1479: .boiler
         case 1506...1519, 1525, 1527: .hospital
         case 1424...1427, 1578...1584: .sewer
+        case 1557...1567: .mall
         default: .outdoor
         }
     }
@@ -72,7 +77,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     var program: Int {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .gasp, .floor9, .stumbleMetal: 0
-        case .collapse, .ground, .breath, .wound, .bite, .beak, .floor8, .metal: 1
+        case .collapse, .ground, .breath, .wound, .bite, .burn, .beak, .floor8, .metal: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .nightCry, .nightPain, .nightCall, .nightAttack: 2
         case .nightDeath, .nightHoverWing, .nightGlideWing, .nightTransition: 2
@@ -86,6 +91,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
         case .splitCall, .splitGrunt, .splitHeadbutt, .splitStep, .splitKill, .splitBite, .droolDrop: 0
         case .splitRoar, .splitDeath: 0
+        case .hallStep, .feelerCry, .feelerBurrow, .feelerAcid, .feelerRise, .feelerCrawl: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
         }
     }
@@ -107,6 +113,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .breath: 50
         case .wound: 57
         case .bite: 58
+        case .burn: 59
         case .beak: 60
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab,
             .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab:
@@ -142,6 +149,12 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot,
             .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot, .puppetStep:
             id < 1512 ? id - 1458 : id - 1459
+        case .hallStep: 25
+        case .feelerRise: 48
+        case .feelerCry: 56
+        case .feelerBurrow: 57
+        case .feelerAcid: 59
+        case .feelerCrawl: 62
         case .wormHum: 52
         case .wormGurgle: 53
         case .clawStep: 35
@@ -286,6 +299,8 @@ package final class CombatAssets: Sendable {
     package let larvalStalker: LarvalStalkerAssets
     package let bloodsucker: BloodsuckerAssets
     package let splitHead: SplitHeadAssets
+    package let twinfeeler: TwinfeelerAssets
+    package let angle: AngleTable
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
     package let nurse, doctor: PuppetAssets
@@ -395,6 +410,8 @@ package final class CombatAssets: Sendable {
         larvalStalker = try LarvalStalkerAssets(library)
         bloodsucker = try BloodsuckerAssets(library)
         splitHead = try SplitHeadAssets(library)
+        twinfeeler = try TwinfeelerAssets(library)
+        angle = try AngleTable(library)
         child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)

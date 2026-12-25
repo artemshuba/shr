@@ -102,12 +102,12 @@ package final class Stage {
     private var maskedBodies = Set<ObjectIdentifier>()
     /// Whether the map has fog that the player can change.
     package private(set) var hasFog = true
-    /// The street of the combat test has a dark version.
+    /// The street of the combat test has a dark version. An arena is always dark.
     package var supportsNight: Bool { street != nil && isPractice && hasCombatPalette == true }
     /// The light of the current map, if Harry does not carry it.
     private var fixedLamp: NightStreet.Lamp?
     /// Whether the map takes the light of a dark or foggy place from ``OpeningLight``.
-    private var usesStreetLight: Bool { street != nil || fixedLamp != nil }
+    private var usesStreetLight: Bool { street != nil || arena != nil }
     private var hasLitStreet = false
     private var hasLitRoom = false
     private var hasCafeShader = false
@@ -115,17 +115,26 @@ package final class Stage {
     package var wind: AirFlow? { mods.wind }
     /// The mods that the current location can use, by title.
     package var modTitles: [String] {
-        guard street == nil else { return supportsMods ? mods.titles(combat: isPractice) : [] }
-        return supportsEnhancedLighting ? draft.map { [$0.title] } ?? [] : []
+        guard map != nil, runtime.renderer is MetalRenderer else { return [] }
+
+        let ofRoom = supportsEnhancedLighting ? draft.map { [$0.title] } ?? [] : []
+        return ofRoom + mods.titles(combat: hasFights, indoors: street == nil)
     }
     package func modNeedsEnhancedLighting(_ title: String) -> Bool {
         title == draft?.title || mods.needsEnhancedLighting(title)
     }
     private var mods: StreetMods
-    /// They are made for the streets.
+    /// Whether the streets of the current map can have surfaces and fog from a mod.
     private var supportsMods: Bool { street != nil && supportsEnhancedLighting }
+    private var map: MapScene?
+    /// Whether Harry can use a weapon here: in the practice encounter, and in the maps where the story hands him one.
+    private var hasFights: Bool {
+        combatAssets != nil && (isPractice || map?.story != nil || map?.cafe != nil)
+    }
     /// The current map if it lies outdoors, `nil` otherwise. Everything that belongs to the streets asks for it.
     private var street: MapScene?
+    /// The current map if a boss fights there. Such a hall is dark and has a roof.
+    private var arena: MapScene?
     /// A map in the light of its tables, whose walls can hide the flashlight as well.
     private var occluder: MapScene?
     /// The light of the current map if it is an interior and a mod knows it.
@@ -153,6 +162,8 @@ package final class Stage {
     private var pitFire: PitFireMesh?
     /// What drips from the Split Head.
     private var drool: DroolMesh?
+    /// The acid of the Twinfeeler and the marks of its digging.
+    private var twinfeeler: TwinfeelerMesh?
     private var pitFlame: PitFlame?
     private var pitEmbers: PitEmberMesh?
     /// The figures of a scene by the names of their models.
@@ -195,6 +206,7 @@ package final class Stage {
             try PitFireMesh.register(on: metal)
             try PitFlame.register(on: metal)
             try PitSurface.register(on: metal)
+            try TwinfeelerMesh.register(on: metal)
         }
     }
 
@@ -248,7 +260,9 @@ package final class Stage {
         lampOcclusion = nil
         shadowStyle = .soft
         mods.clear()
+        self.map = map
         street = map.location.isOutdoors ? map : nil
+        arena = map.isArena ? map : nil
         room = rooms.lazy.compactMap { $0.lighting(of: map.location) }.first
         roomLight = nil
         roomBatches = room == nil ? [] : map.batches + map.props.filter { $0.kind == .window }.flatMap(\.batches)
@@ -276,7 +290,7 @@ package final class Stage {
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
         heroKeys = map.heroKeys
-        hasFog = !map.location.isArena
+        hasFog = arena == nil
         supportsLayeredFog = supportsMods
         streetBarriers = supportsLayeredFog ? map.barriers : nil
         let root = Node(name: map.location.title)
@@ -286,6 +300,7 @@ package final class Stage {
             case .cafe: [0, 0, -270]
             case .town: .zero
             case .boilerRoom: FirePit.center
+            case .mall where arena != nil: [122, 0, -140]
             default: Self.middle(of: map)
             }
         fixedLamp = map.lamp.map {
@@ -317,14 +332,16 @@ package final class Stage {
         shade = map.opening != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
+        twinfeeler =
+            arena?.location == .mall ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
-        if fixedLamp != nil { ShaderWarmup.add([PitSurface.id], to: root, blending: .fallbackSurface) }
+        if arena != nil { ShaderWarmup.add([PitSurface.id], to: root, blending: .fallbackSurface) }
         scene.root.addChild(root)
         mapNode = root
-        // Nothing hides the end of the boiler room, and the grey of the brightness screen lies over the emptiness around it.
-        let background = map.location.isArena ? OpeningLight(night: .fire).background : OpeningFog.background
+        // Nothing hides the end of an arena, and the grey of the brightness screen lies over the emptiness around it.
+        let background = arena != nil ? OpeningLight(night: .fire).background : OpeningFog.background
         mapBackground = .color(Vector3(background.x, background.y, background.z))
         if let mapBackground { scene.environment.background = mapBackground }
         scene.renderSettings.fog = MapEnvironment.openingFog(enabled: false)
@@ -409,7 +426,7 @@ package final class Stage {
                 if cafe != nil {
                     return CafeTextures.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, cafe: $0) }
                 }
-                if map.location.isArena {
+                if arena != nil {
                     return SurfaceGroup.groups(PitLights.split(corners, atlas: batch.atlas))
                 }
                 return street.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, street: $0) }
@@ -438,7 +455,7 @@ package final class Stage {
             for batch in prop.batches where prop.kind.isPlaced { add(batch, under: node) }
             for batch in prop.batches where !prop.kind.isPlaced {
                 install(batch, under: node, origin: .zero, cafe: nil) {
-                    guard map.location.isArena else { return [SurfaceGroup(corners: $0)] }
+                    guard arena != nil else { return [SurfaceGroup(corners: $0)] }
 
                     return SurfaceGroup.groups(PitLights.split($0, atlas: batch.atlas, isMoving: true))
                 }
@@ -750,7 +767,7 @@ package final class Stage {
             return
         }
 
-        if enhanced, fixedLamp != nil, !draw.isPierced {
+        if enhanced, arena != nil, !draw.isPierced {
             draw.shader.shaderID = PitSurface.id
             draw.shader.baked = nil
             return
@@ -809,7 +826,7 @@ package final class Stage {
         }
 
         scene.renderSettings.fog = MapEnvironment.openingFog(enabled: enhanced && hasFog && fogMode != .off)
-        if fixedLamp != nil, let mapBackground {
+        if arena != nil, let mapBackground {
             // The brightness screen does not lie over Enhanced, so the emptiness around the room is black.
             scene.environment.background = enhanced ? .color(.zero) : mapBackground
         }
@@ -828,7 +845,7 @@ package final class Stage {
 
         let sun = sky?.sunLight ?? (enhanced ? StreetLights.enhancedSun : 1)
         lights = StreetLights(
-            parent: scene.root, sun: fixedLamp == nil ? sun : nil,
+            parent: scene.root, sun: arena == nil ? sun : nil,
             flash: fixedLamp == nil ? StreetLights.flashIntensity : PitLights.flashIntensity, isEnhanced: enhanced)
         pitLights = fixedLamp.map {
             PitLights(parent: scene.root, lamp: $0, pit: FirePit.center - renderOrigin)
@@ -897,14 +914,19 @@ package final class Stage {
     private func applyLightToScene() {
         guard fixedLamp == nil else { return }
 
-        let color = light.background
-        mapBackground = .color(Vector3(color.x, color.y, color.z))
+        let color = light.background, background = SceneBackground.color(Vector3(color.x, color.y, color.z))
+        mapBackground = background
         if let sky, let metal = runtime.renderer as? MetalRenderer {
             sky.setDimming(light.dimming, in: scene, renderer: metal)
             return
         }
 
-        if let mapBackground { scene.environment.background = mapBackground }
+        guard arena == nil else {
+            if lightingMode == .enhanced { setAmbientLight() } else { scene.environment.background = background }
+            return
+        }
+
+        scene.environment.background = background
         let fog = MapEnvironment.openingFog(enabled: true, under: light), haze = fog.color
         scene.renderSettings.fog.color = haze
         scene.renderSettings.fog.density = fog.density
@@ -963,10 +985,10 @@ package final class Stage {
         leaveNightStreet()
         let addition: StreetAddition?
         if enabled {
-            guard modTitles.contains(title), let street, let mapNode, let metal = runtime.renderer as? MetalRenderer
+            guard modTitles.contains(title), let map, let mapNode, let metal = runtime.renderer as? MetalRenderer
             else { throw StreetMods.ModError.unavailable }
 
-            let scene = StreetScene(map: street, origin: renderOrigin, renderer: metal)
+            let scene = StreetScene(map: map, origin: renderOrigin, renderer: metal)
             let shown = try mods.show(title, in: scene, under: mapNode)
             shown.setFog(fogMode != .off)
             for material in shown.materials {
@@ -981,6 +1003,7 @@ package final class Stage {
         if let layer = addition?.layer {
             for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
         }
+        combatParticles?.hidesGunfire = mods.replacesGunfire
         if addition?.sky != nil, lightingMode == .enhanced {
             lights?.remove()
             clearSky()
@@ -1016,7 +1039,7 @@ package final class Stage {
     /// Changes between the day and the dark version of the street.
     private func setNight(_ enabled: Bool) {
         guard enabled != isNight,
-            !enabled || supportsNight || (fixedLamp != nil || hasPresets) && hasCombatPalette == true
+            !enabled || supportsNight || (arena != nil || fixedLamp != nil || hasPresets) && hasCombatPalette == true
         else {
             return
         }
@@ -1029,7 +1052,7 @@ package final class Stage {
             if fixedLamp == nil, let mapNode, let atlas = combatAssets?.lensFlare {
                 lensFlare = LensFlareMesh(parent: mapNode, atlas: atlas)
             }
-            lampOcclusion = (street ?? occluder).map { LampOcclusion(street: $0, origin: renderOrigin) }
+            lampOcclusion = (street ?? arena ?? occluder).map { LampOcclusion(street: $0, origin: renderOrigin) }
         } else {
             leaveNightStreet()
             lensFlare?.remove()
@@ -1062,6 +1085,19 @@ package final class Stage {
         if fixedLamp == nil { lights?.updateFlashlight(lamp, share: Self.share(of: light)) }
         combatParticles?.setNight(environment, brightness: brightness)
         beamMesh?.brightness = brightness
+    }
+
+    /// - Parameter lamp: Harry's flashlight or the lamp of the map.
+    private func airLight(_ night: NightLight?, lamp: NightStreet.Lamp?) -> AirLight {
+        var air = AirLight(origin: renderOrigin)
+        if lightingMode == .enhanced, let roomLight {
+            air.base = .room(roomLight.probes)
+        } else {
+            air.base = .even(fixedLamp == nil ? AirLight.day * light.gain : PitLights.ambient)
+        }
+        air.lamp = fixedLamp.map(PitLights.air)
+        if fixedLamp == nil, let night, let lamp { air.beam = SnowBeam(lamp: lamp, share: Self.share(of: night)) }
+        return air
     }
 
     /// How far the flashlight has come on, from 0 to 1.
@@ -1368,7 +1404,9 @@ package final class Stage {
         updateFlame(
             lighter, pose: harryPose, placement: placement, time: sceneTime, view: view)
         let walkers = (player.map { [$0.position] } ?? []) + (combat?.standing ?? [])
-        mods.update(StreetFrame(view: view, strayShots: combat?.strayShots, time: sceneTime, walkers: walkers))
+        mods.update(
+            StreetFrame(
+                view: view, combat: combat, time: sceneTime, walkers: walkers, light: airLight(night, lamp: lamp)))
         beamMesh?.isDark = night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
@@ -1400,6 +1438,18 @@ package final class Stage {
             combat?.effects,
             light: night.flatMap { night in night.lamp.map { LampLevel($0, environment: night.environment) } },
             shot: DroolMesh.Shot(view: view, origin: renderOrigin, fov: fov))
+        twinfeeler?.update(
+            combat?.effects,
+            shot: lamp.flatMap { lamp in
+                night.map { night in
+                    TwinfeelerMesh.Shot(
+                        view: view, origin: renderOrigin, fov: fov,
+                        lamp: MapLamp(
+                            position: lamp.position + renderOrigin, direction: lamp.direction,
+                            environment: night.environment),
+                        brightness: lightingMode == .enhanced ? 0 : NightStreet.brightness / 255)
+                }
+            })
         if let (layer, part) = foliage, lastAngles != pose.angles {
             lastAngles = pose.angles
             part.mesh.mutateVertices { vertices in

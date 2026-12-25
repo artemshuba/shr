@@ -50,11 +50,12 @@ struct PlayerFootsteps: Sendable {
     // A prompt run-to-walk link can start after the footfall that the walk would repeat.
     mutating func skipSecondContact() { second = true }
 
-    // Player_FootstepSfxGet, MAP0_S00. Floors 2 and 5 belong to other banks.
+    // Player_FootstepSfxGet. Floor 2 belongs to another bank, and floor 5 has another sound in MAP4_S02.
     static func sound(on material: Int) -> CombatCue {
         switch material {
         case 3: .grass
         case 4: .floor4
+        case 5: .hallStep
         case 6, 10, 11: .metal
         case 8: .floor8
         case 9: .floor9

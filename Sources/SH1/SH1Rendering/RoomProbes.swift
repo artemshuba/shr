@@ -91,8 +91,17 @@ struct RoomProbes: Sendable {
     /// What a white wall at a place returns.
     func light(at place: SIMD3<Float>, facing normal: SIMD3<Float>) -> SIMD3<Float> {
         // One step off the wall, all points around are in front of it.
+        let point = self.point(at: (place - low) / Self.spacing + normal)
+        return point.color * Self.share(point.direction, facing: normal)
+    }
+
+    /// The mean of the light from all sides at a place in the air.
+    func mean(at place: SIMD3<Float>) -> SIMD3<Float> { point(at: (place - low) / Self.spacing).color }
+
+    /// Blends the points around a place on the grid.
+    private func point(at place: SIMD3<Float>) -> Point {
         let last = SIMD3<Float>(Float(counts.x), Float(counts.y), Float(counts.z)) - 1.001
-        let cell = simd_clamp((place - low) / Self.spacing + normal, .zero, last)
+        let cell = simd_clamp(place, .zero, last)
         let corner = SIMD3(Int(cell.x), Int(cell.y), Int(cell.z)), share = cell - floor(cell)
         var color = SIMD3<Float>.zero, direction = SIMD3<Float>.zero
         for index in 0..<8 {
@@ -104,7 +113,7 @@ struct RoomProbes: Sendable {
             color += point.color * weight
             direction += point.direction * weight
         }
-        return color * Self.share(direction, facing: normal)
+        return Point(color: color, direction: direction)
     }
 
     /// The mean light and the direction, level by level from left to right.

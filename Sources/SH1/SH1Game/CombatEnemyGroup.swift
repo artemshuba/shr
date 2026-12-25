@@ -14,8 +14,10 @@ struct CombatEnemyGroup: Sendable {
     private(set) var enemies: [any CombatEnemy]
     private var awake = false
     private var pack = EnemyPack()
+    /// What a slash has done to each slot since the last PAL poll.
+    private var cuts: [Int: EnemyDamage] = [:]
 
-    var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).map(\.cylinder) }
+    var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).flatMap(\.obstacles) }
 
     init(_ enemies: [any CombatEnemy]) {
         self.enemies = enemies
@@ -28,11 +30,24 @@ struct CombatEnemyGroup: Sendable {
         enemies[slot].take(damage)
     }
 
+    /// A slash hits on every update, and an enemy reacts to what one update of the original does to it. A higher rate
+    /// cuts the same slash into more parts, so they add up until the next poll.
+    mutating func cut(_ damage: EnemyDamage, in slot: Int) {
+        cuts[slot] = cuts[slot].map { $0.adding(damage) } ?? damage
+    }
+
+    /// Hands the enemies what the slashes have done to them.
+    mutating func deliverCuts() {
+        for (slot, damage) in cuts { take(damage, in: slot) }
+        cuts = [:]
+    }
+
     mutating func add(_ enemy: any CombatEnemy) { enemies.append(enemy) }
 
     /// Another enemy takes a slot.
     mutating func put(_ enemy: any CombatEnemy, in slot: Int) {
         enemies[slot] = enemy
+        cuts[slot] = nil
         pack.leave(slot)
     }
 
@@ -66,6 +81,7 @@ struct CombatEnemyGroup: Sendable {
         let point = frame.player.groundPosition
         awake = awake || frame.armed || enemies.contains { simd_distance($0.point, point) < Self.wakeDistance }
         pack.watch(frame.player, step: frame.step)
+        if frame.step.control > 0 { deliverCuts() }
 
         for slot in enemies.indices {
             field.random.actor = slot
@@ -86,7 +102,8 @@ struct CombatEnemyGroup: Sendable {
 
         return EnemyTurn(
             frame: frame, slot: slot,
-            obstacles: others.map { enemies[$0].cylinder }, slotsBefore: others.count { $0 < slot },
+            obstacles: others.flatMap { enemies[$0].obstacles },
+            slotsBefore: others.filter { $0 < slot }.reduce(0) { $0 + enemies[$1].obstacles.count },
             awake: awake, vulnerable: vulnerable,
             mayLeap: vulnerable && !enemies.contains(where: \.leaping))
     }
@@ -100,12 +117,14 @@ struct CombatEnemyGroup: Sendable {
     private func apply(
         _ strike: EnemyStrike, turn: EnemyTurn, harry: inout PlayerInjury, field: inout CombatField
     ) {
-        for point in strike.points {
+        for (index, point) in strike.points.enumerated() {
             let damage = strike.damage(random: &field.random)
             guard damage > 0 else { continue }
 
-            harry.contact(damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue)
-            guard strike.bleeds else { continue }
+            harry.contact(
+                damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue,
+                push: index == 0 ? strike.push : .zero)
+            guard strike.bleeds, strike.attack.bloodSize > 0 else { continue }
 
             field.bleed(
                 at: point, size: strike.attack.bloodSize, owner: -1, blood: .harry,

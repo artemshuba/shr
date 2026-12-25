@@ -176,8 +176,8 @@ import Testing
         let middle = (attack.range.lowerBound + attack.range.upperBound) / 2
         let body = BodyVolume(center: [0, 1, -Float(middle) / 4096], bottom: 0.875, top: 1.125, radius: 0.125)
         let trace = CombatTrace(bodies: Array(repeating: body, count: count), collision: obstacle ?? arena)
-        var loop = GasSlash()
-        func tick(_ x: Int, _ time: Int) -> GasSlash.Result? {
+        var loop = WeaponSlash()
+        func tick(_ x: Int, _ time: Int) -> WeaponSlash.Result? {
             let hand: SIMD3<Float> = [Float(x) / 4096, 1, 0]
             return loop.advance(
                 attack, powered: powered, time: time, player: .zero, hand: hand,
@@ -272,6 +272,114 @@ import Testing
     #expect(gas.remaining == 245436 && gas.cutting && gas.contact == 1572864)
     gas.advance(162, weapon: .chainsaw, attackID: 5)
     #expect(gas.contact == 1489920 && gas.drill == 0)
+}
+
+/// A kick or stomp with the motor running, and the levels that the C has on chosen updates.
+struct MotorFinisher {
+    let weapon: Weapon
+    let action: FinishingMove.Action
+    let hz: Int
+    /// Q12 seconds of power left when the move starts.
+    let power: Int
+    /// The motor has just cut something.
+    var contact = false
+    /// An attack on Harry arrives on this update.
+    var hurt: Int?
+    /// The update, then the power left and the engine, drill and contact levels after it.
+    let rows: [[Int]]
+}
+
+// ae9ba34 EUR player_control.c 1329–1340, func_80070DF0 565–645, Player_ReceiveDamage 7147–7155
+// and Game_GasWeaponSfxUpdate in utils.c. Isolated with an exact 25 or 120 Hz schedule in Q12.
+// Tick 0 is the first update of the move. From the first check until the release the weapon
+// has attack 8 or 9, so only the power clock runs: a motor out of power keeps humming, a wind-down
+// pauses and the contact level stands still. An attack on Harry gives the weapon its own attack back
+// before the levels of the same update.
+@Test(arguments: [
+    MotorFinisher(
+        weapon: .drill, action: .kick, hz: 25, power: 4096,
+        rows: [
+            [0, 3933, 1179648, 1179648, 0], [23, 164, 1179648, 1179648, 0], [24, 0, 1179648, 1179648, 0],
+            [40, 0, 1179648, 1179648, 0], [41, 0, 0, 1171456, 0], [55, 0, 0, 1056768, 0], [56, 0, 0, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .chainsaw, action: .kick, hz: 25, power: 4096,
+        rows: [
+            [0, 3933, 1179648, 0, 0], [23, 164, 1179648, 0, 0], [24, 0, 1179648, 0, 0],
+            [40, 0, 1179648, 0, 0], [41, 0, 0, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .drill, action: .stomp, hz: 25, power: 2048,
+        rows: [
+            [0, 1885, 1179648, 1179648, 0], [11, 82, 1179648, 1179648, 0], [12, 0, 0, 1171456, 0],
+            [16, 0, 0, 1138688, 0], [17, 0, 0, 1130496, 0], [28, 0, 0, 1130496, 0], [29, 0, 0, 1122304, 0],
+            [37, 0, 0, 1056768, 0], [38, 0, 0, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .chainsaw, action: .stomp, hz: 25, power: 245760, contact: true,
+        rows: [
+            [0, 245597, 1179648, 0, 1489408], [16, 242975, 1179648, 0, 146944], [17, 242811, 1179648, 0, 62976],
+            [28, 241009, 1179648, 0, 62976], [29, 240845, 1179648, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .drill, action: .kick, hz: 25, power: 4096, hurt: 26,
+        rows: [
+            [24, 0, 1179648, 1179648, 0], [25, 0, 1179648, 1179648, 0], [26, 0, 0, 1171456, 0],
+            [40, 0, 0, 1056768, 0], [41, 0, 0, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .drill, action: .kick, hz: 120, power: 4096,
+        rows: [
+            [0, 4062, 1179648, 1179648, 0], [119, 0, 1179648, 1179648, 0], [188, 0, 1179648, 1179648, 0],
+            [189, 0, 0, 1175552, 0], [219, 0, 0, 1052672, 0], [220, 0, 0, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .drill, action: .stomp, hz: 120, power: 4096,
+        rows: [
+            [0, 4062, 1179648, 1179648, 0], [73, 1571, 1179648, 1179648, 0], [119, 0, 1179648, 1179648, 0],
+            [128, 0, 1179648, 1179648, 0], [129, 0, 0, 1175552, 0], [159, 0, 0, 1052672, 0], [160, 0, 0, 0, 0],
+        ]),
+    MotorFinisher(
+        weapon: .chainsaw, action: .stomp, hz: 120, power: 245760, contact: true,
+        rows: [
+            [0, 245726, 1179648, 0, 1555456], [73, 243235, 1179648, 0, 280064], [74, 243200, 1179648, 0, 262144],
+            [128, 241357, 1179648, 0, 262144], [129, 241323, 1179648, 0, 244736],
+        ]),
+])
+func combatGasFinisher(_ run: MotorFinisher) throws {
+    // A shot leaves the Groaner on the ground, then Harry takes the motor in his hands.
+    var f = RangeFixture(distance: 0.6, health: 165, second: [-5.5, -120])
+    f.tap(.attack)
+    f.advance(270)
+    f.tap(.select(run.weapon))
+    f.advance(1)
+    f.scene.key(.attack, down: true)
+    if run.action == .kick { f.scene.key(.attack, down: false) }
+    for _ in 0..<120 where f.scene.finisher == nil { f.advance(1) }
+    f.scene.key(.attack, down: false)
+    #expect(f.scene.weapon == run.weapon && f.scene.finisher?.move.action == run.action)
+
+    var gas = GasWeapon()
+    gas.start(run.weapon)
+    gas.finishStart()
+    // During a kick only the clock runs.
+    gas.advance(gas.remaining - run.power, weapon: run.weapon, attackID: MeleeSweep.Attack.kick.rawValue)
+    if run.contact { gas.touch() }
+    f.scene.arms.gas = gas
+
+    let last = try #require(run.rows.last?.first)
+    for tick in 0...last {
+        let delta = (tick + 1) * 4096 / run.hz - tick * 4096 / run.hz
+        if tick == run.hurt { f.scene.injury.contact(5003, from: 0) }
+        f.scene.tick(
+            CombatStep(delta: delta, control: delta), player: &f.player, controls: [], running: false,
+            collision: f.collision)
+        if tick == run.hurt { #expect(f.scene.finisher == nil && f.scene.injury.reacting) }
+        guard let row = run.rows.first(where: { $0[0] == tick }) else { continue }
+
+        let gas = f.scene.gas
+        #expect([tick, gas.remaining, gas.engine, gas.drill, gas.contact] == row)
+    }
 }
 
 // ae9ba34 EUR Player_LowerBodyUpdate 4909–4929 and 6385–6509.
@@ -584,37 +692,6 @@ func combatWorldSnapshots() throws {
     #expect(pair.stroke.blood == 2 * single.stroke.blood)
 }
 
-/// An enemy that takes every cut and stays where it is.
-private struct ChoppingBlock: CombatEnemy {
-    let position: SIMD3<Float>
-    private(set) var takenQ12 = 0
-
-    let blood = BloodSource.scratcher
-    let facing = 0
-    let healthQ12 = 4096
-    let lowAimPriority = false
-    let hasDetectedPlayer = true
-    let leaping = false
-    let cameraAnchor = CameraAnchor(lift: 0)
-    let figure: EnemyFigure? = nil
-    var body: BodyVolume { BodyVolume(center: position + [0, 0.8, 0], bottom: 0, top: 1.6, radius: 0.3) }
-    var cylinder: ActorCylinder { .harry(position) }
-
-    init(_ position: SIMD3<Float>) {
-        self.position = position
-    }
-
-    mutating func take(_ damage: EnemyDamage) {
-        takenQ12 += damage.amountQ12
-    }
-
-    mutating func update(
-        _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
-    ) -> EnemyStrike? {
-        nil
-    }
-}
-
 /// Harry with a gas tool in front of still enemies.
 private struct GasBloodRun {
     struct Count {
@@ -660,6 +737,7 @@ private struct GasBloodRun {
             _ = arms.attack(
                 step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
                 enemies: &enemies, field: &field)
+            enemies.deliverCuts()
 
             let draws = (field.random.draws ?? []).dropFirst(drawn)
             // One damage roll per contact. A blood call makes one particle per

@@ -28,7 +28,7 @@ extension Romper: HoldingEnemy {
         let origin = position
         let result = field.act(in: turn.slot, on: turn.collision) { random, spill in
             advance(
-                view, harry: turn.harry(harry), held: harry.held, collision: turn.collision, others: turn.obstacles,
+                view, harry: turn.harry(harry), struck: harry.struck, collision: turn.collision, others: turn.obstacles,
                 slotsBefore: turn.slotsBefore, targeted: turn.targeted, random: &random, spill: spill)
         }
         if let cue = result.cue { field.play(.cue(cue), at: origin, volume: 128) }
@@ -55,7 +55,7 @@ extension Romper: HoldingEnemy {
 
         guard let drain = result.drain else { return }
 
-        harry.contact(drain.damage, from: turn.slot, sound: .wound, attack: RomperDrain.attack)
+        harry.drain(drain.damage)
         field.bleed(
             at: CombatSpace.world(drain.point), size: RomperDrain.blood, owner: -1, blood: .romper,
             anchor: turn.player.bloodAnchor, on: turn.collision)

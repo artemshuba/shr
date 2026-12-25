@@ -9,6 +9,7 @@ import SH1Game
     let sky: StreetSky?
     let wind: ((StreetFrame) -> AirFlow)?
     let update: ((StreetFrame) -> Void)?
+    let replacesGunfire: Bool
     let startsAnew: Bool
 
     /// - Parameters:
@@ -20,13 +21,14 @@ import SH1Game
     ///   - wind: Advances the wind before each frame, for the updates of all mods. With several, the mod that is listed
     ///     first wins.
     ///   - update: Runs before each frame while the option is on.
+    ///   - replacesGunfire: Whether the game leaves out its own muzzle flash and the smoke of its weapons meanwhile.
     ///   - startsAnew: Whether an addition with an update is made again each time the option is turned on. Otherwise it
     ///     goes on from where it was.
     package init(
         node: Node? = nil, materials: [ShaderMaterial] = [], fogMaterials: [ShaderMaterial] = [],
         layer: SurfaceLayer.Content? = nil, sky: StreetSky? = nil,
         wind: ((StreetFrame) -> AirFlow)? = nil, update: ((StreetFrame) -> Void)? = nil,
-        startsAnew: Bool = true
+        replacesGunfire: Bool = false, startsAnew: Bool = true
     ) {
         self.node = node
         self.materials = materials
@@ -35,6 +37,7 @@ import SH1Game
         self.sky = sky
         self.wind = wind
         self.update = update
+        self.replacesGunfire = replacesGunfire
         self.startsAnew = startsAnew
     }
 
