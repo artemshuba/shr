@@ -71,7 +71,10 @@ func combatMotorsRepeatTheirEnd() throws {
     #expect(motors.map { $0?.loopBlock } == [463, 2, 507, 1, 2])
     let loops = assets.cues.compactMapValues(\.sample.loopBlock)
     #expect(
-        loops == [.wormHum: 4, .wormGurgle: 6, .splitKill: 700, .feelerBurrow: 338, .feelerCrawl: 2, .carousel: 348])
+        loops == [
+            .wormHum: 4, .wormGurgle: 6, .splitKill: 700, .feelerBurrow: 338, .feelerCrawl: 2, .carousel: 348,
+            .repulse: 479, .groundFire: 323, .tremor: 7, .tremorEcho: 7, .lastTremor: 7, .lastTremorEcho: 7,
+        ])
 }
 
 @Test(.needsDisc)

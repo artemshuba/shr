@@ -267,7 +267,7 @@ import simd
 
             return shade.max() > 0 && shade.max() < 8
         })
-    let snow = Snowfall(parent: root)
+    let snow = Snowfall(parent: root, programmable: true)
     snow.update(
         [SnowFlake(point: lamp * 0.27 - view.up * 0.009, brightness: 1)], view: view, origin: .zero, fov: 56,
         color: [48, 48, 48], isRound: false)
@@ -315,7 +315,7 @@ import simd
 /// A flake adds to the white, and only brings it back from in front of the blood.
 @Test @MainActor func snowBringsTheWhiteBack() throws {
     let camera = CameraPose(position: .zero, yaw: 0, pitch: 0), view = CameraView(camera)
-    let snow = Snowfall(parent: Node(name: "Root")),
+    let snow = Snowfall(parent: Node(name: "Root"), programmable: false),
         ray = try #require(LampOcclusion.Ray(to: view.forward * 4, view: view))
     func layers(at distance: Float) -> [WhitePixel.Layer] {
         // It stands on its point, so its middle is half of its 3 or 2 pixels higher.

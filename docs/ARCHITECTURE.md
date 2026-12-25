@@ -61,7 +61,7 @@ A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor l
 
 Stage builds an addition when its option is first turned on and drops it with the location. One with an `update` is built anew each time its option is turned on, unless it sets `startsAnew` to false.
 
-A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) lights one interior by hand. With one, the location offers Enhanced lighting. [CafeLight](../Sources/Mods/CafeLight/CafeLight.swift) is an example. Positions are metres on the disc's map. `lighting(of:)` returns a [RoomLighting](../Sources/SH1/SH1Rendering/RoomLighting.swift):
+A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) adds to one interior: light placed by hand, snow through open windows or finer patterns on the surfaces. With light, the location offers Enhanced lighting. [CafeLight](../Sources/Mods/CafeLight/CafeLight.swift) is an example. Positions are metres on the disc's map. `lighting(of:)` returns a [RoomLighting](../Sources/SH1/SH1Rendering/RoomLighting.swift):
 
 - **Panels.** Rectangles that shine to one side: windows and lamps. [RoomProbes](../Sources/SH1/SH1Rendering/RoomProbes.swift) follows their light through the triangles of the room when Enhanced is first chosen, with three bounces, and keeps the amount and the main direction on a grid of 25 cm. That takes about 0.15 seconds for the café on an M4 Pro. Every surface and character reads the grid, so a frame costs the same with any number of panels.
 - **Volume, bounce and rest.** The inside of the room, the share of the light that its surfaces throw back, and what is left where no light arrives.
@@ -69,8 +69,11 @@ A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) lights one interior by ha
 - **Walls.** Boxes that only throw shadows. The walls of a map have no thickness and are missing behind furniture, so that the light of the sky would leak in.
 - **Haze.** The air inside. The textures in `outside` keep the light and fog of the street.
 - **Unpainting.** How far the light and shadows in the textures are evened out, so that they do not double.
+- **Finishes.** The palettes whose surfaces shine more than a matte one.
 
 [LitRoom](../Sources/SH1/SH1Rendering/LitRoom.swift) draws the room and the characters with it. [RoomShade](../Sources/SH1/SH1Rendering/RoomShade.swift) gives up to four people a soft shadow away from the windows. Muzzle flashes and the lighter work as on the streets. `draft(in:)` can add a [RoomDraft](../Sources/SH1/SH1Rendering/RoomDraft.swift), snow through open windows, as an option of its own.
+
+`detail(of:pictures:)` returns a [RoomDetail](../Sources/SH1/SH1Rendering/RoomDetail.swift): for each palette a repeating pattern that multiplies the texture of the disc. It works in every lighting mode and becomes an option that is on at first. [CafeTextures](../Sources/Mods/CafeTextures/CafeTextures.swift) is an example. It reads its picture from `Art/Rooms/Local` next to the game's folder, and without the picture there is no option. Pictures of a mod stay out of this repository.
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 
@@ -121,4 +124,4 @@ The scene, the weapon code, the stage and the app need no changes. An enemy that
 
 ## Tests
 
-Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Take locations and combat assets from `TestDisc.map(_:loadStory:)` and `TestDisc.combatAssets()`. The tests of a process share them, because decoding them takes longer than most tests. The maps of the four places with tests of their own stay in memory. Of all others `TestDisc` keeps only the latest few. Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.
+Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Take locations and combat assets from `TestDisc.map(_:loadStory:)` and `TestDisc.combatAssets()`. The tests of a process share them, because decoding them takes longer than most tests. The maps of the four places with tests of their own stay in memory. Of all others `TestDisc` keeps only the latest few. Tests that need an Apple GPU or create a `Stage` add `.needsMetal`. Only a few of these run at once, because every stage takes hundreds of megabytes. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.

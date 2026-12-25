@@ -21,6 +21,8 @@ extension Location {
     /// The merry-go-round of the amusement park, where Cybil waits under the parasite. The arena of Combat Test is the
     /// tent around it.
     public static let carousel = Self(MapName(6, 4))
+    /// The last room of the game, where the Incubator waits.
+    public static let nowhere = Self(MapName(7, 3))
 
     /// Every map that the game goes to, in the order of the story.
     public static let all = MapName.all.filter { !$0.isBlank }.map(Self.init)
@@ -53,12 +55,13 @@ extension Location {
         case .mall: "Shopping center"
         case .roof: "Roof of the shopping center"
         case .carousel: "Merry-go-round"
+        case .nowhere: "Nowhere"
         default: "Map \(name.chapter)-\(name.section)"
         }
     }
 
     /// Whether Combat Test has a fight here, in a place with no sky and no fog. See ``MapScene/isArena``.
-    package var isArena: Bool { self == .boilerRoom || isDark }
+    package var isArena: Bool { self == .boilerRoom || self == .nowhere || isDark }
     /// Whether nothing but Harry's flashlight lights the arena: presets 6 and 3 of WORLD_ENV_PRESETS.
     package var isDark: Bool { self == .mall || self == .roof || self == .carousel }
     /// `g_ActiveCollisionTriggers` during the fight, the parts of the collision that are there. Bit 0 is the map
@@ -107,6 +110,8 @@ extension Location {
         // The two halves of the roof.
         case .roof: withStory ? nil : ["SPUFC02", "SPUFD02"]
         case .carousel: withStory ? nil : ["APU0002"]
+        // The room of the fight. The others belong to the endings.
+        case .nowhere: withStory ? nil : ["ER03FD"]
         default: nil
         }
     }

@@ -18,7 +18,7 @@ struct CybilRescueScene: Sendable {
         case spawnsParasite
         case dissolvesParasite, clearsParasite
         /// Its voice follows it, or ends.
-        case tunesParasite, silencesParasite
+        case tunesParasite(at: SIMD3<Float>), silencesParasite
         /// Harry's foot is on it.
         case hurtsParasite
         /// The two are gone, and the merry-go-round turns without them.
@@ -191,6 +191,7 @@ struct CybilRescueScene: Sendable {
             tracksFumes = true
         case 8:
             effects.append(.spawnsParasite)
+            parasitePlace = SceneTrack.Place(position: Self.spawnPoint, yaw: 0, pitch: 0)
             for cue in [StorySounds.Cue.parasiteCry, .parasite] {
                 noises.append(
                     SceneNoise(source: .sound(cue), position: Self.spawnPoint, volume: Self.parasiteVolume))
@@ -200,7 +201,7 @@ struct CybilRescueScene: Sendable {
             fallthrough
         case 9:
             play(raw, rate: Self.usualRate, 140...183)
-            effects.append(.tunesParasite)
+            effects.append(.tunesParasite(at: parasitePlace.position))
             tracksFumes = true
         case 10:
             effects.append(.stopVoice)
@@ -211,7 +212,7 @@ struct CybilRescueScene: Sendable {
             fallthrough
         default:
             play(raw, rate: Self.slowRate, 186...193)
-            effects.append(.tunesParasite)
+            effects.append(.tunesParasite(at: parasitePlace.position))
         }
     }
 
@@ -226,7 +227,7 @@ struct CybilRescueScene: Sendable {
             fallthrough
         case 13:
             let squeals = timer.time < SceneTimer.pictures(Self.lastSqueal)
-            effects.append(squeals ? .tunesParasite : .silencesParasite)
+            effects.append(squeals ? .tunesParasite(at: parasitePlace.position) : .silencesParasite)
             play(raw, rate: Self.usualRate, 195...213)
         case 14:
             timer.set(to: 216)

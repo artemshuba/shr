@@ -105,12 +105,15 @@ struct ParasiteFumesTests {
         for frame in 0..<700 where empty < ParasiteFumes.count {
             // The console draws from 20 to 30 pictures a second.
             let delta = [164, 137, 205][frame % 3], sway = SIMD3(frame % 7 * 16, frame % 5 * -16, frame % 3 * 16)
-            let source: SIMD3<Int>? = frame < 100 ? cybil &+ sway : frame < 230 ? parasite &+ sway : nil
+            let source: SIMD3<Int>? = frame <= 100 ? cybil &+ sway : frame < 230 ? parasite &+ sway : nil
             if frame == 100 {
+                // The joints of the parasite are still empty while the scene asks for it the first time.
                 try disc.control(1, at: source ?? cybil)
+                try disc.control(2, at: .zero)
                 fumes.move(to: .parasite)
+            } else if let source {
+                try disc.control(2, at: source)
             }
-            if let source { try disc.control(2, at: source) }
             try disc.update(delta: delta)
             fumes.update(CombatStep(delta: delta, control: delta, gravity: 0), at: source, random: &random)
 

@@ -69,17 +69,19 @@ struct CybilRescueTests {
     @Test func aglaophotisSavesCybil() throws {
         var world = try Self.rescue()
         #expect(world.inCutscene && world.events.flags.contains(448) && world.cybil?.isAlive == false)
-        #expect(world.sceneThing?.name == "BOTL" && world.combat?.showsWeapon == false && world.borderOpacity == 1)
+        #expect(world.sceneItem?.name == "BOTL" && world.combat?.showsWeapon == false && world.borderOpacity == 1)
 
         var ticks = 0, drops = 0, puffs = 0, steps = Set<Int>(), voices = Set<Int>(), subtitles = Set<String>()
-        var parasite = 0, tint = SIMD3<Int>.zero, turned = Set<Float>()
+        var parasite = 0, away = 0, tint = SIMD3<Int>.zero, turned = Set<SIMD4<Float>>()
         while let scene = world.carousel?.rescue, ticks < 120 * 120 {
             let step = scene.stepNumber
             steps.insert(step)
             Self.run(&world, 1)
             ticks += 1
             drops += world.combat?.effects.sprites.contains { $0.isLiquid } == true ? 1 : 0
-            puffs = max(puffs, world.combat?.effects.fumes.count ?? 0)
+            let fumes = world.combat?.effects.fumes ?? []
+            puffs = max(puffs, fumes.count)
+            away += !fumes.isEmpty && fumes.allSatisfy { simd_length($0.point) < 10 } ? 1 : 0
             parasite += world.combat?.enemies.contains { $0 is Parasite && $0.figure != nil } == true ? 1 : 0
             voices.formUnion(world.voiceCue.map { [$0] } ?? [])
             subtitles.formUnion(world.subtitle.map { [$0] } ?? [])
@@ -90,7 +92,8 @@ struct CybilRescueTests {
             #expect(world.combat?.night?.hasFlare == !scene.isEmpty)
             if scene.isEmpty {
                 tint = world.tint == .zero ? tint : world.tint
-                turned.formUnion(world.movingParts.first { $0.kind == .carouselWall }.map { [$0.turn] } ?? [])
+                turned.formUnion(
+                    world.movingParts.first { $0.kind == .carouselWall }.map { [$0.rotation.vector] } ?? [])
                 #expect(world.hidesHarry && world.cybil == nil && world.parts.isEmpty)
             } else if scene.stepNumber > 0 {
                 let boss = try #require(world.cybil?.position)
@@ -102,19 +105,21 @@ struct CybilRescueTests {
         #expect(steps.isSuperset(of: 17...28) && voices == Set(0..<23) && subtitles.count == 21, "\(subtitles.count)")
         #expect(drops > 20 && puffs > 10 && parasite > 120 * 5, "\(drops) \(puffs) \(parasite)")
         #expect(tint == [0, 1, 6] && turned.count > 1000)
+        // For one frame of 25 Hz the smoke is at the origin of the map, about 100 m from the two.
+        #expect((4...5).contains(away), "\(away)")
 
         #expect(world.events.flags.isSuperset(of: [448, 449, 450, 462]) && !world.events.flags.contains(446))
         #expect(!world.inCutscene && world.cybil == nil && !world.hidesHarry && world.combatStatus?.isOver == true)
-        #expect(world.combat?.effects.fumes.isEmpty == true && world.tint == .zero && world.sceneThing == nil)
+        #expect(world.combat?.effects.fumes.isEmpty == true && world.tint == .zero && world.sceneItem == nil)
         #expect(simd_distance(world.player.position, [16.03, 0, -101.86]) < 0.05)
         Self.run(&world, 240)
         #expect(world.blackOpacity == 0 && world.borderOpacity == 0 && world.combat?.showsWeapon == true)
         #expect(world.combat?.night?.lamp == nil && world.combat?.injury.dead == false)
 
         // The merry-go-round goes on without her, and the wheelchair does not come back.
-        let turn = world.movingParts.first { $0.kind == .carouselWall }?.turn
+        let turn = world.movingParts.first { $0.kind == .carouselWall }?.rotation
         Self.run(&world, 60)
-        #expect(world.movingParts.first { $0.kind == .carouselWall }?.turn != turn && world.parts.isEmpty)
+        #expect(world.movingParts.first { $0.kind == .carouselWall }?.rotation != turn && world.parts.isEmpty)
     }
 
     /// `Inventory_ItemUse`: 0.7 m to her, and Harry has to be free.

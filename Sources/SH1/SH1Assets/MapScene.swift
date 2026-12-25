@@ -101,6 +101,8 @@ public struct MapScene: Sendable {
     package var fire: FireSprites?
     /// The end of the fight on the merry-go-round. Only its arena has it.
     package var finale: CarouselFinale?
+    /// The ends of the fights with the Incubator and with the Incubus. Only their arena has them.
+    package var ending: IncubatorFinale?, incubusEnding: IncubusFinale?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -121,6 +123,8 @@ public struct MapScene: Sendable {
 extension MapScene {
     package var events: [MapEvent] { opening?.events ?? cafe?.events ?? story?.events ?? [] }
     package var heroKeys: HeroKeys? { opening?.heroKeys ?? cafe?.heroKeys ?? story?.heroKeys }
+    /// Harry's keys for the scene that ends a fight. Only an arena has them.
+    package var finaleKeys: HeroKeys? { finale?.heroKeys ?? ending?.heroKeys }
     package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? story?.sounds ?? ambientSounds }
     package var subtitleFont: Atlas? {
         opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont ?? menus?.font
@@ -170,6 +174,15 @@ extension Library {
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
         guard !builder.batches.isEmpty else { throw FormatError("No map geometry.") }
+
+        if !loadStory && location == .nowhere {
+            // The scenes after the last fight show parts of a sector that the arena leaves out.
+            for kind in MapProp.Kind.allCases where kind.location == location && !kind.isPlaced {
+                guard let sector = kind.sector, files?.contains(sector) == false else { continue }
+
+                props.append(try prop(kind, in: MapChunk(file("BG/\(sector).IPD")).local))
+            }
+        }
         builder.layerGround()
 
         let items = try ModelBank(file("BG/BG_ITEM.PLM"), base: 0)
@@ -188,7 +201,7 @@ extension Library {
             songs: loadStory || location.isArena ? try songs(of: location, overlay: overlay) : [],
             cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
             ambientSounds: try ambientSounds(of: location, overlay: overlay),
-            lamp: location == .boilerRoom ? .boilerRoom : nil,
+            lamp: lamp(of: location, loadStory: loadStory),
             fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self,
             foliage: try foliage(of: builder), location: location, batches: builder.batches,
             instances: builder.count, climate: try MapClimate(overlay: overlay))
@@ -204,6 +217,10 @@ extension Library {
         }
         let hasFinale = !loadStory && location == .carousel
         if hasFinale { scene.finale = try CarouselFinale(self, overlay: overlay) }
+        if !loadStory && location == .nowhere {
+            scene.ending = try IncubatorFinale(self, overlay: overlay)
+            scene.incubusEnding = try IncubusFinale(self, overlay: overlay)
+        }
         if loadStory || hasFinale { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
         return scene
     }
@@ -234,7 +251,7 @@ extension Library {
     /// The songs that a map can ask for, all with the reverb of its ambience.
     private func songs(of location: Location, overlay: Data) throws -> [MapMusic] {
         let header = try SoundCatalog.MapHeader(overlay: overlay)
-        var numbers = header.song.map { [$0] } ?? location.name.chosenSongs
+        var numbers = [header.song].compactMap { $0 } + location.name.chosenSongs
         // The doors of some rooms ask for another one.
         let events = location.hasOwnStory ? [] : try MapEvent.decode(overlay)
         for song in events.map(\.song) where SoundCatalog.songs.contains(song) && !numbers.contains(song) {
@@ -245,6 +262,15 @@ extension Library {
         let catalog = try soundCatalog()
         return try numbers.map {
             try MapMusic(song: $0, ambience: header.ambience, catalog: catalog, library: self)
+        }
+    }
+
+    /// The light of an arena that has one of its own. A story changes the light of the last rooms scene by scene.
+    private func lamp(of location: Location, loadStory: Bool) -> MapLamp? {
+        switch location {
+        case .boilerRoom: .boilerRoom
+        case .nowhere where !loadStory: .nowhere
+        default: nil
         }
     }
 
@@ -273,11 +299,15 @@ extension Library {
         return MapProp(kind: kind, batches: parts.batches, glows: glows.batches)
     }
 
-    /// Combat Test shows no movie but the one that ends the fight on the merry-go-round.
+    /// Combat Test shows no movies but those that end the fights on the merry-go-round and with the Incubator.
     private func media(of location: Location, overlay: Data, loadStory: Bool) throws -> StoryMedia? {
         if loadStory { return try storyMedia(of: location, overlay: overlay) }
 
-        return location == .carousel ? try CarouselFinale.media(self, overlay: overlay) : nil
+        return switch location {
+        case .carousel: try CarouselFinale.media(self, overlay: overlay)
+        case .nowhere: try IncubatorFinale.media(self, overlay: overlay)
+        default: nil
+        }
     }
 
     /// Nil for a map without a movie of its own.

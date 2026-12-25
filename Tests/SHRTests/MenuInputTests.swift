@@ -1,14 +1,11 @@
 import Carbon.HIToolbox
 import Foundation
-import Metal
 import SH1Assets
 import SH1TestSupport
 import SHCore
 import Testing
 @testable import SH1Game
 @testable import SHR
-
-private let hasMetal = MTLCreateSystemDefaultDevice() != nil
 
 /// The menus by way of the window, the controller and the file with the saves.
 @MainActor private struct MenuHost {
@@ -57,7 +54,7 @@ private let hasMetal = MTLCreateSystemDefaultDevice() != nil
     }
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func keysOpenAndCloseTheInventory() async throws {
     let host = try await MenuHost()
     try host.key(kVK_ANSI_I)
@@ -72,7 +69,7 @@ func keysOpenAndCloseTheInventory() async throws {
     #expect(!game.showsMenu && game.screen == nil && game.accepts(.attack))
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func padOpensTheMenus() async throws {
     let host = try await MenuHost()
     let game = try host.game
@@ -91,7 +88,7 @@ func padOpensTheMenus() async throws {
     #expect(!host.session.showsSettings && !game.isPaused && game.showsMenu)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func savedGameIsLoadedFromItsFile() async throws {
     let file = SaveFile.temporary
     defer { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }

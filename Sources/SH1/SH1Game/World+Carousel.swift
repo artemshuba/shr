@@ -7,11 +7,10 @@ extension World {
     /// Where the scene with the pistol puts Harry, on the map.
     private static let harryPlace = SIMD2<Float>(23, -103), harryYaw = Float.pi * 3 / 4
     private static let pistolEye = SIMD3<Float>(18, 1.5, -94.5), pistolTarget = SIMD3<Float>(18, 1.3, -96)
-    /// `g_SysWork.lightIntensity` of a light that burns evenly, Q12.
-    private static let fullLight = 4096
 
     /// What turns and moves in the tent.
     package var movingParts: [MovingPart] {
+        if let parts = lastFight?.scene?.stage.parts { return parts }
         guard carousel != nil, let combatAssets else { return [] }
 
         return (cybil?.ride ?? carousel?.ride ?? MerryGoRound()).parts(horses: combatAssets.monsterCybil.horses)
@@ -244,10 +243,16 @@ extension World {
     }
 
     /// The flashlight leaves Harry's chest for the place of a scene, and there is no flare in the lens.
-    private mutating func shine(from point: SIMD3<Float>, at target: SIMD3<Float>) {
+    ///
+    /// - Parameters:
+    ///   - intensity: `g_SysWork.lightIntensity` in Q12. Without one the light burns evenly.
+    ///   - preset: The light of the world that goes with it. Nil for that of the map.
+    mutating func shine(
+        from point: SIMD3<Float>, at target: SIMD3<Float>, intensity: Int = 4096, preset: LightPreset? = nil
+    ) {
         guard simd_distance(point, target) > 0 else { return }
 
         encounter?.scene.moveLight(
-            to: point, direction: simd_normalize(target - point), intensity: Self.fullLight)
+            to: point, direction: simd_normalize(target - point), intensity: intensity, preset: preset)
     }
 }

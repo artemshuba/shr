@@ -1,7 +1,8 @@
 import Foundation
 
 /// The end of the fight on the merry-go-round, MapEvent_CutsceneCybilDeath of MAP6_S04. A movie leads to it.
-package struct CarouselFinale: Sendable {
+/// A class, for the same reason as ``CafeTrack``.
+package final class CarouselFinale: Sendable {
     /// Set once Cybil has no health left. The row of the movie waits for it.
     private static let movieFlag = 446
     /// The message without a text that keeps the last picture on the screen.

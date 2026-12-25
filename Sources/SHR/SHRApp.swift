@@ -32,7 +32,9 @@ struct SHRApp: App {
                     }
                     guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
                     let start = StartArguments(CommandLine.arguments)
-                    session.open(disc, initial: start.location, combat: start.isCombat)
+                    session.open(
+                        disc, initial: start.location, combat: start.isCombat,
+                        rules: start.opponents.map { CombatRules(opponents: $0) })
                 }
         }
         .defaultSize(width: 1280, height: 720)
@@ -166,9 +168,6 @@ struct SHRApp: App {
                             Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
                                 .disabled(
                                     game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
-                        }
-                        if game.stage.hasEnhancedTextures {
-                            Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
                         }
                     }
                     Menu("Field of View") {

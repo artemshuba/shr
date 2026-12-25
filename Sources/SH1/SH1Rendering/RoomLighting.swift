@@ -56,6 +56,30 @@ package struct RoomLighting: Sendable {
         }
     }
 
+    /// How a surface returns the light.
+    package struct Finish: Sendable {
+        static let matte = Finish(roughness: 0.85, specular: 0.35)
+        /// The disc smooths normals around hems and cuffs, and a reflection would shine there as a rim.
+        static let cloth = Finish(roughness: 1, specular: 0, isPainted: false)
+
+        let roughness, specular: Float
+        /// Whether the texture holds light of the room. That of a character does not.
+        let isPainted: Bool
+
+        /// - Parameters:
+        ///   - roughness: Between a mirror at 0 and chalk at 1.
+        ///   - specular: The strength of the reflection, where 1 is that of plastic.
+        package init(roughness: Float, specular: Float) {
+            self.init(roughness: roughness, specular: specular, isPainted: true)
+        }
+
+        private init(roughness: Float, specular: Float, isPainted: Bool) {
+            self.roughness = roughness
+            self.specular = specular
+            self.isPainted = isPainted
+        }
+    }
+
     let sky: Sky
     let panels: [Panel]
     let walls: [Wall]
@@ -69,13 +93,16 @@ package struct RoomLighting: Sendable {
     /// The textures of what stands outside. It keeps the light of the street.
     let outside: Set<String>
     let unpainting: Float
+    /// The surfaces that are not matte.
+    let finishes: [TexturePalette: Finish]
 
     /// - Parameters:
     ///   - rest: So that nothing important disappears in the dark.
     ///   - unpainting: How far the light and shadows in the textures are evened out, from 0 to 1.
     package init(
         sky: Sky, panels: [Panel], walls: [Wall] = [], volume: (low: SIMD3<Float>, high: SIMD3<Float>),
-        bounce: SIMD3<Float>, rest: SIMD3<Float>, haze: Haze, outside: Set<String>, unpainting: Float
+        bounce: SIMD3<Float>, rest: SIMD3<Float>, haze: Haze, outside: Set<String>, unpainting: Float,
+        finishes: [TexturePalette: Finish] = [:]
     ) {
         self.sky = sky
         self.panels = panels
@@ -86,5 +113,6 @@ package struct RoomLighting: Sendable {
         self.haze = haze
         self.outside = outside
         self.unpainting = unpainting
+        self.finishes = finishes
     }
 }

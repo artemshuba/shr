@@ -25,6 +25,8 @@ final class LocationSession {
     @ObservationIgnored private var movieFrames = [CGImage?]()
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
+    /// Which of the map's movies ``movieFrames`` belong to.
+    @ObservationIgnored private var movieNumber = 0
     private(set) var movieImage: CGImage?
     @ObservationIgnored private var movieError: String?
     /// Radians per second at full tilt. The original leaves the right stick unused.
@@ -46,7 +48,7 @@ final class LocationSession {
     @ObservationIgnored private var isLeaving = false
 
     // Only publish changes needed by the menus, input and subtitles.
-    @ObservationIgnored private var world: World
+    @ObservationIgnored var world: World
     @ObservationIgnored private var gate = UpdateGate()
     @ObservationIgnored private var held = HeldInputs<InputDevice, PlayerAction>()
     /// The latest controller snapshot. Presses arrive through ``input(_:down:from:)``.
@@ -165,10 +167,6 @@ final class LocationSession {
             try stage.setMod(title, enabled: settings[mod: title])
             graphics[mod: title] = settings[mod: title]
         }
-        if settings.enhancedTextures != graphics.enhancedTextures {
-            stage.setEnhancedTextures(settings.enhancedTextures)
-            graphics.enhancedTextures = settings.enhancedTextures
-        }
     }
 
     /// Chooses every option at once, here and in the locations and launches to come.
@@ -213,17 +211,12 @@ final class LocationSession {
         combatAudio = CombatAudio(chip: chip, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
-        let materials =
-            map.location.isOutdoors
-            // The art lives next to the game's folder, not in it.
-            ? SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: "Art/Street/Local") }
-                .first { FileManager.default.fileExists(atPath: $0.path) }
-            : nil
+        // The art lives next to the game's folder, not in it.
+        let art = map.location.isOutdoors ? "Art/Street/Local" : "Art/Rooms/Local"
+        let materials = SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: art) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
         stage.install(world, materialDirectory: materials)
-        if stage.hasEnhancedTextures {
-            stage.setEnhancedTextures(true)
-            graphics.enhancedTextures = true
-        }
+        for title in stage.shownModTitles { graphics[mod: title] = true }
         if world.openingAmbience { storyAudio.playAmbience() }
         prepareMovie()
         render()
@@ -235,7 +228,7 @@ final class LocationSession {
 
     // Decode the clip while the player approaches it, and release the pictures afterwards.
     private func prepareMovie() {
-        guard let media = map.media, movieTask == nil, movieFrames.isEmpty else { return }
+        guard let media = world.movie, movieTask == nil, movieFrames.isEmpty else { return }
 
         movieError = nil
         movieFrames = Array(repeating: nil, count: media.frames.count)
@@ -258,6 +251,22 @@ final class LocationSession {
         }
     }
 
+    /// One movie can follow another at once.
+    private func changeMovie() {
+        guard movieNumber != world.movieNumber else { return }
+
+        movieNumber = world.movieNumber
+        closeMovie()
+        prepareMovie()
+    }
+
+    private func closeMovie() {
+        if displayedFrame != nil { storyAudio.stopMovie() }
+        movieImage = nil
+        displayedFrame = nil
+        discardMovie()
+    }
+
     /// Whether the clip can go on. It starts with some pictures in store, so that its sound never has to wait.
     private func isMovieReady(at frame: Int) -> Bool {
         let last = min(frame == 0 ? Self.movieStore : frame, movieFrames.count - 1)
@@ -267,20 +276,16 @@ final class LocationSession {
     }
 
     private func presentMovie() {
+        changeMovie()
         guard let frame = world.movieFrame else {
-            guard displayedFrame != nil else { return }
-
-            movieImage = nil
-            displayedFrame = nil
-            storyAudio.stopMovie()
-            discardMovie()
+            if displayedFrame != nil { closeMovie() }
             return
         }
 
         if displayedFrame == nil { displayedFrame = -1 }  // A cold start may still be preparing the clip.
         guard displayedFrame != frame, isMovieReady(at: frame) else { return }
 
-        if displayedFrame == -1 { storyAudio.playMovie() }
+        if displayedFrame == -1, let media = world.movie { storyAudio.play(media) }
         movieImage = movieFrames[frame]
         displayedFrame = frame
     }
@@ -511,6 +516,7 @@ final class LocationSession {
     func tick(seconds: Double) {
         guard continuous, gate.admitsUpdate() else { return }
 
+        changeMovie()
         if let frame = world.movieFrame, !isMovieReady(at: frame) {
             if let movieError {
                 NSLog("Skipping a damaged movie: %@", movieError)
@@ -576,7 +582,7 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            figures: world.figures, prop: world.sceneItem, thing: world.sceneThing, parts: world.parts,
+            snowCover: world.snowCover, figures: world.figures, prop: world.sceneItem, parts: world.parts,
             lighter: world.lighter,
             moving: world.movingParts, wheelchair: world.wheelchair, insects: world.insects.shown,
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,

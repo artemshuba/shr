@@ -42,6 +42,18 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case carousel = 1617, cybilRide = 1618, pistolCock = 1620, pistolDrop = 1621, cybilShot = 1622, cybilStrike = 1630
     /// The parasite leaves Cybil: her pain, and the end of it.
     case cybilRelief = 1631, cybilPain = 1632
+    /// The Incubator throws Harry back.
+    case repulse = 1673
+    /// The Incubus dies, and beats its wings.
+    case incubusDeath = 1676, wingBeat = 1678
+    /// Its lightning. The last one sounds while lightning gathers, the one before it when a bolt hits him.
+    case thunderClap = 1680, thunderRoll = 1681, boltStrike = 1682, boltHit = 1683
+    /// The world around the last scene trembles, and once more after Kaufmann has come.
+    case tremor = 1689, lastTremor = 1688
+    // The same IDs plus 65536. Each of these sounds has two tones, and `SdVoKeyOn` plays both.
+    case tremorEcho = 67225, lastTremorEcho = 67224
+    /// Fire that has fallen burns on the ground, and embers burst.
+    case groundFire = 1692, emberBurst = 1694
 
     /// Harry's steps on the floors of MAP0_S00. All of them come from the standard bank.
     static let footsteps: [CombatCue] = [.concrete, .grass, .floor4, .metal, .floor8, .floor9]
@@ -61,6 +73,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case mall = "SND/MAP403.VAB"
         case roof = "SND/MAP405.VAB"
         case carousel = "SND/MAP604.VAB"
+        case nursery = "SND/MAP703.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
@@ -82,6 +95,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1557...1567: .mall
         case 1569...1573: .roof
         case 1617...1632: .carousel
+        case 1673...1694, 67224...67225: .nursery
         default: .outdoor
         }
     }
@@ -106,7 +120,10 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .splitRoar, .splitDeath: 0
         case .carousel, .cybilRide, .pistolCock, .pistolDrop, .cybilShot: 0
         case .floor2, .houseFloor9, .hallStep, .feelerCry, .feelerBurrow, .feelerAcid, .feelerRise, .feelerCrawl: 0
+        case .repulse, .incubusDeath, .wingBeat, .thunderClap, .thunderRoll, .boltStrike, .boltHit: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
+        case .tremor, .tremorEcho, .lastTremor, .lastTremorEcho: 1
+        case .groundFire, .emberBurst: 2
         }
     }
 
@@ -174,9 +191,11 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .wormHum: 52
         case .wormGurgle: 53
         case .carousel, .cybilRide, .pistolCock, .pistolDrop: rawValue - 1565
-        case .cybilShot, .cybilStrike: 48
+        case .cybilShot, .cybilStrike, .groundFire: 48
         case .cybilRelief: 49
-        case .cybilPain: 50
+        case .cybilPain, .emberBurst: 50
+        case .tremor, .tremorEcho, .lastTremor, .lastTremorEcho: 52
+        case .repulse, .incubusDeath, .wingBeat, .thunderClap, .thunderRoll, .boltStrike, .boltHit: rawValue - 1620
         case .clawStep: 35
         case .clawGround: 48
         case .clawHurt: 49
@@ -187,8 +206,26 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         }
     }
 
+    /// Which of the tones with its note it is, if there are two.
+    /// The cue for the other tone of a sound that has two.
+    package var echo: Self? {
+        switch self {
+        case .tremor: .tremorEcho
+        case .lastTremor: .lastTremorEcho
+        default: nil
+        }
+    }
+
+    private var tone: (index: Int, count: Int) {
+        switch self {
+        case .tremor, .lastTremor: (0, 2)
+        case .tremorEcho, .lastTremorEcho: (1, 2)
+        default: (0, 1)
+        }
+    }
+
     func sound(in bank: SoundBank) throws -> SoundEffect {
-        try bank.effect(program: program, note: note)
+        try bank.effect(program: program, note: note, tone: tone)
     }
 }
 
@@ -324,6 +361,13 @@ package final class CombatAssets: Sendable {
     package let twinfeeler: TwinfeelerAssets
     package let floatstinger: FloatstingerAssets
     package let monsterCybil: MonsterCybilAssets
+    package let monsterIncubator: MonsterIncubatorAssets
+    package let incubus: IncubusAssets
+    /// What both bosses of the last room share.
+    package let lightningSheets: LightningSheets
+    package let halo: HaloAssets
+    package let fires: FallingFireAssets
+    package let embers: EmberAssets
     package let angle: AngleTable
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
@@ -452,6 +496,13 @@ package final class CombatAssets: Sendable {
         floatstinger = try FloatstingerAssets(library)
         monsterCybil = try MonsterCybilAssets(library)
         angle = try AngleTable(library)
+        monsterIncubator = try MonsterIncubatorAssets(library, angle: angle)
+        incubus = try IncubusAssets(library, angle: angle)
+        lightningSheets = try LightningSheets(library)
+        let lastMap = try library.file("VIN/MAP7_S03.BIN")
+        halo = try HaloAssets(lastMap)
+        fires = try FallingFireAssets(lastMap)
+        embers = try EmberAssets(lastMap)
         child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)

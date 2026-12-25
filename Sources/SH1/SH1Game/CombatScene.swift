@@ -46,7 +46,7 @@ package struct CombatScene: Sendable {
     /// What the enemies see Harry by.
     private(set) var light: EnemyLight
     package var sounds: [CombatSound] { field.sounds }
-    package var loops: [CombatLoop] { field.loops }
+    package var loops: [CombatLoop] { field.loops + hums }
     package var effects: CombatEffects { field.effects }
     package var strayShots: StrayShots { field.strayShots }
     package var gasVoices: [GasVoice] {
@@ -54,6 +54,27 @@ package struct CombatScene: Sendable {
     }
     /// One figure per slot. The slot numbers are stable for the whole encounter.
     package var figures: [EnemyFigure?] { group.enemies.map(\.figure) }
+    /// What the last boss throws, and then the fire that falls around it. Nil without both.
+    package var lightning: LightningPicture? {
+        if let fires { return LightningPicture(fires) }
+
+        for enemy in group.enemies {
+            switch enemy {
+            case let boss as MonsterIncubator where boss.fall == nil:
+                return LightningPicture(boss.lightning, palette: boss.assets.lightning.palette, wave: boss.wave)
+            case let boss as Incubus where boss.control.runsLightning:
+                return LightningPicture(boss.lightning, palette: boss.assets.lightning.palette)
+            default: continue
+            }
+        }
+        return nil
+    }
+    /// The fire that falls as the last boss dies.
+    var fires: FallingFires?
+    /// The lasting sounds of a scene, which come from everywhere.
+    private var hums = [CombatLoop]()
+    /// The light around the last boss.
+    package internal(set) var halo: [HaloCone] = []
     package var status: CombatStatus {
         let ammunition = arms.ammunition
         return CombatStatus(
@@ -266,7 +287,7 @@ package struct CombatScene: Sendable {
             StruggleInput.buttons(controls: controls, aim: arms.input.aim, run: running, action: arms.input.attack),
             poll: poll)
         injury.heal(delta: step.delta)
-        if let cue = injury.advance(delta: step.delta) {
+        if let cue = injury.advance(delta: step.delta, control: step.control) {
             field.play(.cue(cue), at: player.position, volume: 128)
             field.noise = 64
         }
@@ -321,7 +342,8 @@ package struct CombatScene: Sendable {
                 step: step, player: player, collision: collision, difficulty: arms.rules.difficulty,
                 armed: arms.phase != .lowered, aiming: arms.tracking, aimTime: arms.aim.time,
                 target: arms.aim.target, finisher: finisher, noise: Int(field.noise),
-                light: night?.enemyLight ?? light),
+                light: night?.enemyLight ?? light, hasRounds: arms.ammunition.hasRounds(for: carried),
+                chest: step.control > 0 && enemies.contains(where: \.aimsAtChest) ? chest(of: player) : nil),
             harry: &injury, field: &field)
     }
 
@@ -371,19 +393,33 @@ package struct CombatScene: Sendable {
     /// The light of the map, or of the flashlight on Harry's chest in his current pose.
     private func lampLevel(_ night: NightLight, player: TownPlayer) -> LampLevel? {
         if let lamp = night.lamp { return LampLevel(lamp, environment: night.environment) }
-        guard let assets = rig.assets else { return nil }
 
-        let action = fullBody
-        let pose = assets[weapon].pose(
-            hero: assets.hero, locomotion: action ?? player.sample, from: action == nil ? player.previous : actionFrom,
-            blend: action == nil ? player.blend : actionBlend, upper: action == nil ? torsoPose : actionUpper,
-            weight: 1, pitch: pitch, yaw: twist, mapBank: reacting ? assets.bank(reaction) : nil)
-        return pose.map { pose in
-            let place = player.position + [0, HeroStance.originHeight, 0]
-            return LampLevel(
-                MapLamp(pose: pose, at: place, yaw: player.yaw, environment: night.environment),
+        return pose(of: player).map { pose in
+            LampLevel(
+                MapLamp(pose: pose, at: Self.origin(of: player), yaw: player.yaw, environment: night.environment),
                 environment: night.environment)
         }
+    }
+
+    /// The joint of Harry's chest, native Q8.
+    private func chest(of player: TownPlayer) -> SIMD3<Int>? {
+        pose(of: player).map { $0.torso(at: Self.origin(of: player), yaw: player.yaw) }
+            .map { CombatSpace.native($0) &>> 4 }
+    }
+
+    /// How Harry stands or falls, whatever has his body.
+    private func pose(of player: TownPlayer) -> CharacterPose? {
+        guard let assets = rig.assets else { return nil }
+
+        let action = fullBody ?? fall
+        return assets[weapon].pose(
+            hero: assets.hero, locomotion: action ?? player.sample, from: action == nil ? player.previous : actionFrom,
+            blend: action == nil ? player.blend : actionBlend, upper: action == nil ? torsoPose : actionUpper,
+            weight: 1, pitch: pitch, yaw: twist, mapBank: reacting || injury.dead ? assets.bank(reaction) : nil)
+    }
+
+    private static func origin(of player: TownPlayer) -> SIMD3<Float> {
+        player.position + [0, HeroStance.originHeight, 0]
     }
 
     // MARK: - Harry in control
@@ -627,7 +663,7 @@ package struct CombatScene: Sendable {
         let wasThrown = injury.thrown != nil, wasStumbling = injury.isUnhurt
         let linking = (injury.pin?.playback ?? (wasThrown ? injury.animation : nil))?.active == false
         let from = linking ? nil : fullBody ?? player.sample
-        let heading = slot.map { group[$0].facing - GroanerMovement.units(player.yaw) } ?? 0
+        let heading = slot.map { (injury.pendingHeading ?? group[$0].facing) - GroanerMovement.units(player.yaw) } ?? 0
         let free = injury.pin == nil || injury.pin?.stage == .rising
         let first = injury.receive(heading: heading, changingGait: player.changingGait)
         let caught = free && injury.pin.map { $0.stage != .rising } == true
@@ -651,8 +687,8 @@ package struct CombatScene: Sendable {
 
     /// How far the blow that has just made him react shifts him.
     private mutating func jolt(_ step: CombatStep) -> SIMD2<Int> {
-        let push = injury.takeJolt(isPoll: step.control > 0)
-        return rig.assets.map { PlayerJolt.offset(push, angle: $0.angle) } ?? .zero
+        let jolt = injury.takeJolt(isPoll: step.control > 0)
+        return rig.assets.map { jolt.offset(angle: $0.angle) } ?? .zero
     }
 
     /// The body of a boss has pushed him out of what he was doing.
@@ -822,11 +858,14 @@ package struct CombatScene: Sendable {
 
     /// A scene takes the flashlight from Harry's chest.
     ///
-    /// - Parameter hasFlare: Whether it still shines into the camera there.
+    /// - Parameters:
+    ///   - preset: The light of the world that goes with it. Nil for that of the map.
+    ///   - hasFlare: Whether it still shines into the camera there.
     mutating func moveLight(
-        to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int, hasFlare: Bool = false
+        to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int, preset: LightPreset? = nil,
+        hasFlare: Bool = false
     ) {
-        night = night?.moved(to: (point, direction, intensity), hasFlare: hasFlare)
+        night = night?.moved(to: (point, direction, intensity), under: preset, hasFlare: hasFlare)
     }
 
     /// Game_FlashlightAttribsSet
@@ -841,6 +880,38 @@ package struct CombatScene: Sendable {
         field.noise >>= 1
         advanceEnemies(step, player: player, collision: collision)
         advanceEffects(step, player: player, collision: collision)
+    }
+
+    /// Sfx_WithFlagsPlay with SfxFlag_Mono and SfxFlag_NoDistAtten. A sound of two tones brings its echo along.
+    mutating func hum(_ cue: CombatCue) {
+        for cue in [cue, cue.echo].compactMap({ $0 }) {
+            hums.append(
+                CombatLoop(cue: cue, mix: CombatMix(attenuation: 0, trim: CombatSound.Sample.cue(cue).trim)))
+        }
+    }
+
+    /// Sd_SfxStop
+    mutating func hush(_ cue: CombatCue) { hums.removeAll { $0.cue == cue || $0.cue == cue.echo } }
+
+    mutating func hushAll() { hums = [] }
+
+    /// The fire of the last scene, on the frames of the original.
+    ///
+    /// - Parameters:
+    ///   - order: What the scene asks for. Nil once nothing new comes.
+    ///   - project: Where a point is on the screen, in pixels from its middle. Native Q8
+    mutating func tickFires(
+        _ step: CombatStep, order: FallingFires.Order?, project: (SIMD3<Int>) -> SIMD2<Int>, collision: TownCollision
+    ) {
+        guard step.control > 0, var fires else { return }
+
+        fires.advance(step.control, order: order, random: &field.random, project: project) {
+            collision.bloodSurface($0).height
+        }
+        for sound in fires.sounds {
+            field.play(.cue(sound.cue), at: CombatSpace.world(sound.place), volume: sound.volume)
+        }
+        self.fires = fires
     }
 
     /// The weapon in his hands again puts it away.

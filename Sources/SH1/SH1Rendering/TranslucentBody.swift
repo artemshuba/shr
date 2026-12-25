@@ -75,10 +75,13 @@ enum TranslucentBody {
             rasterBlendMode: .alphaBlend, cullMode: .back)
     }
 
-    /// - Parameter fade: How much of the body is gone, from 0 to 1.
-    @MainActor static func setFade(_ fade: Float, on material: (any Material)?) {
+    /// - Parameters:
+    ///   - fade: How much of the body is gone, from 0 to 1.
+    ///   - isGlowing: Whether the material is on the solid faces of a glowing body, which get dark with the others.
+    @MainActor static func setFade(_ fade: Float, on material: (any Material)?, isGlowing: Bool = false) {
+        let night: [NightStreet.Surface] = [.translucentBody, .glow] + (isGlowing ? [.body] : [])
         guard let shader = material as? ShaderMaterial,
-            [id, NightStreet.Surface.translucentBody.rawValue].contains(shader.shaderID),
+            shader.shaderID == id || night.map(\.rawValue).contains(shader.shaderID),
             shader.parameters.vector0.x != 1 - fade
         else { return }
 

@@ -96,7 +96,7 @@ import simd
     try room.stage.setLighting(.enhanced)
     let lit = try await normals()
     let hero = try TestDisc.combatAssets().hero
-    let pairs = zip(try #require(hero.skin.parts.first).corners, try #require(hero.litSkin.parts.first).corners)
+    let pairs = zip(try #require(hero.skin.parts.first).corners, try #require(hero.litSkin().parts.first).corners)
     let wrong = pairs.map { simd_distance($0.normal, $1.normal) > 0.01 }
     #expect(wrong.contains(true) && original.count == wrong.count && lit.count == wrong.count)
     #expect(zip(original, lit).map { simd_distance($0, $1) > 0.01 } == wrong)

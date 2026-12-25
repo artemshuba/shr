@@ -91,7 +91,7 @@ extension World {
         case .spawnsParasite: spawnParasite(at: scene.parasitePlace)
         case .dissolvesParasite: encounter?.scene.direct(Parasite.self) { $0.dissolve() }
         case .clearsParasite: encounter?.scene.direct(Parasite.self) { $0.leave() }
-        case .tunesParasite: tuneParasite(at: scene.parasitePlace.position, heardFrom: ear)
+        case .tunesParasite(let place): tuneParasite(at: place, heardFrom: ear)
         case .silencesParasite: stop(.parasite)
         case .hurtsParasite: hurtParasite()
         case .empties: empty()

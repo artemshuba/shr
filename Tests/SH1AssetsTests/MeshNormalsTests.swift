@@ -176,7 +176,7 @@ func litSkinHasNoNormalsAlongItsSurface() throws {
         }
     }
 
-    let authored = try leans(hero.skin), lit = try leans(hero.litSkin)
+    let authored = try leans(hero.skin), lit = try leans(hero.litSkin())
     #expect(authored.count == 5 && authored.allSatisfy { abs($0) < 0.15 }, "\(authored)")
     #expect(lit.count == 5 && lit.allSatisfy { $0 > 0.9 }, "\(lit)")
 }
@@ -188,4 +188,32 @@ func skinKeepsTheNormalsOfTheDisc() throws {
     let body = try #require(hero.skin.parts.first).corners
     let authored = hero.points.indices.filter { index in !hero.hands.values.contains { $0.contains(index) } }
     #expect(body.map(\.normal) == authored.map { hero.points[$0].normal })
+}
+
+/// The wings of the Incubus are sheets whose two sides share the normals of the disc, so nothing may turn them over.
+/// They are also the only faces that stay solid when a scene lets light through its body: 36 triangles of 547 without STP
+/// bits in their palette, counted with a separate Python script.
+@Test(.needsDisc)
+func incubusWingsAreSheets() throws {
+    let model = try TestDisc.library().model("BOS"), wings = Set(11...16)
+    let solid = try #require(model.solidSkin(posed: nil)).parts.flatMap(\.corners)
+    let blending = model.blendingSkin.parts.flatMap(\.corners)
+    #expect(solid.count == 36 * 3 && blending.count == (547 - 36) * 3)
+    #expect(Set(solid.map(\.joint)) == wings)
+
+    let authored = model.skin.parts.flatMap(\.corners), lit = model.litSkin().parts.flatMap(\.corners)
+    let pairs = zip(authored, lit).filter { wings.contains($0.0.joint) }
+    #expect(pairs.count > 100 && pairs.allSatisfy { $0.0.normal == $0.1.normal })
+}
+
+/// Faces that span two joints need a pose that the body shows. Those of Kaufmann's sleeves turn inwards in his first one.
+@Test(.needsDisc)
+func litNormalsFollowThePose() throws {
+    let kaufmann = try #require(try TestDisc.map(.nowhere, loadStory: false).incubusEnding).kaufmann
+    func normals(_ frame: Int) -> [SIMD3<Float>] {
+        kaufmann.litSkin(posed: PoseSample(frame: frame)).parts.flatMap(\.corners).map(\.normal)
+    }
+    let first = normals(0), later = normals(40)
+    let changed = zip(first, later).filter { simd_dot($0, $1) < 0 }.count
+    #expect(first.count == later.count && changed > 0 && changed < first.count / 4, "\(changed)")
 }

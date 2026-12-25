@@ -64,6 +64,11 @@ struct OpeningLight: Equatable {
         self.init(EnvironmentPreset(night), isLit: true, flashlight: min(share, 1))
     }
 
+    /// The light of a scene in a dark map, with a haze of its own.
+    init(night: LightEnvironment, of preset: LightPreset) {
+        self.init(EnvironmentPreset(night, of: preset), isLit: true, flashlight: nil)
+    }
+
     /// A map by day.
     ///
     /// - Parameter sunlight: The way of the light where it comes from one side, or zero if none does.
@@ -93,6 +98,9 @@ struct OpeningLight: Equatable {
         rain = Float(preset.rain)
     }
 
+    /// How much faster than in the street the fog grows.
+    var haste: Float { 1 + rampOffset }
+
     /// The display color where the fog is full.
     var background: SIMD3<Float> {
         (simd_max(fog - Self.ditherLoss, .zero) + lift) / Self.white
@@ -110,7 +118,7 @@ struct OpeningLight: Equatable {
         guard flashlight == nil else { return lift * (1 - Self.nightDepth) }
         guard let lamp else { return lift }
 
-        let night = 1 - lamp.base / Float(EnvironmentPreset.dark.light >> 5)
+        let night = max(0, 1 - lamp.base / Float(EnvironmentPreset.dark.light >> 5))
         return lift * (1 - Self.nightDepth * night)
     }
 

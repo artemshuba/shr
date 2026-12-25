@@ -15,9 +15,33 @@ enum PALCamera {
     /// The check looks two pixels beyond each side.
     private static let margin: Float = 2
 
+    /// What the divider of the GTE yields for a point too close to it, and where the edges of its screen are.
+    private static let mostScale: Float = 131071.0 / 65536, screen: ClosedRange<Float> = -1024...1023
+
     static func fov(projection: Float = projection) -> Float {
         2 * atan(0.5 * height / projection) * 180 / .pi
     }
+
+    /// Whether the GTE can divide by the distance of a point, which half the projection distance is too little for.
+    static func isAhead(_ point: SIMD3<Float>, of camera: CameraPose) -> Bool {
+        let view = CameraView(camera)
+        return simd_dot(point - view.eye, view.forward) > projection / 2 / 256
+    }
+
+    /// RotTransPers. The pixel of a point from the middle of the screen, to the right and down.
+    ///
+    /// - Parameter projection: The distance of the screen in a scene, vcChangeProjectionValue.
+    static func project(
+        _ point: SIMD3<Float>, from camera: CameraPose, projection: Float = projection
+    ) -> SIMD2<Int> {
+        let view = CameraView(camera), way = point - view.eye
+        let depth = simd_dot(way, view.forward) * 256
+        let scale = depth > projection / 2 ? projection / depth : mostScale
+        let pixel = SIMD2(simd_dot(way, view.right), -simd_dot(way, view.up)) * 256 * scale
+        return SIMD2(Int(clamp(pixel.x).rounded(.down)), Int(clamp(pixel.y).rounded(.down)))
+    }
+
+    private static func clamp(_ value: Float) -> Float { min(screen.upperBound, max(screen.lowerBound, value)) }
 
     /// Vw_AabbVisibleInScreenCheck. Whether the corners of a box in front of the camera span any of the screen.
     ///

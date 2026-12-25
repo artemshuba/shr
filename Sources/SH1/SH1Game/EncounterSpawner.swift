@@ -14,6 +14,11 @@ struct EncounterSpawner {
     /// Where MAP1_S05 puts its boss, 19.72 and -13.1 in Q12 metres.
     private static let splitHeadPlace = SIMD3(80773, 0, -53657)
 
+    /// Where LAST5.DMS puts the Incubator when the scene before the fight ends, 139.7 and -99.8 in Q12 metres.
+    private static let incubatorPlace = SIMD3(572211, 0, -408781)
+    /// Where LAST3.DMS leaves the Incubus with its last picture, 670.
+    private static let incubusPlace = SIMD3(572208, 0, -411072)
+
     let rules: CombatRules
     let form: GroanerForm
     let collision: TownCollision
@@ -62,6 +67,8 @@ struct EncounterSpawner {
         case .twinfeeler: [Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)]
         case .floatstinger: [Floatstinger(difficulty: rules.difficulty, assets: assets.floatstinger)]
         case .monsterCybil: [MonsterCybil(assets: assets.monsterCybil)]
+        case .monsterIncubator: monsterIncubator(before: player, assets: assets.monsterIncubator)
+        case .incubus: incubus(before: player, assets: assets.incubus)
         }
     }
 
@@ -128,6 +135,26 @@ struct EncounterSpawner {
         point.y = collision.streetSurface([point.x, point.z]).height
         return [
             SplitHead(at: point, yaw: 2048, player: CombatSpace.native(player.position), assets: assets)
+        ]
+    }
+
+    /// The scene before the fight belongs to the story, so the boss is awake at once.
+    private func monsterIncubator(
+        before player: TownPlayer, assets: MonsterIncubatorAssets
+    ) -> [any CombatEnemy] {
+        [
+            MonsterIncubator(
+                at: Self.incubatorPlace, yaw: 2048, difficulty: rules.difficulty,
+                harry: CombatSpace.native(player.position), assets: assets)
+        ]
+    }
+
+    /// The same holds for the other boss of the room.
+    private func incubus(before player: TownPlayer, assets: IncubusAssets) -> [any CombatEnemy] {
+        [
+            Incubus(
+                at: Self.incubusPlace, yaw: 2048, difficulty: rules.difficulty,
+                harry: CombatSpace.native(player.position), assets: assets)
         ]
     }
 

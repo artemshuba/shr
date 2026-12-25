@@ -143,6 +143,13 @@ struct CombatAmmunition: Sendable {
         weapon.hasMagazine && self[weapon].loaded < weapon.capacity && (unlimited || self[weapon].reserve > 0)
     }
 
+    /// Whether any of these guns can still fire.
+    func hasRounds(for weapons: [Weapon]) -> Bool {
+        weapons.contains { weapon in
+            weapon.gun != nil && (unlimited || self[weapon].loaded > 0 || self[weapon].reserve > 0)
+        }
+    }
+
     // Items_AmmoReloadCompute. Raising a gun and completing a reload
     // both write back to the same pair of inventory entries.
     mutating func refill(_ weapon: Weapon) {

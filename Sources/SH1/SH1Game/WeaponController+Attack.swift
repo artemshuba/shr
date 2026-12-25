@@ -77,7 +77,8 @@ extension WeaponController {
                     heading: heading, impulse: hit.impulse),
                 in: slot)
             field.bleed(
-                at: contact.point, size: strike.bloodSize, owner: slot, blood: enemies[slot].blood,
+                at: contact.point, size: enemies[slot].bloodSize(ofHit: strike.bloodSize, from: weapon), owner: slot,
+                blood: enemies[slot].blood,
                 anchor: body.center, on: trace.collision)
         }
     }
@@ -146,7 +147,8 @@ extension WeaponController {
             dark: rules.aim.dark, blaster: rules.blasterColor
         ) { slot, point, stream in
             field.effects.hit(
-                at: point, size: gun.bloodSize, owner: slot, blood: enemies[slot].blood,
+                at: point, size: enemies[slot].bloodSize(ofHit: gun.bloodSize, from: weapon), owner: slot,
+                blood: enemies[slot].blood,
                 anchor: trace.bodies[slot]?.center ?? point,
                 bullet: Wounds.Bullet(weapon: weapon, way: simd_normalize(point - ray.origin)), camera: camera,
                 surface: trace.collision.bloodSurface, random: &stream)
@@ -227,7 +229,8 @@ extension WeaponController {
                 if amount != 0 || result.shock != 0, bled & (1 << slot) == 0 {
                     slash.bled |= 1 << slot
                     field.bleed(
-                        at: contact.point, size: attack.bloodSize, owner: slot, blood: enemies[slot].blood,
+                        at: contact.point, size: enemies[slot].bloodSize(ofHit: attack.bloodSize, from: weapon),
+                        owner: slot, blood: enemies[slot].blood,
                         anchor: body.center, on: trace.collision)
                 }
             }

@@ -79,6 +79,8 @@ package struct ParasiteFumes: Sendable {
 
     private(set) var isOn = false
     private(set) var source = Source.cybil
+    /// What the smoke rises from as soon as the next frame has followed ``source`` for the last time.
+    private var nextSource: Source?
     private(set) var particles = [Particle]()
     /// field_14, field_8 and field_18.
     private(set) var origin = SIMD3<Int>.zero
@@ -92,6 +94,7 @@ package struct ParasiteFumes: Sendable {
     mutating func start(at point: SIMD3<Int>) {
         isOn = true
         source = .cybil
+        nextSource = nil
         origin = point
         thickTime = Self.thickTime
         thinness = 0
@@ -100,8 +103,8 @@ package struct ParasiteFumes: Sendable {
         }
     }
 
-    /// `func_800E7944(1)`. The puffs of Cybil stay in the air, but now follow the parasite.
-    mutating func move(to source: Source) { self.source = source }
+    /// `func_800E7944(1)`. The puffs of Cybil stay in the air, but follow the parasite from the next frame on.
+    mutating func move(to source: Source) { nextSource = source }
 
     /// `func_800E7944(3)`
     mutating func stop() {
@@ -126,6 +129,13 @@ package struct ParasiteFumes: Sendable {
         elapsed = 0
         span = step.control
         point.map { follow($0) }
+        if let next = nextSource {
+            // The parasite has only just been spawned, and Parasite_Update has not placed its joints yet. They are
+            // still empty, so for this frame the smoke is at the origin of the map, where nobody sees it.
+            source = next
+            nextSource = nil
+            follow(.zero)
+        }
         if thickTime > 0 {
             thickTime = max(0, thickTime - step.control)
         } else {

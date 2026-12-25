@@ -75,4 +75,10 @@ struct MusicScene: Sendable {
     mutating func enterCarouselFight() {
         flags.formUnion([AmusementParkMusic.carouselOpen, AmusementParkMusic.cybilAwake])
     }
+
+    /// The same for the last room in MAP7_S03, where the boss has come out.
+    mutating func enterLastFight(with opponents: CombatOpponents?) {
+        flags.insert(FinaleMusic.fightBegun)
+        if opponents == .incubus { flags.insert(FinaleMusic.kaufmannHasVial) }
+    }
 }

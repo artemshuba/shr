@@ -20,6 +20,10 @@ package struct LightEnvironment: Equatable, Sendable {
     package static let fire = Self(
         isDark: false, spot: 7372, world: 614, tint: [4096, 2867, 2457], levelLimit: 255,
         hasFog: false, fogDistance: 163840, flare: 0)
+    /// Preset 18, for the last fights. It is the same with and without the flashlight, and the map keeps the flare away.
+    package static let nowhere = Self(
+        isDark: false, spot: 10240, world: 614, tint: [4096, 2867, 2867], levelLimit: 255,
+        hasFog: false, fogDistance: 163840, flare: 0)
 
     /// WorldEnvFlag_Dark. Enemies see little then, and Harry aims worse.
     package let isDark: Bool

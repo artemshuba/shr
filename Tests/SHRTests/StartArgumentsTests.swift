@@ -1,4 +1,5 @@
 import SH1Assets
+import SH1Game
 import Testing
 @testable import SHR
 
@@ -14,6 +15,8 @@ struct StartArgumentsTests {
         #expect(StartArguments(["SHR", "--mall"]).location == .mall)
         #expect(StartArguments(["SHR", "--roof"]).location == .roof)
         #expect(StartArguments(["SHR", "--carousel"]).location == .carousel)
+        #expect(StartArguments(["SHR", "--incubator"]).location == .nowhere)
+        #expect(StartArguments(["SHR", "--incubus"]).location == .nowhere)
     }
 
     /// A number that names no map is passed over, and so is one that is missing.
@@ -22,10 +25,18 @@ struct StartArgumentsTests {
         #expect(StartArguments(["SHR", "--map"]).location == .opening)
     }
 
+    /// Two bosses share the last room.
+    @Test func opponents() {
+        #expect(StartArguments(["SHR", "--incubator"]).opponents == .monsterIncubator)
+        #expect(StartArguments(["SHR", "--incubus"]).opponents == .incubus)
+        #expect(StartArguments(["SHR", "--combat"]).opponents == nil)
+    }
+
     @Test func practice() {
         #expect(!StartArguments(["SHR", "--cafe"]).isCombat)
         #expect(StartArguments(["SHR", "--combat"]).isCombat && StartArguments(["SHR", "--boiler-room"]).isCombat)
         #expect(StartArguments(["SHR", "--roof"]).isCombat && StartArguments(["SHR", "--carousel"]).isCombat)
+        #expect(StartArguments(["SHR", "--incubator"]).isCombat && StartArguments(["SHR", "--incubus"]).isCombat)
         #expect(StartArguments(["SHR", "--mall"]).isCombat && !StartArguments(["SHR", "--map", "4_03"]).isCombat)
     }
 }

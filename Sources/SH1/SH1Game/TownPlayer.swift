@@ -112,6 +112,9 @@ package struct TownPlayer: Sendable {
             // func_800E2724 of MAP6_S04, where the fight begins.
             start = [25, -100]
             yaw = -.pi / 8
+        } else if collision.location == .nowhere {
+            // LAST5.DMS, HERO at frame 68, before the Incubator.
+            start = [139.7, 105.1]
         } else {
             start = [19.4, -51.5]
         }

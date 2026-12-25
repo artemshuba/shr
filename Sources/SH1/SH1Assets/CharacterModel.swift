@@ -14,14 +14,20 @@ public struct CharacterModel: Sendable {
     /// WorldGfx_CharaMeshSwap with StalkerVariantMesh_2 shows 06RHAND2 instead of 06RHAND.
     private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
     /// Models with BlendMode_Additive in CHARA_FILE_INFOS: their semitransparent faces add to what is behind them.
-    private static let additive: Set<String> = ["MTH", "ICU"]
+    private static let additive: Set<String> = ["MTH", "MAR", "ICU"]
+    /// Models that a scene draws solid at one time and transparent at another. The faces of all others tell it.
+    private static let changing: Set<String> = ["BAR"]
+    /// The joints whose faces have no thickness, by model: the wings of the Incubus.
+    private static let sheets: [String: Set<Int>] = ["BOS": Set(11...16)]
     /// The place of `rootYOffset` in the header of the animations.
     private static let rootHeightOffset = 19
     /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, also in
-    /// her last fight, and the closed and the open head of the Split Head.
-    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34]
+    /// her last fight, the closed and the open head of the Split Head, and Kaufmann's hands.
+    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34, "KAU": 0...6]
     /// What the models that never hold what Harry does show by default. The Split Head keeps its head closed.
-    private static let emptyHands: [String: Set<Int>] = ["SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25)]
+    private static let emptyHands: [String: Set<Int>] = [
+        "SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25), "KAU": [0, 3],
+    ]
 
     public let name, texturePath, motionPath: String
     public let atlas: Atlas
@@ -30,6 +36,8 @@ public struct CharacterModel: Sendable {
     let hands: [Int: Range<Int>]
     /// The corners of the faces that only add light, see ``glow``.
     private let glowing: [Range<Int>]
+    /// The corners of the faces that stay solid when the whole model gets a blend mode. Their palette has no STP bits.
+    private let solid: [Range<Int>]
     /// Every packet has the semitransparency bit, so the character only darkens what is behind it.
     /// A model with a few such faces is drawn opaque.
     package let translucent: Bool
@@ -62,7 +70,7 @@ public struct CharacterModel: Sendable {
         var slots = [Point?](repeating: nil, count: 256)
         var normalSlots = [(joint: Int, direction: SIMD3<Float>)?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
-        var translucent = true, masked = true, glowing = [Range<Int>]()
+        var translucent = !Self.changing.contains(name), masked = true, glowing = [Range<Int>](), solid = [Range<Int>]()
         for item in 0..<count {
             let id = d.u8(sequence + item)
             guard id < count else { throw FormatError("Invalid ILM object order.") }
@@ -99,8 +107,11 @@ public struct CharacterModel: Sendable {
                 let palette = ((d.u16(p + 2) >> 6) & 511) + paletteOffset
                 let isTranslucent = d.u16(p + 6) & 0x8000 != 0
                 translucent = translucent && isTranslucent
-                masked = masked && atlas.maskedPalettes.contains(palette)
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
+                if !atlas.maskedPalettes.contains(palette) {
+                    masked = false
+                    solid.append(corners.count..<corners.count + indices.count)
+                }
                 if isTranslucent && Self.additive.contains(name) {
                     glowing.append(corners.count..<corners.count + indices.count)
                 }
@@ -124,6 +135,7 @@ public struct CharacterModel: Sendable {
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
         self.translucent = translucent
         self.glowing = glowing
+        self.solid = solid
         self.masked = masked
         points = corners
         uvs = coords
@@ -136,8 +148,19 @@ public struct CharacterModel: Sendable {
     package var skin: CharacterSkin { skin(normals: points.map(\.normal)) }
 
     /// ``skin`` for a light that the port adds, which would show the wrong normals of the disc as spots.
-    package var litSkin: CharacterSkin {
-        skin(normals: OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals)
+    /// - Parameter sample: A pose of the body among those that it shows. The faces of its elbows and knees fit it best.
+    package func litSkin(posed sample: PoseSample = PoseSample(frame: 0)) -> CharacterSkin {
+        skin(normals: litNormals(posed: sample))
+    }
+
+    /// The faces that still cover the picture when the whole model gets a blend mode, such as the wings of the Incubus.
+    /// Nil for a model without any.
+    /// - Parameter sample: As in ``litSkin(posed:)``. Nil for the normals of the disc.
+    package func solidSkin(posed sample: PoseSample?) -> CharacterSkin? {
+        guard !solid.isEmpty else { return nil }
+
+        let normals = sample.map(litNormals(posed:)) ?? points.map(\.normal)
+        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: corners(solid.joined(), normals: normals))])
     }
 
     package func groanerPose(sample: PoseSample, flex: Float) -> CharacterPose {
@@ -219,13 +242,28 @@ public struct CharacterModel: Sendable {
     }
 
     package var hasGlow: Bool { !glowing.isEmpty }
-    /// The faces that only add light to the picture, such as wings. ``skin`` and ``litSkin`` leave them out. Nil for a
+    /// Whether there is a ``solidSkin(posed:)``.
+    package var hasSolidFaces: Bool { !solid.isEmpty }
+    /// Whether nothing of the model covers the picture, so that ``skin`` is empty.
+    package var isGlow: Bool { glowing.reduce(0) { $0 + $1.count } == points.count }
+    /// The faces that only add light to the picture, such as wings. ``skin`` and ``litSkin(posed:)`` leave them out. Nil for a
     /// model without any.
     package var glow: CharacterSkin? {
         guard hasGlow else { return nil }
 
         let faces = corners(glowing.joined(), normals: points.map(\.normal))
         return CharacterSkin(jointCount: jointCount, parts: [.init(corners: faces)])
+    }
+
+    /// All other faces than those of ``solidSkin(posed:)``, for a scene that gives the whole model a blend mode.
+    package var blendingSkin: CharacterSkin {
+        let solid = Set(solid.joined()), faces = points.indices.filter { !solid.contains($0) }
+        return CharacterSkin(
+            jointCount: jointCount, parts: [.init(corners: corners(faces, normals: points.map(\.normal)))])
+    }
+
+    private func litNormals(posed sample: PoseSample) -> [SIMD3<Float>] {
+        OutwardNormals(points, pose: motion.pose(sample), sheets: Self.sheets[name] ?? []).normals
     }
 
     private func skin(normals: [SIMD3<Float>]) -> CharacterSkin {

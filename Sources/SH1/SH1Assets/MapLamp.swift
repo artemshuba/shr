@@ -6,6 +6,13 @@ package struct MapLamp: Equatable, Sendable {
     /// Map_WorldObjectsInit of MAP1_S05. It hangs over the pit and shines straight down.
     static let boilerRoom = Self(position: [19.7, 3, 19.1], direction: [0, -1, 0], environment: .fire)
 
+    /// The light of the last fights in MAP7_S03. LAST5.DMS leaves it so at picture 68, when the scene before the
+    /// Incubator ends: LIGHT and L_INT.
+    static let nowhere = Self(from: [140.648, 1.602, 103.203], to: [138.051, 0.898, 100.801])
+
+    /// The same for the fight with the Incubus. LAST3.DMS leaves it so with its last picture, 670.
+    package static let incubus = Self(from: [139.699, 6.969, 100.258], to: [139.625, 4.012, 101.086])
+
     /// In metres, with Y up.
     package let position: SIMD3<Float>
     package let direction: SIMD3<Float>
@@ -22,6 +29,11 @@ package struct MapLamp: Equatable, Sendable {
         self.intensity = intensity
     }
 
+    private init(from position: SIMD3<Float>, to target: SIMD3<Float>) {
+        self.init(
+            position: position, direction: simd_normalize(target - position), environment: .nowhere, intensity: 4096)
+    }
+
     /// Where a light shines that `func_8003F4DC` turns by two angles, in radians.
     package static func direction(pitch: Float, yaw: Float) -> SIMD3<Float> {
         [cos(pitch) * sin(yaw), sin(pitch), -cos(pitch) * cos(yaw)]
@@ -30,6 +42,17 @@ package struct MapLamp: Equatable, Sendable {
     /// The same lamp under another light of the map.
     package func shining(in environment: LightEnvironment) -> Self {
         Self(position: position, direction: direction, environment: environment, intensity: intensity)
+    }
+}
+
+extension CharacterPose {
+    /// HarryBone_Torso
+    private static let torso = 1
+
+    /// The joint of Harry's chest.
+    package func torso(at place: SIMD3<Float>, yaw: Float) -> SIMD3<Float> {
+        let point = joints[Self.torso].columns.3
+        return place + simd_quatf(angle: -yaw, axis: [0, 1, 0]).act([point.x, point.y, point.z])
     }
 }
 

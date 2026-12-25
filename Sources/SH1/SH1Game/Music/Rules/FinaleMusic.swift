@@ -2,7 +2,10 @@
 enum FinaleMusic {
     /// Y and Z4.
     static let incubatorSong = 35, incubusSong = 40
-    private static let kaufmannHasVial = 391
+    /// Kaufmann throws the Aglaophotis at the Incubator, and the Incubus comes out.
+    static let kaufmannHasVial = 391
+    /// Set as the scene before a fight ends.
+    static let fightBegun = 577
     private static let incubusLimits = [128, 128, 128, 128, 128, 128, 64, 64]
     /// Q12.
     private static let fullVolume = 4096
@@ -17,7 +20,7 @@ enum FinaleMusic {
                 ? MusicCue(end, fadeSpeed: MusicCue.fade(0.5))
                 : MusicCue([.layers(5), .ignoresRadio], fadeSpeed: MusicCue.noFade)
         }
-        if scene.has(577) {
+        if scene.has(fightBegun) {
             let isWeak = scene.boss.health < MusicCue.fade(500)
             let flags: MusicFlags = isWeak ? .layers(1, 2, 3, 4, 5) : .layers(3, 5)
             return MusicCue(flags.union(.ignoresRadio), fadeSpeed: MusicCue.fade(0.1))
@@ -39,7 +42,7 @@ enum FinaleMusic {
 
             return cue([scene.has(592) ? .layers(5, 6, 7) : .layers(5), .ignoresRadio], MusicCue.fade(0.1))
         }
-        guard scene.has(577) || scene.has(591) else { return cue(end, MusicCue.fade(0.1)) }
+        guard scene.has(fightBegun) || scene.has(591) else { return cue(end, MusicCue.fade(0.1)) }
 
         return scene.volumes[1] == fullVolume ? fightCue(in: scene) : openingCue(in: scene)
     }
@@ -47,13 +50,13 @@ enum FinaleMusic {
     /// The first layer comes in on its own, at once.
     private static func openingCue(in scene: MusicScene) -> MusicCue {
         var cue = cue(
-            [.layers(1), .ignoresRadio], scene.has(577) ? MusicCue.noFade : MusicCue.fade(0.1))
+            [.layers(1), .ignoresRadio], scene.has(fightBegun) ? MusicCue.noFade : MusicCue.fade(0.1))
         cue.startsAtOnce = scene.volumes[0] != fullVolume
         return cue
     }
 
     private static func fightCue(in scene: MusicScene) -> MusicCue {
-        guard !scene.has(577) else {
+        guard !scene.has(fightBegun) else {
             return cue(
                 [scene.boss.isHit ? .layers(1, 2, 3, 4) : .layers(1), .ignoresRadio], MusicCue.fade(1))
         }
