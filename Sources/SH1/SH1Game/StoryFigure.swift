@@ -9,6 +9,7 @@ package struct StoryFigure: Sendable {
     package let yaw: Float
     package let sample: PoseSample
     package let blend: PoseBlend
-    /// The interchangeable parts of the model that show.
-    package let hands: Set<Int>
+    /// The interchangeable parts of the model that show. Nil for the usual ones.
+    package var hands: Set<Int>?
+    package var look = BodyLook.solid
 }

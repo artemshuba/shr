@@ -46,6 +46,21 @@ struct SnowField: Sendable {
         var jumped = false
     }
 
+    /// A scene that moves the ground, and the snow with it.
+    struct Stream: Equatable, Sendable {
+        /// Metres around the middle in the original. ``SnowField/widening`` stretches it.
+        let reach: Int
+        /// Metres a second along the Z axis.
+        let speed: Float
+        /// Seconds until the snow hides whatever is farther from the camera than ``cover``, `D_800F23D4`.
+        let coverDelay: Double
+        /// Metres
+        let cover: Float
+
+        /// MAP7_S03, as Harry comes out with the baby.
+        static let escape = Stream(reach: 8, speed: 2.67, coverDelay: 7, cover: 2)
+    }
+
     /// Where the picture shows no snow.
     var walls = SnowWalls()
     private var slots = [Flake?](repeating: nil, count: StreetWeather.particleCount * density)
@@ -54,6 +69,16 @@ struct SnowField: Sendable {
     private var random = CombatRandom()
     /// Pictures that have not passed yet, less than one.
     private var remainder = 0.0
+    /// Nil on ground that stays where it is.
+    let stream: Stream?
+    /// Seconds since the snow began.
+    private var age = 0.0
+
+    /// The distance from the camera beyond which the flakes cover the picture. Nil while all of them have their place in
+    /// it.
+    var cover: Float? { stream.flatMap { age > $0.coverDelay ? $0.cover : nil } }
+
+    private var reach: Int { stream.map { $0.reach * Self.widening } ?? Self.reach }
 
     /// The flakes at the current time, one picture behind it.
     var flakes: [SnowFlake] {
@@ -61,6 +86,11 @@ struct SnowField: Sendable {
         return zip(last, slots).compactMap { old, new in
             old.flatMap { flake(from: $0, to: new, at: fraction) }
         }
+    }
+
+    init(walls: SnowWalls = SnowWalls(), stream: Stream? = nil) {
+        self.walls = walls
+        self.stream = stream
     }
 
     /// - Parameters:
@@ -74,6 +104,7 @@ struct SnowField: Sendable {
             for _ in 0..<Self.warmUp { step(weather, camera: camera, wind: wind, floor: floor) }
         }
 
+        age += seconds
         remainder += seconds * Double(StreetWeather.framesPerSecond)
         while remainder >= 1 {
             remainder -= 1
@@ -86,6 +117,9 @@ struct SnowField: Sendable {
         _ weather: StreetWeather, camera: CameraPose, wind: AirFlow? = nil, floor: (SIMD2<Float>) -> Float
     ) {
         let now = WeatherView(camera), scatters = now.jumped(from: view ?? now)
+        let way = stream.map {
+            ($0.speed / Float(StreetWeather.framesPerSecond)) + (view ?? now).center.y - now.center.y
+        }
         view = now
         last = slots
         let count = min(weather.flakes * Self.density, slots.count)
@@ -100,15 +134,17 @@ struct SnowField: Sendable {
 
                 spawned += 1
                 slots[index] = Flake(
-                    place: now.randomPlace(reach: Self.reach, shared: shared, random: &random),
+                    place: randomPlace(in: now, shared: shared),
                     isHeavy: weather.flakes <= Self.thinSnow)
                 continue
             }
 
             flake.jumped = false
+            // The original moves the flakes with the ground, and once more against the camera.
+            if let way { flake.place.y += way }
             if let step = flake.restStep {
                 flake.restStep = step + 1
-                let isOver = step >= Self.restSteps.upperBound || now.isOutside(flake.place, reach: Self.reach)
+                let isOver = step >= Self.restSteps.upperBound || now.isOutside(flake.place, reach: reach)
                 slots[index] = isOver ? nil : flake
                 continue
             }
@@ -122,15 +158,23 @@ struct SnowField: Sendable {
             flake.place += SIMD2(Float(flake.drift.x), -Float(flake.drift.y)) * 4 / 4096
             if let wind { flake.place += Self.drift(of: index, at: flake.height, in: wind(flake.place)) }
             flake.height -= (flake.speed >> 1) * 4
-            if now.isOutside(flake.place, reach: Self.reach) {
+            if now.isOutside(flake.place, reach: reach) {
                 flake.jumped = true
                 flake.place =
                     scatters
-                    ? now.randomPlace(reach: Self.reach, shared: shared, random: &random) : now.mirrored(flake.place)
+                    ? randomPlace(in: now, shared: shared) : now.mirrored(flake.place)
             }
             Self.land(&flake, on: floor)
             slots[index] = flake
         }
+    }
+
+    /// The wider area of a scene is more than the draws cover, so it takes the places of the original and spreads them.
+    private mutating func randomPlace(in view: WeatherView, shared: Int) -> SIMD2<Float> {
+        guard let stream else { return view.randomPlace(reach: Self.reach, shared: shared, random: &random) }
+
+        return view.randomPlace(
+            reach: stream.reach, scale: Float(Self.widening), shared: shared, random: &random)
     }
 
     /// The flake wanders sideways and falls a little faster with each picture.

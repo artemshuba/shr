@@ -27,8 +27,11 @@ struct OutwardNormals {
     /// The normals of the points in their joints' spaces.
     let normals: [SIMD3<Float>]
 
-    /// - Parameter pose: Any pose of the body. It brings triangles that span two joints together.
-    init(_ points: [CharacterModel.Point], pose: [Transform]) {
+    /// - Parameters:
+    ///   - pose: Of the body. It brings triangles that span two joints together, which turn with its limbs.
+    ///   - sheets: The joints whose triangles have no thickness. The disc lights both of their sides alike, so they keep
+    ///     its normals.
+    init(_ points: [CharacterModel.Point], pose: [Transform], sheets: Set<Int> = []) {
         var sides = [Vertex: [Side]](), directions = [SIMD3<Float>?]()
         for start in stride(from: 0, to: points.count, by: 3) {
             let triangle = Array(points[start..<start + 3])
@@ -45,7 +48,9 @@ struct OutwardNormals {
 
         normals = points.indices.map { index in
             let point = points[index]
-            guard let direction = directions[index / 3], let around = sides[Self.vertex(of: point)] else {
+            guard !sheets.contains(point.joint), let direction = directions[index / 3],
+                let around = sides[Self.vertex(of: point)]
+            else {
                 return point.normal
             }
 

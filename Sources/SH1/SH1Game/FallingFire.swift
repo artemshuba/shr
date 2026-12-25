@@ -33,6 +33,8 @@ struct FallingFire: Sendable {
     var light: Int
     /// How long a flame goes on burning or dying, Q12 seconds.
     var timer = 0
+    /// How fast it moves along the Z axis on top of its own way, native Q12 metres a second.
+    var drift = 0
     /// Whether it is new in this frame. It moves on after all the others.
     var isNew = true
     private var frame: Int

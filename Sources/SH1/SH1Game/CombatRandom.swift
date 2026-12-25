@@ -29,6 +29,9 @@ struct CombatRandom: Sendable {
         if let recorded { seed = recorded }
     }
 
+    /// `Rng_SetSeed(0)`, which the last scenes begin with.
+    mutating func restart() { seed = 0 }
+
     mutating func rand16(_ caller: Caller = .sample) -> Int {
         seed = seed &* 1664525 &+ 1013904223
         let value = Int(seed >> 17)

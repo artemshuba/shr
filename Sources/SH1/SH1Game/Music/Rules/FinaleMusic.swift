@@ -2,7 +2,8 @@
 enum FinaleMusic {
     /// Y and Z4.
     static let incubatorSong = 35, incubusSong = 40
-    private static let kaufmannHasVial = 391
+    /// Kaufmann throws the Aglaophotis at the Incubator, and the Incubus comes out.
+    static let kaufmannHasVial = 391
     /// Set as the scene before a fight ends.
     static let fightBegun = 577
     private static let incubusLimits = [128, 128, 128, 128, 128, 128, 64, 64]

@@ -39,14 +39,14 @@ extension World {
     #expect(world.combatStatus?.enemies == 1 && world.combatStatus?.isOver == false)
     #expect(simd_distance(world.player.position, [25, 0, -100]) < 0.1 && abs(world.player.yaw + .pi / 8) < 0.001)
 
-    var cues = Set<CombatCue>(), turned = Set<Float>(), level = 0, rides = 0, humming = 0
+    var cues = Set<CombatCue>(), turned = Set<SIMD4<Float>>(), level = 0, rides = 0, humming = 0
     for tick in 0..<(120 * 30) {
         if world.combat?.injury.health ?? 0 < 30 * 4096 {
             world.encounter?.scene.injury.recover(to: 100 * 4096, healing: 0)
         }
         world.step(tick % 360 < 240 ? [.forward, .left] : [.forward], running: true)
         cues.formUnion([.cybilRide, .cybilShot].filter(world.hears))
-        turned.formUnion(world.movingParts.first { $0.kind == .carouselWall }.map { [$0.turn] } ?? [])
+        turned.formUnion(world.movingParts.first { $0.kind == .carouselWall }.map { [$0.rotation.vector] } ?? [])
         level = max(level, world.musicMix?.layers.max() ?? 0)
         rides += world.events.flags.contains(455) ? 1 : 0
         humming += world.combat?.loops.contains { $0.cue == .carousel } == true ? 1 : 0

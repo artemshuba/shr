@@ -1,6 +1,6 @@
 import SH1Assets
 
-/// One bolt of the Incubator, `s_800F3DAC` in the decompilation. It is laid out at once. Then its head runs along it,
+/// One bolt, `s_800F3DAC` in the decompilation. It is laid out at once. Then its head runs along it,
 /// and after half of its life its tail follows.
 struct LightningBolt: Sendable {
     enum Kind: Int, Sendable {

@@ -16,6 +16,8 @@ struct EncounterSpawner {
 
     /// Where LAST5.DMS puts the Incubator when the scene before the fight ends, 139.7 and -99.8 in Q12 metres.
     private static let incubatorPlace = SIMD3(572211, 0, -408781)
+    /// Where LAST3.DMS leaves the Incubus with its last picture, 670.
+    private static let incubusPlace = SIMD3(572208, 0, -411072)
 
     let rules: CombatRules
     let form: GroanerForm
@@ -66,6 +68,7 @@ struct EncounterSpawner {
         case .floatstinger: [Floatstinger(difficulty: rules.difficulty, assets: assets.floatstinger)]
         case .monsterCybil: [MonsterCybil(assets: assets.monsterCybil)]
         case .monsterIncubator: monsterIncubator(before: player, assets: assets.monsterIncubator)
+        case .incubus: incubus(before: player, assets: assets.incubus)
         }
     }
 
@@ -142,6 +145,15 @@ struct EncounterSpawner {
         [
             MonsterIncubator(
                 at: Self.incubatorPlace, yaw: 2048, difficulty: rules.difficulty,
+                harry: CombatSpace.native(player.position), assets: assets)
+        ]
+    }
+
+    /// The same holds for the other boss of the room.
+    private func incubus(before player: TownPlayer, assets: IncubusAssets) -> [any CombatEnemy] {
+        [
+            Incubus(
+                at: Self.incubusPlace, yaw: 2048, difficulty: rules.difficulty,
                 harry: CombatSpace.native(player.position), assets: assets)
         ]
     }

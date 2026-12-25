@@ -20,11 +20,13 @@ extension World {
 @Test func opponentsHaveTheirPlace() {
     let bosses: [CombatOpponents: Location] = [
         .splitHead: .boilerRoom, .twinfeeler: .mall, .floatstinger: .roof, .monsterCybil: .carousel,
-        .monsterIncubator: .nowhere,
+        .monsterIncubator: .nowhere, .incubus: .nowhere,
     ]
     for opponents in CombatOpponents.allCases { #expect(opponents.location == bosses[opponents] ?? .opening) }
     for (boss, location) in bosses {
-        #expect(CombatOpponents.first(at: location) == boss && !Location.places.contains(location))
+        // The last room starts with the first of its two bosses.
+        #expect(CombatOpponents.first(at: location) == (boss == .incubus ? .monsterIncubator : boss))
+        #expect(!Location.places.contains(location))
     }
     #expect(CombatOpponents.first(at: .opening) == .groaners)
 }

@@ -5,14 +5,50 @@ import SH1Assets
 struct Halo: Sendable {
     typealias Vector = SIMD3<Int>
 
-    /// The rows of ``MonsterIncubatorAssets/halos``.
+    /// What the light does, by the numbers of the original.
     enum Look: Int, Sendable {
-        case fights
-        case falls
-        case fades
+        /// The Incubator fights, sinks and fades away.
+        case fights = 6
+        case falls = 7
+        case fades = 8
+        /// The Incubus burns up in its own lightning, func_800E62CC. The light comes down at once, grows, and flickers
+        /// over the empty place.
+        case strikes = 11
+        case swells = 12
+        case flickers = 13
+        /// It comes to rest over the two that are left, and goes out over the child.
+        case settles = 14
+        case parts = 15
 
-        /// How long it waits before it begins, Q12 seconds.
-        fileprivate var delay: Int { self == .fades ? 2048 : 0 }
+        fileprivate var steps: [Step] {
+            switch self {
+            case .fights: [Step(6)]
+            case .falls: [Step(7)]
+            case .fades: [Step(8, after: 2048)]
+            case .strikes: [Step(10)]
+            case .swells: [Step(11), Step(12, after: 14336)]
+            // The third of its steps has no break in the original and runs into the fourth.
+            case .flickers:
+                [Step(13), Step(14, after: 8192), Step(15, after: 409), Step(15, after: 409), Step(14, after: 1024)]
+            case .settles: [Step(16, after: 16384)]
+            case .parts: [Step(17)]
+            }
+        }
+        /// The step that follows the last one.
+        fileprivate var firstRepeated: Int? { self == .flickers ? 3 : nil }
+    }
+
+    /// One change of the light.
+    fileprivate struct Step {
+        /// The number of its row in ``HaloAssets/presets``.
+        let row: Int
+        /// How long the light stays as it is before, Q12 seconds. Nil where it changes at once.
+        let wait: Int?
+
+        init(_ row: Int, after wait: Int? = nil) {
+            self.row = row
+            self.wait = wait
+        }
     }
 
     /// Q12, native
@@ -35,11 +71,11 @@ struct Halo: Sendable {
     private static let limitSteps = 15
 
     private(set) var look: Look
-    /// Whether the light has begun to change to its look.
-    private var hasBegun = false
-    /// Q12 seconds since the last change of the look.
+    /// The step of its look that comes next.
+    private var next = 0
+    /// Q12 seconds since the last change.
     private var time = 0
-    private var goal: HaloPreset
+    private var goal: HaloPreset?
     private var cones = [Cone](repeating: Cone(), count: HaloPreset.coneCount)
     /// What the light was like when it began to change.
     private var starts = [Cone](repeating: Cone(), count: HaloPreset.coneCount)
@@ -57,10 +93,9 @@ struct Halo: Sendable {
         }
     }
 
-    init(_ look: Look, assets: MonsterIncubatorAssets, boss: Vector) {
+    init(_ look: Look, assets: HaloAssets, boss: Vector) {
         self.look = look
-        goal = assets.halos[look.rawValue]
-        begin(assets: assets, boss: boss)
+        advanceLook(assets: assets, boss: boss)
     }
 
     /// func_800E1788
@@ -68,23 +103,32 @@ struct Halo: Sendable {
         guard look != self.look else { return }
 
         self.look = look
-        hasBegun = false
+        next = 0
         time = 0
     }
 
     /// - Parameter boss: The joint that the light follows, native Q12.
-    mutating func advance(_ delta: Int, assets: MonsterIncubatorAssets, boss: Vector) {
+    mutating func advance(_ delta: Int, assets: HaloAssets, boss: Vector) {
         guard delta > 0 else { return }
 
-        if !hasBegun, look.delay == 0 || time > look.delay { begin(assets: assets, boss: boss) }
+        advanceLook(assets: assets, boss: boss)
         for index in cones.indices { run(index, delta: delta, boss: boss) }
         time += delta
     }
 
+    private mutating func advanceLook(assets: HaloAssets, boss: Vector) {
+        let steps = look.steps
+        if next == steps.count, let first = look.firstRepeated { next = first }
+        guard next < steps.count, steps[next].wait.map({ time > $0 }) ?? true else { return }
+
+        if let preset = assets.presets[steps[next].row] { begin(preset, boss: boss) }
+        next += 1
+        time = 0
+    }
+
     /// func_800E1FE0
-    private mutating func begin(assets: MonsterIncubatorAssets, boss: Vector) {
-        hasBegun = true
-        goal = assets.halos[look.rawValue]
+    private mutating func begin(_ goal: HaloPreset, boss: Vector) {
+        self.goal = goal
         motions = motions.map { _ in Motion() }
         if goal.isInstant {
             cones = goal.cones.map { cone in
@@ -106,7 +150,9 @@ struct Halo: Sendable {
 
     /// func_800E20A4
     private mutating func run(_ index: Int, delta: Int, boss: Vector) {
-        let goal = goal.cones[index], start = starts[index]
+        guard let goal = goal?.cones[index] else { return }
+
+        let start = starts[index]
         var cone = cones[index], motion = motions[index]
         cone.shrinks = goal.shrinks
         cone.brightness = Self.approach(goal.brightness, from: cone.brightness, by: (goal.fading * delta) >> 12)

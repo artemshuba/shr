@@ -1,7 +1,7 @@
 import SH1Assets
 
-/// func_800E07F0. The volumes of the Incubator follow its chest. Native Q12, heights relative to the body.
-struct MonsterIncubatorHull: Equatable, Sendable {
+/// func_800E07F0 and func_800DEF50. The volumes of the last bosses follow their chests. Native Q12, heights relative to the body.
+struct FinaleHull: Equatable, Sendable {
     /// 2, the chest.
     private static let joint = 2
     /// Q12(0.25), how far it reaches up and down from there.
@@ -22,6 +22,11 @@ struct MonsterIncubatorHull: Equatable, Sendable {
             top: -top, floor: -middle, bottom: -bottom, aim: -middle, outerRadius: Self.radius, radius: Self.radius,
             offset: offset, cylinder: offset)
     }
+
+    init() {}
+
+    /// Before the first frame of the original.
+    init(_ pose: EnemyPose, at place: SIMD3<Int>) { middle = pose.joint(Self.joint).y - place.y }
 
     /// On a frame of the original.
     mutating func fit(_ pose: EnemyPose, at place: SIMD3<Int>) {
