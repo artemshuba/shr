@@ -41,7 +41,7 @@ package struct MapProp: Sendable {
             }
         }
 
-        var models: [String] {
+        package var models: [String] {
             switch self {
             case .wheel: ["WHEEL1_H", "WHEEL2_H"]
             case .window: ["IN1_HIDE", "IN_BLD1_"]

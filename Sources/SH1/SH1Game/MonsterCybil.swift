@@ -82,6 +82,15 @@ struct MonsterCybil: Sendable {
         ride.reset()
     }
 
+    /// The functions of the map have shown how she throws the pistol away.
+    mutating func resume(at place: SIMD2<Int>, yaw: Int) {
+        control.stage(.disarms, at: place, yaw: yaw)
+        control.mayFight = true
+    }
+
+    /// The merry-go-round stands as the scene has left it.
+    mutating func align(to angle: Int) { ride.align(to: angle) }
+
     // MARK: - Update order
 
     mutating func advance(_ view: MonsterCybilView, random: inout CombatRandom) {

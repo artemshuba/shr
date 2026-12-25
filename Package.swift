@@ -43,7 +43,9 @@ let package = Package(
         ]),
         .target(name: "SH1TestSupport", dependencies: [core, "SH1Assets"], path: "Tests/SH1TestSupport"),
         .testTarget(name: "SH1AssetsTests", dependencies: [core, "SH1Assets", "SH1TestSupport"]),
-        .testTarget(name: "SH1GameTests", dependencies: [core, "SH1Game", "SH1Assets", "SH1TestSupport"]),
+        .testTarget(
+            name: "SH1GameTests", dependencies: [core, "SH1Game", "SH1Assets", "SH1TestSupport"],
+            exclude: ["Route"]),
         .testTarget(name: "SH1RenderingTests", dependencies: [
             rendering, "SH1Rendering", "SH1Game", "SH1Assets", "SH1TestSupport"
         ]),

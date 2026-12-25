@@ -60,6 +60,12 @@ struct MerryGoRound: Sendable {
         angle = 0
     }
 
+    /// It stands at an angle that somebody else has turned it to.
+    mutating func align(to angle: Int) {
+        speed = 0
+        self.angle = angle & 4095
+    }
+
     /// How high a horse is, native Q12.
     func height(ofHorse index: Int) -> Int {
         let isOuter = index < Self.outerHorses

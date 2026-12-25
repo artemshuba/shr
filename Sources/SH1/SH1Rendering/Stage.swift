@@ -180,7 +180,7 @@ package final class Stage {
     private var storm: StormMesh?
     private var pitFlame: PitFlame?
     private var pitEmbers: PitEmberMesh?
-    /// The figures of a scene by the names of their models.
+    /// The figures of a scene by their models and numbers.
     private var actors = [String: CharacterMesh]()
     /// Harry's keys that only this map has.
     private var heroKeys: HeroKeys?
@@ -355,11 +355,11 @@ package final class Stage {
         flameMotion = FlameMotion()
         shade = map.opening != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
-        drool = map.fire == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
-        let hasAcid = arena?.location == .mall || arena?.location == .roof
+        drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
+        let hasAcid = map.location == .mall || map.location == .roof
         twinfeeler = hasAcid ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
         storm =
-            map.location == .nowhere && arena != nil
+            map.location == .nowhere
             ? combatAssets.map { StormMesh(parent: root, assets: $0.monsterIncubator) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
@@ -963,7 +963,7 @@ package final class Stage {
         lights = StreetLights(
             parent: scene.root, sun: arena == nil ? sun : nil,
             flash: fixedLamp == nil ? StreetLights.flashIntensity : PitLights.flashIntensity, isEnhanced: enhanced)
-        if storm != nil {
+        if storm != nil && arena != nil {
             nowhereLights = NowhereLights(parent: scene.root)
         } else {
             pitLights = fixedLamp.map {
@@ -1502,15 +1502,17 @@ package final class Stage {
 
     /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
     private func updateFigures(_ figures: [StoryFigure]) {
-        for (name, mesh) in actors where !figures.contains(where: { $0.model.name == name }) {
+        func key(_ figure: StoryFigure) -> String { "\(figure.model.name) \(figure.id)" }
+
+        let keys = Set(figures.map(key))
+        for (name, mesh) in actors where !keys.contains(name) {
             mesh.clear()
             actors[name] = nil
         }
         for figure in figures {
-            let mesh = actors[figure.model.name] ?? CharacterMesh(parent: scene.root)
-            actors[figure.model.name] = mesh
-            let pose = figure.model.pose(
-                sample: figure.sample, from: figure.blend.previous, blend: figure.blend.weight, hands: figure.hands)
+            let mesh = actors[key(figure)] ?? CharacterMesh(parent: scene.root)
+            actors[key(figure)] = mesh
+            let pose = figure.pose
             updateActor(
                 mesh, model: figure.model, pose: pose, at: figure.position, yaw: figure.yaw,
                 height: figure.model.rootHeight)

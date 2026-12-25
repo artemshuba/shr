@@ -99,11 +99,16 @@ final class LocationSession {
     @ObservationIgnored private var choice: StoryChoice?
     /// What covers the room. Nil while it shows.
     private(set) var screen: StoryScreen?
+    private(set) var cursor: StoryCursor?
     /// The picture that ``screen`` shows.
     @ObservationIgnored private var shownPicture: StoryPicture?
+    /// The picture of the names that shows now, by its number.
+    @ObservationIgnored private var shownStaffClock: Int?
     @ObservationIgnored private var gameOverPicture: GameOverPicture?
     @ObservationIgnored private let menuPainter: MenuPainter?
     @ObservationIgnored private let scenePainter: ScenePainter?
+    /// Draws the names of the people who have made the game while they roll.
+    @ObservationIgnored private var staffRollPainter: StaffRollPainter?
     /// Whether a menu has stopped the game.
     @ObservationIgnored private var inMenu = false
     /// Whether a menu has the picture to itself.
@@ -282,7 +287,11 @@ final class LocationSession {
             return
         }
 
-        if displayedFrame == nil { displayedFrame = -1 }  // A cold start may still be preparing the clip.
+        if displayedFrame == nil {
+            // A cold start may still be preparing the clip, and that of a row has just come from the disc.
+            prepareMovie()
+            displayedFrame = -1
+        }
         guard displayedFrame != frame, isMovieReady(at: frame) else { return }
 
         if displayedFrame == -1, let media = world.movie { storyAudio.play(media) }
@@ -577,6 +586,7 @@ final class LocationSession {
         }
         updateChoice()
         updateScreen()
+        updateCursor()
         guard world.movieFrame == nil else { return }
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
@@ -614,6 +624,14 @@ final class LocationSession {
         }
     }
 
+    private func updateCursor() {
+        let place = world.isWorldHidden ? nil : world.cursor.map { CGSize(width: $0.x, height: $0.y) }
+        guard place != cursor?.place else { return }
+
+        let image = cursor?.image ?? map.story?.cursor.image
+        cursor = place.flatMap { place in image.map { StoryCursor(image: $0, place: place) } }
+    }
+
     /// - Returns: Whether a menu covers the room.
     private func updateMenu() -> Bool {
         let shows = world.isWorldHidden
@@ -632,8 +650,26 @@ final class LocationSession {
         return true
     }
 
+    /// - Returns: Whether the names of the people who have made the game cover the room.
+    private func updateStaffRoll() -> Bool {
+        guard let scene = world.staffRoll else {
+            staffRollPainter = nil
+            shownStaffClock = nil
+            return false
+        }
+        guard shownStaffClock != scene.clock else { return true }
+
+        shownStaffClock = scene.clock
+        let painter = staffRollPainter ?? StaffRollPainter(scene.roll)
+        staffRollPainter = painter
+        let picture = painter.picture(of: scene)
+        screen = StoryScreen(
+            picture: CGImage.make(width: picture.width, height: picture.height, data: picture.rgba))
+        return true
+    }
+
     private func updateScreen() {
-        guard !updateMenu() else { return }
+        guard !updateMenu(), !updateStaffRoll() else { return }
 
         let gameOver = world.gameOverPicture
         if gameOver == nil, let picture = world.picture {

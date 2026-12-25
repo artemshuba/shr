@@ -239,6 +239,10 @@ extension Library {
         for song in events.map(\.song) where SoundCatalog.songs.contains(song) && !numbers.contains(song) {
             numbers.append(song)
         }
+        if !location.hasOwnStory {
+            let code = try MapCode(overlay: overlay, program: program, executable: executable, map: location.name)
+            numbers += code.sceneSongs.filter { !numbers.contains($0) }
+        }
         guard !numbers.isEmpty else { return [] }
 
         let catalog = try soundCatalog()
@@ -289,17 +293,13 @@ extension Library {
         }
     }
 
-    /// Nil for a map without a movie of its own.
+    /// Nil for a map whose rows bring their movies: ``MapStory/movie(_:)``.
     private func storyMedia(of location: Location, overlay: Data) throws -> StoryMedia? {
         switch location {
         case .opening:
             try storyMedia(movie: "XA/M2_01190.XA", commands: OpeningTrack.voiceCommands(overlay))
         case .cafe: try storyMedia(movie: "XA/M3_02570.XA", commands: CafeTrack.voiceCommands(overlay))
-        default:
-            // It has no voices, which belong to the scenes.
-            try MapStory.firstMovie(in: MapEvent.decode(overlay)).map {
-                try storyMedia(movie: MapStory.movie($0.parameter, in: self), commands: [])
-            }
+        default: nil
         }
     }
 

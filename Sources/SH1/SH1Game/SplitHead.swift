@@ -62,6 +62,8 @@ struct SplitHead: Sendable {
     private(set) var hasOpened = false
     private(set) var pose: EnemyPose
     private(set) var hull = SplitHeadHull()
+    /// SplitHead_Control_8 without EventFlag_130: it stands until the scene before the fight is over.
+    var isWaiting = false
     private var hit = Hit()
     /// How far the outline has gone into Harry since the last poll.
     private var pressed = Point.zero

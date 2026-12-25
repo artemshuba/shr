@@ -41,6 +41,9 @@ struct SceneFigure: Sendable {
         played = []
     }
 
+    /// Goes on with the same clip at another speed.
+    mutating func pace(_ rate: Double) { clip.rate = rate }
+
     /// The controller listens to the keys before the animation moves on.
     mutating func advance(seconds: Double) -> Noise {
         guard isActive else {

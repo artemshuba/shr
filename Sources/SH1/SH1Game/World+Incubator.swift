@@ -24,7 +24,9 @@ extension World {
     private static let fullHealth = 409_600
 
     /// The movie that is on, or the one that comes first.
-    package var movie: StoryMedia? { incubator?.movie == .last ? map.ending?.lastMovie : map.media }
+    package var movie: StoryMedia? {
+        visit?.movie ?? (incubator?.movie == .last ? map.ending?.lastMovie : map.media)
+    }
     /// Tells two movies of a map apart.
     package var movieNumber: Int { (incubator?.movie ?? .first).rawValue }
 

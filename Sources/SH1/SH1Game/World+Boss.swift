@@ -1,0 +1,157 @@
+import SH1Assets
+import SHCore
+import simd
+
+/// The bosses in the story. SHR runs a fight, and the functions of the map have the boss in the scenes around it.
+extension World {
+    /// EventFlag_130 and 131: the Split Head may come at Harry, and it has died.
+    private static let splitHeadFlags = (begins: 130, ends: 131)
+    /// EventFlag_455: the merry-go-round turns under Cybil.
+    private static let rideFlag = 455
+    /// The row of a boss that a scene has brought.
+    private static let sceneRow = 0
+    /// What SHR turns itself during the fight on the merry-go-round.
+    private static let turningModels = Set(
+        [
+            MapProp.Kind.outerHorse, .innerHorse, .carouselWall, .carouselStripes, .carouselGate, .carouselFence,
+            .carouselColumn,
+        ].flatMap(\.models))
+
+    /// Whether SHR runs the fight on the merry-go-round.
+    var ridesCarousel: Bool { visit != nil && carousel != nil }
+
+    /// What the functions of the map see of Cybil during the fight.
+    var carouselRider: CarouselRider? {
+        guard ridesCarousel, let control = fightingCybil?.control else { return nil }
+
+        return CarouselRider(isRacing: control.phase == .hands, rides: control.isRiding, horse: control.horse)
+    }
+
+    /// The boss as the music hears it while a scene has it.
+    var stagedBoss: MusicScene.Boss? {
+        guard let actor = visit?.program.actors.first(where: { StagedEnemy(rawValue: $0.character) != nil }) else {
+            return nil
+        }
+
+        return MusicScene.Boss(health: actor.health, height: CombatSpace.native(actor.position).y)
+    }
+
+    private var fightingCybil: MonsterCybil? {
+        encounter?.scene.enemies.lazy.compactMap { $0 as? MonsterCybil }.first
+    }
+
+    /// Without what turns during the fight, which ``movingParts`` has then.
+    func standing(_ objects: [PlacedObject]) -> [PlacedObject] {
+        ridesCarousel ? objects.filter { !Self.turningModels.contains($0.model) } : objects
+    }
+
+    // MARK: - Each picture
+
+    mutating func directBosses() {
+        guard encounter != nil, visit != nil else { return }
+
+        directSplitHead()
+        if case .program = script {} else { beginFights() }
+        endFights()
+        followCarousel()
+        followIncubatorFight()
+    }
+
+    private mutating func directSplitHead() {
+        guard let boss = encounter?.scene.enemies.lazy.compactMap({ $0 as? SplitHead }).first else { return }
+
+        if boss.isWaiting && events.flags.contains(Self.splitHeadFlags.begins) {
+            encounter?.scene.direct(SplitHead.self) { $0.isWaiting = false }
+        }
+        if boss.control.hasCried { events.setFlag(Self.splitHeadFlags.ends) }
+    }
+
+    /// The scene is over, and the boss is free.
+    private mutating func beginFights() {
+        let flags = events.flags
+        for actor in visit?.program.actors ?? [] {
+            guard let kind = StagedEnemy(rawValue: actor.character), kind.fights(flags), let combatAssets,
+                let slot = visit?.takeBack(actor, row: Self.sceneRow)
+            else { continue }
+
+            var boss = visit?.restingBoss ?? makeBoss(kind, from: actor, assets: combatAssets)
+            if visit?.restingBoss != nil { boss.goOn(from: actor) }
+            if var cybil = boss as? MonsterCybil {
+                cybil.align(to: carouselAngle)
+                boss = cybil
+            }
+            visit?.restingBoss = nil
+            encounter?.scene.put(boss, in: slot)
+        }
+    }
+
+    private func makeBoss(_ kind: StagedEnemy, from actor: ProgramActor, assets: CombatAssets) -> any SceneBoss {
+        switch kind {
+        case .floatstinger: Floatstinger(difficulty: Self.difficulty, assets: assets.floatstinger)
+        case .twinfeeler: Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)
+        case .monsterCybil: MonsterCybil(assets: assets.monsterCybil)
+        case .monsterIncubator: wakeIncubator(actor, assets: assets.monsterIncubator)
+        }
+    }
+
+    /// The boss has lost, or a scene divides the fight. The row of the scene waits for the flag.
+    private mutating func endFights() {
+        for (slot, enemy) in (encounter?.scene.enemies ?? []).enumerated() {
+            guard let boss = enemy as? any SceneBoss, boss.awaitsScene else { continue }
+
+            let kind = type(of: boss).staged
+            events.setFlag(kind.endFlag(isHalfway: boss.isAlive))
+            visit?.restingBoss = boss.isAlive ? boss : nil
+            encounter?.scene.put(AbsentEnemy(), in: slot)
+            encounter?.scene.injury.isImmune = false
+            stage(boss, as: kind, slot: slot)
+        }
+    }
+
+    private mutating func stage(_ boss: any SceneBoss, as kind: StagedEnemy, slot: Int) {
+        let spawn = EnemySpawn(
+            row: visit?.spawner.row(in: slot) ?? Self.sceneRow, character: kind.rawValue, position: boss.point,
+            yaw: Float(boss.facing) * .pi / 2048, start: kind.start(isBeaten: !boss.isAlive), difficulty: 0)
+        var state = programState(raw: visit?.frame ?? 0)
+        let actor = visit?.program.stage(
+            kind, as: spawn, height: boss.position.y, health: max(boss.healthQ12, 0), &state)
+        visit?.brought[slot] = actor
+    }
+
+    // MARK: - The Incubator
+
+    /// The scene before the fight has let it go: func_800DFB74.
+    private func wakeIncubator(_ actor: ProgramActor, assets: MonsterIncubatorAssets) -> MonsterIncubator {
+        MonsterIncubator(
+            at: CombatSpace.native(actor.position), yaw: actor.yaw, difficulty: Self.difficulty,
+            harry: CombatSpace.native(player.position), assets: assets)
+    }
+
+    /// Its light and the far view exist only during the fight. The scene afterwards belongs to the map.
+    private mutating func followIncubatorFight() {
+        guard encounter?.scene.enemies.contains(where: { $0 is MonsterIncubator }) == true else {
+            if incubator != nil { encounter?.scene.halo = [] }
+            incubator = nil
+            return
+        }
+
+        if incubator == nil { incubator = IncubatorFight() }
+    }
+
+    // MARK: - The merry-go-round
+
+    private var carouselAngle: Int {
+        let wall = MapProp.Kind.carouselWall.models
+        return visit?.surroundings.objects.first { wall.contains($0.model) }.map { Int($0.turn.y) } ?? 0
+    }
+
+    private mutating func followCarousel() {
+        guard let cybil = fightingCybil else {
+            carousel = nil
+            return
+        }
+
+        if carousel == nil { carousel = CarouselFight() }
+        if cybil.ride.speed != 0 { events.setFlag(Self.rideFlag) } else { events.clearFlag(Self.rideFlag) }
+    }
+}

@@ -8,10 +8,10 @@ extension World {
 
     // MARK: - The world of the map
 
-    /// Map_WorldObjectsInit and the enemies of a room that Harry has come into.
-    mutating func enterProgram() {
+    /// The enemies of a room that Harry has come into, and in a new map its objects too.
+    mutating func enterProgram(isNewMap: Bool) {
         var state = programState(raw: 0), requests = [ProgramRequest]()
-        visit?.program.enter(&state) { request in
+        visit?.program.enter(&state, isNewMap: isNewMap) { request in
             requests.append(request)
             return 0
         }
@@ -28,13 +28,30 @@ extension World {
             return 0
         }
         keep(state)
+        hasCameraCut = false
+        // SHR has the sounds of the merry-go-round itself while it runs the fight there.
+        if ridesCarousel { requests.removeAll(where: \.isSound) }
         requests.forEach { perform($0) }
     }
 
+    /// Those whom the functions of the map move.
+    var programFigures: [StoryFigure] {
+        guard let visit else { return [] }
+
+        return visit.program.actors.compactMap { actor in
+            guard actor.isVisible, let model = visit.story.actor(actor.character) else { return nil }
+
+            return StoryFigure(actor, model: model)
+        }
+    }
+
+    /// Where the cursor of a riddle is, in a picture of 320 by 240 with its origin in the middle.
+    package var cursor: SIMD2<Int>? { if case .program(let scene) = script { scene.cursor } else { nil } }
+
     // MARK: - Scenes
 
-    mutating func beginProgram(row: Int, slot: Int) {
-        visit?.program.begin(row: row)
+    mutating func beginProgram(_ row: MapEvent, slot: Int) {
+        visit?.program.begin(row: row.row, usedItem: row.activation == .item ? row.requiredItem : nil)
         script = .program(ProgramScene(slot: slot))
     }
 
@@ -76,6 +93,7 @@ extension World {
     private mutating func run(_ scene: inout ProgramScene, raw: Int, keys: [PromptReader.Key]) -> Bool {
         guard let story = visit?.story else { return true }
 
+        visit?.voiceTime -= Double(raw) / 4096
         var state = programState(raw: raw)
         state.keys = Set(keys.map(\.programKey))
         let before = state, listener = (player: player.position, camera: eye)
@@ -88,6 +106,8 @@ extension World {
                     return events.flags.contains(mark.flag)
                 }
             },
+            isSpeaking: (visit?.voiceTime ?? 0) > 0, song: storyMusic?.song,
+            isMusicFading: storyMusic?.isFadingOut ?? false,
             balance: { CombatMix(storySoundAt: $0, player: listener.player, camera: listener.camera).balance })
         scene.beginPicture()
         let isOver = visit?.program.runScene(slot: scene.slot, &state) { scene.answer($0, in: context) } ?? true
@@ -101,12 +121,13 @@ extension World {
         directCamera(scene.requests)
         scene.text.sound.map { playInterface($0) }
         if scene.text.stopsVoice { stopVoice() }
+        if let ending = state.ending { finishGame(ending) }
         return isOver
     }
 
     // MARK: - What both share
 
-    private func programState(raw: Int) -> ProgramState {
+    func programState(raw: Int) -> ProgramState {
         var state = ProgramState(
             situation, enemies: visit?.enemies ?? [], height: player.position.y,
             yaw: GroanerMovement.units(player.yaw), health: encounter?.scene.condition.health ?? 100 << 12,
@@ -114,11 +135,30 @@ extension World {
         state.isStanding = player.speed == 0
         state.floor = collision.material(at: player.groundPosition)
         state.fade = screen.programFade
+        state.isFadeWhite = screen.isWhite
         state.bars = lens.bars
         let enemies = (encounter?.scene.enemies ?? []).filter { !($0 is AbsentEnemy || $0 is Padlock) }
         state.healthAround = enemies.map(\.healthQ12)
+        state.rider = carouselRider
         state.isHarryDirected = visit?.isHarryDirected ?? false
+        state.view = ProgramView(eye)
+        state.view.hasCut = hasCameraCut
+        if case .program = script {
+            state.stick = menuInput.programStick
+            state.bones = harryBones
+        }
         return state
+    }
+
+    /// The head and the right hand, `HarryBone_Head` and `HarryBone_RightHand`.
+    private static let sceneBones = [2, 10]
+
+    private var harryBones: [Int: BonePlace] {
+        guard let hero = combatAssets?.hero else { return [:] }
+
+        return hero.bones(
+            Self.sceneBones, sample: player.sample, from: player.previous, blend: player.blend, story: map.heroKeys,
+            position: player.position, yaw: player.yaw)
     }
 
     /// What outlives the picture.
@@ -148,11 +188,26 @@ extension World {
         case .use(let item): belongings.use(StoryItem(rawValue: item))
         case .showWeapon(let isShown): hidesWeapon = !isShown
         case .keepAutosave: autosave = saveStory(at: player.groundPosition, facing: player.yaw)
+        case .hold(let item): visit?.heldItem = item
+        case .projection(let distance): visit?.projection = Float(distance)
         case .flashlight(let isOn): encounter?.scene.isFlashlightOn = isOn
-        case .call, .sound, .plainSound, .adjustSound, .adjustPlacedSound, .stopSound, .step: play(request)
+        case .flare(let isOn): visit?.hidesFlare = !isOn
+        case .song(let song): storyMusic?.swap(to: song)
+        case .spawn(let spawn): bring(spawn)
+        case .prepareCredits(let ending): visit?.ending = ending
+        case .startCredits: playEndingSong()
+        case .showCredits(let isWhite): showStaffRoll(isWhite: isWhite)
+        case _ where request.isSound: play(request)
         // The rest belongs to the scene, the camera or the light of the map.
         default: break
         }
+    }
+
+    /// Chara_Spawn of an enemy that SHR moves.
+    private mutating func bring(_ spawn: EnemySpawn) {
+        guard StoryEnemyFactory.canMake(spawn), let slot = visit?.spawner.occupy(row: spawn.row) else { return }
+
+        place(StorySpawner.Arrival(slot: slot, spawn: spawn))
     }
 
     /// vcUserCamTarget and vcUserWatchTarget. A scene that gives only one of them keeps the other.
@@ -160,16 +215,22 @@ extension World {
         var shot = visit?.shot ?? MapVisit.Shot(), hasChanged = false, cuts = false
         for request in requests {
             switch request {
-            case .eye(let place, let cut):
+            case .eye(let place, let limits, let cut):
                 shot.eye = place
+                shot.limits.move = limits
                 (hasChanged, cuts) = (true, cuts || cut)
             case .target(let place, let limits, let cut):
                 shot.target = place
-                shot.panLimit = limits.y
+                shot.limits.turn = limits
                 (hasChanged, cuts) = (true, cuts || cut)
+            case .lookFromBone(let place, let axes):
+                shot.eye = place
+                shot.target = place - axes.columns.2
+                (hasChanged, cuts) = (true, true)
             case .releaseCamera(let cut):
                 shot = MapVisit.Shot()
                 hasChanged = false
+                visit?.projection = nil
                 roadCamera.apply(.release(cuts: cut))
             default: break
             }
@@ -177,7 +238,7 @@ extension World {
         visit?.shot = shot
         guard hasChanged, let eye = shot.eye, let target = shot.target else { return }
 
-        roadCamera.apply(.slowShot(eye: eye, target: target, cuts: cuts, panLimit: shot.panLimit))
+        roadCamera.apply(.slowShot(eye: eye, target: target, cuts: cuts, limits: shot.limits))
         // The camera cuts even while the world stands still.
         if cuts && isFrozen {
             roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
@@ -243,14 +304,16 @@ extension World {
     }
 
     /// SD_Call
-    private mutating func call(_ number: Int) {
+    mutating func call(_ number: Int) {
         switch SoundCommand(number) {
-        case .voice: voiceCommand = number
+        case .voice:
+            voiceCommand = number
+            let length = visit?.story.voiceLength(number) ?? 0
+            visit?.voiceTime = length
         case .stopVoice: stopVoice()
         case .sound(let cue): playDoor(cue)
         case .stopSound(let cue): stop(cue)
         case .stopMusic: storyMusic?.fadeOut()
-        case .song(let song): storyMusic?.swap(to: song)
         case nil: break
         }
     }
@@ -259,9 +322,10 @@ extension World {
         sceneSounds.append(StorySound(cue: cue, mix: CombatMix(attenuation: 255), order: .stops))
     }
 
-    private mutating func stopVoice() {
+    mutating func stopVoice() {
         voiceCommand = nil
         stopsVoice = true
+        visit?.voiceTime = 0
     }
 }
 

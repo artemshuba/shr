@@ -80,6 +80,8 @@ package struct World: Sendable {
     var cafe: CafeStory?
     /// What a map keeps that has no story of its own in SHR. Nil in the others.
     var visit: MapVisit?
+    /// The names of those who have made the game have the screen, and nothing else goes on.
+    package internal(set) var staffRoll: StaffRollScene?
     /// Harry is dead, and nothing else goes on.
     var gameOver: GameOverScene?
     /// The end of the fight on the roof. Combat Test runs it without an event.
@@ -120,7 +122,7 @@ package struct World: Sendable {
     private var closingDoor: StorySounds.Cue?
     /// Those whom a scene shows besides Harry.
     package var figures: [StoryFigure] {
-        guard let cafe = map.cafe, let cybil = talk?.cybil, cybil.isVisible else { return [] }
+        guard let cafe = map.cafe, let cybil = talk?.cybil, cybil.isVisible else { return programFigures }
 
         return [
             StoryFigure(
@@ -152,9 +154,12 @@ package struct World: Sendable {
     package var darknessWeight: Float { darkness.weight }
     package var spottedCheryl: Bool { events.flags.contains(4) }
     package var movieFrame: Int? {
-        guard case let .movie(ticks) = script else { return nil }
+        guard case let .movie(ticks) = script, isBlackForMovie else { return nil }
+
         return ticks * StoryMedia.fps / Self.hz
     }
+    /// The story that SHR has written out changes over at once.
+    private var isBlackForMovie: Bool { visit == nil || screen.isBlack }
     package internal(set) var voiceCue: Int?
     /// The voice that a function of the map has begun, by its number for SD_Call.
     package internal(set) var voiceCommand: Int?
@@ -164,6 +169,8 @@ package struct World: Sendable {
     package internal(set) var hidesWeapon = false
     /// Whether the scene of a function shows black bars, and whether it hides Harry.
     var framesProgram = false, hidesHarryInProgram = false
+    /// Whether the camera has jumped since the functions of the map last looked.
+    var hasCameraCut = false
     /// The effects of the scenes since the last display update.
     package internal(set) var sceneSounds = [StorySound]()
     /// The picture of this tick. The player's look only turns the camera of a road.
@@ -176,10 +183,10 @@ package struct World: Sendable {
     private var eventClock = EventClock(hz: World.hz)
     var skipRequested = false
     var screen = BlackScreen.clear
-    package var blackOpacity: Double { screen.opacity }
+    package var blackOpacity: Double { screen.isWhite ? 0 : screen.opacity }
     /// The same with white, which adds to the picture.
     var whiteScreen = BlackScreen.clear
-    package var whiteOpacity: Double { whiteScreen.opacity }
+    package var whiteOpacity: Double { max(whiteScreen.opacity, screen.isWhite ? screen.opacity : 0) }
     /// The levels of 31 that every channel of the held picture has lost while another place loads.
     package var lostLevels: Int {
         switch script {
@@ -225,11 +232,12 @@ package struct World: Sendable {
 
     package func fieldOfView(gameplay: Float) -> Float {
         opening?.fov ?? (trackShot ?? windowShot).map { PALCamera.fov(projection: $0.projection) }
+            ?? visit?.projection.map { PALCamera.fov(projection: $0) }
             ?? lens.fov(gameplay: gameplay)
     }
 
     package var inCutscene: Bool {
-        activeEvent != nil || gameOver != nil || mothFall != nil || carousel?.isInScene == true
+        activeEvent != nil || gameOver != nil || staffRoll != nil || mothFall != nil || carousel?.isInScene == true
             || incubator?.isInScene == true || menu != nil
     }
     package var subtitle: String? {
@@ -476,6 +484,7 @@ package struct World: Sendable {
         saveCount = 0
         playTime = 0
         gameOver = nil
+        staffRoll = nil
         mothFall = nil
         carousel = isPractice && map.location == .carousel ? CarouselFight() : nil
         incubator = isPractice && map.location == .nowhere ? IncubatorFight() : nil
@@ -745,7 +754,7 @@ package struct World: Sendable {
         if movieFrame != nil {
             // The movie player returns to the queued callback on skip.
             _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
-            completeEvent()
+            endMovie()
             return
         }
         finishForExploration()
@@ -1020,7 +1029,7 @@ package struct World: Sendable {
 
         var scene = MusicScene(flags: events.flags, song: music.song)
         scene.isDead = isDead
-        scene.boss = encounter?.scene.boss ?? scene.boss
+        scene.boss = encounter?.scene.boss ?? stagedBoss ?? scene.boss
         if isPractice {
             switch map.location {
             case .mall: scene.enterWormFight()
@@ -1067,10 +1076,12 @@ package struct World: Sendable {
     private mutating func advanceEncounter(
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
     ) {
-        let heading = heading(controls: controls, stick: stick, running: running, seconds: dt), ear = eye
+        let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
+        let ear = eye, step = combatClock.next(raw: raw)
         encounter?.scene.tick(
-            combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
+            step, player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        followIncubator(step)
         guard encounter?.scene.injury.dead == true else { return }
 
         guard map.location == .opening else {
@@ -1240,6 +1251,7 @@ package struct World: Sendable {
         let pace = trailPace(brisk: farView || encounter?.scene.hasTarget == true)
         let cut = roadCamera.update(
             trail.follow(subject, pace: pace, seconds: dt), seconds: dt, farView: farView, lens: lens)
+        hasCameraCut = hasCameraCut || cut
         // The camera of the merry-go-round gets a new place on every update, but never leaps.
         previousStep = (player, cut && carousel == nil ? roadCamera.pose : oldView)
         if lens.shade > 0 { lens.advance(active: false, seconds: Double(dt)) }
@@ -1341,6 +1353,10 @@ package struct World: Sendable {
                     advanceMenu(raw: raw)
                     continue
                 }
+                if staffRoll != nil {
+                    advanceStaffRoll(raw: raw)
+                    continue
+                }
 
                 let isShort = hidesWorld
                 visit?.tick(hidesWorld: isShort)
@@ -1400,6 +1416,7 @@ package struct World: Sendable {
             advanceOpening(shot, raw: raw, dt: dt)
             return
         case .movie(let ticks):
+            if !isBlackForMovie { holdHarry(raw: raw) }
             advanceMovie(ticks)
             return
         case .spotted(let scene):
@@ -1461,6 +1478,8 @@ package struct World: Sendable {
             if !spottedCheryl { cheryl?.advance(raw: raw) }
             let controls = locked ? [] : controls, stick = locked ? .neutral : stick
             if encounter != nil {
+                aimCarousel(looksAhead: farView, isNew: false, seconds: dt)
+                aimIncubator(looksAhead: farView)
                 advanceEncounter(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
             } else {
                 movePlayer(dt, controls: controls, stick: stick, running: running)
@@ -1485,8 +1504,12 @@ package struct World: Sendable {
 
     /// The original plays the movie and loads a room without running its frame loop.
     var holdsFrames: Bool {
-        switch script {
-        case .movie, .room, .map: true
+        if staffRoll != nil { return true }
+
+        return switch script {
+        // Everything but Harry goes on until the picture is black for the movie.
+        case .movie: isBlackForMovie
+        case .room, .map: true
         default: false
         }
     }
@@ -1541,12 +1564,19 @@ package struct World: Sendable {
     }
 
     mutating func advanceMovie(_ ticks: Int) {
+        guard isBlackForMovie else { return }
+
         if (ticks + 1) * StoryMedia.fps >= (movie?.frames.count ?? 0) * Self.hz {
-            completeEvent()
-            if visit != nil { screen.start(.reveals) }
+            endMovie()
         } else {
             script = .movie(ticks: ticks + 1)
         }
+    }
+
+    private mutating func endMovie() {
+        // The next row can begin at once, and another movie makes the picture black again.
+        if visit != nil && activeEvent?.staysBlack != true { screen.start(.reveals) }
+        completeEvent()
     }
 
     private mutating func advanceSpotted(_ incoming: CherylScene, raw: Int) {
@@ -1707,7 +1737,8 @@ package struct World: Sendable {
         let oldView = roadCamera.pose
         let view = trail.follow(subject, pace: scripted ? .immediate : trailPace(brisk: farView), seconds: dt)
         let cut = roadCamera.update(view, seconds: dt, farView: farView, lens: lens)
-        previousStep = (before, cut ? roadCamera.pose : oldView)
+        hasCameraCut = hasCameraCut || cut && carousel == nil
+        previousStep = (before, cut && carousel == nil ? roadCamera.pose : oldView)
         recenterLook(after: subject, from: oldView, seconds: dt)
     }
 

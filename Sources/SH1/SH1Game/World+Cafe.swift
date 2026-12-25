@@ -83,7 +83,7 @@ extension World {
 
     /// Whether presses answer a question or hurry the end of the game.
     package var takesPresses: Bool {
-        if gameOver != nil { return true }
+        if gameOver != nil || staffRoll != nil { return true }
         switch script {
         case .item, .paperMap, .foundMap, .program: return true
         default: return false
