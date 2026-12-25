@@ -226,6 +226,7 @@ package struct CombatScene: Sendable {
         field.random.restoreDemoSeed(demoSeed)
         beginFrame(step, player: player, camera: camera)
         let hurtCue = receiveDamage(player: &player, collision: collision)
+        advanceMotor(step)
         // ReceiveDamage writes 64 before Player_LogicUpdate halves it.
         if hurtCue { field.noise = 32 } else { field.noise >>= 1 }
 
@@ -294,11 +295,21 @@ package struct CombatScene: Sendable {
         field.strayShots.advance(step)
         field.effects.beam = nil
         field.effects.starterCord = nil
-        if let attack = arms.gasAttack { arms.gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) }
         field.listener = CombatListener(
             player: player.position,
             camera: camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0))
         markers.advance(frames: step.frames)
+    }
+
+    /// The power clock of the saw or drill, and its levels.
+    ///
+    /// Player_LogicUpdate runs it after Player_ReceiveDamage, which gives the weapon its own attack back.
+    /// A kick or stomp leaves the levels alone while its attack stands in for the weapon's.
+    private mutating func advanceMotor(_ step: CombatStep) {
+        guard let cut = arms.gasAttack else { return }
+
+        let attack = finisher?.weaponAttack ?? cut
+        arms.gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue)
     }
 
     /// Runs after both sides, including on updates that end early with Harry's death.

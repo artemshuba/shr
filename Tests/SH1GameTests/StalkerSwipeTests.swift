@@ -278,3 +278,85 @@ private struct Striker: CombatEnemy {
     #expect(harry.health == 409600 - 2 * four.harry.pending)
     #expect(harry.animation?.clip.keys == PlayerInjury.reaction(2048).keys)
 }
+
+/// What the motor of the drill does while a Stalker swipes at Harry.
+enum DrillMotor: CaseIterable {
+    case off, running, fading
+
+    func matches(_ gas: GasWeapon) -> Bool {
+        switch self {
+        case .off: gas.engine == 0 && gas.drill == 0
+        case .running: gas.cutting
+        // The engine level drops at once. Only the drill's run channel fades.
+        case .fading: gas.engine == 0 && gas.drill > 0
+        }
+    }
+}
+
+// ae9ba34 EUR Combat_HitWindowStartGet, combat.c 209–240, and the same function
+// at 80089E54 of the PAL BODYPROG. Its switch lists attacks 2, 5, 12, 15, 22 and
+// 25 only. Whatever the engine does, attack 48 waits for key 12 of its row in
+// weapon_data.c 83. The Stalker submits it on keys 60–65, some of which come
+// earlier than that, so a window that opened at zero would hit Harry too soon.
+@Test(.needsDisc, arguments: DrillMotor.allCases, [25, 120])
+func combatEngineLeavesSwipeWindow(_ motor: DrillMotor, hz: Int) throws {
+    let windowStart = 12
+    let assets = try TestDisc.combatAssets()
+    let street = try combatStreet()
+    var early = 0, hits = 0
+
+    for seed in UInt32(1514)..<1530 {
+        var player = TownPlayer(collision: street)
+        player.place(at: .zero, facing: 0, collision: street)
+        var scene = CombatScene(
+            collision: street, rig: CombatRig(assets), random: CombatRandom(seed: seed),
+            rules: CombatRules(opponents: .stalkers), player: player)
+        scene.key(.select(.drill), down: true)
+        if motor != .off { scene.key(.aim, down: true) }
+
+        var phase = 0
+        for tick in 0..<(hz * 8) {
+            phase += 25
+            let poll = phase >= hz
+            if poll { phase -= hz }
+
+            // Run the minute out during a swipe, so that the motor fades under it.
+            if motor == .fading && scene.gas.cutting && !scene.swipes.isEmpty {
+                scene.arms.gas.advance(scene.gas.remaining - 1, weapon: .drill, attackID: 2)
+            }
+
+            let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz
+            scene.tick(
+                CombatStep(delta: delta, control: poll ? 164 : 0), player: &player, controls: [], running: false,
+                collision: street)
+
+            // The drain of a hold names no attacker, so only a swipe counts as a hit here.
+            for (slot, offset) in scene.swipes where motor.matches(scene.gas) {
+                let hit = scene.injury.attacker == slot
+                if offset < windowStart {
+                    early += 1
+                    #expect(!hit, "\(motor) \(hz) \(seed) \(tick)")
+                } else if hit {
+                    hits += 1
+                }
+            }
+        }
+    }
+
+    #expect(early > 0 && hits > 0, "\(motor) \(hz) \(early) \(hits)")
+}
+
+private extension CombatScene {
+    /// The slot of every Stalker that is submitting its swipe, and the keys since the swipe's entry.
+    var swipes: [(slot: Int, offset: Int)] {
+        enemies.enumerated().compactMap { slot, enemy in
+            guard let stalker = enemy as? Stalker else { return nil }
+
+            let playback = stalker.state.clock.playback
+            guard playback.active, playback.motion == .swipe, (60...65).contains(playback.frame) else { return nil }
+
+            let first = stalker.assets.tracks[.swipe].keys.lowerBound + stalker.state.clock.entry
+            return (slot, playback.frame - first)
+        }
+    }
+}

@@ -400,6 +400,9 @@ struct FinisherPlayback: Sendable {
     let move: FinishingMove
     private(set) var playback: CombatPlayback
     private(set) var released = false
+    /// The attack that stands in for the weapon's own one. func_80070DF0 sets it with the first
+    /// check and gives the weapon its attack back on release.
+    private(set) var weaponAttack: MeleeSweep.Attack?
     private(set) var box = SIMD2<Int>.zero  // Q12 X/Z in game space
     private let fromKey: Int
 
@@ -422,6 +425,10 @@ struct FinisherPlayback: Sendable {
     ]
     private static let stomp = [0, 0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 18, 17, 15, 12, 8, 4, 0]
 
+    /// Turns to the enemy and plays the move.
+    ///
+    /// The incoming key decides whether the foot is checked. The returned offset is the advanced key,
+    /// as Player_CombatUpdate runs after the animation.
     mutating func advance(_ time: CombatStep, heading: Int, bearing: Int) -> (yaw: Int, offset: Int?) {
         guard time.delta > 0 && !released else { return (heading, nil) }
         var yaw = heading & 4095
@@ -430,8 +437,10 @@ struct FinisherPlayback: Sendable {
         if time.control > 0 && abs(error) >= 96 { yaw = (yaw + error.signum() * 96) & 4095 }
         let offset = playback.key - playback.clip.keys.lowerBound
         let check = playback.active && strike.window.contains(offset)
+        if check { weaponAttack = strike }
         if playback.complete {
             released = true
+            weaponAttack = nil
             box = .zero
         } else if playback.active {
             let cm = move.action == .kick ? Self.kick[offset] : Self.stomp[offset]
@@ -440,6 +449,6 @@ struct FinisherPlayback: Sendable {
             box.y = -((side * CombatAngles.sine(yaw)) >> 12)
         }
         playback.advance(delta: time.delta)
-        return (yaw, check ? offset : nil)
+        return (yaw, check ? playback.key - playback.clip.keys.lowerBound : nil)
     }
 }

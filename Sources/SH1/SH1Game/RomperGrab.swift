@@ -9,8 +9,9 @@ struct RomperTarget {
 }
 
 struct RomperGrab {
+    /// Every update on keys 5 and 6 checks for Harry. The leap stops asking before the window ends.
     static let attack = MeleeSweep.Attack(
-        54, 3...4, damage: 0, blood: 0, shock: 0,
+        54, 3...5, damage: 0, blood: 0, shock: 0,
         range: 1638...3686, size: [1638, 2457, 0])
     let key: Int
     let yaw: Int
