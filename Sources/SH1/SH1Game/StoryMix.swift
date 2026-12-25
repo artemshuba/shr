@@ -17,7 +17,9 @@ extension CombatMix {
     }
 
     /// Sd_SfxPlay with a Q8 attenuation that the caller has already chosen.
-    package init(attenuation: Int, balance: Int = 0, trim: Int = 0, fine: Int = 0) {
+    package init(
+        attenuation: Int, balance: Int = 0, trim: Int = 0, fine: Int = 0, source: SIMD3<Float>? = nil
+    ) {
         let level = Self.fullVolume + trim
         let value = level - level * attenuation / 255
         volume = 255 - attenuation
@@ -25,6 +27,7 @@ extension CombatMix {
         left = value - ((value * max(0, balance)) >> 7)
         right = value - ((value * max(0, -balance)) >> 7)
         self.fine = fine
+        self.source = source
     }
 
     /// Sfx_WithFalloffAndPitchPlay for a sound that loops at the table volume of 127. It fades evenly with the distance.
@@ -36,7 +39,8 @@ extension CombatMix {
         loopAt source: SIMD3<Float>, volume: Int, range: Float, trim: Int = 0, player: SIMD3<Float>, camera: CameraPose
     ) {
         let lost = volume * Self.coarseDistance(source, player) / Int(range * 4096)
-        self.init(attenuation: min(255, 255 - volume + lost), balance: Self.pan(source, camera), trim: trim)
+        self.init(
+            attenuation: min(255, 255 - volume + lost), balance: Self.pan(source, camera), trim: trim, source: source)
     }
 
     /// Math_Vector3MagCalcSafe: Q12 in steps of 1/64 m. A host root stands in for the SDK's SquareRoot0 lookup.

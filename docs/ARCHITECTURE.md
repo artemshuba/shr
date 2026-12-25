@@ -47,6 +47,21 @@ Stage builds an addition when its option is first turned on and drops it with th
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 
+## Sound
+
+One [SoundChip](../Sources/SH1/SH1Game/Music/SoundChip.swift) makes every sound of a location except the voices and the movie, which have players of their own. [ChipAudio](../Sources/SHR/Audio/ChipAudio.swift) collects the commands of an update, and `LocationSession.render` hands them over with the camera of the picture.
+
+[ChipPlayer](../Sources/SHR/Audio/ChipPlayer.swift) stands between the game and the audio thread. The audio thread never waits: it takes the commands that are due at the start of a block, or leaves them for the next one if the game is writing.
+
+A [ChipOutput](../Sources/SHR/Audio/ChipOutput.swift) carries the result to the device. The chip keeps its state when the player switches between the two:
+
+- [StereoOutput](../Sources/SHR/Audio/StereoOutput.swift), Original, plays what the PlayStation would.
+- [PlacedOutput](../Sources/SHR/Audio/PlacedOutput.swift), Enhanced, uses Atomic's optional `AtomicSound`. A `CombatMix` with a `source` takes one of 32 [SoundSlots](../Sources/SH1/SH1Game/Music/SoundSlots.swift), and the chip hands over its samples on their own. The rest and the reverb stay in stereo. A sound without a free slot plays as in Original.
+
+The system moves a source a little after it was told to, and a sound that starts sooner is heard from the slot's last place first. So all commands wait 40 ms in Enhanced, in their order, which also keeps the rhythm of the steps. The value was measured with the Mac's built-in output only.
+
+A sound that starts once stays where it started. A loop moves with its updates. The attenuation of the original is already in the mix, so the sources of Atomic have none.
+
 ## Input
 
 The keyboard monitor and [GamepadMonitor](../Packages/SHEngine/Sources/SHInput/GamepadMonitor.swift) both produce a [PlayerAction](../Sources/SH1/SH1Game/PlayerAction.swift). [KeyBindings](../Sources/SHR/Input/KeyBindings.swift) maps keys and [PadLayout](../Sources/SH1/SH1Game/PadLayout.swift) maps buttons in an original and a modern layout. To add an action, add its case and bind it for the keyboard and in both layouts. A button can list several actions, and the first one accepted at that moment runs. Session stores the chosen layout in the user defaults. Session handles pause and passes the rest to LocationSession, which merges the devices with `HeldInputs`.

@@ -5,7 +5,8 @@
   },
   "packages": {
     "SHR": { "path": "." },
-    "SHEngine": { "path": "Packages/SHEngine" }
+    "SHEngine": { "path": "Packages/SHEngine" },
+    "Atomic": { "path": "../Atomic/main" }
   },
   "settings": {
     "base": {
@@ -24,7 +25,8 @@
       "sources": ["Sources/SHR"],
       "dependencies": [
         { "package": "SHR", "product": "SH1" },
-        { "package": "SHEngine", "product": "SHInput" }
+        { "package": "SHEngine", "product": "SHInput" },
+        { "package": "Atomic", "product": "AtomicSound" }
       ],
       "settings": {
         "PRODUCT_NAME": "SHR",

@@ -2,6 +2,7 @@
 import PackageDescription
 
 let atomic: Target.Dependency = .product(name: "AtomicBase", package: "Atomic")
+let sound: Target.Dependency = .product(name: "AtomicSound", package: "Atomic")
 let wind: Target.Dependency = .product(name: "AtomicEnvironment", package: "Atomic")
 let core: Target.Dependency = .product(name: "SHCore", package: "SHEngine")
 let input: Target.Dependency = .product(name: "SHInput", package: "SHEngine")
@@ -38,7 +39,7 @@ let package = Package(
             .copy("Litter/Litter.metal"), .copy("SurfaceImpacts/Impact.metal")
         ], swiftSettings: everyFrame),
         .executableTarget(name: "SHR", dependencies: [
-            core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic
+            core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic, sound
         ]),
         .target(name: "SH1TestSupport", dependencies: [core, "SH1Assets"], path: "Tests/SH1TestSupport"),
         .testTarget(name: "SH1AssetsTests", dependencies: [core, "SH1Assets", "SH1TestSupport"]),
@@ -49,6 +50,6 @@ let package = Package(
         .testTarget(name: "ModsTests", dependencies: [
             core, rendering, wind, atomic, "Mods", "SH1Rendering", "SH1Game", "SH1Assets", "SH1TestSupport"
         ]),
-        .testTarget(name: "SHRTests", dependencies: [core, "SHR", "SH1Game", "SH1TestSupport"])
+        .testTarget(name: "SHRTests", dependencies: [core, "SHR", "SH1Game", "SH1TestSupport", sound])
     ]
 )

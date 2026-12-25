@@ -18,20 +18,20 @@ package struct CombatSoundPlayer: Sendable {
 
     /// Plays the sounds of the last simulation update in their order. A stop can cancel a sound
     /// that started earlier in the same update.
-    package mutating func play(_ combat: CombatScene, assets: CombatAssets, on chip: inout SoundChip) {
+    package mutating func play(_ combat: CombatScene, assets: CombatAssets, on chip: inout some EffectPlayer) {
         run(combat.gasVoices, weapon: combat.weapon, assets: assets, on: &chip)
         play(combat.sounds, assets: assets, on: &chip)
         sustain(combat.loops, assets: assets, on: &chip)
     }
 
     /// Lets every sound of the fight fade out.
-    package mutating func stop(on chip: inout SoundChip) {
+    package mutating func stop(on chip: inout some EffectPlayer) {
         for id in started { chip.release(id) }
         self = CombatSoundPlayer()
     }
 
     /// A sound out of earshot starts as well, since it takes a voice in the original.
-    mutating func play(_ sounds: [CombatSound], assets: CombatAssets, on chip: inout SoundChip) {
+    mutating func play(_ sounds: [CombatSound], assets: CombatAssets, on chip: inout some EffectPlayer) {
         for sound in sounds {
             let id = sound.sample.voiceID
             if case .stop = sound.sample {
@@ -43,7 +43,7 @@ package struct CombatSoundPlayer: Sendable {
     }
 
     /// SD_Call starts a lasting sound once at full volume, and the same update sets its level.
-    mutating func sustain(_ loops: [CombatLoop], assets: CombatAssets, on chip: inout SoundChip) {
+    mutating func sustain(_ loops: [CombatLoop], assets: CombatAssets, on chip: inout some EffectPlayer) {
         for cue in lasting.subtracting(loops.map(\.cue)) {
             chip.release(cue.rawValue)
             lasting.remove(cue)
@@ -54,12 +54,14 @@ package struct CombatSoundPlayer: Sendable {
             if lasting.insert(loop.cue).inserted, let effect = assets.cues[loop.cue] {
                 start(effect, id: id, mix: CombatMix(attenuation: 0), on: &chip)
             }
-            chip.update(id, left: loop.mix.left, right: loop.mix.right)
+            chip.update(id, mix: loop.mix)
         }
     }
 
     /// A channel starts once. After that only its volume and pitch change until it stops.
-    mutating func run(_ voices: [GasVoice], weapon next: Weapon, assets: CombatAssets, on chip: inout SoundChip) {
+    mutating func run(
+        _ voices: [GasVoice], weapon next: Weapon, assets: CombatAssets, on chip: inout some EffectPlayer
+    ) {
         if weapon != next { select(next, assets: assets, on: &chip) }
 
         let active = Set(voices.map(\.channel))
@@ -71,7 +73,7 @@ package struct CombatSoundPlayer: Sendable {
         for voice in voices {
             let id = voice.channel.rawValue
             if !motor.insert(voice.channel).inserted {
-                chip.update(id, left: voice.mix.left, right: voice.mix.right, pitchChange: voice.pitchChange)
+                chip.update(id, mix: voice.mix, pitchChange: voice.pitchChange)
             } else if let effect = voice.channel.effect(in: assets[next]) {
                 start(effect, id: id, mix: voice.mix, on: &chip)
             }
@@ -80,7 +82,7 @@ package struct CombatSoundPlayer: Sendable {
 
     /// items/item_screens_3.c resets the gas tool when Harry takes another weapon. That also cuts off
     /// the sounds of the last weapon that have the notes of a motor.
-    private mutating func select(_ next: Weapon, assets: CombatAssets, on chip: inout SoundChip) {
+    private mutating func select(_ next: Weapon, assets: CombatAssets, on chip: inout some EffectPlayer) {
         for channel in motor { chip.release(channel.rawValue) }
         motor = []
 
@@ -94,9 +96,9 @@ package struct CombatSoundPlayer: Sendable {
         weapon = next
     }
 
-    private mutating func start(_ effect: SoundEffect, id: Int, mix: CombatMix, on chip: inout SoundChip) {
+    private mutating func start(_ effect: SoundEffect, id: Int, mix: CombatMix, on chip: inout some EffectPlayer) {
         started.insert(id)
-        chip.play(effect, id: id, left: mix.left, right: mix.right, fine: mix.fine)
+        chip.play(effect, id: id, mix: mix)
     }
 }
 

@@ -27,6 +27,7 @@ package struct SoundChip: Sendable {
     package init(_ songs: [MapMusic]) {
         self.songs = songs
         sequencer = MusicSequencer(songs[0])
+        sequencer.reserveTracks(songs.map(\.score.tracks.count).max() ?? 0)
         reverb = RoomReverb(depth: songs[0].reverbDepth)
     }
 
@@ -55,11 +56,12 @@ package struct SoundChip: Sendable {
     ///   - id: Names the effect for ``release(_:)`` and ``update(_:left:right:pitchChange:)``.
     ///   - left: Up to 127, as `right`.
     ///   - fine: A change of the pitch in 1/128 semitones.
+    ///   - slot: Where ``next(placing:)`` hands over the sound. Nil leaves it to the sides.
     @discardableResult
     package mutating func play(
-        _ effect: SoundEffect, id: Int? = nil, left: Int, right: Int, fine: Int = 0
+        _ effect: SoundEffect, id: Int? = nil, left: Int, right: Int, fine: Int = 0, slot: Int? = nil
     ) -> Int? {
-        sequencer.play(effect, id: id, left: left, right: right, fine: fine, on: &voices)
+        sequencer.play(effect, id: id, left: left, right: right, fine: fine, slot: slot, on: &voices)
     }
 
     /// `Sd_SfxStop`. The envelope fades the effect out.
@@ -71,12 +73,38 @@ package struct SoundChip: Sendable {
     /// - Parameters:
     ///   - left: Up to 127, as `right`.
     ///   - pitchChange: Added to the pitch at the start, in units of 1/4096 of 44.1 kHz.
-    package mutating func update(_ id: Int, left: Int, right: Int, pitchChange: Int = 0) {
-        sequencer.update(id, left: left << 7, right: right << 7, pitchChange: pitchChange, on: &voices)
+    ///   - slot: As for ``play(_:id:left:right:fine:slot:)``.
+    package mutating func update(_ id: Int, left: Int, right: Int, pitchChange: Int = 0, slot: Int? = nil) {
+        sequencer.update(
+            id, left: left << 7, right: right << 7, pitchChange: pitchChange, slot: slot, on: &voices)
     }
 
-    /// The next sample, with 16-bit full scale at ±32767.
+    /// The slots that sound right now, one bit each.
+    package var soundingSlots: UInt32 {
+        voices.reduce(0) { slots, voice in
+            guard voice.isSounding, let placement = voice.placement else { return slots }
+            return slots | 1 << UInt32(placement.slot)
+        }
+    }
+
+    /// The next sample, with 16-bit full scale at ±32767. Every sound is in it, as on the PlayStation.
     package mutating func next() -> (left: Int, right: Int) {
+        mix { _, _ in false }
+    }
+
+    /// The next sample without the sounds that have a slot. Their part of the reverb stays in it.
+    /// - Parameter place: Gets the slot and the sample of each of these sounds, in the scale of the result.
+    package mutating func next(placing place: (_ slot: Int, _ sample: Int) -> Void) -> (left: Int, right: Int) {
+        mix { placement, value in
+            place(placement.slot, (value * placement.level) >> 14)
+            return true
+        }
+    }
+
+    /// - Parameter place: Returns whether it took the sound out of the sides.
+    private mutating func mix(
+        placing place: (SoundVoice.Placement, _ value: Int) -> Bool
+    ) -> (left: Int, right: Int) {
         if clock >= 0 {
             sequencer.interrupt(&voices)
             clock -= Self.cyclesPerInterrupt
@@ -86,13 +114,16 @@ package struct SoundChip: Sendable {
         var left = 0, right = 0
         var reverbLeft = 0, reverbRight = 0
         for index in voices.indices {
-            let sample = voices[index].next()
+            let value = voices[index].next()
+            let sample = (left: (value * voices[index].left) >> 14, right: (value * voices[index].right) >> 14)
+            if voices[index].hasReverb {
+                reverbLeft += sample.left
+                reverbRight += sample.right
+            }
+            if let placement = voices[index].placement, place(placement, value) { continue }
+
             left += sample.left
             right += sample.right
-            guard voices[index].hasReverb else { continue }
-
-            reverbLeft += sample.left
-            reverbRight += sample.right
         }
 
         let wet = reverb.next(left: reverbLeft, right: reverbRight)
