@@ -47,17 +47,35 @@ extension WeaponController {
             let shot = Shot(origin: origin, hand: hand, muzzle: grip.tip, beamYaw: beamYaw)
             return shoot(shot, player: player, trace: trace, enemies: &enemies, field: &field)
         }
-        if let strike, let strikeOffset,
-            let hit = action.sweep.advance(
-                strike, offset: strikeOffset, player: player.position, hand: grip.hand, tip: grip.tip, trace: trace)
-        {
-            land(hit, of: strike, heading: player.yaw, trace: trace, enemies: &enemies, field: &field)
-            return true
+        guard let strike else {
+            slash = WeaponSlash()
+            return false
         }
-        return false
+
+        return strike.isSlash
+            ? cut(step, strike, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
+            : swing(strike, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
     }
 
-    /// Applies the contacts of a swing, a kick or a stomp.
+    // MARK: - Blunt strikes
+
+    /// The pipe and the hammer. The window ends at the time that the animation has reached, and the
+    /// first contact ends the attack.
+    private mutating func swing(
+        _ strike: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer, trace: CombatTrace,
+        enemies: inout CombatEnemyGroup, field: inout CombatField
+    ) -> Bool {
+        guard action.requestedAttack, let track, !track.linking,
+            let hit = action.sweep.advance(
+                strike, offset: track.key - track.start, player: player.position, hand: grip.hand, tip: grip.tip,
+                trace: trace)
+        else { return false }
+
+        land(hit, of: strike, heading: player.yaw, trace: trace, enemies: &enemies, field: &field)
+        return true
+    }
+
+    /// Applies the contacts of a blunt strike, a kick or a stomp.
     mutating func land(
         _ hit: MeleeSweep.Impact, of strike: MeleeSweep.Attack, heading: Float, trace: CombatTrace,
         enemies: inout CombatEnemyGroup, field: inout CombatField
@@ -171,21 +189,25 @@ extension WeaponController {
         return !hits.isEmpty
     }
 
-    // MARK: - Gas tools
+    // MARK: - Slashes
 
+    /// The knife, the katana, the axe and the gas tools.
     private mutating func cut(
         _ step: CombatStep, _ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer,
         trace: CombatTrace, enemies: inout CombatEnemyGroup, field: inout CombatField
     ) -> Bool {
-        guard let track, !track.linking, phase != .raising,
-            gas.powered || strikeOffset != nil
-        else {
-            slash = GasSlash()
+        guard let track, !track.linking, phase != .raising else {
+            if phase == .followThrough && !attack.isMotorized { slash.link() } else { slash = WeaponSlash() }
             return false
         }
 
-        if step.control > 0 { slash.bled = 0 }
-        var struck = slash.flags
+        if step.control > 0 {
+            slash.bled = 0
+            slash.surprised = 0
+        }
+        // The running motor starts the next attack as soon as one ends.
+        if attack.isMotorized && gas.powered && slash.isOver { slash.request() }
+        let struck = slash.flags | slash.carried
         guard
             let result = slash.advance(
                 attack, powered: gas.cutting, time: track.time - track.start * 4096,
@@ -193,8 +215,17 @@ extension WeaponController {
             !result.hits.isEmpty
         else { return false }
 
-        // Dispatch in substep then NPC slot order. Effect allocation
-        // consumes random draws between hits. Each NPC reads the sum once.
+        return apply(
+            result, of: attack, struck: struck, heading: player.yaw, trace: trace, enemies: &enemies, field: &field)
+    }
+
+    /// Dispatches in substep then NPC slot order. Effect allocation
+    /// consumes random draws between hits. Each NPC reads the sum once.
+    private mutating func apply(
+        _ result: WeaponSlash.Result, of attack: MeleeSweep.Attack, struck: Int, heading: Float,
+        trace: CombatTrace, enemies: inout CombatEnemyGroup, field: inout CombatField
+    ) -> Bool {
+        var struck = struck
         var totals = DamageTotals(slots: enemies.enemies.count)
         let bled = slash.bled
         for hit in result.hits {
@@ -205,10 +236,13 @@ extension WeaponController {
                 if gas.cutting {
                     gas.touch()
                 } else if struck & (1 << slot) == 0 {
-                    field.play(.cue(.finish), at: contact.point, volume: 192)
+                    field.play(
+                        attack.isMotorized ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
                 }
                 struck |= 1 << slot
-                let amount = result.roll(aware: enemies[slot].hasDetectedPlayer, random: &field.random)
+
+                if !enemies[slot].hasDetectedPlayer { slash.surprised |= 1 << slot }
+                let amount = result.roll(aware: slash.surprised & (1 << slot) == 0, random: &field.random)
                 totals.add(amount, impulse: hit.impulse, to: slot)
                 if amount != 0 || result.shock != 0, bled & (1 << slot) == 0 {
                     slash.bled |= 1 << slot
@@ -221,9 +255,10 @@ extension WeaponController {
 
         var lands = false
         for slot in totals.amounts.indices where totals.amounts[slot] != 0 || totals.impulses[slot] != .zero {
-            enemies.take(totals.damage(to: slot, attack: attack.rawValue, heading: player.yaw), in: slot)
+            enemies.take(totals.damage(to: slot, attack: attack.rawValue, heading: heading), in: slot)
             lands = true
         }
+
         return lands
     }
 }

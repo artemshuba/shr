@@ -12,7 +12,7 @@ struct WeaponController: Sendable {
     var ammunition = CombatAmmunition()
     var input = WeaponInput()
     var gas = GasWeapon()
-    var slash = GasSlash()
+    var slash = WeaponSlash()
     var aim = WeaponAim()
     var action = WeaponAction(.lowered, isEntering: false)
     var track: WeaponTrack?
@@ -21,8 +21,6 @@ struct WeaponController: Sendable {
     private(set) var attackEntryKey = 0
     /// The shot skips the lead-in keys of a free shot.
     var firesDirectly = false
-    /// The offset into the swing that this update tests for contacts.
-    private(set) var strikeOffset: Int?
     private var drillRow = WeaponTrack.Row.light
     /// The locomotion pose under the weapon, and whether it differs from the legs.
     private var base = PoseSample(frame: 503)
@@ -71,7 +69,7 @@ struct WeaponController: Sendable {
 
     mutating func enter(_ next: WeaponPhase) {
         action = WeaponAction(next, raisesWarm: next == .raising && weapon.isGasPowered && gas.powered)
-        if next == .lowering || next == .lowered { slash = GasSlash() }
+        if next == .lowering || next == .lowered { slash = WeaponSlash() }
         // The empty trigger requests a reload only. A shot after the
         // transfer requires a held button or a new press.
         if next == .reload { input.trigger.consume() }
@@ -90,7 +88,6 @@ struct WeaponController: Sendable {
         enter(.lowered)
         track = nil
         splitBase = false
-        strikeOffset = nil
         input.interrupt()
         aim.flex = PlayerFlex()
         aim.origin = nil
@@ -175,7 +172,6 @@ struct WeaponController: Sendable {
         // On the tick finishing AimStart, that branch has not run yet.
         let aimedAttack = phase == .aiming && aim.target == nil && track?.canFireDirectly == true
         action.isEntering = false
-        strikeOffset = nil
 
         guard advancePhase(step, entering: entering, aimedAttack: aimedAttack, field: &field) else { return }
 
@@ -308,20 +304,23 @@ struct WeaponController: Sendable {
                 enter(.aiming)
                 return
             }
-            selectStrike(at: key - track.start, field: &field)
+            requestAttack(at: key - track.start, field: &field)
         }
         play(row, delta: step.delta, restart: restart)
     }
 
-    private mutating func selectStrike(at offset: Int, field: inout CombatField) {
-        if !gas.powered, let gasAttack, gasAttack.window.contains(offset) { strikeOffset = offset }
-        guard !weapon.isGasPowered, let strike, strike.window.contains(offset) else { return }
+    /// The incoming key opens the attack once per swing, together with its sound. ``attack`` then
+    /// checks the time that the animation reaches on each update.
+    private mutating func requestAttack(at offset: Int, field: inout CombatField) {
+        guard !action.requestedAttack, !(weapon.isGasPowered && gas.powered),
+            let attack = gasAttack ?? strike, attack.window.contains(offset)
+        else { return }
 
-        strikeOffset = offset
-        if !action.playedSwing {
+        action.requestedAttack = true
+        if attack.isSlash { slash.request() }
+        if !weapon.isGasPowered {
             field.noise = 64
             field.play(.attack(weapon), volume: 128)
-            action.playedSwing = true
         }
     }
 

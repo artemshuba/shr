@@ -21,6 +21,17 @@ extension MeleeSweep {
             self.size = size
         }
 
+        /// `AttackInfoType_Slash` for Harry's weapons: knife, drill, chainsaw, katana and axe.
+        /// The others stop at the first contact.
+        var isSlash: Bool { [0, 2, 5, 6, 7].contains(weaponID) }
+        /// The drill and the chainsaw, whose window and damage depend on the motor.
+        var isMotorized: Bool { weaponID == 2 || weaponID == 5 }
+        /// Combat_HitWindowLengthGet with the motor running.
+        var poweredKeys: Int { weaponID == 2 ? 13 : rawValue == 15 ? 15 : 18 }
+
+        /// Tap, hold and follow-up attacks of a weapon are ten apart.
+        private var weaponID: Int { rawValue < 30 ? rawValue % 10 : rawValue }
+
         var limits: (min: Int, length: Int, size: SIMD3<Int>) {
             (range.lowerBound, range.upperBound - range.lowerBound, size)
         }

@@ -176,9 +176,10 @@ import Testing
         let middle = (attack.range.lowerBound + attack.range.upperBound) / 2
         let body = BodyVolume(center: [0, 1, -Float(middle) / 4096], bottom: 0.875, top: 1.125, radius: 0.125)
         let trace = CombatTrace(bodies: Array(repeating: body, count: count), collision: obstacle ?? arena)
-        var loop = GasSlash()
-        func tick(_ x: Int, _ time: Int) -> GasSlash.Result? {
+        var loop = WeaponSlash()
+        func tick(_ x: Int, _ time: Int) -> WeaponSlash.Result? {
             let hand: SIMD3<Float> = [Float(x) / 4096, 1, 0]
+            if loop.isOver { loop.request() }
             return loop.advance(
                 attack, powered: powered, time: time, player: .zero, hand: hand,
                 tip: hand + [0, 0, -1], trace: trace)

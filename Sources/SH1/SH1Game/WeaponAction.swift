@@ -9,7 +9,8 @@ struct WeaponAction: Sendable {
     /// The second press of a melee combo arrived in its window.
     var chains = false
     var hasFired = false
-    var playedSwing = false
+    /// The swing has reached its window and asked for its attack: PlayerFlag_Unk2.
+    var requestedAttack = false
     var playedReload = false
     var sweep = MeleeSweep()
     var turn: AimSwitch?

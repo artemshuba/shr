@@ -69,55 +69,6 @@ struct GasWeapon: Sendable {
     }
 }
 
-/// Combat_AttackUpdate. A continuous cut consumes animation time in
-/// Q12, including the last partial interval. Rewinding a loop resets
-/// the line history but retains the previous time for the first scale.
-struct GasSlash: Sendable {
-    struct Result {
-        let scale, damage, shock: Int
-        let hits: [MeleeSweep.Impact]
-
-        func roll(aware: Bool, random: inout CombatRandom) -> Int {
-            let amount = random.damageQ12(damage) * (aware ? 1 : 4)
-            return (amount * scale) >> 12
-        }
-    }
-
-    private var sweep = MeleeSweep()
-    private(set) var checked = 0
-    private(set) var finished = false
-    private(set) var flags = 0
-    /// Slots that already bled since the last PAL poll. Every contact of an
-    /// update bleeds, and a higher rate makes more updates for the same damage.
-    /// Blood waits for the next poll, which keeps near the original's amount.
-    var bled = 0
-
-    mutating func advance(
-        _ attack: MeleeSweep.Attack, powered: Bool, time: Int, player: SIMD3<Float>,
-        hand: SIMD3<Float>, tip: SIMD3<Float>, trace: CombatTrace
-    ) -> Result? {
-        let count = powered ? (attack.rawValue == 2 ? 13 : attack.rawValue == 15 ? 15 : 18) : attack.window.count - 1
-        let start = powered ? 0 : attack.window.lowerBound * 4096
-        let end = start + count * 4096
-        if finished || time < checked { sweep = MeleeSweep() }
-        checked = min(end, max(start, checked))
-        guard time >= start else { return nil }
-        let current = min(end, time)
-        let scale = max(0, current - checked) / (count * MeleeSweep.steps)
-        // Combat_HitApply 1252 compares the previous Q12 cursor
-        // directly with whole keys. Keep the original mixed units.
-        let inWindow = (attack.window.lowerBound..<attack.window.upperBound).contains(checked)
-        let base = (inWindow ? attack.damage : 0) + (powered ? 200 : 0)
-        let shock = (attack.shock * scale) >> 12
-        let hits = sweep.slash(attack, shock: shock, player: player, hand: hand, tip: tip, trace: trace)
-        // The Finished branch leaves the previous hit cursor in place.
-        finished = time >= end
-        if !finished { checked = current }
-        for hit in hits { flags |= hit.mask }
-        return Result(scale: scale, damage: base, shock: shock, hits: hits)
-    }
-}
-
 extension GasWeapon {
     // Combat_GasWeaponSfxUpdate uses KeyOn only at zero -> live.
     // Send the current attributes even when a still allocated voice
