@@ -55,7 +55,8 @@ final class StoryAudio {
 
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
-        if world.wheelchair.isRemoved { stopWheel() } else if let mix = world.wheelMix { playWheel(mix) }
+        if world.wheelchair.isRemoved { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
+        if let mix = world.pitMix { playLoop(.pit, mix: mix) }
         if world.stopsVoice { stopVoice() }
         if let cue = world.voiceCue { speak(cue) }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
@@ -78,6 +79,8 @@ final class StoryAudio {
         for sound in world.sceneSounds { play(sound.cue, mix: sound.mix) }
         chip?.apply(world.musicMix)
     }
+
+    private func trim(of cue: StorySounds.Cue) -> Int { sounds?.trim(of: cue) ?? cue.trim }
 
     func stopVoice() {
         output.stop(voice)
@@ -115,9 +118,12 @@ final class StoryAudio {
 
     /// SD_Call starts both loops at the full volume of their entries, and the same frame sets their level.
     private func playRadio(_ sounds: [StorySound]) {
+        for cue in [StorySounds.Cue.radioInterference, .radioStatic] where !sounds.contains(where: { $0.cue == cue }) {
+            if loops.remove(cue) != nil { chip?.release(cue.rawValue) }
+        }
         for (cue, mix) in sounds.map({ ($0.cue, $0.mix) }) {
             if loops.insert(cue).inserted {
-                play(cue, mix: CombatMix(attenuation: 0, trim: cue.trim, fine: cue.fine))
+                play(cue, mix: CombatMix(attenuation: 0, trim: trim(of: cue), fine: cue.fine))
             }
             chip?.update(cue.rawValue, mix: mix)
         }
@@ -138,9 +144,9 @@ final class StoryAudio {
     }
 
     /// The loop keeps running out of earshot. SD_Call starts it at full volume, and the same frame sets its level.
-    private func playWheel(_ mix: CombatMix) {
-        if loops.insert(.wheel).inserted { play(.wheel, mix: CombatMix(attenuation: 0)) }
-        chip?.update(StorySounds.Cue.wheel.rawValue, mix: mix)
+    private func playLoop(_ cue: StorySounds.Cue, mix: CombatMix) {
+        if loops.insert(cue).inserted { play(cue, mix: CombatMix(attenuation: 0)) }
+        chip?.update(cue.rawValue, mix: mix)
     }
 
     private func speak(_ cue: Int) {

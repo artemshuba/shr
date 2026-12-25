@@ -30,11 +30,13 @@ struct StoryMusic: Sendable {
     /// `Bgm_CrossfadeToTrack` is still at work.
     var isChanging: Bool { nextSong != nil }
 
-    /// Starts with the first of the songs. There is at least one.
-    init(_ map: MapName, songs: [Int]) {
+    /// - Parameters:
+    ///   - songs: At least one.
+    ///   - first: The song that the map starts with. Nil for the first of ``songs``.
+    init(_ map: MapName, songs: [Int], first: Int? = nil) {
         self.songs = songs
         rule = MapRules.rule(for: map)
-        song = songs[0]
+        song = first.flatMap { songs.contains($0) ? $0 : nil } ?? songs[0]
     }
 
     /// `SD_Call(23)`.
@@ -46,6 +48,22 @@ struct StoryMusic: Sendable {
 
         nextSong = song
         layers.fadeOut()
+    }
+
+    /// `Sd_BgmControl` while another room loads. The song stops at once, and the next one waits for the room.
+    mutating func swap(to song: Int) {
+        guard song != self.song, songs.contains(song) else { return }
+
+        layers.stop()
+        nextSong = nil
+        self.song = song
+    }
+
+    /// `Sd_ActiveBgmCheck`. A map with the song of the one before it lets that play on, as loud as it was.
+    mutating func goOn(from last: StoryMusic) {
+        guard last.song == song, !last.isChanging else { return }
+
+        layers = last.layers
     }
 
     /// Counts one simulation tick. The rule of the map may change the event flags of the scene.

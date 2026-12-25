@@ -54,26 +54,12 @@ package struct StoryMedia: Sendable {
         voices = try commands.map { command in
             guard let clip = VoiceClip(command: command) else { throw FormatError("Unknown dialogue command.") }
 
-            return try Self.voice(clip, from: dialogue, read: read)
+            return try clip.wave(from: dialogue, read: read)
         }
     }
 
     private static func isSoundtrack(_ sector: Data) -> Bool {
         sector.u8(1) == soundtrack.channel && sector.u8(2) & 0x7f == soundtrack.submode
             && sector.u8(3) == soundtrack.coding
-    }
-
-    private static func voice(_ clip: VoiceClip, from start: Int, read: (Int) throws -> Data) throws -> Data {
-        var decoder = StereoXA()
-        for offset in stride(from: clip.sector, to: VoiceClip.streamLength, by: VoiceClip.channels) {
-            let sector = try read(start + offset)
-            guard sector.u8(0) == clip.file, sector.u8(1) == clip.channel, sector.u8(2) & 0x7f == 0x64,
-                sector.u8(3) == 1
-            else { throw FormatError("Invalid voice XA sector.") }
-
-            try decoder.append(sector)
-            if sector.u8(2) & 0x80 != 0 { return decoder.wave }
-        }
-        throw FormatError("Missing XA end marker.")
     }
 }

@@ -134,6 +134,14 @@ struct MusicSequencer: Sendable {
         }
     }
 
+    /// `Sd_AllSfxWithRRStop`. The song plays on.
+    mutating func releaseEffects(on voices: inout [SoundVoice]) {
+        for index in notes.indices where notes[index].channel == Self.effectChannel && notes[index].state != .free {
+            voices[index].keyOff()
+            notes[index].state = .free
+        }
+    }
+
     /// `Sd_SfxAttributesUpdate` with volumes in the units of ``SoundVoice``. A sound that found no voice stays silent.
     mutating func update(
         _ id: Int, left: Int, right: Int, pitchChange: Int, slot: Int?, on voices: inout [SoundVoice]

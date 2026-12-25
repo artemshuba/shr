@@ -37,12 +37,19 @@ final class ChipAudio {
     private var needsDevice: Bool { hasSounded || style == .enhanced }
 
     /// Nil if the location has no sounds, or if the system cannot play them.
-    init?(map: MapScene, style: SoundStyle = .original, output: SoundOutput) {
+    ///
+    /// - Parameters:
+    ///   - mix: What the location begins with.
+    ///   - last: The sound of the location before this one. The same song plays on.
+    init?(
+        map: MapScene, mix: MusicMix?, after last: ChipAudio?, style: SoundStyle = .original, output: SoundOutput
+    ) {
         guard map.sounds != nil else { return nil }
 
         self.output = output
         self.style = style
-        player = ChipPlayer(map.songs.isEmpty ? [.silentCrashSite] : map.songs)
+        let songs = map.songs.isEmpty ? [.silence(at: map.location)] : map.songs
+        player = ChipPlayer(songs, chip: last?.player.continued(with: songs, mix: mix))
         device = makeDevice()
         guard device != nil else { return nil }
     }

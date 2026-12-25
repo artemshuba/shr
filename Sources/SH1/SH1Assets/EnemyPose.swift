@@ -35,7 +35,7 @@ package struct EnemyPose: Sendable {
     /// `scale` is Q12 and makes the whole body larger.
     package init(
         model: CharacterModel, sample: PoseSample, position: SIMD3<Int>, yaw: Int, roll: Int = 0,
-        scale: Int = 4096, turn: Turn? = nil
+        scale: Int = 4096, turns: [Turn] = []
     ) {
         let rig = model.motion
         var root = CombatBone.rotation(pitch: 0, yaw: yaw, roll: roll).scaled(by: scale)
@@ -44,7 +44,7 @@ package struct EnemyPose: Sendable {
         for index in rig.order where index > 0 {
             let parent = pose[rig.joints[index].parent]
             var local = rig.combatLocal(index, sample, bank: rig.data)
-            if let turn, turn.joint == index { local = turn.apply(to: local) }
+            for turn in turns where turn.joint == index { local = turn.apply(to: local) }
             pose[index] = parent.appending(local)
         }
         bones = pose
@@ -52,6 +52,11 @@ package struct EnemyPose: Sendable {
 
     /// The same joints for the renderer, in world space.
     package var characterPose: CharacterPose { CharacterPose(bones) }
+
+    /// ``characterPose`` with the meshes of the model that take turns, by their ILM numbers.
+    package func characterPose(showing variants: Set<Int>) -> CharacterPose {
+        CharacterPose(bones, variants: variants)
+    }
 
     package func joint(_ index: Int) -> SIMD3<Int> { bones[index].offset &<< 4 }
 

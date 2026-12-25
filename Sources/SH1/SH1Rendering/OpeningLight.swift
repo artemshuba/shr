@@ -40,6 +40,10 @@ struct OpeningLight: Equatable {
     let snow, rain: Float
     /// Set once the lighter gives light, and in the night of Combat Test.
     var lamp: LighterLamp?
+    /// The way of an even light from one side, times its strength from 0 to 1. Nil where there is none.
+    private let sunlight: SIMD3<Float>?
+    /// The share of ``tint`` that such a light leaves to every surface.
+    private let ambient: Float
     /// How far the flashlight is on, from 0 to 1. `nil` outside the night of Combat Test.
     private let flashlight: Float?
 
@@ -62,13 +66,25 @@ struct OpeningLight: Equatable {
         self.init(EnvironmentPreset(night), isLit: true, flashlight: min(share, 1))
     }
 
+    /// A map by day.
+    ///
+    /// - Parameter sunlight: The way of the light where it comes from one side, or zero if none does.
+    init(day preset: LightPreset, sunlight: SIMD3<Float>) {
+        let way = preset.isDirectional ? sunlight * Float(preset.environment.spot) / 4096 : nil
+        self.init(EnvironmentPreset(preset), isLit: false, flashlight: nil, sunlight: way)
+    }
+
     /// - Parameter isLit: Whether Harry carries a light.
-    private init(_ preset: EnvironmentPreset, isLit: Bool, flashlight: Float?) {
+    private init(_ preset: EnvironmentPreset, isLit: Bool, flashlight: Float?, sunlight: SIMD3<Float>? = nil) {
         self.flashlight = flashlight
+        self.sunlight = sunlight
+        ambient = Float(preset.light) / 4096
         // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
         // then the light-mode-none path applies the world intensity.
         // The spot path keeps it apart, as the lowest level of a surface.
-        func level(_ tint: Int) -> Float { Float(isLit ? tint >> 5 : ((tint >> 5) * preset.light) >> 12) }
+        // So does the light from one side.
+        let isApart = isLit || sunlight != nil
+        func level(_ tint: Int) -> Float { Float(isApart ? tint >> 5 : ((tint >> 5) * preset.light) >> 12) }
         lamp = isLit ? LighterLamp(preset) : nil
         tint = SIMD3(level(preset.tint.x), level(preset.tint.y), level(preset.tint.z)) / 128
         fog = SIMD3(Float(preset.fog.x), Float(preset.fog.y), Float(preset.fog.z))
@@ -123,7 +139,7 @@ struct OpeningLight: Equatable {
     }
 
     /// The share of ``tint`` that reaches everything, also without the lamp.
-    private var reach: Float { lamp.map { $0.base / 128 } ?? 1 }
+    private var reach: Float { lamp.map { $0.base / 128 } ?? (sunlight == nil ? 1 : ambient) }
 
     /// Sets the light on a material of ``OpeningFog`` or ``LitStreet``.
     /// - Parameter masked: See ``OpeningFog/material(_:image:enabled:actor:masked:)``.
@@ -132,7 +148,9 @@ struct OpeningLight: Equatable {
         if masked { material.parameters.vector0 = SIMD4(.zero, material.parameters.vector0.w) }
         material.parameters.vector1 = SIMD4(tint, material.parameters.vector1.w)
         material.parameters.vector2 = SIMD4(lamp?.position ?? .zero, reach)
-        material.parameters.vector15 = lamp.map { SIMD4($0.direction * $0.intensity, $0.levelMax) } ?? .zero
+        // The shader tells the two lights apart by the last number.
+        material.parameters.vector15 =
+            lamp.map { SIMD4($0.direction * $0.intensity, $0.levelMax) } ?? sunlight.map { SIMD4($0, -1) } ?? .zero
     }
 
     /// Sets only what `opening_fog` and the lift of `opening_linear` read.

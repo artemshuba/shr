@@ -10,12 +10,19 @@ package struct MapProp: Sendable {
         case knife, flashlight, map, radio
         /// The health drinks, on the counter by the door and at its far end.
         case nearDrink, farDrink
+        /// The two rings that turn over and in the fire of the boiler room.
+        case pitWheel, pitSphere
 
         /// What stands in the café before anything has happened.
         static let cafeStart: [Kind] = [.window, .knife, .flashlight, .map, .radio]
 
         /// The place in the world. Nil for a part that the game moves: its corners are around the origin, unturned.
-        package var isPlaced: Bool { self != .wheel }
+        package var isPlaced: Bool {
+            switch self {
+            case .wheel, .pitWheel, .pitSphere: false
+            default: true
+            }
+        }
 
         var models: [String] {
             switch self {
@@ -28,6 +35,8 @@ package struct MapProp: Sendable {
             case .map: ["MAP_HIDE"]
             case .radio: ["RADIO_HI"]
             case .nearDrink, .farDrink: ["DRINK_NE"]
+            case .pitWheel: ["WHEEL_HI"]
+            case .pitSphere: ["SPHERE_H"]
             }
         }
 
@@ -38,16 +47,23 @@ package struct MapProp: Sendable {
             case .window, .brokenWindow: "THR0006"
             case .windowOutside, .knife, .flashlight, .map, .radio: "THRFF06"
             case .nearDrink, .farDrink: nil
+            case .pitWheel, .pitSphere: "SU00FF"
             }
         }
 
         /// The location that has this part.
-        var location: Location { self == .wheel ? .opening : .cafe }
+        var location: Location {
+            switch self {
+            case .wheel: .opening
+            case .pitWheel, .pitSphere: .boilerRoom
+            default: .cafe
+            }
+        }
 
         /// MAP0_S01 supplies these separately from the static buffers of its sectors. In metres with Y down.
         var transform: Transform {
             switch self {
-            case .wheel: Transform()
+            case .wheel, .pitWheel, .pitSphere: Transform()
             case .window, .windowOutside, .brokenWindow: Transform(offset: [0, 0, 280])
             case .knife: Self.stands([5.09, -1.01, 274.12], yaw: 32)
             case .flashlight: Self.stands([5.18, -1, 267.28], yaw: 111, pitch: -3)

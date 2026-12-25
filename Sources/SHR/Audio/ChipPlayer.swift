@@ -60,10 +60,12 @@ final class ChipPlayer: Sendable {
     /// The number that the next call of ``send(_:hold:)`` gives its commands.
     var nextBatch: Int { inbox.withLock { $0.lastNumber + 1 } }
 
-    /// - Parameter songs: Those of one map. There is at least one.
-    init(_ songs: [MapMusic]) {
+    /// - Parameters:
+    ///   - songs: Those of one map. There is at least one.
+    ///   - chip: Nil for a silent one.
+    init(_ songs: [MapMusic], chip: SoundChip? = nil) {
         self.songs = songs
-        state = Mutex(State(chip: SoundChip(songs)))
+        state = Mutex(State(chip: chip ?? SoundChip(songs)))
     }
 
     /// Leaves commands for the audio thread, which keeps their order.
@@ -79,9 +81,14 @@ final class ChipPlayer: Sendable {
         }
         guard waiting > Self.longestInbox else { return }
 
+        state.withLock { performAll(on: &$0) }
+    }
+
+    /// The chip for the next map, if its song is the one that sounds here. Commands that wait go to the chip first.
+    func continued(with songs: [MapMusic], mix: MusicMix?) -> SoundChip? {
         state.withLock { state in
-            inbox.withLock { perform(&$0, on: &state, all: true) }
-            publish(state)
+            performAll(on: &state)
+            return state.chip.continued(with: songs, mix: mix)
         }
     }
 
@@ -101,6 +108,11 @@ final class ChipPlayer: Sendable {
             publish(state)
             return old
         }
+    }
+
+    private func performAll(on state: inout State) {
+        inbox.withLock { perform(&$0, on: &state, all: true) }
+        publish(state)
     }
 
     // MARK: - Audio thread

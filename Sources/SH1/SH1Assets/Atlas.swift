@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// One tile for each palette row of an indexed PlayStation TIM.
 public struct Atlas: Sendable {
@@ -126,12 +127,28 @@ public struct Atlas: Sendable {
         return rgba[(place.y * atlasWidth + place.x) * 4 + 3] != 0
     }
 
+    /// The middle of a texel. A few faces name the column behind the last one, which the console never reaches because
+    /// it leaves out the far edge of a face.
     func uv(_ x: Int, _ y: Int, _ palette: Int) throws -> SIMD2<Float> {
-        guard x < width, y < height, palette < palettes else {
-            throw FormatError("ILM texture coordinates outside TIM.")
-        }
+        guard palette < palettes else { throw FormatError("Unknown palette of a picture.") }
+
+        let x = min(x, width - 1), y = min(y, height - 1)
         return SIMD2(
             (Float(x + palette % columns * width) + 0.5) / Float(atlasWidth),
             (Float(y + palette / columns * height) + 0.5) / Float(atlasHeight))
+    }
+
+    /// Whether the rectangle around the places shows a texel that is not drawn. The places are from 0 to 1.
+    public func hasHoles(around places: [SIMD2<Float>]) -> Bool {
+        guard let first = places.first else { return false }
+
+        let low = places.reduce(first) { simd_min($0, $1) }, high = places.reduce(first) { simd_max($0, $1) }
+        func texels(_ low: Float, _ high: Float, of size: Int) -> ClosedRange<Int> {
+            let from = min(max(Int(low * Float(size)), 0), size - 1)
+            return from...min(max(Int((high * Float(size)).rounded(.up)) - 1, from), size - 1)
+        }
+        return texels(low.y, high.y, of: atlasHeight).contains { y in
+            texels(low.x, high.x, of: atlasWidth).contains { x in rgba[(y * atlasWidth + x) * 4 + 3] == 0 }
+        }
     }
 }

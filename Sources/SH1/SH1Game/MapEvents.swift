@@ -72,7 +72,7 @@ struct EventDispatcher: Sendable {
 
     private(set) var state = State.gameplay
     private(set) var flags = Set<Int>()
-    private let entries: [MapEvent]
+    private var entries: [MapEvent]
     private var actionPending = false
     private var previousRow: Int?
 
@@ -172,8 +172,8 @@ struct EventDispatcher: Sendable {
             return nil
         case let .selected(row), let .running(row):
             switch row.target {
-            case .room: setFlag(row.completeFlag)
-            case .callback, .cafe:
+            case .room, .map: setFlag(row.completeFlag)
+            case .callback, .cafe, .function:
                 if row.transitionFlags != 0 { setFlag(row.completeFlag) }
             default: break
             }
@@ -210,9 +210,18 @@ struct EventDispatcher: Sendable {
         if case let .selected(row) = state { state = .unavailable(row) }
     }
 
+    /// Takes the row that is selected out of the map, so that all others go on.
+    mutating func leaveOut() {
+        guard case let .selected(row) = state else { return }
+
+        entries.removeAll { $0.row == row.row }
+        state = .gameplay
+        previousRow = nil
+    }
+
     func next(at position: SIMD2<Float>, yaw: Float, action: Bool, worldLit: Bool = true) -> MapEvent? {
         entries.first { event in
-            guard !flags.contains(event.completeFlag),
+            guard !(event.endsWithFlag && flags.contains(event.completeFlag)),
                 event.requiredFlag == 0 || flags.contains(event.requiredFlag)
             else { return false }
             switch event.trigger {

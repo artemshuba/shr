@@ -2,51 +2,60 @@ import Foundation
 
 /// The sound effects that the story of a map plays on the sound chip.
 package struct StorySounds: Sendable {
-    /// SFX IDs of `g_Vab_InfoTable`.
-    package enum Cue: Int, Sendable {
+    /// An SFX ID of `g_Vab_InfoTable`. The named ones belong to the story that SHR has written out.
+    package struct Cue: RawRepresentable, Hashable, Sendable {
         // BASE.VAB, which every map has.
         /// Another answer of a question.
-        case choice = 1305
-        case declines = 1306, accepts = 1307
+        package static let choice = Self(rawValue: 1305)
+        package static let declines = Self(rawValue: 1306)
+        package static let accepts = Self(rawValue: 1307)
         /// The door of the café.
-        case doorOpens = 1309, doorCloses = 1310
+        package static let doorOpens = Self(rawValue: 1309)
+        package static let doorCloses = Self(rawValue: 1310)
         /// The two loops of the radio, which stay the same on every map.
-        case radioInterference = 1321, radioStatic = 1322
+        package static let radioInterference = Self(rawValue: 1321)
+        package static let radioStatic = Self(rawValue: 1322)
 
         // MAP000.VAB.
         /// Cheryl's step.
-        case footstep = 1353
+        package static let footstep = Self(rawValue: 1353)
         /// The gate to the alley and every other door that opens.
-        case alley = 1354
-        case lockedDoor = 1355
-        case lighter = 1356
+        package static let alley = Self(rawValue: 1354)
+        package static let lockedDoor = Self(rawValue: 1355)
+        package static let lighter = Self(rawValue: 1356)
         /// The turning wheel of the wheelchair.
-        case wheel = 1358
+        package static let wheel = Self(rawValue: 1358)
         /// The siren.
-        case darkness = 1359
-        case rain = 1360
-        case ambience = 1361
+        package static let darkness = Self(rawValue: 1359)
+        package static let rain = Self(rawValue: 1360)
+        package static let ambience = Self(rawValue: 1361)
 
         // MAP001.VAB.
         /// Cybil leaves the café.
-        case cafeDoor = 1357
+        package static let cafeDoor = Self(rawValue: 1357)
         /// Cybil bars Harry's way.
-        case slam = 1368
+        package static let slam = Self(rawValue: 1368)
         /// The pistol leaves its holster and disappears in Harry's jacket.
-        case pistol = 1369
+        package static let pistol = Self(rawValue: 1369)
         /// Cybil sits down.
-        case seat = 1370
+        package static let seat = Self(rawValue: 1370)
         /// The Air Screamer taps on the first window.
-        case crack = 1373
+        package static let crack = Self(rawValue: 1373)
         /// The other window bursts.
-        case glass = 1374, shards = 1375
+        package static let glass = Self(rawValue: 1374)
+        package static let shards = Self(rawValue: 1375)
         /// Harry gets up.
-        case rise = 1385
+        package static let rise = Self(rawValue: 1385)
         /// Harry takes the pistol.
-        case grip = 1386
+        package static let grip = Self(rawValue: 1386)
+
+        // MAP105.VAB.
+        /// The fire in the pit of the boiler room.
+        package static let pit = Self(rawValue: 1478)
 
         /// What a map without a story still plays.
         static let doors: [Self] = [.doorOpens, .doorCloses]
+        static let boilerRoom: [Self] = [.pit]
         package static let crashSite: [Self] = [
             .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain, .ambience,
         ]
@@ -55,7 +64,10 @@ package struct StorySounds: Sendable {
             .radioInterference, .radioStatic, .crack, .glass, .shards, .rise, .grip,
         ]
 
-        /// EUR `g_Vab_InfoTable.volumeMin`, where a caller has no need to give its own.
+        package let rawValue: Int
+
+        /// EUR `g_Vab_InfoTable.volumeMin` of a named sound, where a caller has no need to give its own. See
+        /// ``StorySounds/trim(of:)`` for the others.
         package var trim: Int {
             switch self {
             case .choice, .declines: -10
@@ -69,8 +81,11 @@ package struct StorySounds: Sendable {
         /// What Sd_SfxPlay adds to the note, in 1/128 of a semitone.
         package var fine: Int { self == .radioStatic ? 120 : 0 }
 
+        package init(rawValue: Int) { self.rawValue = rawValue }
+
         var isCommon: Bool { rawValue <= Self.radioStatic.rawValue }
 
+        /// The program of a named sound in its bank.
         var program: Int {
             switch self {
             case .radioInterference, .radioStatic: 1
@@ -78,6 +93,7 @@ package struct StorySounds: Sendable {
             }
         }
 
+        /// The note of a named sound. Zero, which no sound has, for the others.
         var note: Int {
             switch self {
             case .choice: 49
@@ -104,6 +120,8 @@ package struct StorySounds: Sendable {
             case .shards: 62
             case .rise: 57
             case .grip: 63
+            case .pit: 43
+            default: 0
             }
         }
     }
@@ -111,6 +129,13 @@ package struct StorySounds: Sendable {
     /// Harry's footsteps by the floor under him, from BASE.VAB.
     package let steps: [CombatCue: SoundEffect]
     private let effects: [Cue: SoundEffect]
+    /// Where the sounds come from that only their numbers name.
+    private let banks: Banks?
+
+    private struct Banks {
+        let common, map: SoundBank
+        let catalog: SoundCatalog
+    }
 
     /// - Parameter map: The map's own bank. Nil if none of the cues needs it.
     init(map: Data?, base: Data, cues: [Cue]) throws {
@@ -121,11 +146,39 @@ package struct StorySounds: Sendable {
 
                 return (cue, try bank.effect(program: cue.program, note: cue.note))
             })
-        steps = try Dictionary(
+        banks = nil
+        steps = try Self.steps(in: baseBank)
+    }
+
+    /// All sounds that the tables and functions of a map can name by their numbers.
+    ///
+    /// - Parameter ambience: The number that brings the map's own bank.
+    init(ambience: Int, catalog: SoundCatalog, library: Library) throws {
+        let common = try SoundBank(library.file("1ST/BASE.VAB"))
+        let map = try SoundBank(library.file(atSector: catalog.ambience(ambience).bank))
+        effects = [:]
+        banks = Banks(common: common, map: map, catalog: catalog)
+        steps = try Self.steps(in: common)
+    }
+
+    /// Nil for a sound that the map does not have.
+    package subscript(cue: Cue) -> SoundEffect? {
+        if let effect = effects[cue] { return effect }
+        guard let banks, let entry = entry(of: cue), entry.bank != .weapon else { return nil }
+
+        let bank = entry.bank == .common ? banks.common : banks.map
+        return try? bank.effect(program: entry.program, note: entry.note)
+    }
+
+    private static func steps(in bank: SoundBank) throws -> [CombatCue: SoundEffect] {
+        try Dictionary(
             uniqueKeysWithValues: CombatCue.footsteps.map {
-                ($0, try baseBank.effect(program: $0.program, note: $0.note))
+                ($0, try bank.effect(program: $0.program, note: $0.note))
             })
     }
 
-    package subscript(cue: Cue) -> SoundEffect? { effects[cue] }
+    /// How much of its volume a sound loses.
+    package func trim(of cue: Cue) -> Int { entry(of: cue)?.trim ?? cue.trim }
+
+    private func entry(of cue: Cue) -> SoundCatalog.Effect? { (try? banks?.catalog.effect(cue.rawValue)) ?? nil }
 }

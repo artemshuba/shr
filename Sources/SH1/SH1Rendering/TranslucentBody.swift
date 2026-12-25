@@ -63,8 +63,8 @@ enum TranslucentBody {
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "body_surface", library: library))
     }
 
-    /// The same in every lighting mode, because a body that covers nothing has no surface to light. It has
-    /// no `nonRasterFallback`, so ``Stage/setLighting(_:)`` leaves it alone. The original skips faces that look away.
+    /// The same in every lighting mode, because a body that covers nothing has no surface to light, so
+    /// ``Stage/setLighting(_:)`` leaves it alone. The original skips faces that look away.
     static func material(image: TextureAsset, fog: Bool, opacityThreshold: Float) -> ShaderMaterial {
         ShaderMaterial(
             shaderID: id,

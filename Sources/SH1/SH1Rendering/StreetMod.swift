@@ -2,7 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 
-/// An optional addition to the opening street that lives outside the base game.
+/// An optional addition to the outdoor locations that lives outside the base game.
 ///
 /// The game never asks which mods exist. The app hands them to ``Stage``, which offers each one as an option and gives
 /// what it adds the lighting and fog of the street. All of them belong to the Enhanced preset.

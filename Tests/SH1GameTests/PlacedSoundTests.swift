@@ -182,3 +182,15 @@ private func mix(at source: SIMD3<Float>?) -> CombatMix {
     script.time += SoundSlots.rest
     #expect(script.send([play]).slots == [3])
 }
+
+// The slots belong to a map. An effect that still fades in the next one goes back to the sides.
+@Test func nextMapTakesFadingSoundsToTheSides() throws {
+    let song = try MapMusic.tone(tracks: [[]]), mix = MusicMix(layers: [0, 127, 0, 0, 0, 0, 0, 0], sequence: 127)
+    var chip = SoundChip(song)
+    chip.apply(mix)
+    chip.play(try effect(), id: 1, left: 127, right: 127, slot: 4)
+    #expect(chip.placed(400).slots[4] != nil && chip.soundingSlots == 1 << 4)
+
+    var next = try #require(chip.continued(with: [song], mix: mix))
+    #expect(next.soundingSlots == 0 && next.placed(400).slots.isEmpty)
+}

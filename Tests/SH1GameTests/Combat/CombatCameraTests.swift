@@ -175,20 +175,21 @@ func combatCameraAnchors() throws {
         (-1500, [2180, 2180, 2180, 2180, 2180, 2180]),
     ]
 
-    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: try TestDisc.combatAssets())
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =
             switch opponents {
-            // Row 21 of the table holds the lift of row 2.
-            case .groaners, .wormheads, .bloodsuckers, .bloodPack, .fedBloodsuckers: groaner
+            // Rows 14 and 21 of the table hold the lift of row 2.
+            case .groaners, .wormheads, .splitHead, .bloodsuckers, .bloodPack, .fedBloodsuckers: groaner
             // Rows 6 and 11 of the table hold the same lift.
             case .creepers, .larvalStalkers: creeper
             case .stalkers, .mumblers: stalker
             case .nurses, .doctor: puppet
             default: hanging
             }
-        world.reset(combatRules: CombatRules(difficulty: .normal, opponents: opponents))
+        let world = World(
+            map: try TestDisc.map(opponents.location, loadStory: false), combatAssets: try TestDisc.combatAssets(),
+            rules: CombatRules(difficulty: .normal, opponents: opponents))
         var scene = try #require(world.combat)
 
         // The scene hands the camera the height and the row of the real enemy.

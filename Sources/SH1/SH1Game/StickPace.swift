@@ -1,18 +1,20 @@
+import SH1Assets
+
 /// Walking and running speed from the stick, and the matching animation rate.
 ///
 /// g_Player_MoveStickMag remembers the last tilt. It outlives the stick, for
 /// example while Harry finishes a stride, until a digital direction clears it.
 struct StickPace: Sendable {
     /// Q12 metres per second at the edge of the dead zone and at the rim.
-    /// player_control.c 5011, 5425 and 5174. MAP0_S00 runs at the Normal zone speed.
+    /// player_control.c 5011, 5425 and 5174.
     struct Range {
         static let walk = Range(slowest: 3072, fastest: 5734)
         static let back = Range(slowest: 3072, fastest: 4710)
-        static let run = Range(slowest: 8192, fastest: 16384)
-        /// Exploration keeps the Fast zone speed of 5 m/s everywhere.
-        static let streetRun = Range(slowest: 8192, fastest: 5 * 4096)
+        private static let slowestRun = 8192
 
         let slowest, fastest: Int
+
+        static func run(_ pace: RunZones.Pace) -> Self { Self(slowest: slowestRun, fastest: pace.limit) }
     }
 
     var stick = PlayerStick.neutral
@@ -37,8 +39,9 @@ struct StickPace: Sendable {
     }
 
     /// func_80070CF0. Only the keys with a foot down follow the stick.
-    func runSpeed(in range: Range = .run, key: Int) -> Int {
-        Self.isRunContact(key) ? speed(in: range) : range.fastest
+    func runSpeed(_ zone: RunZones.Pace, key: Int) -> Int {
+        let range = Range.run(zone)
+        return Self.isRunContact(key) ? speed(in: range) : range.fastest
     }
 
     /// Player_VariableAnimDurationGet, player_control.c 416–466, in Q12 keys per second.

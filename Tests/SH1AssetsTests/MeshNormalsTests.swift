@@ -62,16 +62,20 @@ private func isUnit(_ normal: SIMD3<Float>) -> Bool { abs(simd_length(normal) - 
     let whole = NormalFixture(records: [(0, 127, 0, 1)]).data()
     #expect(throws: FormatError.self) { try MeshNormals(whole.dropLast(), header: 0) }
 
-    let empty = NormalFixture(records: [(0, 0, 0, 1)]).data()
-    #expect(throws: FormatError.self) { try MeshNormals(empty, header: 0) }
 }
 
-@Test(.needsDisc, arguments: Location.allCases)
+/// Some faces of the later maps have no direction. They get light from everywhere alike.
+@Test func keepsEmptyNormals() throws {
+    let empty = NormalFixture(records: [(0, 0, 0, 1)]).data()
+    #expect(try MeshNormals(empty, header: 0).slots == [.zero])
+}
+
+@Test(.needsDisc, arguments: TestDisc.locations)
 func mapNormalsFaceOutward(location: Location) throws {
     let map = try TestDisc.map(location, loadStory: false)
     var facing = Facing()
     for corners in map.batches.flatMap({ [$0.corners, $0.overlays] }) {
-        #expect(corners.allSatisfy { isUnit($0.normal) })
+        #expect(corners.allSatisfy { isUnit($0.normal) || location == .town && $0.normal == .zero })
         facing.add(normals: corners.map(\.normal), positions: corners.map(\.position))
     }
     // The disc smooths some normals around sharp edges, past the plane of a thin face.
@@ -125,4 +129,39 @@ func skinNormalsPointOutward() throws {
         }
     }
     #expect(before > 20 && after * 4 < before, "\(before) → \(after)")
+}
+
+/// The disc has one normal between Harry's back pockets that points to his side.
+@Test(.needsDisc)
+func litSkinHasNoNormalsAlongItsSurface() throws {
+    let hero = try TestDisc.library().model("HERO")
+    let pose = hero.motion.pose(PoseSample(frame: 0))
+    // The object of the hips: its joint, and the point in 1/256 m.
+    let hips = 11, seat: SIMD3<Float> = [0, 43, 30]
+
+    func leans(_ skin: CharacterSkin) throws -> [Float] {
+        let corners = try #require(skin.parts.first).corners
+        return stride(from: 0, to: corners.count, by: 3).flatMap { start -> [Float] in
+            let triangle = corners[start..<start + 3], points = triangle.map { pose[$0.joint].point($0.point) }
+            let side = simd_cross(points[1] - points[0], points[2] - points[0])
+            guard simd_length(side) > 0 else { return [] }
+
+            return triangle.filter { $0.joint == hips && $0.point == seat }.map {
+                simd_dot(pose[hips].basis * $0.normal, simd_normalize(side))
+            }
+        }
+    }
+
+    let authored = try leans(hero.skin), lit = try leans(hero.litSkin)
+    #expect(authored.count == 5 && authored.allSatisfy { abs($0) < 0.15 }, "\(authored)")
+    #expect(lit.count == 5 && lit.allSatisfy { $0 > 0.9 }, "\(lit)")
+}
+
+/// The original light reads the normals as the disc has them, right or wrong.
+@Test(.needsDisc)
+func skinKeepsTheNormalsOfTheDisc() throws {
+    let hero = try TestDisc.library().model("HERO")
+    let body = try #require(hero.skin.parts.first).corners
+    let authored = hero.points.indices.filter { index in !hero.hands.values.contains { $0.contains(index) } }
+    #expect(body.map(\.normal) == authored.map { hero.points[$0].normal })
 }

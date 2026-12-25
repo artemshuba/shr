@@ -6,7 +6,7 @@ import SH1Assets
 import SH1Rendering
 import SHRendering
 
-/// Resolves the opening map's TIM/CLUT pairs at scene installation. Optional overrides
+/// Resolves the TIM/CLUT pairs of the old town's streets at scene installation. Optional overrides
 /// are plain data in the player's folder. Shader source always comes from the app.
 struct StreetMaterials {
     private struct Mapping: Decodable {
@@ -152,7 +152,7 @@ struct StreetMaterials {
         }
 
         guard let mappings = try? JSONDecoder().decode([Mapping].self, from: json("Opening")) else {
-            Self.log.warning("Could not read the opening material table. Using disc textures.")
+            Self.log.warning("Could not read the material table. Using disc textures.")
             return
         }
         var loaded = [String: LayeredMaterial]()

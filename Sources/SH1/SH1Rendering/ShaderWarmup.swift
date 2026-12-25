@@ -15,14 +15,16 @@ package enum ShaderWarmup {
 
     /// Draws each shader on a triangle without an area, which asks for the shader and covers no pixel.
     /// - Parameters:
-    ///   - shaderIDs: Of transparent materials.
     ///   - parent: Must be visible from the start.
-    package static func add(_ shaderIDs: [String], to parent: Node) {
+    ///   - blending: Of the materials that use the shaders. Each way of blending is compiled on its own.
+    package static func add(
+        _ shaderIDs: [String], to parent: Node, blending: ShaderMaterialRasterBlendMode = .alphaBlend
+    ) {
         for id in shaderIDs {
             let point = Vertex(position: .zero, color: .zero, uv: .zero)
             let part = MeshComponent(mesh: Mesh(vertices: [point, point, point]))
             part.material = ShaderMaterial(
-                shaderID: id, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+                shaderID: id, fallbackLightingEnabled: false, rasterBlendMode: blending, cullMode: .none)
             part.castsShadows = false
             part.boundsPadding = reach
             let node = Node(name: "Shader warm-up")

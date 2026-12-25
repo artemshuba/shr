@@ -270,6 +270,6 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
         #expect(try await matches(pixels(stage), original))
     }
 
-    stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
+    stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
     #expect(stage.surfaceNames.isEmpty)
 }

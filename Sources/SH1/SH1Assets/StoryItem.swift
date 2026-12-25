@@ -1,31 +1,22 @@
-/// A thing that turns in front of the camera while the game asks whether Harry takes it.
-package enum StoryItem: Sendable, CaseIterable {
-    case knife, flashlight, radio, healthDrink
+/// A thing that turns in front of the camera while the game asks whether Harry takes it, by its `e_InvItemId`.
+package struct StoryItem: RawRepresentable, Hashable, Sendable {
+    package static let healthDrink = Self(rawValue: 32)
+    package static let firstAidKit = Self(rawValue: 33)
+    package static let ampoule = Self(rawValue: 34)
+    package static let examinationRoomKey = Self(rawValue: 75)
+    package static let knife = Self(rawValue: 128)
+    package static let handgun = Self(rawValue: 160)
+    package static let handgunBullets = Self(rawValue: 192)
+    package static let rifleShells = Self(rawValue: 193)
+    package static let shotgunShells = Self(rawValue: 194)
+    package static let flashlight = Self(rawValue: 224)
+    package static let radio = Self(rawValue: 225)
+    package static let gasoline = Self(rawValue: 226)
 
-    /// The angles of `Gfx_PickupItemAnimate` around the X and Z axes, in radians.
-    package var tilt: SIMD2<Float> {
-        switch self {
-        case .knife, .flashlight, .healthDrink: [.pi / 4, 0]
-        case .radio: [5 * .pi / 4, .pi]
-        }
-    }
+    /// What Harry can take in the café.
+    static let cafe: [Self] = [.knife, .flashlight, .radio, .healthDrink]
 
-    var path: String {
-        switch self {
-        case .knife: "ITEM/UNQ80.TMD"
-        case .flashlight: "ITEM/UNQE0.TMD"
-        case .radio: "ITEM/UNQE1.TMD"
-        case .healthDrink: "ITEM/UNQ21.TMD"
-        }
-    }
+    package let rawValue: Int
 
-    /// The row of the shared texture's palettes.
-    var palette: Int {
-        switch self {
-        case .knife: 4
-        case .flashlight: 11
-        case .radio: 15
-        case .healthDrink: 1
-        }
-    }
+    package init(rawValue: Int) { self.rawValue = rawValue }
 }

@@ -16,6 +16,7 @@ extension Puppet: HoldingEnemy {
     var yieldsCamera: Bool { false }
     /// PuppetNurse_Init sets CharaFlag_Hit.
     var hasDetectedPlayer: Bool { true }
+    var isCrossedOff: Bool { health.isCrossedOff }
     var leaping: Bool { false }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: Self.cameraLift) }
     var figure: EnemyFigure? { EnemyFigure(model: assets.model(look), pose: pose.characterPose) }

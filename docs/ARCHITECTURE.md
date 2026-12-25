@@ -20,9 +20,22 @@ The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
 
-## Opening renderer
+## Maps
 
-[Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
+The opening, the café and the boiler room of Combat Test have code of their own. Every other map runs on its tables:
+
+- `Location.all` is every map on the disc with content.
+- `Library.map(_:loadStory:after:)` reads its geometry and its [MapStory](../Sources/SH1/SH1Assets/MapStory.swift). `MapCode` recognises what the functions of the overlay do.
+- [World+Map](../Sources/SH1/SH1Game/World+Map.swift) plays the rows. [StorySave](../Sources/SH1/SH1Game/StorySave.swift) is what Harry carries to the next map.
+- [MapGaps](../Sources/SH1/SH1Game/MapGaps.swift) lists what is left, in [SH1_UNPORTED.md](SH1_UNPORTED.md).
+
+To port a scene, add it for its function and regenerate the list. The entry disappears.
+
+## Street renderer
+
+`Location.isOutdoors` decides whether a location gets the look of the streets: Layered fog, their Enhanced lighting and their mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. All locations share the fog shader of the original. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow where the header names heavy snow. `Location.snowWall` keeps the flakes out of the café. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
+
+[Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. The boiler room takes [PitLights](../Sources/SH1/SH1Rendering/PitLights.swift) instead of the sky and has no Dynamic mode. In Enhanced its walls and floor use [PitSurface](../Sources/SH1/SH1Rendering/PitSurface.swift), a lean shader with the same result. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
 [CutoutMap](../Sources/SH1/SH1Rendering/CutoutMap.swift) keeps the few street triangles whose picture has holes in draws of their own. The GPU skips hidden surfaces before it lights them only where nothing in front has a hole, which takes about a quarter off the GPU time of Enhanced.
 
@@ -32,7 +45,7 @@ The modules that run in every frame, SHCore, SHRendering, SH1Game, SH1Rendering 
 
 A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the list to Stage. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
 
-A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the opening street. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
+A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor locations. Its title becomes an option in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
 
 - **Objects.** `addition(to:)` receives the map, its disc and the render origin as a [StreetScene](../Sources/SH1/SH1Rendering/StreetScene.swift) and returns a node. Materials from `StreetScene.material(_:image:)` follow the lighting and fog of the street.
 - **A layer over the surfaces.** `surfaceLayer()` returns a Metal function that changes the color of the road, curbs and walls inside their own shader. [SurfaceLayer](../Sources/SH1/SH1Rendering/SurfaceLayer.swift) describes the function, its texture and its two vectors. An Atomic shader material has four texture slots and the look of a surface can use three, so only one enabled mod can have a layer. A second one is refused at the start. Surfaces with a standard Atomic material, such as Physical asphalt or any surface in its original look under Enhanced lighting, show no layer.
@@ -44,6 +57,17 @@ A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the opening s
 - **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
 
 Stage builds an addition when its option is first turned on and drops it with the location. One with an `update` is built anew each time its option is turned on, unless it sets `startsAnew` to false.
+
+A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) lights one interior by hand. With one, the location offers Enhanced lighting. [CafeLight](../Sources/Mods/CafeLight/CafeLight.swift) is an example. Positions are metres on the disc's map. `lighting(of:)` returns a [RoomLighting](../Sources/SH1/SH1Rendering/RoomLighting.swift):
+
+- **Panels.** Rectangles that shine to one side: windows and lamps. [RoomProbes](../Sources/SH1/SH1Rendering/RoomProbes.swift) follows their light through the triangles of the room when Enhanced is first chosen, with three bounces, and keeps the amount and the main direction on a grid of 25 cm. That takes about 0.15 seconds for the café on an M4 Pro. Every surface and character reads the grid, so a frame costs the same with any number of panels.
+- **Volume, bounce and rest.** The inside of the room, the share of the light that its surfaces throw back, and what is left where no light arrives.
+- **Sky.** One slanting light with shadows. It throws the shapes of the windows on the floor.
+- **Walls.** Boxes that only throw shadows. The walls of a map have no thickness and are missing behind furniture, so that the light of the sky would leak in.
+- **Haze.** The air inside. The textures in `outside` keep the light and fog of the street.
+- **Unpainting.** How far the light and shadows in the textures are evened out, so that they do not double.
+
+[LitRoom](../Sources/SH1/SH1Rendering/LitRoom.swift) draws the room and the characters with it. [RoomShade](../Sources/SH1/SH1Rendering/RoomShade.swift) gives up to four people a soft shadow away from the windows. Muzzle flashes and the lighter work as on the streets. `draft(in:)` can add a [RoomDraft](../Sources/SH1/SH1Rendering/RoomDraft.swift), snow through open windows, as an option of its own.
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 
@@ -59,6 +83,8 @@ A [ChipOutput](../Sources/SHR/Audio/ChipOutput.swift) carries the result to the 
 - [PlacedOutput](../Sources/SHR/Audio/PlacedOutput.swift), Enhanced, uses Atomic's optional `AtomicSound`. A `CombatMix` with a `source` takes one of 32 [SoundSlots](../Sources/SH1/SH1Game/Music/SoundSlots.swift), and the chip hands over its samples on their own. The rest and the reverb stay in stereo. A sound without a free slot plays as in Original.
 
 The system moves a source a little after it was told to, and a sound that starts sooner is heard from the slot's last place first. So all commands wait 40 ms in Enhanced, in their order, which also keeps the rhythm of the steps. The value was measured with the Mac's built-in output only.
+
+When the next map has the same song, its player takes over the chip, after the commands that still wait. The slots stay behind: an effect that is fading then goes to the sides.
 
 A sound that starts once stays where it started. A loop moves with its updates. The attenuation of the original is already in the mix, so the sources of Atomic have none.
 

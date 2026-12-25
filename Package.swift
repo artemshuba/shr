@@ -8,7 +8,8 @@ let core: Target.Dependency = .product(name: "SHCore", package: "SHEngine")
 let input: Target.Dependency = .product(name: "SHInput", package: "SHEngine")
 let rendering: Target.Dependency = .product(name: "SHRendering", package: "SHEngine")
 
-/// Code that runs for every frame. Debug builds optimise it too, or the game would not reach the display's rate.
+/// Code that runs for every frame or decodes the disc. Debug builds optimise it too, or the game would not reach the
+/// display's rate and a map would take seconds to load.
 let everyFrame: [SwiftSetting] = [.unsafeFlags(["-O"], .when(configuration: .debug))]
 
 let package = Package(
@@ -24,7 +25,7 @@ let package = Package(
         .package(path: "Packages/SHEngine")
     ],
     targets: [
-        .target(name: "SH1Assets", dependencies: [core], path: "Sources/SH1/SH1Assets"),
+        .target(name: "SH1Assets", dependencies: [core], path: "Sources/SH1/SH1Assets", swiftSettings: everyFrame),
         .target(name: "SH1Game", dependencies: [core, "SH1Assets"], path: "Sources/SH1/SH1Game",
                 swiftSettings: everyFrame),
         .target(name: "SH1Rendering", dependencies: [core, rendering, "SH1Assets", "SH1Game", atomic],

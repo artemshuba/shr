@@ -1,8 +1,19 @@
+import SH1Assets
+
 /// Practice presets in menu order. ``EncounterSpawner`` places their enemies.
 package enum CombatOpponents: CaseIterable, Sendable {
     case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers, stalkers, mumblers
     case wormheads, nightFlutter, nurses, doctor, larvalStalkers
     case bloodsuckers, bloodPack, fedBloodsuckers
+    case splitHead
+
+    /// Where they fight. Every boss has a room of its own, and the others come to the street.
+    package var location: Location { self == .splitHead ? .boilerRoom : .opening }
+
+    /// Whom a place starts with.
+    static func first(at location: Location) -> Self {
+        allCases.first { $0.location == location } ?? .groaners
+    }
 
     /// The menu item.
     package var title: String {
@@ -25,6 +36,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .bloodsuckers: "Bloodsuckers — Hungry"
         case .bloodPack: "Bloodsuckers — Blood Pack"
         case .fedBloodsuckers: "Bloodsuckers — Fed"
+        case .splitHead: "Split Head"
         }
     }
 
@@ -36,7 +48,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
         case .bloodsuckers, .bloodPack, .fedBloodsuckers: "Bloodsuckers"
         case .creepers, .rompers, .stalkers, .mumblers, .wormheads, .nightFlutter, .nurses, .doctor,
-            .larvalStalkers:
+            .larvalStalkers, .splitHead:
             title
         }
     }

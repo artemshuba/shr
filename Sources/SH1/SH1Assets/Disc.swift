@@ -94,6 +94,12 @@ public struct Library: Sendable {
     }
     private let sectors: Sectors
     private let entries: [String: Entry]
+    /// The files in the order of the game's own table, which numbers them.
+    private let order: [String]
+    /// The program of the console with its header, SLES_015.14.
+    let executable: Data
+    /// What all maps share, read once.
+    let program: GameProgram
     public let names: [String]
     public var fileCount: Int { entries.count }
 
@@ -106,7 +112,7 @@ public struct Library: Sendable {
         guard exe.starts(with: "PS-X EXE".utf8) else { throw FormatError("Missing PS-X executable.") }
         let folders = "1ST ANIM BG CHARA ITEM MISC SND TEST TIM VIN VIN2 VIN3 VIN4 VIN5 XA".components(separatedBy: " ")
         let types = "TIM VAB BIN DMS ANM PLM IPD ILM TMD DAT KDT CMP TXT UU1 UU2 XA".components(separatedBy: " ")
-        var table = [String: Entry]()
+        var table = [String: Entry](), order = [String]()
         for index in 0..<2310 {
             let p = 0xb8fc + 12 * index
             let meta = exe.u32(p), a = exe.u32(p + 4), b = exe.u32(p + 8)
@@ -117,10 +123,16 @@ public struct Library: Sendable {
             let name = String(decoding: chars, as: UTF8.self).trimmingCharacters(in: .whitespaces)
             let key = folders[dir] + "/" + name + "." + types[(b >> 24) & 15]
             table[key] = Entry(lba: meta & 0x7ffff, size: (meta >> 19) * 256)
+            order.append(key)
         }
         guard table["CHARA/HERO.ILM"] != nil else { throw FormatError("Missing character directory.") }
         entries = table
+        self.order = order
         sectors = disc
+        executable = exe
+        guard let main = table["1ST/BODYPROG.BIN"] else { throw FormatError("Missing the main program.") }
+
+        program = GameProgram(try disc.read(main.lba, main.size))
         let models = table.keys.filter { $0.hasPrefix("CHARA/") && $0.hasSuffix(".ILM") }
             .map { String($0.dropFirst(6).dropLast(4)) }
             .filter { $0 != "DUMMY" && $0 != "HERO" }.sorted()
@@ -129,7 +141,7 @@ public struct Library: Sendable {
 
     /// The movie of a map and the voices that its commands play.
     func storyMedia(movie path: String, commands: [Int]) throws -> StoryMedia {
-        guard let movie = entries[path], let dialogue = entries[VoiceClip.stream] else {
+        guard let movie = entries[path], let dialogue = entries[VoiceClip.Stream.dialogue.path] else {
             throw FormatError("Missing \(path) or the voices.")
         }
 
@@ -140,9 +152,40 @@ public struct Library: Sendable {
             read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
     }
 
+    /// A voice that SD_Call plays, as a WAVE file.
+    func voice(command: Int) throws -> Data {
+        guard let clip = VoiceClip(command: command), let entry = entries[clip.stream.path] else {
+            throw FormatError("Unknown voice.")
+        }
+
+        return try clip.wave(
+            from: entry.lba, read: sectors.xaReader(through: entry.lba + clip.stream.length - 1))
+    }
+
     func file(_ path: String) throws -> Data {
         guard let entry = entries[path] else { throw FormatError("Missing \(path).") }
         return try sectors.read(entry.lba, entry.size)
+    }
+
+    /// The path of a file, by its number in the game's own table.
+    func path(ofFile number: Int) throws -> String {
+        guard order.indices.contains(number) else { throw FormatError("Unknown file \(number).") }
+
+        return order[number]
+    }
+
+    /// The number of a file in the game's own table.
+    func number(ofFile path: String) throws -> Int {
+        guard let number = order.firstIndex(of: path) else { throw FormatError("Missing \(path).") }
+
+        return number
+    }
+
+    /// Every sector file of an area, by name.
+    func sectors(of area: MapArea) -> [String] {
+        order.filter { $0.hasPrefix("BG/") && $0.hasSuffix(".IPD") }
+            .map { String($0.dropFirst(3).dropLast(4)) }
+            .filter { area.sector(named: $0) != nil }
     }
 
     /// The file that starts at a sector. The game's own tables name the sounds by it.
@@ -155,7 +198,7 @@ public struct Library: Sendable {
 
     /// The numbers of every song and sound of the game.
     package func soundCatalog() throws -> SoundCatalog {
-        try SoundCatalog(file("1ST/BODYPROG.BIN"))
+        try SoundCatalog(program)
     }
 
     public func model(_ name: String) throws -> CharacterModel {

@@ -14,15 +14,14 @@ package struct CombatScene: Sendable {
     /// Where a lock looks from, metres above the ground.
     private static let eyeHeight: Float = 1.4
 
-    /// The row that ends Harry's death: its last key.
-    private static let lastFallKey = 713
-
     /// What Harry has in his hands.
     enum Grip: Equatable, Sendable {
         case empty
         case weapon(Weapon)
     }
 
+    /// Q8(1/2)
+    private static let splashVolume = 128
     /// Q8(1/8), and the noise of a fall.
     private static let gaspVolume = 32, gaspNoise: UInt8 = 128
 
@@ -36,14 +35,14 @@ package struct CombatScene: Sendable {
     /// What he takes in his hands next, or an empty hand.
     private(set) var nextGrip: Grip?
     /// Harry lies still. The story goes on from here.
-    var fallIsOver: Bool { injury.dead && injury.animation?.key == Self.lastFallKey }
+    var fallIsOver: Bool { injury.fallIsOver }
     /// Whether an enemy, or what it did, keeps Harry from acting on his own.
     /// Player_IsBusy. A raised weapon, a kick or a hit keeps him from every button of an event.
     var isBusy: Bool {
         injury.dead || reacting || finisher != nil || arms.phase != .lowered && arms.phase != .lowering
     }
     /// What the enemies see Harry by.
-    private let light: EnemyLight
+    private(set) var light: EnemyLight
     package var sounds: [CombatSound] { field.sounds }
     package var loops: [CombatLoop] { field.loops }
     package var effects: CombatEffects { field.effects }
@@ -62,9 +61,11 @@ package struct CombatScene: Sendable {
             unlimited: ammunition.unlimited, hp: injury.hp,
             enemies: group.enemies.count(where: \.isAlive),
             reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt,
-            flashlight: night?.isOn)
+            flashlight: night?.flashlight)
     }
 
+    /// Whether Harry has cried out in the jaws of the Split Head since the last ``clearSounds()``.
+    package var harryScreams: Bool { field.harryScreams }
     /// Whether a modern lock holds an enemy.
     package var isTargetLocked: Bool { arms.aim.focus?.slot != nil }
     var isWeaponReady: Bool { arms.phase != .lowered || arms.input.aim }
@@ -88,12 +89,18 @@ package struct CombatScene: Sendable {
     }
 
     /// The light of the dark map, or nil by day.
-    package private(set) var night: NightLight?
+    package var night: NightLight?
     var arms: WeaponController
     var injury: PlayerInjury
     private(set) var field: CombatField
     private(set) var finisher: FinisherPlayback?
     var enemies: [any CombatEnemy] { group.enemies }
+    /// The boss as the music hears it.
+    var boss: MusicScene.Boss? {
+        enemies.lazy.compactMap { $0 as? SplitHead }.first.map { boss in
+            MusicScene.Boss(health: boss.health, height: boss.positionQ12.y, isOpen: boss.hasOpened)
+        }
+    }
     /// Where the living enemies are, for what only decorates the street.
     package var standing: [SIMD3<Float>] { enemies.filter(\.isAlive).map(\.position) }
     private var group: CombatEnemyGroup
@@ -108,7 +115,7 @@ package struct CombatScene: Sendable {
     init(
         collision: TownCollision, rig: CombatRig, spawns: [SIMD2<Float>] = [[-5.5, -146], [-8, -143]],
         stats: GroanerStats? = nil, random: CombatRandom = CombatRandom(), rules: CombatRules = CombatRules(),
-        player: TownPlayer? = nil
+        player: TownPlayer? = nil, lamp: MapLamp? = nil
     ) {
         self.rig = rig
         isArmed = true
@@ -116,7 +123,7 @@ package struct CombatScene: Sendable {
         carried = Weapon.allCases
         light = .day
         arms = WeaponController(rules: rules)
-        night = rules.time == .night ? NightLight() : nil
+        night = lamp != nil || rules.time == .night ? NightLight(lamp: lamp) : nil
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         field = CombatField(random: random)
         group = CombatEnemyGroup(
@@ -127,10 +134,12 @@ package struct CombatScene: Sendable {
     /// An encounter of the story. Harry has empty hands.
     init(
         enemies: [any CombatEnemy], rig: CombatRig, light: EnemyLight, random: CombatRandom,
-        difficulty: CombatDifficulty, location: Location, condition: StoryCondition = StoryCondition()
+        difficulty: CombatDifficulty, location: Location, condition: StoryCondition = StoryCondition(),
+        night: NightLight? = nil
     ) {
         self.rig = rig
         self.light = light
+        self.night = night
         isStory = true
         carried = condition.weapons
         arms = WeaponController(rules: CombatRules(difficulty: difficulty))
@@ -174,7 +183,7 @@ package struct CombatScene: Sendable {
 
     /// SysState_Gameplay_Update ignores the button once Harry is dead.
     mutating func toggleFlashlight() {
-        guard injury.health > 0 else { return }
+        guard injury.health > 0, night?.flashlight != nil else { return }
 
         night?.isOn.toggle()
     }
@@ -185,6 +194,7 @@ package struct CombatScene: Sendable {
 
     mutating func clearSounds() {
         field.sounds.removeAll(keepingCapacity: true)
+        field.harryScreams = false
     }
 
     mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
@@ -237,11 +247,16 @@ package struct CombatScene: Sendable {
         defer { advanceEffects(step, player: player, collision: collision) }
         // Death in a hold does not end it. JACK keeps draining until game over.
         // In the story the enemies go on around his body as well.
-        guard isStory || !injury.dead || injury.pin?.expired(health: injury.health) == false else { return }
+        guard goesOn else { return }
 
+        player.shove = injury.shove.offset
+        injury.shove.offset = .zero
         if injury.pin != nil {
             hold(step, &player, pressed: pressed, collision: collision)
         } else if injured {
+            if poll, let forward = injury.staggersForward {
+                player.faceInCombat(injury.shove.turned(GroanerMovement.units(player.yaw), forward: forward))
+            }
             player.moveDuringInjury(
                 step, momentum: injury.momentum, actors: group.obstacles, collision: collision)
             if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
@@ -252,8 +267,15 @@ package struct CombatScene: Sendable {
                 collision: collision, demoSeed: demoSeed)
         }
 
+        injury.shove.recoil = player.recoil
         field.random.restoreDemoSeed(demoSeed)
         advanceEnemies(step, player: player, collision: collision)
+    }
+
+    /// Whether the fight continues. A boss does not stop over his body, and neither do the enemies of the story.
+    private var goesOn: Bool {
+        isStory || !injury.dead || injury.location == .boilerRoom
+            || injury.pin?.expired(health: injury.health) == false
     }
 
     private mutating func advanceEnemies(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
@@ -282,11 +304,13 @@ package struct CombatScene: Sendable {
     /// Runs after both sides, including on updates that end early with Harry's death.
     private mutating func advanceEffects(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
         field.effects.advance(
-            step, camera: field.listener.camera, ownerCount: group.enemies.count, surface: collision.bloodSurface,
+            step, camera: field.listener.camera, player: player.position, ownerCount: group.enemies.count,
+            surface: collision.bloodSurface,
             random: &field.random
         ) { owner in
             owner == -1 ? player.bloodAnchor : group[owner].body.center
         }
+        for point in field.effects.splashes { field.play(.cue(.droolDrop), at: point, volume: Self.splashVolume) }
     }
 
     // MARK: - Harry in control
@@ -521,6 +545,7 @@ package struct CombatScene: Sendable {
     /// damage tick starts the hurt cue and resets the noise envelope. In a
     /// hold only the catch interrupts Harry, the drain leaves his pose alone.
     private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
+        receiveBlow(player: &player, collision: collision)
         guard let slot = injury.attacker ?? captor else { return false }
 
         let linking = injury.pin?.playback.active == false
@@ -543,6 +568,18 @@ package struct CombatScene: Sendable {
         field.play(.cue(injury.hurtSound), at: player.position, volume: 32)
         markers.markHurt()
         return true
+    }
+
+    /// The body of a boss has pushed him out of what he was doing.
+    private mutating func receiveBlow(player: inout TownPlayer, collision: TownCollision) {
+        let from = fullBody ?? player.sample
+        guard injury.receiveBlow(changingGait: player.changingGait) else { return }
+
+        if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
+        beginAction(from: from)
+        player.startInjury(momentum: injury.momentum, collision: collision)
+        markers.markHurt()
+        if injury.isSwallowed { field.harryScreams = true }
     }
 
     /// Takes the whole body from the weapon and any finishing move. Without
@@ -575,17 +612,55 @@ package struct CombatScene: Sendable {
     var condition: StoryCondition {
         StoryCondition(
             health: injury.health, weapons: carried, weaponInHand: isArmed ? weapon : nil,
-            ammunition: arms.ammunition)
+            ammunition: arms.ammunition, isFlashlightOn: night?.isOn ?? true)
     }
 
-    mutating func carry(_ weapon: Weapon) {
+    /// Harry finds a weapon. A second one of its kind is of no use to him.
+    ///
+    /// - Parameter rounds: How many are in a gun.
+    mutating func carry(_ weapon: Weapon, rounds: Int = 0) {
         guard !carried.contains(weapon) else { return }
+
+        arms.ammunition.load(weapon, with: rounds)
 
         carried.append(weapon)
         carried.sort { $0.rawValue < $1.rawValue }
     }
 
     mutating func add(_ enemy: any CombatEnemy) { group.add(enemy) }
+
+    /// Harry has come into another room, where only empty slots wait for him.
+    mutating func empty(slots: Int) {
+        group = CombatEnemyGroup([any CombatEnemy](repeating: AbsentEnemy(), count: slots))
+        captor = nil
+    }
+
+    /// The map has another light from now on.
+    ///
+    /// - Parameters:
+    ///   - lamp: What the map has instead of the flashlight.
+    ///   - isPutOut: Whether the map switches the flashlight off.
+    ///   - isOn: Whether the flashlight is on in a map that has just become dark.
+    mutating func light(
+        by lights: (off: LightPreset, on: LightPreset), lamp: MapLamp?, isPutOut: Bool, isOn: Bool
+    ) {
+        let off = lights.off.environment, on = lights.on.environment
+        light = !lights.on.allowsFlashlight ? .day : off.isDark ? .dark : .lamp
+        guard lights.on.hasLamp else {
+            night = nil
+            return
+        }
+
+        if night == nil { night = NightLight(isOn: isOn, off: off, on: on) }
+        night = night?.changed(to: off, on, lamp: lamp?.shining(in: on))
+        if isPutOut { night?.isOn = false }
+    }
+
+    /// Another enemy, or none, takes a slot.
+    mutating func put(_ enemy: any CombatEnemy, in slot: Int) { group.put(enemy, in: slot) }
+
+    /// The slots of birds that have called for help.
+    mutating func takeCallers() -> [Int] { group.takeCallers() }
 
     /// A scene directs the first enemy of a kind.
     mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, _ change: (inout Enemy) -> Void) {

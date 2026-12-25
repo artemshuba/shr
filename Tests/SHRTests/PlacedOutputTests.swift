@@ -59,7 +59,6 @@ func playerSoundsLikeTheChip() throws {
     }
 }
 
-// Without a device nobody takes the commands. None of them may get lost or change places.
 // The device needs time to move a source. Later commands must not overtake those that wait.
 @Test(.needsDisc)
 func playerHoldsCommandsInTheirOrder() throws {
@@ -79,6 +78,7 @@ func playerHoldsCommandsInTheirOrder() throws {
     #expect(render(player, frames: 4000)[0].contains { abs($0) > 0.01 })
 }
 
+// Without a device nobody takes the commands. None of them may get lost or change places.
 @Test(.needsDisc)
 func playerKeepsCommandsWithoutADevice() throws {
     let map = try TestDisc.map(.opening), door = try #require(map.sounds?[.alley])
@@ -98,7 +98,9 @@ func playerKeepsCommandsWithoutADevice() throws {
 @Test(.needsDisc)
 func effectsLeaveTheSidesForTheirPlaces() throws {
     let map = try TestDisc.map(.opening), sounds = try #require(map.sounds), door = try #require(sounds[.alley])
-    let audio = try #require(ChipAudio(map: map, style: .enhanced, output: SoundOutput(isMuted: true) { _ in }))
+    let audio = try #require(
+        ChipAudio(
+            map: map, mix: nil, after: nil, style: .enhanced, output: SoundOutput(isMuted: true) { _ in }))
     let output = try #require(audio.device as? PlacedOutput)
     var chip = SoundChip(map.songs)
 
@@ -144,7 +146,7 @@ func effectsLeaveTheSidesForTheirPlaces() throws {
 @Test(.needsDisc)
 func styleChangesWhileALoopPlays() throws {
     let map = try TestDisc.map(.opening), wheel = try #require(map.sounds?[.wheel])
-    let audio = try #require(ChipAudio(map: map, output: SoundOutput(isMuted: true) { _ in }))
+    let audio = try #require(ChipAudio(map: map, mix: nil, after: nil, output: SoundOutput(isMuted: true) { _ in }))
     #expect(audio.device is StereoOutput)
     let mix = CombatMix(attenuation: 0, source: source)
     audio.play(wheel, id: 1, mix: mix)
@@ -160,6 +162,30 @@ func styleChangesWhileALoopPlays() throws {
 
     audio.style = .original
     #expect(audio.device is StereoOutput)
+}
+
+// The commands of the last moments in a map may still wait when the next one takes over its song.
+@Test(.needsDisc)
+func songGoesOnWithTheCommandsThatWait() throws {
+    let map = try TestDisc.map(.opening), door = try #require(map.sounds?[.alley])
+    let first = MusicMix(layers: [0, 127, 0, 0, 0, 0, 0, 0], sequence: 127)
+    let player = ChipPlayer(map.songs)
+    var chip = SoundChip(map.songs)
+    player.send([.song(first)])
+    chip.perform(.song(first))
+    #expect(render(player, frames: 20_000) == sides(&chip, frames: 20_000))
+
+    let mix = MusicMix(layers: first.layers, sequence: 60)
+    let last: [ChipCommand] = [
+        .song(mix), .play(door, id: 1, mix: CombatMix(attenuation: 0, source: source), slot: 5),
+    ]
+    player.send(last, hold: 10_000)
+    for command in last { chip.perform(command) }
+    var expected = try #require(chip.continued(with: map.songs, mix: mix))
+    let next = ChipPlayer(map.songs, chip: try #require(player.continued(with: map.songs, mix: mix)))
+    let samples = sides(&expected, frames: 20_000)
+    #expect(samples[0].contains { $0 != 0 } && render(next, frames: 20_000) == samples)
+    #expect(ChipPlayer(map.songs).continued(with: map.songs, mix: mix) == nil)
 }
 
 @MainActor

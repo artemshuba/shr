@@ -189,7 +189,7 @@ func thingsAreTakenOrLeft(row: Int, flag: Int, item: StoryItem) throws {
     cafe.run(0.2, controls: [.forward])
     cafe.answer(true)
     #expect(cafe.cues == [.choice, .choice, .accepts] && cafe.world.events.flags.contains(flag))
-    let belongings = try #require(cafe.world.cafe?.belongings)
+    let belongings = cafe.world.belongings
     switch item {
     case .knife: #expect(cafe.world.combat?.carried == [.handgun, .knife])
     case .flashlight: #expect(belongings.hasFlashlight)
@@ -212,7 +212,7 @@ func mapShowsTheBirdBehindTheWindow() throws {
     try cafe.use(12)
     cafe.answer(true)
     #expect(cafe.world.events.flags.contains(38) && cafe.world.windowShot?.projection == 263)
-    #expect(cafe.world.cafe?.belongings.hasTownMap == true && !cafe.world.parts.contains(.map))
+    #expect(cafe.world.belongings.hasTownMap && !cafe.world.parts.contains(.map))
     #expect(simd_distance(cafe.world.player.groundPosition, CafeStory.mapPlace) < 0.001)
     let camera = cafe.world.camera
 
@@ -384,7 +384,7 @@ func harrySpeaksOverTheBird() throws {
     // The radio is his now, and it opens the door to the town.
     try cafe.use(13)
     cafe.answer(true)
-    #expect(cafe.world.cafe?.belongings.hasRadio == true && !cafe.world.parts.contains(.radio))
+    #expect(cafe.world.belongings.hasRadio && !cafe.world.parts.contains(.radio))
     cafe.cues = []
     try cafe.use(6)
     cafe.run(atMost: 3) { $0.nextLocation != nil }

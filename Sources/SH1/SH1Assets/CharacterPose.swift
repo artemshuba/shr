@@ -5,7 +5,7 @@ import simd
 package struct CharacterPose: Sendable {
     /// Each joint's space to the model's, in metres with Y up.
     package let joints: [simd_float4x4]
-    /// The interchangeable hands to show, by their ILM numbers.
+    /// The interchangeable hands or heads to show, by their ILM numbers.
     package let variants: Set<Int>
 }
 
@@ -16,8 +16,8 @@ extension CharacterPose {
 
     /// Bones keep the work matrices' rounding, but the vertices they move are no longer cut down to 1/256 m one
     /// by one as ``CombatBone/point(_:)`` does.
-    init(_ bones: [CombatBone]) {
-        self.init(joints: bones.map(\.matrix), variants: [])
+    init(_ bones: [CombatBone], variants: Set<Int> = []) {
+        self.init(joints: bones.map(\.matrix), variants: variants)
     }
 }
 

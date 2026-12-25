@@ -62,3 +62,25 @@ func keysAnswerAQuestion() throws {
     #expect(KeyBindings.actions(for: UInt16(kVK_Escape)) == [.decline, .pause])
     #expect(KeyBindings.actions(for: UInt16(kVK_F1)).isEmpty)
 }
+
+@MainActor private func holdTheMainThread() { usleep(10_000) }
+
+/// A picture of the movie may be on its way when the player skips the scene and the pictures are dropped.
+@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+func skippingDropsTheMovieWhileItLoads() async throws {
+    let map = try TestDisc.map(.cafe), assets = try TestDisc.combatAssets()
+    let hero = try TestDisc.library().model("HERO"), stage = try Stage { _ in }
+    for pause in 0..<30 {
+        let game = LocationSession(
+            world: World(map: map, combatAssets: assets, isPractice: false), hero: hero, stage: stage, isMuted: true,
+            onSoundFailure: { _ in }, onLeaving: { _, _ in })
+        for _ in 0..<4 { game.tick(seconds: 1 / 60) }
+        try await Task.sleep(for: .milliseconds(5 + pause % 6))
+        // The decoder goes on while the main thread is busy, so a picture is waiting for it now.
+        holdTheMainThread()
+        game.skipCutscene()
+        for _ in 0..<30 { game.tick(seconds: 1 / 60) }
+        #expect(game.movieImage == nil)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}

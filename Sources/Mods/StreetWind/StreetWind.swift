@@ -2,7 +2,7 @@ import AtomicBase
 import SH1Assets
 import SH1Rendering
 
-/// A breath of wind on the opening street, with a gust now and then that tears leaves from the trees.
+/// A breath of wind on the streets, with a gust now and then that tears leaves from the trees.
 ///
 /// Other mods feel it through ``StreetFrame/wind``. The air of the original street never moves.
 struct StreetWind: StreetMod {

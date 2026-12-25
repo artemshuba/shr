@@ -26,6 +26,12 @@ struct EnemyTurn {
 
     /// Harry's volumes at this moment. A hold narrows and shifts them.
     func harry(_ injury: PlayerInjury) -> ActorCylinder {
-        injury.pin.map { .harry(player.position, pinned: $0.body) } ?? .harry(player.position, box: box)
+        if injury.isSwallowed {
+            var body = ActorCylinder.harry(player.position)
+            body.inner = .harry(player.position, radius: 0)
+            return body
+        }
+
+        return injury.pin.map { .harry(player.position, pinned: $0.body) } ?? .harry(player.position, box: box)
     }
 }

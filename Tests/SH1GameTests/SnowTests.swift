@@ -206,7 +206,7 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     #expect(weather.flakes == 0 && field.flakes.isEmpty)
 }
 
-/// On the opening street the flakes lie on the road and the sidewalks. The other locations have none.
+/// On the opening street the flakes lie on the road and the sidewalks. The town has the same weather.
 @Test(.needsDisc)
 func snowLiesOnTheStreet() throws {
     let map = try TestDisc.map(.opening, loadStory: false)
@@ -225,5 +225,25 @@ func snowLiesOnTheStreet() throws {
 
     var town = World(map: try TestDisc.map(.town, loadStory: false))
     town.advance(seconds: 1.0 / 60, controls: [], running: false)
-    #expect(town.snowflakes.isEmpty)
+    #expect(town.snowflakes.count > 1000)
+}
+
+/// Particle_BoundaryClamp keeps the snow of the café in front of its windows.
+@Test(.needsDisc)
+func snowStaysOutsideTheCafe() throws {
+    var cafe = World(map: try TestDisc.map(.cafe, loadStory: false))
+    cafe.advance(seconds: 1.0 / 60, controls: [], running: false)
+    #expect(cafe.hasSnow && cafe.snowflakes.count > 1000)
+    #expect(cafe.snowflakes.allSatisfy { $0.point.x <= -0.3 })
+}
+
+/// A wall mirrors the flakes behind it instead of removing them.
+@Test func snowTurnsBackAtAWall() {
+    var open = SnowField(), walled = SnowField(wall: -0.3)
+    for _ in 0..<30 {
+        open.step(StreetWeather(), camera: still) { _ in 0 }
+        walled.step(StreetWeather(), camera: still) { _ in 0 }
+    }
+    #expect(walled.flakes.count == open.flakes.count && open.flakes.contains { $0.point.x > 0 })
+    #expect(walled.flakes.allSatisfy { $0.point.x <= -0.3 })
 }

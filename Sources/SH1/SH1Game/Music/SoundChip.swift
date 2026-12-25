@@ -11,7 +11,7 @@ package struct SoundChip: Sendable {
     /// `smf_timer_set` counts 7328 units of eight cycles, for 577.7 interrupts a second.
     private static let cyclesPerInterrupt = 7328 * 8
 
-    private let songs: [MapMusic]
+    private var songs: [MapMusic]
     /// The place of the song that is loaded.
     private var song = 0
     private var isSounding = false
@@ -29,6 +29,27 @@ package struct SoundChip: Sendable {
         sequencer = MusicSequencer(songs[0])
         sequencer.reserveTracks(songs.map(\.score.tracks.count).max() ?? 0)
         reverb = RoomReverb(depth: songs[0].reverbDepth)
+    }
+
+    /// The sound of the next map. Its song is the one that sounds now, and plays on. The effects fade out.
+    ///
+    /// - Parameters:
+    ///   - songs: Those of the next map.
+    ///   - mix: What the next map begins with.
+    /// - Returns: Nil if another song or none is on.
+    package func continued(with songs: [MapMusic], mix: MusicMix?) -> SoundChip? {
+        guard isSounding, let mix, songs.indices.contains(mix.song), songs[mix.song].number == self.songs[song].number
+        else { return nil }
+
+        var next = self
+        next.songs = songs
+        next.song = mix.song
+        next.sequencer.reserveTracks(songs.map(\.score.tracks.count).max() ?? 0)
+        next.sequencer.releaseEffects(on: &next.voices)
+        // The next map gives out its slots anew. What still fades must not sound from one of them.
+        for index in next.voices.indices { next.voices[index].placement = nil }
+        next.reverb.setDepth(songs[mix.song].reverbDepth)
+        return next
     }
 
     /// The first mix of a song starts it from the beginning, and nil ends it.

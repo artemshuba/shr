@@ -4,8 +4,8 @@ import Testing
 @testable import SH1Assets
 
 @Test func catalogRejectsAnotherProgram() {
-    #expect(throws: FormatError.self) { try SoundCatalog(Data()) }
-    #expect(throws: FormatError.self) { try SoundCatalog(Data(count: 0x90000)) }
+    #expect(throws: FormatError.self) { try SoundCatalog(GameProgram(Data())) }
+    #expect(throws: FormatError.self) { try SoundCatalog(GameProgram(Data(count: 0x90000))) }
     #expect(throws: FormatError.self) { try SoundCatalog.MapHeader(overlay: Data(count: 0x18)) }
 }
 

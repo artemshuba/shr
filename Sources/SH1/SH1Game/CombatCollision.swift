@@ -417,7 +417,7 @@ private extension Sweep {
 extension TownCollision {
     /// Collision_SurfaceGet uses only the containing chunk and a zero-radius
     /// vertical probe. The untextured fallback supports geometry-only maps.
-    func streetSurface(_ position: SIMD2<Int>, triggers: Int = 1) -> CombatMove {
+    func streetSurface(_ position: SIMD2<Int>) -> CombatMove {
         if rayGrids.isEmpty {
             let at = SIMD2<Float>(Float(position.x), -Float(position.y)) / 4096
             let y = ground(at)
@@ -431,7 +431,7 @@ extension TownCollision {
             guard local.x >= 0, local.y >= 0,
                 local.x < grid.width * grid.cellSize, local.y < grid.depth * grid.cellSize
             else { continue }
-            sample.visit(grid, chunk: 0, triggers: triggers, sampleOnly: true)
+            sample.visit(grid, chunk: 0, triggers: surfaces, sampleOnly: true)
             break
         }
         return CombatMove(
@@ -446,7 +446,7 @@ extension TownCollision {
     /// contacts are equally far.
     func sweep(
         _ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
-        triggers: Int = 1, player: (position: SIMD3<Int>, yaw: Int)? = nil
+        player: (position: SIMD3<Int>, yaw: Int)? = nil
     ) -> CombatMove {
         let actors = actors.filter(body.meets)
         let cylinder = CylinderBounds(body, moving: true)
@@ -455,7 +455,7 @@ extension TownCollision {
         var total = Pair.zero
         while true {
             for (chunk, grid) in rayGrids.enumerated() {
-                pass.visit(grid, chunk: chunk, triggers: triggers, sampleOnly: false)
+                pass.visit(grid, chunk: chunk, triggers: surfaces, sampleOnly: false)
             }
             for (slot, other) in actors.enumerated() { pass.visit(other, slot: slot) }
             let (step, residual) = pass.resolve(request, vertical: offset.y >> 4)

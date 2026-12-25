@@ -23,7 +23,7 @@ import Testing
     func showActors(in world: World) throws {
         stage.install(world)
         let scene = stage.output.scene
-        let map = try #require(scene.root.children.first { $0.name == world.map.location.rawValue })
+        let map = try #require(scene.root.children.first { $0.name == world.map.location.title })
         let count = map.children.count
         let player = try #require(world.visiblePlayer)
         stage.render(camera: world.camera, fov: world.defaultFOV, player: player, hero: hero, cheryl: world.cheryl)

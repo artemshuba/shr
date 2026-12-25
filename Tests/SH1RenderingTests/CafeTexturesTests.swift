@@ -1,6 +1,7 @@
 import SH1Assets
 import Foundation
 import SH1TestSupport
+import simd
 import Testing
 @testable import SH1Rendering
 
@@ -43,4 +44,11 @@ func cafeSurfaceAssignments() throws {
     }
     #expect(repeatedCorners > 0)
     #expect(seen == [.original, .floor, .panelling, .uprightBoards, .upholstery, .counter, .ceiling])
+}
+
+/// Gfx_PickupItemAnimate as the running original draws it: a light from the camera, one from the left and nothing else.
+@Test @MainActor func onlyTwoLightsReachACloseUp() {
+    #expect(CloseUpMesh.light(on: [0, 0, 1]) == 0 && CloseUpMesh.light(on: [1, 0, 0]) == 0)
+    #expect(abs(CloseUpMesh.light(on: [0, 0, -1]) - 1) < 0.001 && CloseUpMesh.light(on: [-1, 0, 0]) == 1)
+    #expect(abs(CloseUpMesh.light(on: simd_normalize([-1, 0, -1])) - Float(2).squareRoot()) < 0.01)
 }

@@ -51,13 +51,14 @@ extension World {
         switch script {
         case let .item(scene) where scene.isAsking: scene.reader
         case let .paperMap(scene) where scene.isAsking: scene.reader
+        case let .foundMap(scene) where scene.isAsking: scene.reader
         default: nil
         }
     }
     /// The color of every character of ``subtitle``. Empty for text that is all white.
-    package var subtitleColors: [TextColor] { question?.prompt.colors ?? [] }
+    package var subtitleColors: [TextColor] { question?.prompt.colors ?? page?.colors ?? [] }
     package var choice: StoryChoice? {
-        guard let question, let color = question.choiceColor, let answers = map.cafe?.answers else { return nil }
+        guard let question, let color = question.choiceColor, let answers = map.answers else { return nil }
 
         return StoryChoice(answers: answers, selection: question.selection.rawValue, color: color)
     }
@@ -65,7 +66,9 @@ extension World {
     package var gameOverPicture: GameOverPicture? { gameOver?.picture }
     /// The two loops of the radio, and nothing while it is off.
     package var radio: [StorySound] {
-        guard let cafe, events.flags.contains(CafeFlag.radioNoise), gameOver?.hasSilenced != true else { return [] }
+        guard gameOver?.hasSilenced != true else { return [] }
+        if let visit { return visit.radio.sounds(heardFrom: camera) }
+        guard let cafe, events.flags.contains(CafeFlag.radioNoise) else { return [] }
 
         return cafe.radio(player: player.position, camera: camera)
     }
@@ -80,7 +83,7 @@ extension World {
     package var takesPresses: Bool {
         if gameOver != nil { return true }
         switch script {
-        case .item, .paperMap: return true
+        case .item, .paperMap, .foundMap: return true
         default: return false
         }
     }
@@ -91,43 +94,49 @@ extension World {
     // MARK: - Saves
 
     func saveStory(at position: SIMD2<Float>, facing yaw: Float, hasDoorCamera: Bool = false) -> StorySave {
-        StorySave(
+        var save = StorySave(
             flags: events.flags, position: position, yaw: yaw, hasDoorCamera: hasDoorCamera,
-            belongings: cafe?.belongings ?? Belongings(),
-            condition: encounter?.scene.condition ?? StoryCondition())
+            belongings: belongings, condition: encounter?.scene.condition ?? StoryCondition())
+        save.livingEnemies = arrival?.livingEnemies ?? [:]
+        if let visit { save.livingEnemies[map.location.name] = visit.livingEnemies }
+        return save
     }
 
     /// What a map does as it loads with a save.
     mutating func resume(_ save: StorySave) {
-        cafe?.belongings = save.belongings
+        belongings = save.belongings
         screen = .black
         screen.start(.reveals)
-        guard let combatAssets, encounter == nil else { return }
+        guard encounter == nil else { return }
 
-        encounter = Encounter(
-            CombatScene(
-                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: .normal,
-                location: map.location, condition: save.condition))
+        meetEnemies(in: save.condition)
         let flags = events.flags
-        guard cafe != nil, flags.contains(CafeFlag.map), !flags.contains(CafeFlag.fightBegan) else { return }
+        guard cafe != nil, encounter != nil, flags.contains(CafeFlag.map), !flags.contains(CafeFlag.fightBegan) else {
+            return
+        }
 
         addBird(at: Self.birdPerch, yaw: 0)
         encounter?.scene.direct(AirScreamer.self) { $0.startGliding() }
     }
 
-    /// Cybil's pistol. He has it in his pocket, with nothing but what is in it.
-    mutating func armHarry() {
+    /// From here on Harry can fight, and walks as he does in an encounter.
+    mutating func meetEnemies(in condition: StoryCondition) {
         guard let combatAssets, encounter == nil else { return }
 
+        encounter = Encounter(
+            CombatScene(
+                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: .normal,
+                location: map.location, condition: condition))
+    }
+
+    /// Cybil's pistol. He has it in his pocket, with nothing but what is in it.
+    mutating func armHarry() {
         var condition = StoryCondition()
         condition.weapons = [.handgun]
         condition.ammunition = CombatAmmunition(
             unlimited: false, inventory: [.handgun: CombatAmmunition.Count(loaded: Belongings.pistolRounds, reserve: 0)]
         )
-        encounter = Encounter(
-            CombatScene(
-                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: .normal,
-                location: map.location, condition: condition))
+        meetEnemies(in: condition)
     }
 
     // MARK: - Things
@@ -139,7 +148,7 @@ extension World {
     /// A sound of the interface has no place in the world.
     mutating func playInterface(_ cue: StorySounds.Cue) {
         sceneSounds.append(
-            StorySound(cue: cue, mix: CombatMix(attenuation: Self.interfaceAttenuation, trim: cue.trim)))
+            StorySound(cue: cue, mix: CombatMix(attenuation: Self.interfaceAttenuation, trim: trim(of: cue))))
     }
 
     /// Says no to a question.
@@ -147,12 +156,12 @@ extension World {
         if takesPresses { presses.append(.decline) }
     }
 
-    private mutating func takePresses() -> [PromptReader.Key] {
+    mutating func takePresses() -> [PromptReader.Key] {
         defer { presses = [] }
         return presses
     }
 
-    private mutating func holdHarry(raw: Int) {
+    mutating func holdHarry(raw: Int) {
         guard !isFrozen else { return }
 
         player.update(Float(raw) / 4096, controls: [], running: false, collision: collision)
@@ -170,8 +179,7 @@ extension World {
         }
 
         if outcome == .taken {
-            cafe?.belongings.take(scene.item)
-            if scene.item == .knife { encounter?.scene.carry(.knife) }
+            take(scene.item, count: scene.count)
         }
         completeEvent()
     }
@@ -196,7 +204,7 @@ extension World {
         guard let track = map.cafe?.attack else { return }
 
         events.setFlag(CafeFlag.map)
-        cafe?.belongings.hasTownMap = true
+        belongings.takeTownMap()
         player.place(at: CafeStory.mapPlace, facing: CafeStory.mapYaw, collision: collision)
         guard let bird = track.place(of: "BIRD", at: 0), encounter != nil else { return }
 
@@ -341,8 +349,15 @@ extension World {
 
     // MARK: - Game over
 
+    /// Whether the map lets Harry use the flashlight, or is dark.
+    private var usesFlashlight: Bool {
+        guard let lights = visit?.lights else { return cafe != nil }
+
+        return lights.on.allowsFlashlight || lights.on.environment.isDark
+    }
+
     mutating func beginGameOver() {
-        gameOver = GameOverScene(seen: &seenTips, usesFlashlight: cafe != nil, random: &random)
+        gameOver = GameOverScene(seen: &seenTips, usesFlashlight: usesFlashlight, random: &random)
         presses = []
     }
 

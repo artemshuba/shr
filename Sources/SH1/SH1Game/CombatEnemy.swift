@@ -23,12 +23,19 @@ protocol CombatEnemy: Sendable {
     /// The outer volume for movement.
     var cylinder: ActorCylinder { get }
     var collidable: Bool { get }
+    /// Whether ``cylinder`` stops the others. A boss may have another way to keep them out.
+    var isSolid: Bool { get }
     /// CharaFlag_Unk2, a knocked down enemy. Aim prefers the others.
     var lowAimPriority: Bool { get }
     /// The camera prefers an enemy that stands. A Stalker keeps it while it lies.
     var yieldsCamera: Bool { get }
     /// An unaware enemy takes four times the melee damage.
     var hasDetectedPlayer: Bool { get }
+    /// Whether the game has crossed it off the enemies of its map, so that it never comes back:
+    /// Savegame_EnemyStateUpdate.
+    var isCrossedOff: Bool { get }
+    /// CharaFlag_NoRadioStatic, an enemy that the radio does not hear.
+    var isSilentOnRadio: Bool { get }
     /// charaGroupFlags[3]. One enemy at a time holds it during its attack.
     var leaping: Bool { get }
     /// Where the camera looks when this is the nearest enemy.
@@ -53,8 +60,11 @@ protocol CombatEnemy: Sendable {
 extension CombatEnemy {
     var finishRadius: Int { 3481 }
     var collidable: Bool { healthQ12 >= 0 }
+    var isSolid: Bool { collidable }
     var yieldsCamera: Bool { lowAimPriority }
     var isAlive: Bool { healthQ12 > 0 }
+    var isCrossedOff: Bool { false }
+    var isSilentOnRadio: Bool { false }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }
 

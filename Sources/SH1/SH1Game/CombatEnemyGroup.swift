@@ -15,7 +15,7 @@ struct CombatEnemyGroup: Sendable {
     private var awake = false
     private var pack = EnemyPack()
 
-    var obstacles: [ActorCylinder] { enemies.filter(\.collidable).map(\.cylinder) }
+    var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).map(\.cylinder) }
 
     init(_ enemies: [any CombatEnemy]) {
         self.enemies = enemies
@@ -29,6 +29,15 @@ struct CombatEnemyGroup: Sendable {
     }
 
     mutating func add(_ enemy: any CombatEnemy) { enemies.append(enemy) }
+
+    /// Another enemy takes a slot.
+    mutating func put(_ enemy: any CombatEnemy, in slot: Int) {
+        enemies[slot] = enemy
+        pack.leave(slot)
+    }
+
+    /// Slots of leaders that call for help.
+    mutating func takeCallers() -> [Int] { pack.takeCallers() }
 
     /// Changes the first enemy of a kind.
     mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, _ change: (inout Enemy) -> Void) {
@@ -71,7 +80,9 @@ struct CombatEnemyGroup: Sendable {
 
     private func turn(_ slot: Int, frame: EnemyFrame, harry: PlayerInjury) -> EnemyTurn {
         let vulnerable = harry.protection == nil
-        let others = enemies.indices.filter { $0 != slot && enemies[$0].collidable }
+        let others = enemies.indices.filter { $0 != slot && enemies[$0].isSolid }
+        var frame = frame
+        frame.collision = frame.collision.surrounding(enemyAt: enemies[slot].point)
 
         return EnemyTurn(
             frame: frame, slot: slot,

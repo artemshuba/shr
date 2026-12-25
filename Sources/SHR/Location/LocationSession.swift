@@ -93,6 +93,8 @@ final class LocationSession {
     @ObservationIgnored private var choice: StoryChoice?
     /// What covers the room. Nil while it shows.
     private(set) var screen: StoryScreen?
+    /// The picture that ``screen`` shows.
+    @ObservationIgnored private var shownPicture: StoryPicture?
     @ObservationIgnored private var gameOverPicture: GameOverPicture?
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
@@ -119,6 +121,11 @@ final class LocationSession {
 
     /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
     func setGraphics(_ settings: GraphicsSettings) throws {
+        guard settings != graphics else { return }
+
+        // A paused game draws no frame of its own, and some options empty the scene until the next one.
+        defer { render() }
+
         if settings.fog != graphics.fog {
             try stage.setFog(settings.fog)
             graphics.fog = settings.fog
@@ -167,7 +174,8 @@ final class LocationSession {
     }
 
     init(
-        world: World, hero: CharacterModel, stage: Stage, soundStyle: SoundStyle = .original, isMuted: Bool = false,
+        world: World, hero: CharacterModel, stage: Stage, after last: LocationSession? = nil,
+        soundStyle: SoundStyle = .original, isMuted: Bool = false,
         onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location, StorySave?) -> Void
     ) {
         self.world = world
@@ -177,14 +185,15 @@ final class LocationSession {
         map = world.map
         sound = SoundOutput(isMuted: isMuted, onFailure: onSoundFailure)
         self.soundStyle = soundStyle
-        let chip = ChipAudio(map: world.map, style: soundStyle, output: sound)
+        let chip = ChipAudio(
+            map: world.map, mix: world.musicMix, after: last?.chip, style: soundStyle, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
-        combatAudio = CombatAudio(chip: chip)
+        combatAudio = CombatAudio(chip: chip, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
         let materials =
-            map.location == .opening
+            map.location.isOutdoors
             // The art lives next to the game's folder, not in it.
             ? SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: "Art/Street/Local") }
                 .first { FileManager.default.fileExists(atPath: $0.path) }
@@ -212,6 +221,9 @@ final class LocationSession {
         movieTask = Task { [weak self] in
             do {
                 for try await picture in MoviePictures.decode(media) {
+                    // One more picture can arrive after `discardMovie` has emptied the store.
+                    guard !Task.isCancelled else { return }
+
                     self?.movieFrames[picture.index] = picture.image
                 }
             } catch {
@@ -500,7 +512,8 @@ final class LocationSession {
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
             figures: world.figures, prop: world.sceneItem, parts: world.parts,
             lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown, shards: world.shards,
-            closeUp: world.closeUp,
+            closeUp: world.closeUp, pit: world.pit, objects: world.objects,
+            day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
             lostLevels: world.lostLevels)
     }
@@ -521,6 +534,18 @@ final class LocationSession {
 
     private func updateScreen() {
         let gameOver = world.gameOverPicture
+        if gameOver == nil, let picture = world.picture {
+            guard shownPicture != picture else { return }
+
+            // Only the light of a picture changes while it shows.
+            let isSame = shownPicture?.subject == picture.subject
+            let image = isSame ? screen?.picture : load(picture)?.image
+            shownPicture = picture
+            screen = StoryScreen(picture: image, shade: picture.shade)
+            return
+        }
+
+        shownPicture = nil
         if gameOver == nil && !world.showsPaperMap {
             if screen != nil { screen = nil }
             gameOverPicture = nil
@@ -531,8 +556,15 @@ final class LocationSession {
         gameOverPicture = gameOver
         switch gameOver {
         case .words: screen = StoryScreen(words: makeText(Self.gameOverText, isCentered: false))
-        case .tip(let index): screen = StoryScreen(picture: map.cafe?.tips[index].image)
+        case .tip(let index): screen = StoryScreen(picture: map.tips[index].image)
         case nil: screen = StoryScreen(picture: map.cafe?.townMap.image, shade: Self.mapShade)
+        }
+    }
+
+    private func load(_ picture: StoryPicture) -> DiscPicture? {
+        switch picture.subject {
+        case .paperMap(let map): self.map.story?.paperMap(map)
+        case .file(let file): map.story?.picture(file)
         }
     }
 
