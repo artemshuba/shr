@@ -36,14 +36,14 @@ struct MuzzleFlame {
     ///   - muzzle: In the renderer's space.
     ///   - brightness: Falls from 1 to 0 while the game shows the flash.
     ///   - view: In the renderer's space.
-    func quads(at muzzle: SIMD3<Float>, brightness: Float, view: GunfireQuad.View) -> [GunfireQuad] {
-        var random = GunfireRandom(seed: serial)
+    func quads(at muzzle: SIMD3<Float>, brightness: Float, view: ParticleQuad.View) -> [ParticleQuad] {
+        var random = ParticleRandom(seed: serial)
         let style = style, age = 1 - brightness
         func color() -> SIMD3<Float> { [random.next(0...1), age, 0] }
 
         let glow = style.burst * Self.glow, heart = muzzle + way * style.length * 0.3
         var quads = [
-            GunfireQuad(
+            ParticleQuad(
                 facing: view, at: heart, radius: glow, color: color(), strength: brightness,
                 look: GunfireShader.Look.glow)
         ]
@@ -51,12 +51,12 @@ struct MuzzleFlame {
             let lean = SIMD3(random.next(-1...1), random.next(-1...1), random.next(-1...1)) * style.spread
             let long = style.length * random.next(0.75...1.2) * (index == 0 ? 1 : 0.8)
             quads.append(
-                GunfireQuad(
+                ParticleQuad(
                     from: muzzle, along: (way + lean) * long, halfWidth: style.width * random.next(0.8...1.2),
                     view: view, color: color(), strength: brightness, look: GunfireShader.Look.jet))
         }
         quads.append(
-            GunfireQuad(
+            ParticleQuad(
                 facing: view, at: muzzle + way * style.burst * 0.2, radius: style.burst * random.next(0.85...1.15),
                 color: color(), strength: brightness, look: GunfireShader.Look.burst))
         return quads

@@ -1,8 +1,8 @@
 import AtomicBase
 import Foundation
 
-/// A picture of clouds that repeats without a seam. The shader cuts every puff and flame from it.
-enum SmokeNoise {
+/// A picture of clouds that repeats without a seam. The shaders cut smoke, flames and blood from it.
+enum CloudNoise {
     private static let side = 256
     /// Cells of the coarsest layer along the picture.
     private static let cells = 4

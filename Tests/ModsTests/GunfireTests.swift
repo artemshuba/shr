@@ -130,10 +130,45 @@ import simd
     #expect(effects.puffs.count > count && effects.puffs.count <= 120)
 }
 
+/// A wall stops the smoke, even with the muzzle in the wall and the wind blowing at it.
+@Test(.needsDisc)
+func wallsStopTheSmoke() throws {
+    let street = StreetRay(try TestDisc.map(.opening, loadStory: false).batches)
+    // The brick wall of the shops, which faces +X.
+    let eye = SIMD3<Float>(-10, 1.35, -152), wall = try #require(street.first(from: eye, along: [-12, 0, 0])).point.x
+
+    // Zero would point at the ground.
+    let level = 1024
+
+    /// The smoke of a shell along X, one second later.
+    func smoke(from x: Float, yaw: Int, wind: SIMD2<Float>) -> [SIMD3<Float>] {
+        var effects = CombatEffects(), random = CombatRandom()
+        effects.shoot(at: [x, eye.y, eye.z], yaw: yaw, pitch: level, weapon: .shotgun, random: &random)
+        var puffs = effects.discharges.latest.flatMap { SmokePuff.puffs(of: $0, in: street) }
+        for step in 1...60 {
+            let age = Float(step) / 60
+            for index in puffs.indices { puffs[index].blow(wind, age: age, seconds: 1 / 60, in: street) }
+        }
+        return puffs.map { $0.position(age: 1) }
+    }
+
+    let toWall = CombatEffects.Flash.direction(yaw: 1024, pitch: level).x < 0 ? 1024 : 3072
+    for gap: Float in [-0.1, 0.2, 0.6] {
+        for wind in [SIMD2<Float>.zero, [-2, 0]] {
+            let places = smoke(from: wall + gap, yaw: toWall, wind: wind)
+            #expect(!places.isEmpty && places.allSatisfy { $0.x > wall && $0.x < wall + 1.5 }, "\(gap) \(wind)")
+        }
+    }
+
+    // In the open it flies on.
+    let free = smoke(from: wall + 1, yaw: 4096 - toWall, wind: .zero)
+    #expect((free.map(\.x).max() ?? 0) > wall + 2)
+}
+
 /// The noise continues over its edges, since the shader repeats it.
 @Test
-func smokeNoiseHasNoSeam() {
-    let picture = SmokeNoise.picture(), side = picture.width
+func cloudNoiseHasNoSeam() {
+    let picture = CloudNoise.picture(), side = picture.width
     func value(_ x: Int, _ y: Int) -> Int { Int(picture.bytes[(y * side + x) * 4]) }
     let steps = (0..<side).map { abs(value(side - 1, $0) - value(0, $0)) }
     let inner = (0..<side).map { abs(value(side / 2, $0) - value(side / 2 + 1, $0)) }

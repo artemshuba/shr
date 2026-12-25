@@ -1,4 +1,4 @@
-// GunfireShader.swift explains the vertices. The texture is SmokeNoise.
+// GunfireShader.swift explains the vertices. The texture is CloudNoise.
 
 // Less than this adds nothing to a black picture. Cutting off more would leave an outline there.
 constant float gunfireNothing = 0.0003f;
