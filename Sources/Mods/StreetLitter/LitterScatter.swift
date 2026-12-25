@@ -37,6 +37,10 @@ struct LitterScatter {
     private static let unevenness: SIMD2<Float> = [0.65, 1.45]
     /// In metres. A piece farther from the ground hangs in the air or lies buried.
     private static let groundReach: Float = 0.05
+    /// Ways to the sky, in metres. The wind carries leaves under an awning, but not into a house.
+    private static let skyward: [SIMD3<Float>] = [
+        [0, 30, 0], [20, 20, 0], [-20, 20, 0], [0, 20, 20], [0, 20, -20],
+    ]
 
     private(set) var pieces = [LitterPiece]()
     private let trees: [SIMD2<Float>]
@@ -57,6 +61,7 @@ struct LitterScatter {
     private static func lies(_ piece: LitterPiece, on street: StreetRay) -> Bool {
         let reach = SIMD3<Float>(0, groundReach, 0)
         return street.first(from: piece.center + reach, along: -2 * reach) != nil
+            && skyward.contains { street.first(from: piece.center + reach, along: $0) == nil }
     }
 
     /// Every crown is a cluster of billboards around its trunk.

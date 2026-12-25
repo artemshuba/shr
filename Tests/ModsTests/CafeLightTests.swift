@@ -27,12 +27,12 @@ import simd
     let title = "Snow Through Windows"
     let stage = try Stage(mods: EnabledMods.street, rooms: EnabledMods.rooms) { _ in }
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
-    // The mods of the streets stay outside.
-    #expect(stage.modTitles == [title] && stage.modNeedsEnhancedLighting(title))
-    #expect(stage.supportsEnhancedLighting && !stage.supportsDynamicLighting && !stage.supportsLayeredFog)
+    // The mods of the town's streets stay outside.
+    #expect(stage.modTitles == [title, SteadyStance().title] && stage.modNeedsEnhancedLighting(title))
+    #expect(stage.supportsEnhancedLighting && !stage.supportsDynamicLighting && stage.supportsLayeredFog)
 
     let enhanced = stage.settings(for: .enhanced), original = stage.settings(for: .original)
-    #expect(enhanced.lighting == .enhanced && enhanced.fog == .original && enhanced[mod: title])
+    #expect(enhanced.lighting == .enhanced && enhanced.fog == .layered && enhanced[mod: title])
     #expect(original.lighting == .original && !original[mod: title])
 
     let nodes = stage.output.scene.root.children.count
@@ -44,7 +44,7 @@ import simd
     #expect(!stage.output.scene.renderSettings.shadow.isEnabled)
 
     stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
-    #expect(!stage.modTitles.contains(title) && stage.supportsLayeredFog)
+    #expect(!stage.modTitles.contains(title))
 }
 
 /// It snows in only after the Air Screamer has broken the windows. The flakes stay near them and lie on what is there.

@@ -142,13 +142,10 @@ extension MapStory {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
     }
 
-    /// A line that SD_Call plays, as a WAVE file.
-    package func voice(_ command: Int) -> Data? { try? library.voice(command: command) }
-
-    /// The seconds of such a line.
+    /// The seconds of a line that SD_Call plays.
     package func voiceLength(_ command: Int) -> Double {
         // The header of a WAVE file ends with the number of its bytes.
-        voice(command).map { Double($0.u32(40)) / Double($0.u32(28)) } ?? 0
+        (try? library.voice(command: command)).map { Double($0.u32(40)) / Double($0.u32(28)) } ?? 0
     }
 
     package func paperMap(_ map: Int) -> DiscPicture? { library.paperMap(map) }

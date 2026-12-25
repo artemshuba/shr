@@ -33,12 +33,12 @@ func devicesShareHeldActions() async throws {
     let host = try await Host(combat: true)
     let up = GamepadState(buttons: [.up])
     host.session.press(.move(.forward), on: .keyboard)
-    #expect(try host.game.keys == [.forward] && host.session.device == .keyboard)
+    #expect(try host.game.keys == [.forward])
 
     host.pad(up)
     try host.run()
     host.session.release(.move(.forward), on: .keyboard)
-    #expect(try host.game.keys == [.forward] && host.session.device == .gamepad)
+    #expect(try host.game.keys == [.forward])
 
     host.pad(from: up, GamepadState())
     try host.run()

@@ -6,8 +6,8 @@ import SH1Rendering
 /// It replaces the sprites of the original, whose damage, sounds and timing stay as they are.
 struct Gunfire: StreetMod {
     let title = "Gunfire"
+    let locations = ModLocations.everywhere
     let needsCombat = true
-    let worksIndoors = true
 
     func registerShaders(on renderer: MetalRenderer) throws { try GunfireShader.register(on: renderer) }
 

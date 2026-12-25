@@ -263,14 +263,13 @@ func demoReplayTarget() throws {
         let lock = try #require(samples.first { $0.target == 0 })
         let hit = try #require(samples.first { ($0.enemyHealth ?? health) < health })
         #expect(lock.record <= hit.record)
-        #expect(samples.contains { $0.status.hit })
         let fired = samples.flatMap(\.sounds).filter { $0.sample == .attack(.handgun) }.count
         #expect(fired == (id == 3 ? 1 : 4))
         #expect(samples.last?.status.rounds == 15 - fired)
     }
 
     let close = try checkedExcerpt(disc.demoRecording(5), rig, 103...199, spawns: [[0, -4]])
-    let injured = try #require(close.first { $0.status.hurt && $0.status.hp < 100 })
+    let injured = try #require(close.first { $0.status.hp < 100 })
     #expect(close.contains { $0.record < injured.record && $0.phase == .aiming })
     #expect(injured.phase == .lowered)
     #expect(injured.status.rounds == 15)

@@ -83,12 +83,11 @@ package struct CombatScene: Sendable {
             powerSeconds: weapon.isGasPowered ? (arms.gas.remaining + 4095) >> 12 : nil,
             unlimited: ammunition.unlimited, hp: injury.hp,
             enemies: group.enemies.count(where: \.isAlive),
-            reloading: arms.phase == .reload, hit: markers.showsHit, hurt: markers.showsHurt,
-            flashlight: night?.flashlight)
+            reloading: arms.phase == .reload, flashlight: night?.flashlight)
     }
 
-    /// Whether Harry has cried out in the jaws of the Split Head since the last ``clearSounds()``.
-    package var harryScreams: Bool { field.harryScreams }
+    /// The voice that the fight has begun since the last ``clearSounds()``, by its number for SD_Call.
+    var voiceCommand: Int? { field.voiceCommand }
     /// Whether a modern lock holds an enemy.
     package var isTargetLocked: Bool { arms.aim.focus?.slot != nil }
     var isWeaponReady: Bool { arms.phase != .lowered || arms.input.aim }
@@ -142,7 +141,6 @@ package struct CombatScene: Sendable {
     private var feet = PlayerFootsteps()
     private var struggle = StruggleInput()
     private var captor: Int?  // the slot that has Harry
-    private var markers = CombatMarkers()
     private var cameraTracker = CameraEnemy.Tracker()
     private let rig: CombatRig
     private var assist = ControlAssist()
@@ -251,7 +249,7 @@ package struct CombatScene: Sendable {
 
     mutating func clearSounds() {
         field.sounds.removeAll(keepingCapacity: true)
-        field.harryScreams = false
+        field.voiceCommand = nil
     }
 
     mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
@@ -363,7 +361,6 @@ package struct CombatScene: Sendable {
         field.listener = CombatListener(
             player: player.position,
             camera: camera ?? CameraPose(position: player.position, yaw: player.yaw, pitch: 0))
-        markers.advance(frames: step.frames)
     }
 
     /// The power clock of the saw or drill, and its levels.
@@ -403,7 +400,7 @@ package struct CombatScene: Sendable {
 
         return pose(of: player).map { pose in
             LampLevel(
-                MapLamp(pose: pose, at: Self.origin(of: player), yaw: player.yaw, environment: night.environment),
+                MapLamp(pose: pose, at: origin(of: player), yaw: player.yaw, environment: night.environment),
                 environment: night.environment)
         }
     }
@@ -415,7 +412,7 @@ package struct CombatScene: Sendable {
 
     /// The joint of Harry's chest, native Q8.
     private func chest(of player: TownPlayer) -> SIMD3<Int>? {
-        pose(of: player).map { $0.torso(at: Self.origin(of: player), yaw: player.yaw) }
+        pose(of: player).map { $0.torso(at: origin(of: player), yaw: player.yaw) }
             .map { CombatSpace.native($0) &>> 4 }
     }
 
@@ -430,8 +427,9 @@ package struct CombatScene: Sendable {
             weight: 1, pitch: pitch, yaw: twist, mapBank: reacting || injury.dead ? assets.bank(reaction) : nil)
     }
 
-    private static func origin(of player: TownPlayer) -> SIMD3<Float> {
-        player.position + [0, HeroStance.originHeight, 0]
+    /// The origin of his skeleton.
+    private func origin(of player: TownPlayer) -> SIMD3<Float> {
+        player.position + [0, rig.assets?.hero.rootHeight ?? 0, 0]
     }
 
     // MARK: - Harry in control
@@ -483,10 +481,9 @@ package struct CombatScene: Sendable {
         field.listener.player = player.position
         motorEffects(step, player)
         field.random.restoreDemoSeed(demoSeed)
-        let hit = arms.attack(
+        arms.attack(
             step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace,
             rig: rig, enemies: &group, field: &field)
-        if hit { markers.markHit() }
     }
 
     /// Picks the enemy for a modern lock and keeps Harry's body on it.
@@ -629,7 +626,6 @@ package struct CombatScene: Sendable {
         {
             arms.land(
                 hit, of: action.strike, heading: player.yaw, trace: trace, enemies: &group, field: &field)
-            markers.markHit()
         }
         return true
     }
@@ -687,13 +683,11 @@ package struct CombatScene: Sendable {
             if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
             beginAction(from: from)
             player.startInjury(momentum: injury.momentum, collision: collision)
-            markers.markHurt()
         }
 
         guard first else { return false }
 
         field.play(.cue(injury.hurtSound), at: player.position, volume: 32)
-        markers.markHurt()
         return true
     }
 
@@ -711,8 +705,7 @@ package struct CombatScene: Sendable {
         if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
         beginAction(from: from)
         player.startInjury(momentum: injury.momentum, collision: collision)
-        markers.markHurt()
-        if injury.isSwallowed { field.harryScreams = true }
+        if injury.isSwallowed { field.voiceCommand = PlayerInjury.swallowedVoice }
     }
 
     /// The floor has jerked under him.

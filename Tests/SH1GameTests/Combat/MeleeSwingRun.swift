@@ -89,7 +89,7 @@ struct MeleeSwingRun {
                 aim = index
                 return
             }
-            _ = arms.attack(
+            arms.attack(
                 step, &player, controls: [], collision: street, raiseTrace: nil, rig: rig, enemies: &enemies,
                 field: &field)
             if !setup.takesCutsOnPoll || step.control > 0 { enemies.deliverCuts() }

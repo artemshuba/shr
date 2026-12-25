@@ -48,11 +48,6 @@ package enum PadLayout: String, CaseIterable, Sendable {
         return actions[button] ?? []
     }
 
-    /// The first button bound to `action`, for on-screen hints.
-    package func button(for action: PlayerAction) -> GamepadButton? {
-        GamepadButton.allCases.first { actions(for: $0).contains(action) }
-    }
-
     /// The continuous actions that `state` holds down.
     package func heldActions(in state: GamepadState) -> Set<PlayerAction> {
         Set(state.buttons.flatMap { actions(for: $0) }.filter(\.isContinuous))

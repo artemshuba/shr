@@ -135,7 +135,7 @@ struct MapStoryTests {
     }
 
     @Test func scenesOfTheTownHaveVoices() throws {
-        let story = try #require(try TestDisc.map(.town).story), sketchbook = 4173
-        #expect(story.voice(sketchbook) != nil)
+        let sketchbook = 4173
+        #expect(try TestDisc.map(.town).voice(sketchbook) != nil)
     }
 }

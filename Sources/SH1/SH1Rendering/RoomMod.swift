@@ -3,7 +3,7 @@ import SH1Assets
 
 /// An optional addition to the interiors that lives outside the base game, like a ``StreetMod`` for the streets.
 ///
-/// An interior has ``LightingMode/enhanced`` only if a mod describes its light. For each addition, the first mod in the
+/// Without a mod that describes its light, an interior has the ``LightingMode/enhanced`` of the streets. For each addition, the first mod in the
 /// list that has one for the location wins.
 package protocol RoomMod: Sendable {
     /// The light of a location, or `nil` for one that the mod does not know.

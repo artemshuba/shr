@@ -182,7 +182,7 @@ private struct SwingRun {
             field.sounds = []
             arms.input.trigger.sample(poll: poll, aimedGun: false)
             arms.update(step, player: &player, field: &field)
-            _ = arms.attack(
+            arms.attack(
                 step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
                 enemies: &enemies, field: &field)
             enemies.deliverCuts()

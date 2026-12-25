@@ -39,8 +39,6 @@ final class Session {
         }
     }
     let gamepad = GamepadMonitor()
-    /// The device that the player used last. The HUD names its buttons.
-    private(set) var device = InputDevice.keyboard
     /// Chosen by the player and kept between launches.
     var padLayout: PadLayout {
         didSet {
@@ -123,7 +121,6 @@ final class Session {
     func press(_ action: PlayerAction, on device: InputDevice) {
         guard accepts(action) else { return }
 
-        if self.device != device { self.device = device }
         guard action == .pause else {
             game?.input(action, down: true, from: device)
             return
@@ -164,8 +161,6 @@ final class Session {
             // The original reads one button for things in reach and for an attack.
             if action == .interact, actions.contains(.attack) { press(.attack, on: .gamepad) }
         }
-
-        if PlayerStick(tilt: current.leftStick).isEngaged && device != .gamepad { device = .gamepad }
     }
 
     private func closesSettings(_ button: GamepadButton) -> Bool {
@@ -223,9 +218,10 @@ final class Session {
                 }.value
                 let stage =
                     try self.stage
-                    ?? Stage(mods: EnabledMods.street, rooms: EnabledMods.rooms) { [weak owner = self] seconds in
-                        owner?.tick(seconds: seconds)
-                    }
+                    ?? Stage(
+                        mods: EnabledMods.street, rooms: EnabledMods.rooms,
+                        pictures: ModPictures.folders(near: SHRApp.projectRoots),
+                        tick: { [weak owner = self] seconds in owner?.tick(seconds: seconds) })
                 self.stage = stage
                 library = disc
                 self.hero = hero

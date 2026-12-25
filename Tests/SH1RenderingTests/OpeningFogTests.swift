@@ -336,9 +336,10 @@ func openingSubtitleBitmaps() throws {
             pose.yaw = atan2(-side.x, side.z)
             pose.pitch = 0
             pose.position = (a + b) * 0.5 + side * 1.25
+            // Harry stands between the camera and the cord.
             stage.render(
                 camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
-                combat: world.combat)
+                combat: world.combat, hidesHarry: true)
             let base = try await image(wire: false, exhaust: false)
             let starter = try await image(wire: true, exhaust: false)
             let running = try await image(wire: false, exhaust: true)
