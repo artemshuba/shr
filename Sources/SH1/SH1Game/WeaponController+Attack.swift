@@ -36,9 +36,9 @@ extension WeaponController {
                 muzzle: grip.tip, player: player.position, yaw: beamYaw,
                 pitch: aim.pitch, color: rules.blasterColor, trace: trace)
         }
-        if let gasAttack {
+        if let slashAttack {
             return cut(
-                step, gasAttack, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
+                step, slashAttack, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
         }
         if field.effects.flash != nil { field.effects.follow(grip.tip) }
         guard !action.hasFired else { return false }
@@ -47,9 +47,10 @@ extension WeaponController {
             let shot = Shot(origin: origin, hand: hand, muzzle: grip.tip, beamYaw: beamYaw)
             return shoot(shot, player: player, trace: trace, enemies: &enemies, field: &field)
         }
-        if let strike, let strikeOffset,
+        if let strike, action.hasSwung, let track, !track.linking,
             let hit = action.sweep.advance(
-                strike, offset: strikeOffset, player: player.position, hand: grip.hand, tip: grip.tip, trace: trace)
+                strike, offset: track.key - track.start, player: player.position, hand: grip.hand, tip: grip.tip,
+                trace: trace)
         {
             land(hit, of: strike, heading: player.yaw, trace: trace, enemies: &enemies, field: &field)
             return true
@@ -171,16 +172,26 @@ extension WeaponController {
         return !hits.isEmpty
     }
 
-    // MARK: - Gas tools
+    // MARK: - Slashes
 
+    /// The knife, the axe, the katana and the gas tools.
     private mutating func cut(
         _ step: CombatStep, _ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer,
         trace: CombatTrace, enemies: inout CombatEnemyGroup, field: inout CombatField
     ) -> Bool {
-        guard let track, !track.linking, phase != .raising,
-            gas.powered || strikeOffset != nil
-        else {
-            slash = GasSlash()
+        guard let track, !track.linking, phase != .raising else {
+            if phase == .followThrough && slash.isActive && !weapon.isGasPowered {
+                slash.carry()
+            } else {
+                slash = WeaponSlash()
+            }
+            return false
+        }
+
+        // A running motor asks for the next attack as soon as one ends.
+        if gas.powered && !slash.isActive { slash.request() }
+        guard slash.isActive else {
+            slash = WeaponSlash()
             return false
         }
 
@@ -188,13 +199,13 @@ extension WeaponController {
         var struck = slash.flags
         guard
             let result = slash.advance(
-                attack, powered: gas.cutting, time: track.time - track.start * 4096,
+                attack, powered: gas.cutting, time: track.time - track.start * 4096, isPoll: step.control > 0,
                 player: player.position, hand: grip.hand, tip: grip.tip, trace: trace),
             !result.hits.isEmpty
         else { return false }
 
         // Dispatch in substep then NPC slot order. Effect allocation
-        // consumes random draws between hits. Each NPC reads the sum once.
+        // consumes random draws between hits.
         var totals = DamageTotals(slots: enemies.enemies.count)
         let bled = slash.bled
         for hit in result.hits {
@@ -205,7 +216,7 @@ extension WeaponController {
                 if gas.cutting {
                     gas.touch()
                 } else if struck & (1 << slot) == 0 {
-                    field.play(.cue(.finish), at: contact.point, volume: 192)
+                    field.play(weapon.isGasPowered ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
                 }
                 struck |= 1 << slot
                 let amount = result.roll(aware: enemies[slot].hasDetectedPlayer, random: &field.random)
@@ -221,7 +232,7 @@ extension WeaponController {
 
         var lands = false
         for slot in totals.amounts.indices where totals.amounts[slot] != 0 || totals.impulses[slot] != .zero {
-            enemies.take(totals.damage(to: slot, attack: attack.rawValue, heading: player.yaw), in: slot)
+            enemies.cut(totals.damage(to: slot, attack: attack.rawValue, heading: player.yaw), in: slot)
             lands = true
         }
         return lands

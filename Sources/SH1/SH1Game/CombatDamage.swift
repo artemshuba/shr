@@ -92,6 +92,8 @@ struct PlayerInjury: Sendable {
     private(set) var pin: PlayerPin?
     private var cueActive = false
     private var pendingAttack = 43
+    /// A reaction of the torso or the feet to an attack leaves attackReceived set until it ends.
+    private var reelsFromAttack = false
     private(set) var headReaction = false
     /// Where a Bloodsucker has thrown Harry, a turn from the way he faces.
     private var push: Int?
@@ -134,11 +136,12 @@ struct PlayerInjury: Sendable {
 
     /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
     var held: Bool { pin?.holding == true || (attacker != nil && PlayerPin.Hold(attack: pendingAttack) != nil) }
-    /// Harry has not answered an attack yet, whatever it was. A hold lasts
-    /// as long as this.
-    var struck: Bool { attacker != nil || pin?.holding == true }
+    /// attackReceived is set. Harry has not answered an attack yet, whatever it was, or he still reels from one. Any
+    /// grab catches him then, and a hold lasts as long as this.
+    var struck: Bool { attacker != nil || pin?.holding == true || (reelsFromAttack && reacting) }
 
     mutating func fall() {
+        reelsFromAttack = false
         isFalling = true
         hasGasped = false
         animation = CombatPlayback(Self.fallClip, linkRate: Self.fallLinkRate)
@@ -161,17 +164,18 @@ struct PlayerInjury: Sendable {
         pendingAttack = hold.attack.rawValue
     }
 
-    /// Damage from a hold that is no attack of its own (attack 50). The cue
+    /// Damage from a hold that is no attack of its own (attacks 50 and 55). The cue
     /// stays that of the last attack.
     mutating func drain(_ damage: Int) {
-        guard damage > 0 && !dead else { return }
+        // Harry's death in a hold does not stop the drain.
+        guard damage > 0 && (!dead || pin != nil) else { return }
+
         pending += damage
     }
 
     mutating func contact(
         _ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43, push: SIMD3<Int> = .zero
     ) {
-        // Harry's death in a hold does not stop the drain.
         guard damage > 0 && (!dead || pin != nil) else { return }
         pending += damage
         impact &+= push
@@ -295,12 +299,15 @@ struct PlayerInjury: Sendable {
         let grab = attacker == nil ? nil : PlayerPin.Hold(attack: pendingAttack)
         guard pending != 0 || grab != nil, !dead, !changingGait || reacting else { return false }
         let first = !reacting
-        if !first { meetAnotherHit() }
+        if !first {
+            meetAnotherHit()
+            if attacker != nil { reelsFromAttack = !headReaction && !isFalling }
+        }
         let hurt = pending != 0, impact = impact
         spend()
         pin = nil
         if let grab, !dead {
-            // The torso states ignore a grab and clear attackReceived.
+            // The torso states ignore a grab.
             guard first else { return false }
             pin = PlayerPin(grab, heading: heading)
             bank = grab.bank
@@ -326,6 +333,7 @@ struct PlayerInjury: Sendable {
             }
             jolt = dead ? .zero : impact
             gathersJolt = !dead && PuppetSlash.isAttack(pendingAttack)
+            reelsFromAttack = !dead && !headReaction
             push = !dead && pendingAttack == Bloodsucker.bite.rawValue ? GroanerMovement.signed(heading) : nil
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
@@ -431,6 +439,7 @@ struct PlayerInjury: Sendable {
             if protection == nil { protection = 0 }
             if current.complete {
                 animation = nil
+                reelsFromAttack = false
                 headReaction = false
                 push = nil
                 isFalling = false

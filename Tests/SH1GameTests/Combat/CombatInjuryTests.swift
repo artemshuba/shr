@@ -671,3 +671,31 @@ func combatHeadBank() throws {
         #expect(!mesh.item.isEmpty && mesh.item.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
     }
 }
+
+// attackReceived of the PAL source. PlayerLowerBodyState_DamageTorso*, DamageFeet* and DamagePush* (player_control.c
+// 2395–2509) clear it on their last key, DamageHead (1982–2254) clears it on every update.
+@Test func combatInjuryStaysUnanswered() {
+    func struckUpdates(attack: Int) -> (struck: Int, reacting: Int) {
+        var injury = PlayerInjury(location: .town)
+        injury.contact(4096, from: 0, attack: attack)
+        _ = injury.receive(heading: 2048, changingGait: false)
+        var struck = 0, reacting = 0
+        while injury.reacting {
+            reacting += 1
+            if injury.struck { struck += 1 }
+            #expect(!injury.held)
+            _ = injury.advance(delta: 164)
+        }
+        #expect(!injury.struck)
+        return (struck, reacting)
+    }
+
+    for attack in [43, 53] {
+        let run = struckUpdates(attack: attack)
+        #expect(run.struck == run.reacting && run.reacting > 10, "Attack \(attack)")
+    }
+    for attack in [41, 42] {
+        let run = struckUpdates(attack: attack)
+        #expect(run.struck == 0 && run.reacting > 10, "Attack \(attack)")
+    }
+}

@@ -14,6 +14,8 @@ struct CombatEnemyGroup: Sendable {
     private(set) var enemies: [any CombatEnemy]
     private var awake = false
     private var pack = EnemyPack()
+    /// What a slash has done to each slot since the last PAL poll.
+    private var cuts: [Int: EnemyDamage] = [:]
 
     var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).flatMap(\.obstacles) }
 
@@ -28,11 +30,24 @@ struct CombatEnemyGroup: Sendable {
         enemies[slot].take(damage)
     }
 
+    /// A slash hits on every update, and an enemy reacts to what one update of the original does to it. A higher rate
+    /// cuts the same slash into more parts, so they add up until the next poll.
+    mutating func cut(_ damage: EnemyDamage, in slot: Int) {
+        cuts[slot] = cuts[slot].map { $0.adding(damage) } ?? damage
+    }
+
+    /// Hands the enemies what the slashes have done to them.
+    mutating func deliverCuts() {
+        for (slot, damage) in cuts { take(damage, in: slot) }
+        cuts = [:]
+    }
+
     mutating func add(_ enemy: any CombatEnemy) { enemies.append(enemy) }
 
     /// Another enemy takes a slot.
     mutating func put(_ enemy: any CombatEnemy, in slot: Int) {
         enemies[slot] = enemy
+        cuts[slot] = nil
         pack.leave(slot)
     }
 
@@ -66,6 +81,7 @@ struct CombatEnemyGroup: Sendable {
         let point = frame.player.groundPosition
         awake = awake || frame.armed || enemies.contains { simd_distance($0.point, point) < Self.wakeDistance }
         pack.watch(frame.player, step: frame.step)
+        if frame.step.control > 0 { deliverCuts() }
 
         for slot in enemies.indices {
             field.random.actor = slot

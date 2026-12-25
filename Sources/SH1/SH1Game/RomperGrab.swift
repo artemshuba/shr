@@ -29,8 +29,8 @@ struct RomperGrab {
     }
 }
 
+/// Attack 55. JACK takes the damage straight from Harry's health, so it is no attack that he answers.
 struct RomperDrain {
-    static let attack = 55
     static let blood = 4  // the size func_8005F6B0 gets with JACK's own blood
 
     let damage: Int

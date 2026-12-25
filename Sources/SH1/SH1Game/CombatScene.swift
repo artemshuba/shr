@@ -581,11 +581,13 @@ package struct CombatScene: Sendable {
     /// hold only the catch interrupts Harry, the drain leaves his pose alone.
     private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
         receiveBlow(player: &player, collision: collision)
-        guard let slot = injury.attacker ?? captor else { return false }
+        // An enemy that has caught him by the attack of another one drains him with no attack of its own.
+        let slot = injury.attacker ?? captor
+        guard slot != nil || injury.pending != 0 else { return false }
 
         let linking = injury.pin?.playback.active == false
         let from = linking ? nil : fullBody ?? player.sample
-        let heading = group[slot].facing - GroanerMovement.units(player.yaw)
+        let heading = slot.map { group[$0].facing - GroanerMovement.units(player.yaw) } ?? 0
         let free = injury.pin == nil || injury.pin?.stage == .rising
         let first = injury.receive(heading: heading, changingGait: player.changingGait)
         let caught = free && injury.pin.map { $0.stage != .rising } == true

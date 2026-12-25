@@ -176,8 +176,8 @@ import Testing
         let middle = (attack.range.lowerBound + attack.range.upperBound) / 2
         let body = BodyVolume(center: [0, 1, -Float(middle) / 4096], bottom: 0.875, top: 1.125, radius: 0.125)
         let trace = CombatTrace(bodies: Array(repeating: body, count: count), collision: obstacle ?? arena)
-        var loop = GasSlash()
-        func tick(_ x: Int, _ time: Int) -> GasSlash.Result? {
+        var loop = WeaponSlash()
+        func tick(_ x: Int, _ time: Int) -> WeaponSlash.Result? {
             let hand: SIMD3<Float> = [Float(x) / 4096, 1, 0]
             return loop.advance(
                 attack, powered: powered, time: time, player: .zero, hand: hand,
@@ -692,37 +692,6 @@ func combatWorldSnapshots() throws {
     #expect(pair.stroke.blood == 2 * single.stroke.blood)
 }
 
-/// An enemy that takes every cut and stays where it is.
-private struct ChoppingBlock: CombatEnemy {
-    let position: SIMD3<Float>
-    private(set) var takenQ12 = 0
-
-    let blood = BloodSource.scratcher
-    let facing = 0
-    let healthQ12 = 4096
-    let lowAimPriority = false
-    let hasDetectedPlayer = true
-    let leaping = false
-    let cameraAnchor = CameraAnchor(lift: 0)
-    let figure: EnemyFigure? = nil
-    var body: BodyVolume { BodyVolume(center: position + [0, 0.8, 0], bottom: 0, top: 1.6, radius: 0.3) }
-    var cylinder: ActorCylinder { .harry(position) }
-
-    init(_ position: SIMD3<Float>) {
-        self.position = position
-    }
-
-    mutating func take(_ damage: EnemyDamage) {
-        takenQ12 += damage.amountQ12
-    }
-
-    mutating func update(
-        _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
-    ) -> EnemyStrike? {
-        nil
-    }
-}
-
 /// Harry with a gas tool in front of still enemies.
 private struct GasBloodRun {
     struct Count {
@@ -768,6 +737,7 @@ private struct GasBloodRun {
             _ = arms.attack(
                 step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
                 enemies: &enemies, field: &field)
+            enemies.deliverCuts()
 
             let draws = (field.random.draws ?? []).dropFirst(drawn)
             // One damage roll per contact. A blood call makes one particle per
