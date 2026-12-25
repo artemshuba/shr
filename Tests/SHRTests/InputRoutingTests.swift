@@ -1,4 +1,3 @@
-import Metal
 import SH1Game
 import SH1Rendering
 import SH1TestSupport
@@ -29,9 +28,7 @@ import Testing
     }
 }
 
-private let hasMetal = MTLCreateSystemDefaultDevice() != nil
-
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func devicesShareHeldActions() async throws {
     let host = try await Host(combat: true)
     let up = GamepadState(buttons: [.up])
@@ -48,7 +45,7 @@ func devicesShareHeldActions() async throws {
     #expect(try host.game.keys.isEmpty)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func pauseHoldsTheGameAndKeepsTheHeldDirection() async throws {
     let host = try await Host(combat: true)
     let up = GamepadState(buttons: [.up])
@@ -69,7 +66,7 @@ func pauseHoldsTheGameAndKeepsTheHeldDirection() async throws {
     #expect(try host.game.keys == [.forward])
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func padSelectsWeaponsAndFires() async throws {
     let host = try await Host(combat: true)
     let options = GamepadState(buttons: [.options])
@@ -85,7 +82,7 @@ func padSelectsWeaponsAndFires() async throws {
     #expect(try #require(try host.game.combatStatus?.rounds) < rounds)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func startSkipsTheSceneWithoutPausing() async throws {
     let host = try await Host(combat: false)
     try host.run(300)
@@ -103,7 +100,7 @@ func startSkipsTheSceneWithoutPausing() async throws {
     #expect(host.session.paused)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func modernTriggersAimAndFire() async throws {
     let host = try await Host(combat: true, layout: .modern)
     let rounds = try #require(try host.game.combatStatus?.rounds)
@@ -113,7 +110,7 @@ func modernTriggersAimAndFire() async throws {
     #expect(Session(defaults: host.defaults, saveFile: .temporary).padLayout == .modern)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func stickClickRunsUntilTheStickReturns() async throws {
     let host = try await Host(combat: true, layout: .modern)
     let forward = GamepadState(leftStick: [0, 1])
@@ -141,7 +138,7 @@ func stickClickRunsUntilTheStickReturns() async throws {
     #expect(try !host.game.isRunning)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func changingTheLayoutReleasesHeldButtons() async throws {
     let host = try await Host(combat: true)
     let run = GamepadState(buttons: [.west])
@@ -154,7 +151,7 @@ func changingTheLayoutReleasesHeldButtons() async throws {
     #expect(try !host.game.isRunning)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func movementStyleReachesTheGameAndIsKept() async throws {
     let host = try await Host(combat: true, layout: .modern)
     host.session.movement = .cameraRelative
@@ -168,7 +165,7 @@ func movementStyleReachesTheGameAndIsKept() async throws {
     #expect(try host.game.isRunning)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func onlyTheModernStickSteersFreely() async throws {
     let host = try await Host(combat: true, layout: .modern)
     let game = try host.game, left = GamepadState(leftStick: [-1, 0])
@@ -187,7 +184,7 @@ func onlyTheModernStickSteersFreely() async throws {
     #expect(!game.steersFreely)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func mouseGlanceEndsWithTheDrag() async throws {
     let host = try await Host(combat: true)
     #expect(host.session.lookStyle == .limited)
@@ -208,7 +205,7 @@ func mouseGlanceEndsWithTheDrag() async throws {
     #expect(Session(defaults: host.defaults, saveFile: .temporary).lookStyle == .free)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func rightStickSwitchesTargetsWhileLocked() async throws {
     let host = try await Host(combat: true, layout: .modern)
     let aim = GamepadState(buttons: [.leftTrigger])
@@ -232,7 +229,7 @@ func rightStickSwitchesTargetsWhileLocked() async throws {
     #expect(!game.isTargetLocked)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func modernAimStopsTheRun() async throws {
     let host = try await Host(combat: true, layout: .modern)
     let forward = GamepadState(leftStick: [0, 1])
@@ -248,7 +245,7 @@ func modernAimStopsTheRun() async throws {
     #expect(try !host.game.isRunning)
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func flashlightWorksAtNightOnly() async throws {
     let host = try await Host(combat: true)
     #expect(try !host.game.accepts(.flashlight))

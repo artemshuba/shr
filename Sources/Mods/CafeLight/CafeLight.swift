@@ -9,6 +9,16 @@ package struct CafeLight: RoomMod {
     private static let sill: Float = 1.08
     private static let daylight = SIMD3<Float>(0.62, 0.78, 1)
 
+    private static let laminate = RoomLighting.Finish(roughness: 0.35, specular: 0.9)
+
+    /// The tiles, the counter and the benches. Everything else is matte.
+    private static let finishes = [
+        TexturePalette("THRCF1", 0): RoomLighting.Finish(roughness: 0.45, specular: 0.7),
+        TexturePalette("THRCF1", 5): laminate,
+        TexturePalette("THRCF4", 4): laminate,
+        TexturePalette("THRCF4", 2): RoomLighting.Finish(roughness: 0.5, specular: 0.6),
+    ]
+
     package init() {}
 
     package func lighting(of location: Location) -> RoomLighting? {
@@ -21,7 +31,7 @@ package struct CafeLight: RoomMod {
             rest: [0.008, 0.0085, 0.01],
             // Hardly brighter than the back of the room. Air has one color everywhere, and would light up the far walls.
             haze: RoomLighting.Haze(color: [0.011, 0.0095, 0.013], density: 0.075, start: 1),
-            outside: ["THR0001F"], unpainting: 0.1)
+            outside: ["THR0001F"], unpainting: 0.1, finishes: Self.finishes)
     }
 
     package func draft(in location: Location) -> RoomDraft? {

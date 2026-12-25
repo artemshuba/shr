@@ -40,7 +40,8 @@ package final class Stage {
     private var cherylHeight: Float = 0
     private var foliage: (MapScene.Foliage, MeshComponent)?
     private var lastAngles: ViewAngles?
-    /// The surfaces of the café that have more detail than on the disc.
+    /// The finer patterns that a mod has for the current interior, and what they are bound to.
+    private var detail: RoomDetail?
     private var detailed = [ShaderMaterial]()
     /// The moving parts of the map. Their corners are around their own origin.
     private var props = [MapProp.Kind: Node]()
@@ -48,7 +49,6 @@ package final class Stage {
     private var copies = [MapProp.Kind: [Node]]()
     /// Whether the parts that the game moves hide the light.
     private var partsCastShadows = true
-    package var hasEnhancedTextures: Bool { !detailed.isEmpty }
 
     private struct SurfaceChoice {
         /// What the mods offer, in the order of the menu.
@@ -67,7 +67,7 @@ package final class Stage {
         /// What draws it in ``LightingMode/original``.
         var shaderID = OpeningFog.id
         /// How it returns the light of a room. Nil outside.
-        var finish: LitRoom.Finish?
+        var finish: RoomLighting.Finish?
         var surface: (any StreetSurface)?
         var looks = [SurfaceLook]()
         var isPierced = false
@@ -120,7 +120,7 @@ package final class Stage {
     private var usesStreetLight: Bool { street != nil || arena != nil }
     private var hasLitStreet = false
     private var hasLitRoom = false
-    private var hasCafeShader = false
+    private var hasDetailShader = false
     /// The wind of the mods in the last frame, for the snow of ``World``.
     package var wind: AirFlow? { mods.wind }
     /// The mods that the current location can use, by title.
@@ -128,8 +128,10 @@ package final class Stage {
         guard map != nil, runtime.renderer is MetalRenderer else { return [] }
 
         let ofRoom = supportsEnhancedLighting ? draft.map { [$0.title] } ?? [] : []
-        return ofRoom + mods.titles(combat: hasFights, indoors: street == nil)
+        return ofRoom + mods.titles(combat: hasFights, indoors: street == nil) + (detail.map { [$0.title] } ?? [])
     }
+    /// The ones that ``install(_:materialDirectory:)`` has already turned on.
+    package var shownModTitles: [String] { detail.map { [$0.title] } ?? [] }
     package func modNeedsEnhancedLighting(_ title: String) -> Bool {
         title == draft?.title || mods.needsEnhancedLighting(title)
     }
@@ -283,6 +285,7 @@ package final class Stage {
         roomBatches = room == nil ? [] : map.batches + map.props.filter { $0.kind == .window }.flatMap(\.batches)
         draft = room == nil ? nil : rooms.lazy.compactMap { $0.draft(in: map.location) }.first
         showsDraft = false
+        detail = roomDetail(of: map.location, pictures: materialDirectory)
         detailed.removeAll()
         surfaces.removeAll()
         props.removeAll()
@@ -374,8 +377,10 @@ package final class Stage {
 
     private struct SurfaceGroup {
         let corners: [MapScene.Corner]
-        var cafe = CafeTextures.Surface.original
         var street: (any StreetSurface)?
+        /// How it returns the light of a room, and the pattern that a mod lays over it.
+        var finish: RoomLighting.Finish?
+        var detail: RoomDetail.Surface?
         /// Whether the picture has holes where the corners show it.
         var hasHoles = true
         var castsShadows = true
@@ -396,7 +401,7 @@ package final class Stage {
 
             let (solid, cutout) = cutouts.split(corners)
             return [(solid, false), (cutout, true)].filter { !$0.0.isEmpty }.map { corners, hasHoles in
-                SurfaceGroup(corners: corners, cafe: cafe, street: street, hasHoles: hasHoles)
+                SurfaceGroup(corners: corners, street: street, finish: finish, detail: detail, hasHoles: hasHoles)
             }
         }
     }
@@ -457,20 +462,29 @@ package final class Stage {
             choice.looks += looks.map(\.name).filter { !choice.looks.contains($0) }
             surfaces[surface.name] = choice
         }
-        openingMaterials.append(
-            OpeningDraw(
-                shader: material, enhanced: Self.litTexture(original, hasHoles: group.hasHoles), surface: surface,
-                looks: looks, isPierced: group.isPierced))
+        var draw = OpeningDraw(
+            shader: material, enhanced: Self.litTexture(original, hasHoles: group.hasHoles), finish: group.finish,
+            surface: surface, looks: looks, isPierced: group.isPierced)
+        if let detail, let pattern = group.detail {
+            material.textures.append(pattern.layer)
+            material.parameters.vector4.x = detail.strength
+            draw.shaderID = RoomDetail.shaderID
+            material.shaderID = draw.shaderID
+            detailed.append(material)
+        }
+        openingMaterials.append(draw)
         return material
     }
 
     private func installGeometry(_ map: MapScene, under root: Node, materialDirectory: URL?) {
-        let cafe = map.location == .cafe ? cafeTextures() : nil
+        let interior = room != nil || detail != nil ? RoomSurfaces(room, detail: detail) : nil
         let street = StreetSurfaces(supportsMods ? mods.surfaces(of: map, pictures: materialDirectory) : [])
         func add(_ batch: MapScene.Batch, under node: Node) {
-            install(batch, under: node, origin: renderOrigin, cafe: cafe) { corners in
-                if cafe != nil {
-                    return CafeTextures.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, cafe: $0) }
+            install(batch, under: node, origin: renderOrigin) { corners in
+                if let interior {
+                    return interior.groups(corners, batch: batch).map {
+                        SurfaceGroup(corners: $0.corners, finish: $0.finish, detail: $0.detail)
+                    }
                 }
                 if arena != nil {
                     return SurfaceGroup.groups(PitLights.split(corners, atlas: batch.atlas))
@@ -500,7 +514,7 @@ package final class Stage {
             node.isVisible = false
             for batch in prop.batches where prop.kind.isPlaced { add(batch, under: node) }
             for batch in prop.batches where !prop.kind.isPlaced {
-                install(batch, under: node, origin: .zero, cafe: nil) {
+                install(batch, under: node, origin: .zero) {
                     guard arena != nil else { return [SurfaceGroup(corners: $0)] }
 
                     return SurfaceGroup.groups(PitLights.split($0, atlas: batch.atlas, isMoving: true))
@@ -541,7 +555,7 @@ package final class Stage {
     ///   - origin: The point of the corners' space that becomes the origin of `root`.
     ///   - groups: Splits corners by the surface that they show.
     private func install(
-        _ batch: MapScene.Batch, under root: Node, origin: SIMD3<Float>, cafe: CafeTextures?,
+        _ batch: MapScene.Batch, under root: Node, origin: SIMD3<Float>,
         groups: ([MapScene.Corner]) -> [SurfaceGroup]
     ) {
         let atlas = batch.atlas
@@ -560,55 +574,36 @@ package final class Stage {
                 let mesh = Mesh(
                     vertices: group.corners.map {
                         let v = $0.position - origin, n = $0.normal
+                        let layer =
+                            group.street == nil ? group.detail?.coordinates($0, atlas) ?? .zero : $0.uv
                         return Vertex(
                             position: Vector3(v.x, v.y, v.z),
                             color: group.street?.color(at: $0.position) ?? Vector3(1, 1, 1),
                             normal: Vector3(n.x, n.y, n.z),
                             uv: Vector2($0.uv.x, $0.uv.y),
-                            uv1: group.street == nil
-                                ? group.cafe.coordinates($0, atlas: atlas) : Vector2($0.uv.x, $0.uv.y))
+                            uv1: Vector2(layer.x, layer.y))
                     })
                 let part = MeshComponent(mesh: mesh)
                 part.depthBias = bias
                 part.castsShadows = group.castsShadows
-                if let cafe {
-                    part.material = cafeMaterial(
-                        original, image: image, detail: cafe[group.cafe], finish: group.cafe.finish,
-                        isInside: room?.outside.contains(batch.texture) == false)
-                } else {
-                    part.material = streetMaterial(original, image: image, atlas: atlas, group: group)
-                }
+                part.material = streetMaterial(original, image: image, atlas: atlas, group: group)
                 node.addComponent(part)
                 root.addChild(node)
             }
         }
     }
 
-    /// Prepares the shader that shows the added detail.
-    private func cafeTextures() -> CafeTextures? {
-        guard let textures = CafeTextures(), let metal = runtime.renderer as? MetalRenderer else { return nil }
+    /// Prepares the shader that shows the patterns. Without it, the room keeps the textures of the disc.
+    private func roomDetail(of location: Location, pictures directory: URL?) -> RoomDetail? {
+        guard let detail = rooms.lazy.compactMap({ $0.detail(of: location, pictures: directory) }).first,
+            let metal = runtime.renderer as? MetalRenderer
+        else { return nil }
 
-        if !hasCafeShader {
-            guard (try? CafeTextures.register(on: metal)) != nil else { return nil }
-            hasCafeShader = true
+        if !hasDetailShader {
+            guard (try? RoomDetail.register(on: metal)) != nil else { return nil }
+            hasDetailShader = true
         }
-        return textures
-    }
-
-    private func cafeMaterial(
-        _ original: TextureMaterial, image: TextureAsset, detail: TextureReference?, finish: LitRoom.Finish,
-        isInside: Bool
-    ) -> ShaderMaterial {
-        let material = OpeningFog.material(original, image: image, enabled: true)
-        var draw = OpeningDraw(shader: material, enhanced: original, finish: isInside ? finish : nil)
-        if let detail {
-            material.textures.append(detail)
-            draw.shaderID = CafeTextures.shaderID
-            material.shaderID = draw.shaderID
-            detailed.append(material)
-        }
-        openingMaterials.append(draw)
-        return material
+        return detail
     }
 
     private func updateSectors(harry: SIMD2<Float>?, camera: CameraPose) {
@@ -632,7 +627,7 @@ package final class Stage {
         leaveNightStreet()
         let node = Node(name: object.model), first = openingMaterials.count
         for batch in objectModels.batches(of: object) {
-            install(batch, under: node, origin: renderOrigin, cafe: nil) { [SurfaceGroup(corners: $0)] }
+            install(batch, under: node, origin: renderOrigin) { [SurfaceGroup(corners: $0)] }
         }
         for draw in openingMaterials[first...] {
             light(draw)
@@ -867,7 +862,7 @@ package final class Stage {
     private func registerLitRoom(on metal: MetalRenderer) throws {
         guard !hasLitRoom else { return }
 
-        try LitRoom.register(on: metal, shaders: CafeTextures.shaders)
+        try LitRoom.register(on: metal, shaders: RoomDetail.shaders)
         hasLitRoom = true
     }
 
@@ -916,7 +911,7 @@ package final class Stage {
         }
     }
 
-    private func light(inRoom material: ShaderMaterial, finish: LitRoom.Finish) {
+    private func light(inRoom material: ShaderMaterial, finish: RoomLighting.Finish) {
         guard let room, let roomLight else { return }
 
         LitRoom.prepare(material, for: room, light: roomLight, finish: finish, origin: renderOrigin)
@@ -1109,6 +1104,12 @@ package final class Stage {
             return
         }
 
+        if let detail, title == detail.title {
+            for material in detailed { material.parameters.vector4.x = enabled ? detail.strength : 0 }
+            runtime.requestRender()
+            return
+        }
+
         guard enabled != mods.isShown(title) else { return }
         leaveNightStreet()
         let addition: StreetAddition?
@@ -1150,7 +1151,6 @@ package final class Stage {
         if supportsEnhancedLighting { settings.lighting = .enhanced }
         for (name, choice) in surfaces { settings[surface: name] = choice.presetLook }
         for title in modTitles { settings[mod: title] = true }
-        settings.enhancedTextures = hasEnhancedTextures
         return settings
     }
 
@@ -1158,11 +1158,6 @@ package final class Stage {
     private func light(_ material: ShaderMaterial) {
         material.shaderID = streetShader
         material.baked = lightingMode == .enhanced ? material.nonRasterFallback.map { Self.litTexture($0) } : nil
-    }
-
-    package func setEnhancedTextures(_ enabled: Bool) {
-        for material in detailed { material.parameters.vector4.x = enabled ? CafeTextures.weight : 0 }
-        runtime.requestRender()
     }
 
     /// Changes between the day and the dark version of the street.

@@ -5,20 +5,6 @@ import simd
 /// The surfaces and characters of a room under the lights of a ``RoomLighting``. This is an enhancement, not original
 /// behavior.
 enum LitRoom {
-    /// How a surface returns the light.
-    struct Finish {
-        /// Between a mirror at 0 and chalk at 1.
-        let roughness: Float
-        /// The strength of its reflection, where 1 is that of plastic.
-        let specular: Float
-        /// Whether the texture holds light of the room. That of a character does not.
-        var isPainted = true
-
-        static let matte = Finish(roughness: 0.85, specular: 0.35)
-        /// The disc smooths normals around hems and cuffs, and a reflection would shine there as a rim.
-        static let cloth = Finish(roughness: 1, specular: 0, isPainted: false)
-    }
-
     /// ``RoomProbes`` for the graphics chip.
     struct Light {
         let probes: RoomProbes
@@ -34,7 +20,7 @@ enum LitRoom {
         }
     }
 
-    static let id = "shr.map0_s01.lit"
+    static let id = "shr.room.lit"
 
     /// Compiling takes a moment, so ``Stage`` waits until the mode is first chosen.
     @MainActor static func register(on renderer: MetalRenderer, shaders: SurfaceShaders) throws {
@@ -52,7 +38,8 @@ enum LitRoom {
 
     /// Gives a material what only this shader reads. The vectors 5 to 11 and the last two textures belong to it here.
     @MainActor static func prepare(
-        _ material: ShaderMaterial, for lighting: RoomLighting, light: Light, finish: Finish, origin: SIMD3<Float>
+        _ material: ShaderMaterial, for lighting: RoomLighting, light: Light, finish: RoomLighting.Finish,
+        origin: SIMD3<Float>
     ) {
         let counts = light.counts
         material.parameters.vector5 = SIMD4(light.low - origin, 1 / RoomProbes.spacing)

@@ -13,6 +13,7 @@ package enum EnabledMods {
     ]
 
     package static let rooms: [any RoomMod] = [
-        CafeLight()
+        CafeLight(),
+        CafeTextures(),
     ]
 }

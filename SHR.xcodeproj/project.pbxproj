@@ -130,6 +130,7 @@
 		9AC8652D47F1393195558E12 /* SoundCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F0B3F3D5CED07C7AEC32814 /* SoundCatalogTests.swift */; };
 		9C95F6C5CD6D50F96C258887 /* MeleeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C72CE81C6D8563D9E80EC /* MeleeTests.swift */; };
 		9DC48D62858F0ED5D96AE64B /* CafeTexturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7758D38EB7C1342C19110CD9 /* CafeTexturesTests.swift */; };
+		9DC48D62858F0ED5D96AE64C /* CloseUpMeshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7758D38EB7C1342C19110CDA /* CloseUpMeshTests.swift */; };
 		9E8459BC7A7D7CAA1A3640AE /* SH1TestSupport in Frameworks */ = {isa = PBXBuildFile; productRef = FCED1D89D06EFFD4066C228F /* SH1TestSupport */; };
 		9FAEC7C5E2A86C1F0EB9D59C /* StalkerPursuitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A84D9B647E440282A0B90D4 /* StalkerPursuitTests.swift */; };
 		A00AE5A2B89A245DF9C7916A /* AirScreamerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E260D8F46ECB497C2F567B4D /* AirScreamerTests.swift */; };
@@ -315,6 +316,7 @@
 		74977E34B5FB3ECE9D0F9303 /* BoilerRoomPictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoilerRoomPictureTests.swift; sourceTree = "<group>"; };
 		772DA5C5AF3FD1AB3122FDE0 /* CafeAssetsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CafeAssetsTests.swift; sourceTree = "<group>"; };
 		7758D38EB7C1342C19110CD9 /* CafeTexturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CafeTexturesTests.swift; sourceTree = "<group>"; };
+		7758D38EB7C1342C19110CDA /* CloseUpMeshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloseUpMeshTests.swift; sourceTree = "<group>"; };
 		781A07BFB2FD339A7AAC548F /* StreetLitterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetLitterTests.swift; sourceTree = "<group>"; };
 		7828132EA9893B4E6B758429 /* CombatAimTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatAimTests.swift; sourceTree = "<group>"; };
 		79A33413989C89FDDD7E4ADB /* PlayerJoltTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerJoltTests.swift; sourceTree = "<group>"; };
@@ -674,6 +676,7 @@
 			isa = PBXGroup;
 			children = (
 				0EF87120F14A118659EC7CAC /* CafeLightTests.swift */,
+				7758D38EB7C1342C19110CD9 /* CafeTexturesTests.swift */,
 				32B6640E1FDECE2053FF9FFC /* DarkStreetTests.swift */,
 				D089E18490FC15EC6BF9CE7D /* GunfireTests.swift */,
 				6B6F77DAF79FCFB0ADA8A934 /* OvercastSkyTests.swift */,
@@ -741,7 +744,7 @@
 			children = (
 				251AD6924ED325193F420D76 /* AirLightTests.swift */,
 				74977E34B5FB3ECE9D0F9303 /* BoilerRoomPictureTests.swift */,
-				7758D38EB7C1342C19110CD9 /* CafeTexturesTests.swift */,
+				7758D38EB7C1342C19110CDA /* CloseUpMeshTests.swift */,
 				2B029C8D9EF20CE25A43E9CA /* CharacterSkinningTests.swift */,
 				5DFFBDD09C6667646DC43D72 /* CutoutMapTests.swift */,
 				6B912FF9214E2A10D51B5EA1 /* DroolMeshTests.swift */,
@@ -919,6 +922,7 @@
 				E6BBC31EB38E4B5AEC74F407 /* CafeStoryTests.swift in Sources */,
 				0EDFC48526446F962B960139 /* CafeTalkTests.swift in Sources */,
 				9DC48D62858F0ED5D96AE64B /* CafeTexturesTests.swift in Sources */,
+				9DC48D62858F0ED5D96AE64C /* CloseUpMeshTests.swift in Sources */,
 				78DE83A08F608E0DA39AC603 /* CameraSteeringTests.swift in Sources */,
 				2A6755137F513A1D32D42FF1 /* CarouselTests.swift in Sources */,
 				5F4D5ECCB7F1D0A886F5549B /* CharacterSkinningTests.swift in Sources */,

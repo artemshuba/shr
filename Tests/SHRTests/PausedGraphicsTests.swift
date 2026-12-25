@@ -1,4 +1,3 @@
-import Metal
 import SH1Assets
 import SH1TestSupport
 import Testing
@@ -6,10 +5,8 @@ import Testing
 @testable import SH1Rendering
 @testable import SHR
 
-private let hasMetal = MTLCreateSystemDefaultDevice() != nil
-
 /// A paused game has no next frame to bring back what a change of graphics takes away.
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func pausedGameShowsNewGraphics() throws {
     let resources = try TestDisc.combatAssets()
     let world = World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources)

@@ -167,9 +167,6 @@ struct SHRApp: App {
                                 .disabled(
                                     game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
                         }
-                        if game.stage.hasEnhancedTextures {
-                            Toggle("Enhanced Textures", isOn: graphicsBinding(\.enhancedTextures, in: game))
-                        }
                     }
                     Menu("Field of View") {
                         Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
