@@ -14,9 +14,13 @@ package struct MapProp: Sendable {
         case pitWheel, pitSphere
         /// The wall of the mall that the Twinfeeler leaves whole, and the rifle in a window next to it.
         case mallWall, huntingRifle
+        /// The stairs of the roof after they have fallen down.
+        case fallenStairs
 
         /// What stands in a map before anything has happened.
-        static let start: [Kind] = [.window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle]
+        static let start: [Kind] = [
+            .window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle, .fallenStairs,
+        ]
 
         /// The place in the world. Nil for a part that the game moves: its corners are around the origin, unturned.
         package var isPlaced: Bool {
@@ -41,6 +45,7 @@ package struct MapProp: Sendable {
             case .pitSphere: ["SPHERE_H"]
             case .mallWall: ["MAL6_27_"]
             case .huntingRifle: ["MAL5_21_"]
+            case .fallenStairs: ["KIDN05_H"]
             }
         }
 
@@ -54,6 +59,7 @@ package struct MapProp: Sendable {
             case .pitWheel, .pitSphere: "SU00FF"
             case .mallWall: "SPU0303"
             case .huntingRifle: "SPU0203"
+            case .fallenStairs: "SPUFD02"
             }
         }
 
@@ -63,12 +69,13 @@ package struct MapProp: Sendable {
             case .wheel: .opening
             case .pitWheel, .pitSphere: .boilerRoom
             case .mallWall, .huntingRifle: .mall
+            case .fallenStairs: .roof
             default: .cafe
             }
         }
 
-        /// MAP0_S01 and MAP4_S03 supply these separately from the static buffers of their sectors. In metres with Y
-        /// down.
+        /// MAP0_S01, MAP4_S03 and MAP4_S05 supply these separately from the static buffers of their sectors. In metres
+        /// with Y down.
         var transform: Transform {
             switch self {
             case .wheel, .pitWheel, .pitSphere: Transform()
@@ -81,6 +88,7 @@ package struct MapProp: Sendable {
             case .farDrink: Self.stands([4.95, -1, 267.5], yaw: 68.99)
             case .mallWall: Self.stands([132, -0.75, 140], yaw: 90, pitch: 90)
             case .huntingRifle: Self.stands([117.2464, -0.685, 145.896], yaw: 243, pitch: -36, roll: 60.21)
+            case .fallenStairs: Self.stands([-114.89, 5, 108.36], yaw: 0)
             }
         }
 

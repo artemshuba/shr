@@ -231,6 +231,8 @@ extension Library {
         case .boilerRoom:
             try StorySounds(
                 map: file("SND/MAP105.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.boilerRoom)
+        case .roof:
+            try StorySounds(map: file("SND/MAP405.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.roof)
         default: try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
         }
     }

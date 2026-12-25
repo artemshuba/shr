@@ -62,4 +62,11 @@ struct MusicScene: Sendable {
         room = OtherShoppingMusic.wormHall
         flags.insert(OtherShoppingMusic.wormAwake)
     }
+
+    /// The same for the roof of MAP4_S05, where another part of the song plays on the ledge.
+    mutating func enterMothFight(harry: SIMD3<Int>) {
+        room = OtherShoppingMusic.mothRoof
+        position = harry
+        flags.insert(OtherShoppingMusic.mothAwake)
+    }
 }

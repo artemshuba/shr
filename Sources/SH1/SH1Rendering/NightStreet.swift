@@ -35,17 +35,23 @@ final class NightStreet {
         case crown = "shr.night.crown"
         case body = "shr.night.body"
         case translucentBody = "shr.night.translucent-body"
+        /// Faces that add their texture to the picture behind them.
+        case glow = "shr.night.glow"
 
         fileprivate var vertexFunction: String {
             switch self {
             case .street: "night_street_vertex"
             case .crown: "night_crown_vertex"
-            case .body, .translucentBody: "night_body_vertex"
+            case .body, .translucentBody, .glow: "night_body_vertex"
             }
         }
 
         fileprivate var fragmentFunction: String {
-            self == .translucentBody ? "night_translucent" : "night_surface"
+            switch self {
+            case .street, .crown, .body: "night_surface"
+            case .translucentBody: "night_translucent"
+            case .glow: "night_glow"
+            }
         }
     }
 
@@ -78,9 +84,11 @@ final class NightStreet {
     }
 
     /// A material for a character. ``light(_:_:lamp:fog:brightness:)`` lights it.
-    static func body(image: TextureAsset, translucent: Bool, opacityThreshold: Float) -> ShaderMaterial {
-        ShaderMaterial(
-            shaderID: (translucent ? Surface.translucentBody : .body).rawValue,
+    /// - Parameter surface: One of a body.
+    static func body(image: TextureAsset, as surface: Surface, opacityThreshold: Float) -> ShaderMaterial {
+        let translucent = surface != .body
+        return ShaderMaterial(
+            shaderID: surface.rawValue,
             parameters: ShaderMaterialParameters([SIMD4(1, 0, 0, 0), SIMD4(0, 0, 0, opacityThreshold)]),
             textures: [.generated(image, colorEncoding: .linear)],
             fallbackSurface: SurfaceProperties(baseColor: .zero), fallbackLightingEnabled: false,

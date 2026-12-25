@@ -83,6 +83,7 @@ final class LocationSession {
     private(set) var graphics = GraphicsSettings()
     private(set) var inCutscene = false
     private(set) var blackOpacity = 0.0
+    private(set) var whiteOpacity = 0.0
     private(set) var borderOpacity = 0.0
     private(set) var isFramed = false
     private(set) var subtitle: String?
@@ -488,6 +489,7 @@ final class LocationSession {
         let status = world.combatStatus
         if combatStatus != status { combatStatus = status }
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
+        if whiteOpacity != world.whiteOpacity { whiteOpacity = world.whiteOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
         if isFramed != world.isFramed { isFramed = world.isFramed }
         let playing = world.inCutscene

@@ -26,8 +26,14 @@ struct AcidReplay {
         Self(
             from: [0, -6000, 0], to: [1000, -3000, 20000], eye: [0, -6000, -20000], wall: 16000, dark: 15500, hz: 120),
     ]
-    static let expected: [UInt32] = [
-        0xcd44_4061, 0x8757_3a95, 0xa8da_a4c5, 0xd82f_16c8, 0x0e75_2f4e, 0x0a70_e932, 0xe2d7_e7b6, 0x0989_8a1e,
+    /// By the case: as the Twinfeeler spits, and with the speeds and the attack of MAP4_S05.
+    static let expected: [AcidStream.Kind: [UInt32]] = [
+        .twinfeeler: [
+            0xcd44_4061, 0x8757_3a95, 0xa8da_a4c5, 0xd82f_16c8, 0x0e75_2f4e, 0x0a70_e932, 0xe2d7_e7b6, 0x0989_8a1e,
+        ],
+        .floatstinger: [
+            0x6a89_5316, 0xd1e6_34e8, 0x79f9_d423, 0x5af5_a114, 0xdede_a640, 0x40d6_3644, 0x0fb8_145c, 0xfa52_b802,
+        ],
     ]
     /// How long each case runs, seconds.
     private static let length = 8
@@ -62,11 +68,11 @@ struct AcidReplay {
         self.hz = hz
     }
 
-    mutating func run(seed: Int) -> (check: UInt32, burns: Int) {
+    mutating func run(_ kind: AcidStream.Kind, seed: Int) -> (check: UInt32, burns: Int) {
         random = CombatRandom(seed: UInt32(seed))
         for tick in 0..<(hz * Self.length) {
             if tick == 0 || tick == hz {
-                add(.stream(AcidStream(from: from, to: to, owner: 0, difficulty: difficulty)))
+                add(.stream(AcidStream(kind, from: from, to: to, owner: 0, difficulty: difficulty)))
             }
 
             let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz, before = burns
@@ -77,7 +83,7 @@ struct AcidReplay {
                 case .spray(let drop): advance(drop, in: index, by: delta)
                 }
             }
-            mix(burns > before ? AcidStream.attack : -1)
+            mix(burns > before ? kind.rawValue : -1)
             mix(Int(random.seed))
         }
         return (check, burns)
@@ -149,10 +155,10 @@ struct AcidReplay {
     }
 }
 
-@Test(arguments: AcidReplay.cases.indices)
-func acidStreams(_ n: Int) {
+@Test(arguments: AcidReplay.cases.indices, [AcidStream.Kind.twinfeeler, .floatstinger])
+func acidStreams(_ n: Int, kind: AcidStream.Kind) {
     var replay = AcidReplay.cases[n]
-    let (check, burns) = replay.run(seed: 1514 + n)
-    #expect(check == AcidReplay.expected[n])
+    let (check, burns) = replay.run(kind, seed: 1514 + n)
+    #expect(check == AcidReplay.expected[kind]?[n])
     #expect(burns == (replay.harry == nil ? 0 : 2))
 }

@@ -139,6 +139,8 @@ Choose **Split Head** to fight the first boss in the boiler room under the schoo
 
 Choose **Twinfeeler** to fight the giant larva in the hall under the mall, or launch with `--mall`. It waits under the floor, comes up near Harry, spits acid and crawls after him. Then it digs itself in again. No weapon reaches it down there, so shoot while it is up, and step out of the way of the acid. The scenes before and after the fight are not there. The hall is always dark, so **Time** has no effect, but the flashlight does. **Enhanced** lighting works here too, Dynamic lighting, fog modes and mods do not.
 
+Choose **Floatstinger** to fight the giant moth on the roof over the mall, or launch with `--roof`. It circles above Harry, spits acid and comes down to sting him with its tail. It turns slowly, so keep moving and shoot from the side or from behind. The end of the fight has its scene. The one before it is not there. The roof is always dark, so **Time** has no effect, but the flashlight does. **Enhanced** lighting works here too, Dynamic lighting, fog modes and mods do not.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

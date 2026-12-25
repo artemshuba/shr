@@ -14,6 +14,8 @@ extension Location {
     public static let town = Self(MapName(2, 0))
     /// The nightmare of the shopping center. The hall of the Twinfeeler in it is an arena of Combat Test.
     public static let mall = Self(MapName(4, 3))
+    /// The roof over the shopping center, the arena of the Floatstinger. Its story leads there as well.
+    public static let roof = Self(MapName(4, 5))
 
     /// Every map that the game goes to, in the order of the story.
     public static let all = MapName.all.filter { !$0.isBlank }.map(Self.init)
@@ -44,17 +46,26 @@ extension Location {
         case .town: "Old Silent Hill"
         case .boilerRoom: "Boiler room"
         case .mall: "Shopping center"
+        case .roof: "Roof of the shopping center"
         default: "Map \(name.chapter)-\(name.section)"
         }
     }
 
-    /// Whether Combat Test has a fight here, in a hall with no sky and no fog. See ``MapScene/isArena``.
-    package var isArena: Bool { self == .boilerRoom || self == .mall }
+    /// Whether Combat Test has a fight here, in a place with no sky and no fog. See ``MapScene/isArena``.
+    package var isArena: Bool { self == .boilerRoom || self == .mall || self == .roof }
     /// Whether nothing but Harry's flashlight lights the arena: presets 6 and 3 of WORLD_ENV_PRESETS.
-    package var isDark: Bool { self == .mall }
+    package var isDark: Bool { self == .mall || self == .roof }
     /// `g_ActiveCollisionTriggers` during the fight, the parts of the collision that are there. Bit 0 is the map
-    /// itself. Bit 1 in the mall is the wall that breaks after the fight.
-    package var arenaSurfaces: Int { self == .mall ? 0b11 : 0b01 }
+    /// itself. Bit 1 in the mall is the wall that breaks after the fight. Bit 2 on the roof is the stairs that have
+    /// fallen down when the fight begins.
+    package var arenaSurfaces: Int {
+        switch self {
+        case .mall: 0b011
+        case .roof: 0b101
+        default: 0b001
+        }
+    }
+
     /// Whether the story of the map is written out in SHR. See ``MapStory`` for the others.
     package var hasOwnStory: Bool { self == .opening || self == .cafe }
     /// Whether the map lies in the streets of the town. Its header does not tell: the café has the light, the fog and
@@ -91,6 +102,8 @@ extension Location {
         case .boilerRoom: ["SU00FF"]
         // The hall goes over the border of two sectors. The map has none next to them.
         case .mall: withStory ? nil : ["SPU0203", "SPU0303"]
+        // The two halves of the roof.
+        case .roof: withStory ? nil : ["SPUFC02", "SPUFD02"]
         default: nil
         }
     }

@@ -13,19 +13,30 @@ package struct EnemyPose: Sendable {
         }
 
         let joint: Int
-        let yaw: Int
+        let pitch, yaw, roll: Int
         let axes: Axes
 
         package init(joint: Int, yaw: Int, axes: Axes = .parent) {
             self.joint = joint
+            pitch = 0
             self.yaw = yaw
+            roll = 0
             self.axes = axes
+        }
+
+        /// A turn about the joint's own axes.
+        package init(joint: Int, pitch: Int = 0, yaw: Int = 0, roll: Int = 0) {
+            self.joint = joint
+            self.pitch = pitch
+            self.yaw = yaw
+            self.roll = roll
+            axes = .joint
         }
 
         func apply(to bone: CombatBone) -> CombatBone {
             switch axes {
             case .parent: bone.turned(yaw: yaw)
-            case .joint: bone.spun(yaw: yaw)
+            case .joint: bone.spun(pitch: pitch, yaw: yaw, roll: roll)
             }
         }
     }

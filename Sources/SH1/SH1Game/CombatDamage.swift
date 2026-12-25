@@ -186,12 +186,12 @@ struct PlayerInjury: Sendable {
     }
 
     /// Acid does no damage of its own. What it costs depends on what Harry is doing when it burns him.
-    mutating func splash(from slot: Int) {
+    mutating func splash(_ kind: AcidStream.Kind, from slot: Int) {
         guard !dead else { return }
 
         attacker = slot
         hurtSound = .burn
-        pendingAttack = AcidStream.attack
+        pendingAttack = kind.rawValue
     }
 
     /// The shove of the blow that has just made him react. Native Q12
@@ -317,7 +317,8 @@ struct PlayerInjury: Sendable {
         if dead || first {
             // Player_ReceiveDamage uses the strike ID, independently
             // of the hurt cue (40 and 41 play the same sound).
-            headReaction = !dead && [41, 42, AcidStream.attack].contains(pendingAttack)
+            headReaction =
+                !dead && ([41, 42].contains(pendingAttack) || AcidStream.Kind(rawValue: pendingAttack) != nil)
             let clip: CombatClip
             if dead {
                 clip = CombatClip(Self.deathKeys, 10)
@@ -343,7 +344,9 @@ struct PlayerInjury: Sendable {
 
     /// Player_ReceiveDamage lets acid cost ten points, whatever else has hit him. It does nothing while he reacts.
     private mutating func burn(changingGait: Bool) {
-        guard attacker != nil, pendingAttack == AcidStream.attack, !dead, !changingGait || reacting else { return }
+        guard attacker != nil, AcidStream.Kind(rawValue: pendingAttack) != nil, !dead, !changingGait || reacting else {
+            return
+        }
 
         if reacting {
             if pending == 0 { attacker = nil }
@@ -384,6 +387,26 @@ struct PlayerInjury: Sendable {
         pending = 0
         impact = .zero
         attacker = nil
+    }
+
+    /// A scene takes him out of whatever he goes through.
+    mutating func stand() {
+        dropContact()
+        pin = nil
+        guard !dead else { return }
+
+        animation = nil
+        forgetReaction()
+    }
+
+    private mutating func forgetReaction() {
+        reelsFromAttack = false
+        headReaction = false
+        push = nil
+        isFalling = false
+        staggersForward = nil
+        shove.hasCried = false
+        bank = .torso
     }
 
     private mutating func spend() {
@@ -439,13 +462,7 @@ struct PlayerInjury: Sendable {
             if protection == nil { protection = 0 }
             if current.complete {
                 animation = nil
-                reelsFromAttack = false
-                headReaction = false
-                push = nil
-                isFalling = false
-                staggersForward = nil
-                shove.hasCried = false
-                bank = .torso
+                forgetReaction()
                 return nil
             }
         }

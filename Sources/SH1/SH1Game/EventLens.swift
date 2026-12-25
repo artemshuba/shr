@@ -41,6 +41,14 @@ struct EventLens: Sendable {
         SIMD2(atan2(320, projection), atan2(PALCamera.height, projection)) / 2
     }
 
+    /// CutsceneBorder_ForceShow. The black bars are there at once.
+    mutating func showBorders() {
+        openingShade = nil
+        shade = 1
+        bottomOffset = 0.5
+        isFramed = true
+    }
+
     mutating func advance(active: Bool, seconds: Double, effective: Int? = nil) {
         isFramed = active
         // vcSetEvCamRate receives the shade before this tick's update.

@@ -90,7 +90,8 @@ extension Twinfeeler: CombatEnemy {
         case .play(let cue): play(.cue(cue), volume: Self.volume, field: &field)
         case .stop(let cue): play(.stop(cue), volume: 0, field: &field)
         case .spit(let start, let end):
-            field.effects.throwAcid(from: start, to: end, owner: turn.slot, difficulty: turn.frame.difficulty)
+            field.effects.throwAcid(
+                .twinfeeler, from: start, to: end, owner: turn.slot, difficulty: turn.frame.difficulty)
         }
     }
 

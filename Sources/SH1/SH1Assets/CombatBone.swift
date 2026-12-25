@@ -54,8 +54,8 @@ package struct CombatBone: Sendable {
     }
 
     /// MulMatrix with a turn in the joint's own space.
-    func spun(yaw: Int) -> Self {
-        appending(Self.rotation(pitch: 0, yaw: yaw))
+    func spun(pitch: Int, yaw: Int, roll: Int) -> Self {
+        appending(Self.rotation(pitch: pitch, yaw: yaw, roll: roll))
     }
 
     /// All nine entries times a Q12 factor. Children inherit it.

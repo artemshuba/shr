@@ -74,7 +74,7 @@ func catalogDescribesTheSoundsInUse() throws {
     for number in SoundCatalog.ambiences {
         #expect(throws: Never.self) { try SoundBank(library.file(atSector: catalog.ambience(number).bank)) }
     }
-    for cue in StorySounds.Cue.crashSite + StorySounds.Cue.cafe {
+    for cue in StorySounds.Cue.crashSite + StorySounds.Cue.cafe + StorySounds.Cue.roof {
         let effect = try #require(try catalog.effect(cue.rawValue))
         #expect(effect.program == cue.program && effect.note == cue.note, "\(cue)")
         #expect((effect.bank == .common) == cue.isCommon, "\(cue)")

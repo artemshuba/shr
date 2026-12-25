@@ -121,7 +121,8 @@ package struct CombatScene: Sendable {
         carried = Weapon.allCases
         light = .day
         arms = WeaponController(rules: rules)
-        night = lamp != nil || collision.location.isDark || rules.time == .night ? NightLight(lamp: lamp) : nil
+        let on = collision.location == .roof ? LightEnvironment.brightOn : .on
+        night = lamp != nil || collision.location.isDark || rules.time == .night ? NightLight(lamp: lamp, on: on) : nil
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         field = CombatField(random: random)
         group = CombatEnemyGroup(
@@ -321,7 +322,7 @@ package struct CombatScene: Sendable {
             owner == -1 ? player.bloodAnchor : group[owner].body.center
         }
         for point in field.effects.splashes { field.play(.cue(.droolDrop), at: point, volume: Self.splashVolume) }
-        for slot in field.effects.burns { injury.splash(from: slot) }
+        for stream in field.effects.burns { injury.splash(stream.kind, from: stream.owner) }
     }
 
     private func acidRange(_ player: TownPlayer, collision: TownCollision) -> AcidRange {
@@ -722,6 +723,13 @@ package struct CombatScene: Sendable {
     /// Player_ControlUnfreeze. Nothing that has reached him in an event counts.
     mutating func standReady() {
         injury.dropContact()
+    }
+
+    /// A scene cuts to another place. Harry stands, and func_8005E70C clears the blood and the smoke.
+    mutating func clearForScene() {
+        injury.stand()
+        standDown()
+        field.effects.clearBlood()
     }
 
     /// The enemies and what they have done go on while a scene has Harry.

@@ -104,6 +104,10 @@ package struct TownPlayer: Sendable {
             // Where the scene of MAP4_S03 before the fight leaves him.
             start = [120, -141.5]
             yaw = -.pi / 4
+        } else if collision.location == .roof {
+            // Where the scene of MAP4_S05 before the fight leaves him, under the moth.
+            start = [-120, -109]
+            yaw = .pi / 2
         } else {
             start = [19.4, -51.5]
         }

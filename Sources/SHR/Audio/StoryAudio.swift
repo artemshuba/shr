@@ -77,6 +77,7 @@ final class StoryAudio {
         if world.radio.isEmpty { stopRadio() } else { playRadio(world.radio) }
         for step in world.footsteps { play(step) }
         for sound in world.sceneSounds { play(sound.cue, mix: sound.mix) }
+        playOmen(world.omenMix)
         chip?.apply(world.musicMix)
     }
 
@@ -147,6 +148,16 @@ final class StoryAudio {
     private func playLoop(_ cue: StorySounds.Cue, mix: CombatMix) {
         if loops.insert(cue).inserted { play(cue, mix: CombatMix(attenuation: 0)) }
         chip?.update(cue.rawValue, mix: mix)
+    }
+
+    /// The simulation starts it itself, more than once.
+    private func playOmen(_ mix: CombatMix?) {
+        if let mix {
+            loops.insert(.omen)
+            chip?.update(StorySounds.Cue.omen.rawValue, mix: mix)
+        } else if loops.remove(.omen) != nil {
+            chip?.release(StorySounds.Cue.omen.rawValue)
+        }
     }
 
     private func speak(_ cue: Int) {

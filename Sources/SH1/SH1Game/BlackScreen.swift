@@ -1,4 +1,4 @@
-/// `Screen_FadeStart`: the picture behind black, which it leaves or enters.
+/// `Screen_FadeStart`: the picture behind black or white, which it leaves or enters.
 struct BlackScreen: Equatable, Sendable {
     enum Fade: Sendable { case reveals, covers }
 
@@ -12,6 +12,8 @@ struct BlackScreen: Equatable, Sendable {
     private var level: Int
     private var fade: Fade?
     private var speed = usualSpeed
+    /// The part of a level that the last steps have left over.
+    private var rest = 0.0
 
     /// From 0 to 1.
     var opacity: Double { Double(level) / Double(Self.covered) }
@@ -25,10 +27,12 @@ struct BlackScreen: Equatable, Sendable {
     mutating func start(_ next: Fade, speed: Double = usualSpeed) {
         fade = next
         self.speed = speed
+        rest = 0
     }
 
     mutating func advance(raw: Int) {
-        let step = Int(speed * Double(raw))
+        let exact = speed * Double(raw) + rest, step = Int(exact)
+        rest = exact - Double(step)
         switch fade {
         case .reveals:
             level = max(0, level - step)

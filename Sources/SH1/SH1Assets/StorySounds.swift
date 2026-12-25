@@ -53,9 +53,14 @@ package struct StorySounds: Sendable {
         /// The fire in the pit of the boiler room.
         package static let pit = Self(rawValue: 1478)
 
+        // MAP405.VAB.
+        /// Swells while the Floatstinger falls.
+        package static let omen = Self(rawValue: 1522)
+
         /// What a map without a story still plays.
         static let doors: [Self] = [.doorOpens, .doorCloses]
         static let boilerRoom: [Self] = [.pit]
+        static let roof: [Self] = [.omen]
         package static let crashSite: [Self] = [
             .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain, .ambience,
         ]
@@ -74,6 +79,7 @@ package struct StorySounds: Sendable {
             case .doorCloses: -20
             case .radioInterference: -100
             case .radioStatic: -80
+            case .omen: -110
             default: 0
             }
         }
@@ -121,6 +127,7 @@ package struct StorySounds: Sendable {
             case .rise: 57
             case .grip: 63
             case .pit: 43
+            case .omen: 68
             default: 0
             }
         }

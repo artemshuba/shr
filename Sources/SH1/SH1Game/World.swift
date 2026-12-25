@@ -76,6 +76,8 @@ package struct World: Sendable {
     var visit: MapVisit?
     /// Harry is dead, and nothing else goes on.
     var gameOver: GameOverScene?
+    /// The end of the fight on the roof. Combat Test runs it without an event.
+    var mothFall: MothFallScene?
     /// The hints that the player has seen. They outlive a restart.
     var seenTips = Set<Int>()
     /// The last autosave.
@@ -141,6 +143,9 @@ package struct World: Sendable {
     var skipRequested = false
     var screen = BlackScreen.clear
     package var blackOpacity: Double { screen.opacity }
+    /// The same with white, which adds to the picture.
+    var whiteScreen = BlackScreen.clear
+    package var whiteOpacity: Double { whiteScreen.opacity }
     /// The levels of 31 that every channel of the held picture has lost while another place loads.
     package var lostLevels: Int {
         switch script {
@@ -185,7 +190,7 @@ package struct World: Sendable {
             ?? lens.fov(gameplay: gameplay)
     }
 
-    package var inCutscene: Bool { activeEvent != nil || gameOver != nil }
+    package var inCutscene: Bool { activeEvent != nil || gameOver != nil || mothFall != nil }
     package var subtitle: String? {
         switch script {
         case let .opening(scene): scene.subtitle
@@ -416,6 +421,8 @@ package struct World: Sendable {
         visit = nil
         belongings = Belongings()
         gameOver = nil
+        mothFall = nil
+        whiteScreen = .clear
         presses = []
         departure = nil
         openingAmbience = isPractice && map.opening != nil
@@ -622,6 +629,9 @@ package struct World: Sendable {
     }
 
     package mutating func skipCutscene() {
+        // The original has no way to skip it.
+        guard mothFall == nil else { return }
+
         if takesPresses {
             // A question wants an answer.
             if gameOver != nil { decline() }
@@ -654,6 +664,10 @@ package struct World: Sendable {
     /// The debug camera can leave even while OPEN is loading.
     mutating func finishForExploration() {
         guard inCutscene, gameOver == nil else { return }
+        guard mothFall == nil else {
+            finishMothFall()
+            return
+        }
 
         skipRequested = false
         screen = .clear
@@ -901,7 +915,13 @@ package struct World: Sendable {
         var scene = MusicScene(flags: events.flags, song: music.song)
         scene.isDead = isDead
         scene.boss = encounter?.scene.boss ?? scene.boss
-        if isPractice && map.location == .mall { scene.enterWormFight() }
+        if isPractice {
+            switch map.location {
+            case .mall: scene.enterWormFight()
+            case .roof: scene.enterMothFight(harry: CombatSpace.native(player.position))
+            default: break
+            }
+        }
         describe(&scene)
         music.tick(&scene)
         storyMusic = music
@@ -914,7 +934,7 @@ package struct World: Sendable {
     }
 
     /// A script moves Harry with the story's own controls. His body stays where he has fallen.
-    private mutating func releaseMotor() {
+    mutating func releaseMotor() {
         guard encounter?.scene.injury.dead == false else { return }
 
         let body = encounter?.scene.fullBody, torso = body == nil ? encounter?.scene.torsoPose : nil
@@ -1082,6 +1102,8 @@ package struct World: Sendable {
     private mutating func advanceCombat(
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
     ) {
+        if advanceMothFall(raw: raw, dt: dt) { return }
+
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
         guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
@@ -1174,7 +1196,10 @@ package struct World: Sendable {
             let locked = inCutscene
             for _ in 0..<clock.steps(for: delta) {
                 let raw = eventClock.tick()
-                defer { screen.advance(raw: raw) }
+                defer {
+                    screen.advance(raw: raw)
+                    whiteScreen.advance(raw: raw)
+                }
                 updateAlley(raw: raw)
                 pit?.update(raw: raw)
                 if isPractice {

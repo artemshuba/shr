@@ -29,6 +29,9 @@ struct LocationView: View {
             }
             .overlay { Color.black.opacity(session.blackOpacity).allowsHitTesting(false) }
             .overlay {
+                Color.white.opacity(session.whiteOpacity).blendMode(.plusLighter).allowsHitTesting(false)
+            }
+            .overlay {
                 if let image = session.movieImage {
                     ZStack {
                         Color.black
