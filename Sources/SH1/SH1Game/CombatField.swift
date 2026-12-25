@@ -64,11 +64,8 @@ struct CombatField: Sendable {
         at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource?, anchor: SIMD3<Float>,
         on collision: TownCollision
     ) {
-        guard let blood else { return }
-
         effects.hit(
-            at: point, size: blood.size(ofHit: size), owner: owner, blood: blood, anchor: anchor,
-            camera: listener.camera,
+            at: point, size: size, owner: owner, blood: blood, anchor: anchor, camera: listener.camera,
             surface: collision.bloodSurface, random: &random)
     }
 

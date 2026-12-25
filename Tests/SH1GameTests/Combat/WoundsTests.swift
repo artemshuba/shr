@@ -57,3 +57,11 @@ func scenesClearTheRecords() {
     bleed(&effects, random: &random)
     #expect(effects.wounds.latest.map(\.serial) == [1])
 }
+
+/// Combat_HitApply lets a Bloodsucker bleed least, whatever hits it.
+@Test
+func bloodsuckersBleedLeast() {
+    var effects = CombatEffects(), random = CombatRandom()
+    bleed(&effects, blood: .bloodsucker, bullet: Wounds.Bullet(weapon: .shotgun, way: [0, 0, -1]), random: &random)
+    #expect(effects.wounds.latest.map(\.size) == [1])
+}

@@ -259,6 +259,7 @@ package struct CombatEffects: Sendable {
     ) {
         guard let blood else { return }
 
+        let size = blood.size(ofHit: size)
         wounds.add(at: point, body: anchor, size: size, blood: blood, bullet: bullet)
         // The three weapon tables, finishers and Groaner use sizes 2–4.
         let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
