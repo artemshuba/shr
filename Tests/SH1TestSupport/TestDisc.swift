@@ -1,11 +1,12 @@
 import Foundation
 import SH1Assets
+import Synchronization
 import Testing
 
 /// The private PAL image for tests that read original data.
 ///
-/// Decoding a street or the combat assets takes far longer than most tests, and neither can change afterwards. So each
-/// test process loads them once. A test that checks loading itself can still call `Library` directly.
+/// Decoding a street or the combat assets takes far longer than most tests, and neither can change afterwards. So the
+/// tests of a process share them. A test that checks loading itself can still call `Library` directly.
 package enum TestDisc {
     private struct MissingDisc: Error {}
 
@@ -29,7 +30,7 @@ package enum TestDisc {
 
     private static let sharedCombatAssets = LoadedOnce { try CombatAssets(library()) }
 
-    /// The places that have tests of their own.
+    /// The places that have tests of their own. Their maps stay in memory.
     package static let locations: [Location] = [.opening, .cafe, .town, .boilerRoom]
 
     private static let sharedMaps: [MapKey: LoadedOnce<MapScene>] = {
@@ -42,17 +43,36 @@ package enum TestDisc {
             })
     }()
 
+    /// How many maps of all other places stay in memory. Some tests go through every map of the game. All of these take
+    /// more than seven gigabytes, mostly for textures, and each one loads in a fraction of a second.
+    private static let recentMapLimit = 4
+    /// The maps of other places in memory, the latest one last.
+    private static let recentMaps = Mutex<[MapKey]>([])
+
     package static func library() throws -> Library { try sharedLibrary.value() }
 
     package static func combatAssets() throws -> CombatAssets { try sharedCombatAssets.value() }
 
     /// The same scene as `Library.map(_:loadStory:)`.
     package static func map(_ location: Location, loadStory: Bool = true) throws -> MapScene {
-        guard let map = sharedMaps[MapKey(location: location, loadStory: loadStory)] else {
-            preconditionFailure("Every location has a slot.")
-        }
+        let key = MapKey(location: location, loadStory: loadStory)
+        guard let slot = sharedMaps[key] else { preconditionFailure("Every location has a slot.") }
 
-        return try map.value()
+        let map = try slot.value()
+        if !locations.contains(location) { keepRecent(key) }
+        return map
+    }
+
+    /// Lets go of the maps that no test has asked for lately. A test that still runs keeps its own copy.
+    private static func keepRecent(_ key: MapKey) {
+        let old = recentMaps.withLock { recent in
+            recent.removeAll { $0 == key }
+            recent.append(key)
+            let old = recent.dropLast(recentMapLimit)
+            recent.removeFirst(old.count)
+            return old
+        }
+        for key in old { sharedMaps[key]?.release() }
     }
 }
 
