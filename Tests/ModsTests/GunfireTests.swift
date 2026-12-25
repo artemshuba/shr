@@ -65,7 +65,7 @@ import simd
     let title = Gunfire().title
     let cafe = try TestDisc.map(.cafe, loadStory: false)
     stage.install(World(map: cafe, combatAssets: resources))
-    #expect(stage.modTitles == [title])
+    #expect(stage.modTitles == [title, Blood().title])
     try stage.setMod(title, enabled: true)
 
     // Without a weapon there is nothing to replace.

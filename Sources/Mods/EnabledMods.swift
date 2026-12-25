@@ -6,6 +6,7 @@ package enum EnabledMods {
         StreetAsphalt(),
         SurfaceImpacts(),
         Gunfire(),
+        Blood(),
         OvercastSky(),
         StreetLitter(),
         StreetWind(),
