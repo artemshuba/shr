@@ -291,3 +291,8 @@ extension Library {
             barriers: changed.flatMap(\.barriers), rayGrids: Array(changed))
     }
 }
+
+/// A test that fails shows each value of its expectation with all of its parts. A map has far too many. See `World`.
+extension MapScene: CustomReflectable {
+    public var customMirror: Mirror { Mirror(self, children: []) }
+}
