@@ -115,6 +115,8 @@ package struct CombatEffects: Sendable {
     package private(set) var flash: Flash?
     /// The shots and the exhaust behind the flash and the smoke, whether or not a slot was free for them.
     package private(set) var discharges = Discharges()
+    /// The hits behind the blood, whether or not a slot was free for it.
+    package private(set) var wounds = Wounds()
     /// Whether the last update drew a new flash. The original lights the world with it on the next frame.
     private(set) var fired = false
     package private(set) var sprites: [Sprite] = []
@@ -237,9 +239,10 @@ package struct CombatEffects: Sendable {
 
     mutating func hit(
         at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource = .harry,
-        anchor: SIMD3<Float>, camera: CameraPose,
+        anchor: SIMD3<Float>, bullet: Wounds.Bullet? = nil, camera: CameraPose,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
     ) {
+        wounds.add(at: point, body: anchor, size: size, blood: blood, bullet: bullet)
         // The three weapon tables, finishers and Groaner use sizes 2–4.
         let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
         let source = ParticlePoint(particle: point)
@@ -354,6 +357,7 @@ package struct CombatEffects: Sendable {
         guard step.delta > 0 else { return }
 
         discharges.advance(step)
+        wounds.advance(step)
         flash = nil
         fired = false
         sprites.removeAll(keepingCapacity: true)

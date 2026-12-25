@@ -148,7 +148,8 @@ extension WeaponController {
             field.effects.hit(
                 at: point, size: gun.bloodSize, owner: slot, blood: enemies[slot].blood,
                 anchor: trace.bodies[slot]?.center ?? point,
-                camera: camera, surface: trace.collision.bloodSurface, random: &stream)
+                bullet: Wounds.Bullet(weapon: weapon, way: simd_normalize(point - ray.origin)), camera: camera,
+                surface: trace.collision.bloodSurface, random: &stream)
         } onMiss: { delta in
             misses.append(delta)
         }

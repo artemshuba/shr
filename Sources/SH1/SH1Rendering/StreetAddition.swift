@@ -10,6 +10,7 @@ import SH1Game
     let wind: ((StreetFrame) -> AirFlow)?
     let update: ((StreetFrame) -> Void)?
     let replacesGunfire: Bool
+    let replacesSpray: Bool
     let startsAnew: Bool
 
     /// - Parameters:
@@ -22,13 +23,14 @@ import SH1Game
     ///     first wins.
     ///   - update: Runs before each frame while the option is on.
     ///   - replacesGunfire: Whether the game leaves out its own muzzle flash and the smoke of its weapons meanwhile.
+    ///   - replacesSpray: Whether the game leaves out its own spray of blood meanwhile. Stains and pools stay.
     ///   - startsAnew: Whether an addition with an update is made again each time the option is turned on. Otherwise it
     ///     goes on from where it was.
     package init(
         node: Node? = nil, materials: [ShaderMaterial] = [], fogMaterials: [ShaderMaterial] = [],
         layer: SurfaceLayer.Content? = nil, sky: StreetSky? = nil,
         wind: ((StreetFrame) -> AirFlow)? = nil, update: ((StreetFrame) -> Void)? = nil,
-        replacesGunfire: Bool = false, startsAnew: Bool = true
+        replacesGunfire: Bool = false, replacesSpray: Bool = false, startsAnew: Bool = true
     ) {
         self.node = node
         self.materials = materials
@@ -38,6 +40,7 @@ import SH1Game
         self.wind = wind
         self.update = update
         self.replacesGunfire = replacesGunfire
+        self.replacesSpray = replacesSpray
         self.startsAnew = startsAnew
     }
 

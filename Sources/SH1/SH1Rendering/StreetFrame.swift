@@ -10,6 +10,8 @@ package struct StreetFrame {
     package let strayShots: StrayShots?
     /// The latest shots and puffs of exhaust. `nil` without combat.
     package let discharges: Discharges?
+    /// The latest hits that drew blood. `nil` without combat.
+    package let wounds: Wounds?
     /// The flash of the last shot while the game shows it. Its muzzle follows Harry's hand.
     package let flash: CombatEffects.Flash?
     /// Seconds of the game's clock, which stands still in a pause and can start over.
@@ -40,6 +42,7 @@ package struct StreetFrame {
         self.view = view
         self.strayShots = strayShots
         discharges = effects?.discharges
+        wounds = effects?.wounds
         flash = effects?.flash
         self.time = time
         self.walkers = walkers

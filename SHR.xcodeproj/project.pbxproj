@@ -27,6 +27,7 @@
 		1B4C60498743499BFD033F40 /* StartArguments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534152BDFB2E29AE9700DB9A /* StartArguments.swift */; };
 		223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B4116654DF5EE937E17301F /* StrayShotTests.swift */; };
 		89CCEFDCA7F087CA3ABE1244 /* DischargesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C72F8D65EC5CDD63CFCFA88 /* DischargesTests.swift */; };
+		5AB585B87CE095A50C4398ED /* WoundsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEE5BE0DB7DBECFF90D182D /* WoundsTests.swift */; };
 		2C15E1E8EF7A4B5664C8D810 /* AssetFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB7D72E88DC4759BD6763A2 /* AssetFixtures.swift */; };
 		2CEE5108BE69C1E10906DA2E /* RomperVoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD80F2B5A22720F135D3988 /* RomperVoiceTests.swift */; };
 		2DC429D70156C2E38EE8F38A /* DroolMeshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B912FF9214E2A10D51B5EA1 /* DroolMeshTests.swift */; };
@@ -245,6 +246,7 @@
 		4AB62E8AC750F156E2F4B02F /* FrameRate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRate.swift; sourceTree = "<group>"; };
 		4B4116654DF5EE937E17301F /* StrayShotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrayShotTests.swift; sourceTree = "<group>"; };
 		2C72F8D65EC5CDD63CFCFA88 /* DischargesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DischargesTests.swift; sourceTree = "<group>"; };
+		1AEE5BE0DB7DBECFF90D182D /* WoundsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WoundsTests.swift; sourceTree = "<group>"; };
 		4B7C924A00262A105B0A0884 /* PitLightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitLightsTests.swift; sourceTree = "<group>"; };
 		4CD3080358E55E6A4897EEDB /* RomperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomperTests.swift; sourceTree = "<group>"; };
 		4F02184D3B16C7E7E2010F5B /* KeyBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyBindings.swift; sourceTree = "<group>"; };
@@ -625,6 +627,7 @@
 				A806A6475A4DC6828B3A483E /* RifleTests.swift */,
 				4B4116654DF5EE937E17301F /* StrayShotTests.swift */,
 				2C72F8D65EC5CDD63CFCFA88 /* DischargesTests.swift */,
+				1AEE5BE0DB7DBECFF90D182D /* WoundsTests.swift */,
 				F4AF238F1D70F6AA94C4C4C3 /* TargetFocusTests.swift */,
 				0929C37DF1AFAC9E4061B21D /* WeaponPoseTests.swift */,
 				12DCFF44AC0983CDC7E9219C /* WeaponSwingTests.swift */,
@@ -926,6 +929,7 @@
 				BC4AF96F3A663C20B0448992 /* StoryMixTests.swift in Sources */,
 				223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */,
 				89CCEFDCA7F087CA3ABE1244 /* DischargesTests.swift in Sources */,
+				5AB585B87CE095A50C4398ED /* WoundsTests.swift in Sources */,
 				B2D02937021FE5865B951A2C /* StreetAsphaltTests.swift in Sources */,
 				D23775A0F4D8C746407B9613 /* StreetEnhancementTests.swift in Sources */,
 				452FD60FE905BCA527AAE431 /* StreetLitterTests.swift in Sources */,

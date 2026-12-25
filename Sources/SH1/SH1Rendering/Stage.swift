@@ -1004,6 +1004,7 @@ package final class Stage {
             for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
         }
         combatParticles?.hidesGunfire = mods.replacesGunfire
+        combatParticles?.hidesSpray = mods.replacesSpray
         if addition?.sky != nil, lightingMode == .enhanced {
             lights?.remove()
             clearSky()
