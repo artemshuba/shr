@@ -61,9 +61,13 @@ package struct CombatEffects: Sendable {
         var expansion = 0
         var rifleSmoke = false
         var blood: BloodSource = .harry
+        /// Whether it is no blood, but what Harry pours over Cybil.
+        package var isLiquid = false
         /// How much closer than it is the ordering table takes the blood, metres. The wings of the Floatstinger would
         /// hide its own.
-        package var pull: Float { blood == .floatstinger ? 96.0 / 256 : 32.0 / 256 }
+        package var pull: Float { (blood == .floatstinger ? 96 : isLiquid ? 33 : 32) / 256 }
+        /// How many times faster than blood it goes.
+        fileprivate var pace: Int { isLiquid ? 2 : 1 }
         var smokeDuration: Int { rifleSmoke ? 1433 : 1638 }
         var driftDelay: Int { rifleSmoke ? 163 : 204 }
 
@@ -96,6 +100,9 @@ package struct CombatEffects: Sendable {
         var point = ParticlePoint.zero
         var shift = ParticlePoint.zero
     }
+
+    /// How large a drop of the Aglaophotis is, in Q8 metres.
+    private static let dropSize = 16
 
     private var slots = Array(repeating: Particle.empty, count: 200)
     private var cursor = 0
@@ -139,6 +146,8 @@ package struct CombatEffects: Sendable {
     package private(set) var spray: [AcidSpray] = []
     /// The acid that has reached Harry in the last update.
     private(set) var burns: [AcidStream] = []
+    /// The smoke of the parasite. The scene with it sets it on each of its updates.
+    package internal(set) var fumes: [ParasiteFumes.Puff] = []
     /// What the Twinfeeler has done to the floor. It sets this on each of its updates.
     package internal(set) var ground: TwinfeelerGround?
 
@@ -283,10 +292,7 @@ package struct CombatEffects: Sendable {
                 &+ ParticlePoint(
                     random.rand16(.blood) % 512 - 255, random.rand16(.blood) % 512 - 255,
                     random.rand16(.blood) % 512 - 255)
-            let pattern =
-                random.rand16(.blood) & 1 != 0
-                ? random.rand16(.blood) % 3 + (random.rand16(.blood) & 7) * 8
-                : 3 + (random.rand16(.blood) & 1) + (random.rand16(.blood) & 1) * 8
+            let pattern = Self.sprayPattern(random: &random)
             slots[slot] = .sprite(
                 Sprite(
                     position: p, pattern: pattern, size: 6 * size, anchor: index,
@@ -323,6 +329,34 @@ package struct CombatEffects: Sendable {
             added = true
         }
         if added && index < 24 { anchors[index].flags |= 2 }
+    }
+
+    /// func_8005F6B0 with the numbers of `func_800E73B4`: a drop of the Aglaophotis on its way to Cybil. It leaves no
+    /// mark on the floor.
+    ///
+    /// - Parameters:
+    ///   - owner: The slot of the enemy that the drop goes with.
+    ///   - anchor: Where the body of that enemy is.
+    mutating func pour(
+        at point: SIMD3<Int>, owner: Int, anchor: SIMD3<Float>, random: inout CombatRandom
+    ) {
+        let index = anchors.firstIndex { $0.flags == 0 } ?? anchors.count
+        if index < anchors.count {
+            anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor))
+        }
+        guard let slot = freeSlot() else { return }
+
+        slots[slot] = .sprite(
+            Sprite(
+                position: point, pattern: Self.sprayPattern(random: &random), size: Self.dropSize, anchor: index,
+                elapsed: random.rand16(.blood) & 255, isLiquid: true))
+    }
+
+    /// The picture of a drop and how it is turned.
+    private static func sprayPattern(random: inout CombatRandom) -> Int {
+        random.rand16(.blood) & 1 != 0
+            ? random.rand16(.blood) % 3 + (random.rand16(.blood) & 7) * 8
+            : 3 + (random.rand16(.blood) & 1) + (random.rand16(.blood) & 1) * 8
     }
 
     // Type 3 shares particle capacity, never the 150 splat handles.
@@ -588,7 +622,7 @@ package struct CombatEffects: Sendable {
     private mutating func advanceBlood(_ incoming: Sprite, in slot: Int, step: CombatStep) {
         var sprite = incoming
         sprite.sample = sprite.elapsed
-        sprite.elapsed += step.delta
+        sprite.elapsed += step.delta * sprite.pace
         guard sprite.elapsed < 5233 else {
             if sprite.anchor < 24 { anchors[sprite.anchor].flags &= ~1 }
             release(slot)

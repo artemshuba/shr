@@ -24,7 +24,7 @@ package final class Stage {
 
     let harry: CharacterMesh
     let item: CharacterMesh
-    private var equipped: Weapon?
+    private var equipped: String?
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
     /// The faces of an enemy that only add light, by slot.
@@ -345,7 +345,7 @@ package final class Stage {
         flame = map.opening.map { LighterSprite(parent: root, picture: $0.flame) }
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
-        shade = map.opening != nil ? ScreenShade(parent: root) : nil
+        shade = map.opening != nil || map.finale != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = arena?.location == .mall || arena?.location == .roof
@@ -1316,8 +1316,10 @@ package final class Stage {
     }
 
     /// Returns the pose that Harry shows.
+    ///
+    /// - Parameter held: What he has in his right hand without fighting with it.
     private func updateHarry(
-        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, prop: Weapon?, hero: CharacterModel
+        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, held: CharacterModel?, hero: CharacterModel
     ) -> CharacterPose? {
         guard let player, mapNode != nil else {
             if harry.isInstalled { harry.clear() }
@@ -1350,11 +1352,12 @@ package final class Stage {
         } else {
             pose = hero.pose(
                 sample: player.sample, from: player.previous, blend: player.blend,
-                stabilizeIdle: true, story: heroKeys, headYaw: player.headYaw, running: running,
+                stabilizeIdle: true, story: player.isStaged || player.leavesScene ? sceneKeys : heroKeys,
+                headYaw: player.headYaw, running: running,
                 raisesLighter: player.carriesLighter)
-            if let prop, let model = combatAssets?[prop].model {
+            if let held {
                 updateActor(
-                    item, model: model, pose: pose, at: player.position, yaw: player.yaw,
+                    item, model: held, pose: pose, at: player.position, yaw: player.yaw,
                     height: HeroStance.originHeight)
             }
         }
@@ -1485,11 +1488,13 @@ package final class Stage {
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
-        figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
+        figures: [StoryFigure] = [], prop: Weapon? = nil, thing: CharacterModel? = nil, parts: Set<MapProp.Kind> = [],
+        lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
-        shards: [GlassShard] = [], closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [],
+        shards: [GlassShard] = [], closeUp shownItem: ItemCloseUp? = nil, pit: FirePit? = nil,
+        objects: [PlacedObject] = [],
         day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
-        lostLevels: Int = 0
+        lostLevels: Int = 0, tint: SIMD3<Int> = .zero
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1503,12 +1508,14 @@ package final class Stage {
         updateEnemies(combat)
         let showsWeapon = player != nil && combat?.showsWeapon == true && !hidesWeapon
         let weapon = showsWeapon ? combat?.weapon : nil
-        if equipped != weapon ?? prop {
+        let held = (weapon ?? prop).map { "\($0)" } ?? thing?.name
+        if equipped != held {
             item.clear()
-            equipped = weapon ?? prop
+            equipped = held
         }
         updateFigures(figures)
-        let harryPose = updateHarry(player, combat: combat, weapon: weapon, prop: prop, hero: hero)
+        let harryPose = updateHarry(
+            player, combat: combat, weapon: weapon, held: prop.flatMap { combatAssets?[$0].model } ?? thing, hero: hero)
         shadeHarry(night: night)
         harry.isVisible = !hidesHarry
         let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
@@ -1561,7 +1568,8 @@ package final class Stage {
             let effects = LampOcclusion.Effects(particles: combatParticles, beams: beamMesh, snow: snow)
             lensFlare?.matchesLamp = lightingMode != .original
             lensFlare?.update(
-                lamp: lamp, intensity: placedLamp == nil ? Float(light.flare) / 4096 : 0, camera: pose, view: view,
+                lamp: lamp, intensity: placedLamp == nil || night?.hasFlare == true ? Float(light.flare) / 4096 : 0,
+                camera: pose, view: view,
                 fov: fov, time: sceneTime
             ) {
                 lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, moving: moving, effects: effects)
@@ -1573,8 +1581,11 @@ package final class Stage {
             light: light, isLit: lighter.isBurning)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
         glass?.update(shards, view: view, origin: renderOrigin, fov: fov)
-        closeUp?.update(thing, view: view)
-        shade?.update(levels: lostLevels, view: view)
+        closeUp?.update(shownItem, view: view)
+        // The tint of a scene goes under the brightness screen, which only the original look has.
+        let hasTint = tint != .zero, grey = lightingMode == .original ? NightStreet.brightness : 0
+        shade?.update(
+            levels: hasTint ? tint : SIMD3(repeating: lostLevels), brightness: hasTint ? grey : 0, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
         drool?.update(

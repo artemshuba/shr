@@ -15,8 +15,9 @@ extension World {
 
     // MARK: - For the picture
 
-    /// What the café shows, hides or changes.
+    /// What the map shows, hides or changes.
     package var parts: Set<MapProp.Kind> {
+        guard map.location != .carousel else { return carouselParts }
         guard cafe != nil else { return [] }
 
         let flags = events.flags

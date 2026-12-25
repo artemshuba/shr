@@ -16,8 +16,16 @@ struct MonsterCybilControl: Sendable {
         case waits = 3
         /// She throws the pistol away.
         case disarms
+        /// The parasite leaves her.
+        case suffers
+        /// She falls down.
+        case collapses
         /// She lies on the floor.
-        case lies = 7
+        case lies
+        /// The liquid hits her.
+        case recoils
+        /// She lies on the floor and breathes.
+        case rests = 12
     }
 
     /// field_116: where she goes when it is not to Harry.
@@ -71,6 +79,10 @@ struct MonsterCybilControl: Sendable {
     private static let cockKey = 29, shotKey = 38, dropKey = 69
     /// The key when her hand is empty, and the last one of that motion.
     private static let emptyKey = 66, disarmEnd = 72
+    /// The keys that Cybil cries out at when the parasite leaves her, and the one that ends the first cry.
+    private static let painKeys = 289..<312, reliefKey = 313
+    /// The last key of her fall.
+    private static let fallEnd = 343
     /// How far the box that she shows on the screen goes: 0.5 m to all sides, 1.7 m up and 0.1 m down.
     private static let figure = (low: SIMD3(2048, 6963, 2048), high: SIMD3(2048, 409, 2048))
 
@@ -139,7 +151,7 @@ struct MonsterCybilControl: Sendable {
     private var pain = 0
     /// PlayerFlag bits 4 and 5.
     private var hasStepped = (late: false, early: false)
-    private var hasDropped = false
+    private var hasDropped = false, hasCried = false
 
     init(at position: SIMD3<Int>, yaw: Int, assets: MonsterCybilAssets) {
         self.assets = assets
@@ -177,6 +189,18 @@ struct MonsterCybilControl: Sendable {
         upper.turn(to: upper.act)
     }
 
+    /// Chara_MovementReset. The liquid has beaten the parasite, and she has no health for anybody to hit.
+    mutating func surrender() {
+        health = -1
+        speed = 0
+    }
+
+    /// The track of a scene has her.
+    mutating func place(at position: SIMD2<Int>, yaw: Int) {
+        self.position = [position.x, 0, position.y]
+        self.yaw = yaw
+    }
+
     // MARK: - A frame of the original
 
     /// func_800D8B14 and func_800D8D7C.
@@ -197,7 +221,11 @@ struct MonsterCybilControl: Sendable {
         case .hands: fightWithHands(view, grip: grip, random: &random)
         case .waits: break
         case .disarms: disarm()
-        case .lies: lie()
+        case .suffers: begin(.suffer)
+        case .collapses: collapse()
+        case .lies: begin(.lie)
+        case .recoils: begin(.recoil)
+        case .rests: begin(.rest)
         }
         if !shoots { lowerGuard() }
         sound(random: &random)
@@ -227,17 +255,26 @@ struct MonsterCybilControl: Sendable {
         }
     }
 
-    private mutating func lie() {
-        let start = assets.tracks[.lie].keys.lowerBound << 12
-        lower.begin(.lie, time: start)
-        upper.begin(.lie, time: start)
+    /// A scene has her whole body play one motion from its first key.
+    private mutating func begin(_ motion: MonsterCybilMotion) {
+        let start = assets.tracks[motion].keys.lowerBound << 12
+        lower.begin(motion, time: start)
+        upper.begin(motion, time: start)
+    }
+
+    private mutating func collapse() {
+        lower.begin(.collapse)
+        upper.begin(.collapse)
+        guard lower.key == Self.fallEnd else { return }
+
+        phase = .rests
+        lower.turn(to: lower.act)
+        upper.turn(to: upper.act)
     }
 
     private mutating func disarm() {
         arm = Self.level
-        let start = assets.tracks[.disarm].keys.lowerBound << 12
-        lower.begin(.disarm, time: start)
-        upper.begin(.disarm, time: start)
+        begin(.disarm)
         holdPistol(lower.key < Self.emptyKey)
         speed = 0
         guard mayFight else { return }
@@ -260,6 +297,7 @@ struct MonsterCybilControl: Sendable {
                 play(.pistolDrop)
             }
         }
+        if phase == .suffers { cry() }
         if lower.act == .walk && lower.plays(.walk) && walks(lower.key) {
             events.append(.step(at: position, pitch: pitch))
         }
@@ -277,6 +315,22 @@ struct MonsterCybilControl: Sendable {
             hasSounded = true
         } else if upper.key < key {
             hasSounded = false
+        }
+    }
+
+    /// Npc_SfxPlay with one flag for both sounds.
+    private mutating func cry() {
+        guard lower.plays(.suffer) else { return }
+
+        let isFirst = lower.key < Self.painKeys.upperBound
+        guard lower.key >= (isFirst ? Self.painKeys.lowerBound : Self.reliefKey) else {
+            hasCried = false
+            return
+        }
+
+        if !hasCried {
+            hasCried = true
+            play(isFirst ? .cybilPain : .cybilRelief)
         }
     }
 

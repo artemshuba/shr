@@ -10,6 +10,12 @@ package struct SceneTrack: Sendable {
         package let eye, target: SIMD3<Float>
         /// The projection distance for `vcChangeProjectionValue`.
         package let projection: Float
+
+        package init(eye: SIMD3<Float>, target: SIMD3<Float>, projection: Float) {
+            self.eye = eye
+            self.target = target
+            self.projection = projection
+        }
     }
 
     package struct Place: Sendable {

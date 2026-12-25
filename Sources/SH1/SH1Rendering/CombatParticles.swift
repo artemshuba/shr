@@ -147,7 +147,9 @@ final class CombatParticles {
     func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool) {
         let flashes = hidesGunfire ? [] : effects.flashes
         let sprites = effects.sprites.filter { !($0.smoke ? hidesGunfire : hidesSpray) }
-        let visible = !flashes.isEmpty || !sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
+        let visible =
+            !flashes.isEmpty || !sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
+            || !effects.fumes.isEmpty
         guard visible || active else { return }
 
         active = visible
@@ -200,6 +202,13 @@ final class CombatParticles {
                 }
             }
             add(sprite.tile, top: point + up * radius, bottom: point - up * radius, across: right * radius)
+        }
+        for puff in effects.fumes {
+            let point = puff.point - origin, across = right * puff.radius, high = up * puff.radius
+            add(
+                puff.tile,
+                [point + high - across, point + high + across, point - high - across, point - high + across],
+                bias: puff.recess)
         }
         // addPrim prepends entries in an eight-unit Q8 depth bucket.
         let ordered = packets.reversed().sorted { Int($0.distance * 32) > Int($1.distance * 32) }

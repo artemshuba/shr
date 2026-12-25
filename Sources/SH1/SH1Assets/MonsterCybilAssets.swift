@@ -110,11 +110,6 @@ package struct MonsterCybilAssets: Sendable {
 
     /// Harry's rows for player states 8, 32, 33, 36, 45 to 50 and 162.
     static func validateHarry(_ map: Data) throws {
-        let pairs = map.u32(Offset.harryPairs) - MapEvent.overlayBase
-        let rows = map.u32(Offset.harryRows) - MapEvent.overlayBase
-        let count = 40
-        try map.check(rows, count * 8)
-
         /// Player_VariableAnimDurationGet has the rate on the floor.
         let clips: [(keys: ClosedRange<Int>, link: Int, rate: Int?, loops: Bool)] = [
             (693...728, 10, 10, false), (923...933, 5, 10, true), (934...973, 10, 5, false), (974...997, 10, 20, false),
@@ -122,6 +117,20 @@ package struct MonsterCybilAssets: Sendable {
             (1046...1064, 10, 10, false), (1065...1083, 10, 10, false),
             (CarouselFinale.heroFrames, 10, 10, false),
         ]
+        try validateHarry(map, clips: clips)
+    }
+
+    /// - Parameters:
+    ///   - link: How fast each clip takes over from the pose before it, in parts of the pose a second.
+    ///   - rate: Keys a second. Nil for a clip whose rate a function has.
+    static func validateHarry(
+        _ map: Data, clips: [(keys: ClosedRange<Int>, link: Int, rate: Int?, loops: Bool)]
+    ) throws {
+        let pairs = map.u32(Offset.harryPairs) - MapEvent.overlayBase
+        let rows = map.u32(Offset.harryRows) - MapEvent.overlayBase
+        let count = 40
+        try map.check(rows, count * 8)
+
         for clip in clips {
             let found = (0..<count).contains { row in
                 let item = rows + row * 8, status = map.u8(item), pair = pairs + (status - 76) * 16

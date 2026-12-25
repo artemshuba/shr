@@ -370,7 +370,7 @@ final class LocationSession {
         case .move(.farView): controlling
         case .move, .run: true
         case .toggleRun: !inCutscene
-        case .interact: controlling && combatStatus == nil
+        case .interact: controlling && (combatStatus == nil || subtitle != nil)
         case .flashlight: controlling && combatStatus?.flashlight != nil
         case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon:
             controlling && !inCutscene && world.canFight
@@ -576,12 +576,13 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            figures: world.figures, prop: world.sceneItem, parts: world.parts, lighter: world.lighter,
+            figures: world.figures, prop: world.sceneItem, thing: world.sceneThing, parts: world.parts,
+            lighter: world.lighter,
             moving: world.movingParts, wheelchair: world.wheelchair, insects: world.insects.shown,
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon,
-            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels)
+            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint)
     }
 
     /// A scene takes the controls away, and a menu only some of them.
