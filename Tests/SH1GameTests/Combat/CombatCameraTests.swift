@@ -191,8 +191,8 @@ func combatCameraAnchors() throws {
             switch opponents {
             // Rows 14, 20 and 21 of the table hold the lift of row 2.
             case .groaners, .wormheads, .splitHead, .twinfeeler, .bloodsuckers, .bloodPack, .fedBloodsuckers: groaner
-            // Rows 6 and 11 of the table hold the same lift.
-            case .creepers, .larvalStalkers: creeper
+            // Rows 6, 11 and 23 of the table hold the same lift.
+            case .creepers, .larvalStalkers, .monsterIncubator: creeper
             case .stalkers, .mumblers: stalker
             case .nurses, .doctor: puppet
             case .floatstinger: moth

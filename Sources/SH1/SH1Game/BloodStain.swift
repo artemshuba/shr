@@ -36,10 +36,12 @@ package enum BloodSource: Int, Sendable {
     case floatstinger
     /// Cybil bleeds as Harry does.
     case monsterCybil
+    /// The Incubator has blood of the default kind.
+    case monsterIncubator
 
     var palette: Int {
         switch self {
-        case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet, .monsterCybil: 0
+        case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet, .monsterCybil, .monsterIncubator: 0
         case .creeper, .scratcher, .bloodsucker: 6
         case .twinfeeler, .floatstinger: 7
         case .stalker: 9

@@ -14,6 +14,7 @@ struct StartArgumentsTests {
         #expect(StartArguments(["SHR", "--mall"]).location == .mall)
         #expect(StartArguments(["SHR", "--roof"]).location == .roof)
         #expect(StartArguments(["SHR", "--carousel"]).location == .carousel)
+        #expect(StartArguments(["SHR", "--incubator"]).location == .nowhere)
     }
 
     /// A number that names no map is passed over, and so is one that is missing.
@@ -26,6 +27,7 @@ struct StartArgumentsTests {
         #expect(!StartArguments(["SHR", "--cafe"]).isCombat)
         #expect(StartArguments(["SHR", "--combat"]).isCombat && StartArguments(["SHR", "--boiler-room"]).isCombat)
         #expect(StartArguments(["SHR", "--roof"]).isCombat && StartArguments(["SHR", "--carousel"]).isCombat)
+        #expect(StartArguments(["SHR", "--incubator"]).isCombat)
         #expect(StartArguments(["SHR", "--mall"]).isCombat && !StartArguments(["SHR", "--map", "4_03"]).isCombat)
     }
 }

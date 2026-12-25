@@ -269,14 +269,13 @@ package struct CombatEffects: Sendable {
 
         let size = blood.size(ofHit: size)
         wounds.add(at: point, body: anchor, size: size, blood: blood, bullet: bullet)
-        // The three weapon tables, finishers and Groaner use sizes 2–4.
-        let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
+        let burst = BloodBurst(size: size, random: &random)
         let source = ParticlePoint(particle: point)
         // The blood of the Split Head does not follow it.
         let isFree = blood == .splitHead && owner >= 0
         let index = isFree ? 24 : anchors.firstIndex { $0.flags == 0 } ?? 24
         if index < 24 { anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor)) }
-        for _ in 0..<min(3, size) {
+        for _ in 0..<burst.drops {
             guard let slot = freeSlot() else { return }
             let p =
                 source
@@ -293,7 +292,9 @@ package struct CombatEffects: Sendable {
                     elapsed: random.rand16(.blood) & 255, blood: blood))
         }
 
-        let accepted = select(count, from: View(camera).focus, random: &random)
+        guard burst.stains > 0 else { return }
+
+        let accepted = select(burst.stains, from: View(camera).focus, random: &random)
         var added = false
         for j in 0..<accepted {
             let old = splats[j]

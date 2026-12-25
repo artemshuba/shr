@@ -79,6 +79,12 @@ struct PlayerInjury: Sendable {
     private static let collapseKey = 12, groundKey = 32, chokedGroundKey = 30
     /// Row 50, PlayerState_InstantDeath. The fall is the same, but far slower.
     private static let swallowedClip = CombatClip(deathKeys, 3), swallowedLinkRate = 1
+    /// Row 100, PlayerState_Unk7. Lightning goes through him. The bank of Cybil's fight has the keys of MAP7_S03, 4 later.
+    private static let shockClip = CombatClip(682...692, 15)
+    /// WEAPON_ATTACK(AttackType_Unk67) and AttackType_MonsterIncubator, what the Incubator does to him.
+    private static let lightning = 67, repulse = 68
+    /// The attacks that hurt nobody who already reels.
+    private static let pushes = [Bloodsucker.bite.rawValue, repulse]
     /// How many keys before the end of that fall the game is over.
     private static let swallowedRest = 25
 
@@ -110,12 +116,18 @@ struct PlayerInjury: Sendable {
     /// A reaction of the torso or the feet to an attack leaves attackReceived set until it ends.
     private var reelsFromAttack = false
     private(set) var headReaction = false
-    /// Where a Bloodsucker has thrown Harry, a turn from the way he faces.
-    private var push: Int?
+    /// The last key of a reaction that has just ended, until the next PAL poll is over.
+    private var endedKey: Int?
+    /// How a Bloodsucker or the Incubator has thrown Harry.
+    private var push: InjuryMomentum?
+    /// Lightning goes through him. He stands, and can be hurt all the same.
+    private var isShocked = false
     /// damage.position, how hard the attacks since the last update have shoved him. Native Q12
     private var impact = SIMD3<Int>.zero
     /// What is left of it to do in this update, if it has started a reaction.
-    private var jolt = SIMD3<Int>.zero
+    private var jolt = PlayerJolt.none
+    /// What it did on the last PAL poll, and whether he goes on like that.
+    private var lastJolt = PlayerJolt.none, isGliding = false
     /// A slash shoves him bit by bit. All that comes before the next PAL poll counts as one blow, as one frame of the
     /// original adds it up.
     private var gathersJolt = false
@@ -152,7 +164,7 @@ struct PlayerInjury: Sendable {
         if isFalling && !dead { return .fall }
         if headReaction { return .stumble }
 
-        return push.map(InjuryMomentum.push) ?? .none
+        return push ?? .none
     }
 
     /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
@@ -241,11 +253,32 @@ struct PlayerInjury: Sendable {
         guard damage > 0 && (!dead || pin != nil || thrown != nil) else { return }
         pending += damage
         impact &+= push
-        if gathersJolt { jolt &+= push }
+        if gathersJolt { jolt.push &+= push }
         attacker = slot
         hurtSound = sound
         pendingAttack = attack
     }
+
+    /// The Incubator throws him back. It costs him next to nothing.
+    ///
+    /// - Parameter heading: Where he flies, 4096 units a turn.
+    mutating func repel(from slot: Int, heading: Int) {
+        guard !dead || pin != nil || thrown != nil else { return }
+
+        pending = 1
+        impact.y = heading
+        attacker = slot
+        hurtSound = .wound
+        pendingAttack = Self.repulse
+    }
+
+    /// Lightning of the Incubator hits him.
+    mutating func shock(_ damage: Int, from slot: Int) {
+        contact(damage, from: slot, sound: .burn, attack: Self.lightning)
+    }
+
+    /// Where the attack that he has not answered yet comes from, if that is not where its enemy looks.
+    var pendingHeading: Int? { attacker != nil && pendingAttack == Self.repulse ? impact.y : nil }
 
     /// Acid does no damage of its own. What it costs depends on what Harry is doing when it burns him.
     mutating func splash(_ kind: AcidStream.Kind, from slot: Int) {
@@ -256,12 +289,13 @@ struct PlayerInjury: Sendable {
         pendingAttack = kind.rawValue
     }
 
-    /// The shove of the blow that has just made him react. Native Q12
-    mutating func takeJolt(isPoll: Bool) -> SIMD3<Int> {
-        guard !gathersJolt || isPoll else { return .zero }
+    /// The shove of the blow that has just made him react.
+    mutating func takeJolt(isPoll: Bool) -> PlayerJolt {
+        guard !gathersJolt || isPoll else { return .none }
 
         gathersJolt = false
-        defer { jolt = .zero }
+        defer { jolt = .none }
+        if isPoll || jolt != .none { lastJolt = jolt }
         return jolt
     }
 
@@ -324,16 +358,21 @@ struct PlayerInjury: Sendable {
         staggersForward = nil
         headReaction = false
         push = nil
+        isShocked = false
         isFalling = false
         thrown = nil
         cueActive = false
         bank = .torso
         switch blow {
         case .knock(let turn):
-            animation = CombatPlayback(Self.reaction(turn, at: location), linkRate: 10)
+            let clip = Self.reaction(turn, at: location)
+            if !ends(with: clip) { animation = CombatPlayback(clip, linkRate: 10) }
         case .stagger(let forward):
+            let clip = forward ? Self.pushFrontClip : Self.pushBackClip
+            guard !ends(with: clip) else { break }
+
             staggersForward = forward
-            animation = CombatPlayback(forward ? Self.pushFrontClip : Self.pushBackClip, linkRate: 10)
+            animation = CombatPlayback(clip, linkRate: 10)
         case .death:
             health = -1
             animation = CombatPlayback(CombatClip(Self.deathKeys, 10), linkRate: 10)
@@ -366,7 +405,7 @@ struct PlayerInjury: Sendable {
         isUnhurt = false
         if !first {
             meetAnotherHit()
-            if attacker != nil { reelsFromAttack = !headReaction && !isFalling }
+            if attacker != nil { reelsFromAttack = !headReaction && !isFalling && !isShocked }
         }
         let hurt = pending != 0, impact = impact
         spend()
@@ -389,6 +428,9 @@ struct PlayerInjury: Sendable {
                 clip = lastFall()
             } else if pendingAttack == PlayerThrow.attack.rawValue {
                 return beThrown(heading: heading, hurt: hurt)
+            } else if pendingAttack == Self.lightning {
+                bank = .strangled
+                clip = Self.shockClip
             } else {
                 bank = pendingAttack == 53 ? .feet : .torso
                 if bank == .feet {
@@ -399,11 +441,16 @@ struct PlayerInjury: Sendable {
                     clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(blowTurn(heading), at: location)
                 }
             }
-            jolt = dead ? .zero : impact
+            if !dead && ends(with: clip) { return cries }
+            isShocked = !dead && pendingAttack == Self.lightning
+            jolt = PlayerJolt(push: dead || pendingAttack == Self.repulse ? .zero : impact)
             gathersJolt = !dead && PuppetSlash.isAttack(pendingAttack)
-            reelsFromAttack = !dead && !headReaction
-            push = !dead && pendingAttack == Bloodsucker.bite.rawValue ? GroanerMovement.signed(heading) : nil
-            animation = CombatPlayback(clip, linkRate: 10)
+            reelsFromAttack = !dead && !headReaction && !isShocked
+            push = dead ? nil : throwing(heading: GroanerMovement.signed(heading))
+            // Death keeps the weight of a blend that it interrupts.
+            var playback = animation ?? CombatPlayback(clip, linkRate: 10)
+            if !first { playback.link(to: CombatPlayback(clip, linkRate: 10)) }
+            animation = playback
             cueActive = false
         }
         return cries
@@ -422,10 +469,29 @@ struct PlayerInjury: Sendable {
         }
     }
 
-    /// While Harry reacts to anything, the bite of a Bloodsucker costs no health. Any other hit ends its push.
+    /// Player_LogicUpdate ends a reaction as soon as Harry is in the last pose of it. Right after a reaction he still is, so
+    /// the same one again is over at once: the blow hurts, and that is all.
+    private mutating func ends(with clip: CombatClip) -> Bool {
+        guard animation == nil, clip.keys.upperBound == endedKey else { return false }
+
+        if protection == nil { protection = 0 }
+        forgetReaction()
+        return true
+    }
+
+    private func throwing(heading: Int) -> InjuryMomentum? {
+        switch pendingAttack {
+        case Bloodsucker.bite.rawValue: .push(turn: heading)
+        case Self.repulse: .repulse(turn: heading)
+        default: nil
+        }
+    }
+
+    /// While Harry reacts to anything, what only throws him costs no health. Any other hit ends his flight.
     private mutating func meetAnotherHit() {
-        if pendingAttack == Bloodsucker.bite.rawValue {
+        if Self.pushes.contains(pendingAttack) {
             pending = 0
+            isGliding = isShocked && lastJolt != .none
         } else {
             push = nil
         }
@@ -534,6 +600,7 @@ struct PlayerInjury: Sendable {
         isUnhurt = false
         headReaction = false
         push = nil
+        isShocked = false
         isFalling = false
         thrown = nil
         staggersForward = nil
@@ -574,8 +641,18 @@ struct PlayerInjury: Sendable {
     /// Player_LogicUpdate increments timer_110 before the state switch.
     /// The torso branch sets the flag even on the poll returning to None.
     /// Normal control resumes on the following poll.
-    mutating func advance(delta: Int) -> CombatCue? {
+    ///
+    /// - Parameter control: The seconds since the last PAL poll on a poll, 0 between two, or nil if every update is one.
+    mutating func advance(delta: Int, control: Int? = nil) -> CombatCue? {
         guard delta > 0 else { return nil }
+
+        let control = control ?? delta
+        if control > 0 { endedKey = nil }
+        if isGliding {
+            // A push takes the place of the lightning. He slides on, and brakes at full strength.
+            isGliding = false
+            jolt = PlayerJolt(push: lastJolt.push, loss: lastJolt.loss + InjuryMomentum.slideDrag(control))
+        }
         if let protection {
             let elapsed = protection + delta
             self.protection = elapsed > difficulty.protection ? nil : elapsed
@@ -594,6 +671,7 @@ struct PlayerInjury: Sendable {
         } else {
             if protection == nil { protection = 0 }
             if current.complete {
+                endedKey = current.clip.keys.upperBound
                 animation = nil
                 forgetReaction()
                 return nil

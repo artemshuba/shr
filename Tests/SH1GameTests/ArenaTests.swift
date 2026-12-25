@@ -20,6 +20,7 @@ extension World {
 @Test func opponentsHaveTheirPlace() {
     let bosses: [CombatOpponents: Location] = [
         .splitHead: .boilerRoom, .twinfeeler: .mall, .floatstinger: .roof, .monsterCybil: .carousel,
+        .monsterIncubator: .nowhere,
     ]
     for opponents in CombatOpponents.allCases { #expect(opponents.location == bosses[opponents] ?? .opening) }
     for (boss, location) in bosses {

@@ -6,12 +6,19 @@ import simd
 /// fit. Rotation rows are Q12. Coordinates use the disc's down/forward axes.
 package struct CombatBone: Sendable {
     package typealias Vector = SIMD3<Int>
-    var x, y, z: Vector
-    var offset = Vector.zero
+    package var x, y, z: Vector
+    package var offset = Vector.zero
 
     /// The rotation alone, for bones that are floating point.
     var basis: simd_float3x3 {
         simd_float3x3(rows: [SIMD3<Float>(x), SIMD3<Float>(y), SIMD3<Float>(z)]) * (1.0 / 4096)
+    }
+
+    package init(x: Vector, y: Vector, z: Vector, offset: Vector = .zero) {
+        self.x = x
+        self.y = y
+        self.z = z
+        self.offset = offset
     }
 
     static func angle(_ radians: Float) -> Int { Int((radians * 2048 / .pi).rounded()) }

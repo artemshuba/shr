@@ -25,6 +25,8 @@ final class LocationSession {
     @ObservationIgnored private var movieFrames = [CGImage?]()
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
+    /// Which of the map's movies ``movieFrames`` belong to.
+    @ObservationIgnored private var movieNumber = 0
     private(set) var movieImage: CGImage?
     @ObservationIgnored private var movieError: String?
     /// Radians per second at full tilt. The original leaves the right stick unused.
@@ -46,7 +48,7 @@ final class LocationSession {
     @ObservationIgnored private var isLeaving = false
 
     // Only publish changes needed by the menus, input and subtitles.
-    @ObservationIgnored private var world: World
+    @ObservationIgnored var world: World
     @ObservationIgnored private var gate = UpdateGate()
     @ObservationIgnored private var held = HeldInputs<InputDevice, PlayerAction>()
     /// The latest controller snapshot. Presses arrive through ``input(_:down:from:)``.
@@ -235,7 +237,7 @@ final class LocationSession {
 
     // Decode the clip while the player approaches it, and release the pictures afterwards.
     private func prepareMovie() {
-        guard let media = map.media, movieTask == nil, movieFrames.isEmpty else { return }
+        guard let media = world.movie, movieTask == nil, movieFrames.isEmpty else { return }
 
         movieError = nil
         movieFrames = Array(repeating: nil, count: media.frames.count)
@@ -258,6 +260,22 @@ final class LocationSession {
         }
     }
 
+    /// One movie can follow another at once.
+    private func changeMovie() {
+        guard movieNumber != world.movieNumber else { return }
+
+        movieNumber = world.movieNumber
+        closeMovie()
+        prepareMovie()
+    }
+
+    private func closeMovie() {
+        if displayedFrame != nil { storyAudio.stopMovie() }
+        movieImage = nil
+        displayedFrame = nil
+        discardMovie()
+    }
+
     /// Whether the clip can go on. It starts with some pictures in store, so that its sound never has to wait.
     private func isMovieReady(at frame: Int) -> Bool {
         let last = min(frame == 0 ? Self.movieStore : frame, movieFrames.count - 1)
@@ -267,20 +285,16 @@ final class LocationSession {
     }
 
     private func presentMovie() {
+        changeMovie()
         guard let frame = world.movieFrame else {
-            guard displayedFrame != nil else { return }
-
-            movieImage = nil
-            displayedFrame = nil
-            storyAudio.stopMovie()
-            discardMovie()
+            if displayedFrame != nil { closeMovie() }
             return
         }
 
         if displayedFrame == nil { displayedFrame = -1 }  // A cold start may still be preparing the clip.
         guard displayedFrame != frame, isMovieReady(at: frame) else { return }
 
-        if displayedFrame == -1 { storyAudio.playMovie() }
+        if displayedFrame == -1, let media = world.movie { storyAudio.play(media) }
         movieImage = movieFrames[frame]
         displayedFrame = frame
     }
@@ -511,6 +525,7 @@ final class LocationSession {
     func tick(seconds: Double) {
         guard continuous, gate.admitsUpdate() else { return }
 
+        changeMovie()
         if let frame = world.movieFrame, !isMovieReady(at: frame) {
             if let movieError {
                 NSLog("Skipping a damaged movie: %@", movieError)

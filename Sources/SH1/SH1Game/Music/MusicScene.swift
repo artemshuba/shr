@@ -75,4 +75,7 @@ struct MusicScene: Sendable {
     mutating func enterCarouselFight() {
         flags.formUnion([AmusementParkMusic.carouselOpen, AmusementParkMusic.cybilAwake])
     }
+
+    /// The same for the last room in MAP7_S03, where the Incubator has come out.
+    mutating func enterIncubatorFight() { flags.insert(FinaleMusic.fightBegun) }
 }

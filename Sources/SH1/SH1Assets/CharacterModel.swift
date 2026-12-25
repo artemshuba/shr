@@ -14,7 +14,7 @@ public struct CharacterModel: Sendable {
     /// WorldGfx_CharaMeshSwap with StalkerVariantMesh_2 shows 06RHAND2 instead of 06RHAND.
     private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
     /// Models with BlendMode_Additive in CHARA_FILE_INFOS: their semitransparent faces add to what is behind them.
-    private static let additive: Set<String> = ["MTH"]
+    private static let additive: Set<String> = ["MTH", "MAR"]
     /// The place of `rootYOffset` in the header of the animations.
     private static let rootHeightOffset = 19
     /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, also in
@@ -219,6 +219,8 @@ public struct CharacterModel: Sendable {
     }
 
     package var hasGlow: Bool { !glowing.isEmpty }
+    /// Whether nothing of the model covers the picture, so that ``skin`` is empty.
+    package var isGlow: Bool { glowing.reduce(0) { $0 + $1.count } == points.count }
     /// The faces that only add light to the picture, such as wings. ``skin`` and ``litSkin`` leave them out. Nil for a
     /// model without any.
     package var glow: CharacterSkin? {

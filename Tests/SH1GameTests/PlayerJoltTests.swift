@@ -5,35 +5,39 @@ import simd
 @testable import SH1Game
 
 /// The machine code of the PAL disc with these shoves: ratan2 (0x80099F84), SquareRoot0 (0x80096B34), Math_Sin and
-/// Math_Cos, and Player_PositionUpdate (0x8007BCC0) up to its call of Collision_WallDetect, on level ground in a frame of
-/// 163/4096 s.
+/// Math_Cos, the store of the speed in Player_LogicUpdate (0x80071C94), and Player_PositionUpdate
+/// (0x8007BCC0) up to its call of Collision_WallDetect, on level ground in a frame of 163/4096 s.
 private enum JoltReference {
     /// Shove X, Y, Z, then the way along X and Z. All native Q12.
     static let rows: [[Int]] = [
         [0, 0, 1024, 0, 0],
         [1024, 0, 0, 0, 0],
-        [-700, 100, 700, -831, 830],
-        [3000, -500, -5000, 497, -830],
-        [-1175, 183, -7081, -211, -1274],
-        [-3338, 836, -6300, -760, -1432],
+        [-700, 100, 700, -196, 195],
+        [3000, -500, -5000, -517, 861],
+        [-1175, 183, -7081, 144, 870],
+        [-3338, 836, -6300, -368, -694],
         [7168, 0, 0, 0, 0],
         [0, 0, -7168, 0, 0],
-        [985, 2, -277, 1235, -347],
-        [4913, 5060, -1278, 1520, -396],
-        [54, -1700, -1139, 18, -382],
-        [-1838, 143, -890, -1110, -538],
-        [-109, -298, -973, -72, -631],
-        [939, 5189, -4855, 306, -1576],
-        [-631, 7038, 1201, -671, 1273],
-        [6496, -2987, -503, 1074, -83],
-        [252, -308, -943, 310, -1165],
-        [4563, -2841, -27, 870, -6],
-        [6404, 1536, 2828, 1166, 514],
-        [-941, -347, -204, -1371, -297],
-        [5643, 3568, 2607, 1202, 555],
-        [316, 573, 1940, 121, 750],
-        [616, -5088, -1622, 432, -1143],
-        [954, -1231, -6996, 176, -1302],
+        [985, 2, -277, -63, 17],
+        [4913, 5060, -1278, -223, 57],
+        [54, -1700, -1139, -8, 161],
+        [-1838, 143, -890, 125, 61],
+        [-109, -298, -973, 5, 46],
+        [939, 5189, -4855, -14, 68],
+        [-631, 7038, 1201, 115, -220],
+        [6496, -2987, -503, -280, 21],
+        [252, -308, -943, -11, 37],
+        [4563, -2841, -27, -334, 2],
+        [6404, 1536, 2828, -442, -196],
+        [-941, -347, -204, 42, 9],
+        [5643, 3568, 2607, -350, -162],
+        [316, 573, 1940, -17, -99],
+        [616, -5088, -1622, -47, 122],
+        [954, -1231, -6996, -58, 422],
+        [0, 2048, 0, 0, 0],
+        [0, 700, 0, 0, 1241],
+        [0, -1500, 0, 0, 866],
+        [0, 3411, 0, 0, -1212],
     ]
 }
 
@@ -41,7 +45,7 @@ private enum JoltReference {
 func playerJoltMatchesTheMachineCode() throws {
     let angle = try TestDisc.combatAssets().angle
     for row in JoltReference.rows {
-        let way = PlayerJolt.offset([row[0], row[1], row[2]], angle: angle)
+        let way = PlayerJolt(push: [row[0], row[1], row[2]]).offset(angle: angle)
         #expect(way == [row[3], row[4]], "\(row)")
     }
 }
@@ -94,5 +98,5 @@ func slashShovesByItsShare(hz: Int) throws {
     cut([30, 0, 7])
     _ = injury.receive(heading: 0, changingGait: false)
     let late = injury.takeJolt(isPoll: true)
-    #expect(isHurt && !isHurtAgain && early == .zero && blow == [30, 1, 11] && late == .zero)
+    #expect(isHurt && !isHurtAgain && early == .none && blow.push == [30, 1, 11] && late == .none)
 }

@@ -120,11 +120,11 @@ extension World {
     injury.contact(10 * 4096, from: 0, attack: Twinfeeler.headButt.rawValue, push: push)
     let isFirst = injury.receive(heading: 0, changingGait: false), first = injury.takeJolt(isPoll: false),
         rest = injury.takeJolt(isPoll: false)
-    #expect(isFirst && first == push && rest == .zero)
+    #expect(isFirst && first.push == push && rest == .none)
 
     injury.contact(10 * 4096, from: 0, attack: Twinfeeler.headButt.rawValue, push: push)
     let isSecond = injury.receive(heading: 0, changingGait: false), second = injury.takeJolt(isPoll: true)
-    #expect(!isSecond && second == .zero && injury.hp == 80)
+    #expect(!isSecond && second == .none && injury.hp == 80)
 }
 
 /// Acid costs ten points in place of whatever has hit him with it, and nothing while he reacts. A dying larva cannot

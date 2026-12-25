@@ -47,9 +47,13 @@ protocol CombatEnemy: Sendable {
     var cameraAnchor: CameraAnchor { get }
     /// What the renderer draws. Nil without disc assets.
     var figure: EnemyFigure? { get }
+    /// Whether it needs to know where ``EnemyFrame/chest`` is.
+    var aimsAtChest: Bool { get }
     /// What the music of a map listens to. Nil for everyone but a boss.
     var musicBoss: MusicScene.Boss? { get }
 
+    /// How much blood a hit draws, from the usual size of the attack. Combat_HitApply
+    func bloodSize(ofHit size: Int, from weapon: Weapon) -> Int
     mutating func take(_ damage: EnemyDamage)
 
     /// Runs one NPC update. The returned strike is applied before ``speak(_:field:)``.
@@ -75,11 +79,13 @@ extension CombatEnemy {
     var yieldsCamera: Bool { lowAimPriority }
     var isAlive: Bool { healthQ12 > 0 }
     var musicBoss: MusicScene.Boss? { nil }
+    var aimsAtChest: Bool { false }
     var isCrossedOff: Bool { false }
     var isSilentOnRadio: Bool { false }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }
 
+    func bloodSize(ofHit size: Int, from weapon: Weapon) -> Int { size }
     mutating func speak(_ turn: EnemyTurn, field: inout CombatField) {}
     mutating func hear(_ call: EnemyPack.Call, pack: inout EnemyPack) {}
 }

@@ -23,7 +23,6 @@ final class StoryAudio {
     /// Has the lines that the functions of the map play.
     private let story: MapStory?
     private var voice: AVAudioPlayer?
-    private let soundtrack: Data?
     private var movie: AVAudioPlayer?
     /// The loops that have started. Each of them starts once.
     private var loops = Set<StorySounds.Cue>()
@@ -34,7 +33,6 @@ final class StoryAudio {
         sounds = map.sounds
         voices = map.media?.voices ?? []
         story = map.story
-        soundtrack = map.media?.soundtrack
     }
 
     /// Does nothing while the ambience is already playing.
@@ -92,8 +90,8 @@ final class StoryAudio {
     }
 
     /// Starts the sound of the movie, if it has any.
-    func playMovie() {
-        guard let soundtrack else { return }
+    func play(_ media: StoryMedia) {
+        guard let soundtrack = media.soundtrack else { return }
 
         movie = output.player(for: soundtrack, named: "movie")
         movie?.volume = Self.movieVolume

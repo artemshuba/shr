@@ -71,7 +71,9 @@ package struct World: Sendable {
         return nil
     }
     /// The picture of a scene that has its own track for the camera.
-    private var trackShot: SceneTrack.Shot? { talk?.shot ?? attack?.shot ?? carousel?.finale?.shot }
+    private var trackShot: SceneTrack.Shot? {
+        talk?.shot ?? attack?.shot ?? carousel?.finale?.shot ?? incubator?.finale?.shot
+    }
     /// What Harry carries besides his weapons.
     var belongings = Belongings()
     /// What the story of the café keeps. Nil elsewhere.
@@ -84,6 +86,8 @@ package struct World: Sendable {
     var mothFall: MothFallScene?
     /// The fight on the merry-go-round and its scenes. Nil elsewhere.
     var carousel: CarouselFight?
+    /// The fight with the Incubator and the scene of its end. Nil elsewhere.
+    var incubator: IncubatorFight?
     /// The hints that the player has seen. They outlive a restart.
     var seenTips = Set<Int>()
     /// The last autosave.
@@ -211,7 +215,9 @@ package struct World: Sendable {
     /// The loop of the wheel, while Harry is close to it.
     package var wheelMix: CombatMix? { wheelchair.mix(player: player.position, camera: camera) }
     package private(set) var cheryl: OpeningCheryl?
-    package var borderOpacity: Double { isWorldHidden ? 0 : isStaged && carousel == nil ? 1 : lens.shade }
+    package var borderOpacity: Double { isWorldHidden ? 0 : isStaged && !isArenaEvent ? 1 : lens.shade }
+    /// Whether the scenes of a fight own the bars, which come and go with them.
+    private var isArenaEvent: Bool { carousel != nil || incubator != nil }
     /// Text moves up while the black bars of a scene cover the lower edge.
     package var isFramed: Bool { isStaged || lens.isFramed }
     /// Whether a scene has the whole picture to itself.
@@ -223,7 +229,8 @@ package struct World: Sendable {
     }
 
     package var inCutscene: Bool {
-        activeEvent != nil || gameOver != nil || mothFall != nil || carousel?.isInScene == true || menu != nil
+        activeEvent != nil || gameOver != nil || mothFall != nil || carousel?.isInScene == true
+            || incubator?.isInScene == true || menu != nil
     }
     package var subtitle: String? {
         if let notice { return notice.subtitle }
@@ -245,7 +252,8 @@ package struct World: Sendable {
         case let .foundMap(scene): scene.isAsking && scene.reader.rollout != nil ? scene.reader.prompt.text : nil
         case let .program(scene): scene.text.question?.prompt.text ?? scene.text.page?.text
         case .remark, .picture: page?.text
-        case .movie, .lockedDoor, .collapse, .room, .map, .saving, nil: nil
+        case .movie, .lockedDoor, .collapse, .room, .map, .saving: nil
+        case nil: incubator?.finale?.subtitle
         }
     }
     /// The page of a message that waits for a button.
@@ -282,7 +290,8 @@ package struct World: Sendable {
             case let .picture(scene): scene.rollout
             case let .foundMap(scene): scene.reader.rollout
             case let .program(scene): scene.text.rollout
-            case .movie, .lockedDoor, .collapse, .room, .map, .saving, nil: nil
+            case .movie, .lockedDoor, .collapse, .room, .map, .saving: nil
+            case nil: incubator?.finale?.rollout
             }
         return rollout?.length ?? 0
     }
@@ -469,6 +478,7 @@ package struct World: Sendable {
         gameOver = nil
         mothFall = nil
         carousel = isPractice && map.location == .carousel ? CarouselFight() : nil
+        incubator = isPractice && map.location == .nowhere ? IncubatorFight() : nil
         whiteScreen = .clear
         presses = []
         departure = nil
@@ -661,7 +671,11 @@ package struct World: Sendable {
         case .aftermath(var scene):
             scene.completeLine()
             script = .aftermath(scene)
-        default: break
+        default:
+            guard var scene = incubator?.finale else { return }
+
+            scene.completeLine()
+            incubator?.stage = .dies(scene)
         }
     }
 
@@ -701,7 +715,7 @@ package struct World: Sendable {
             return
         default: break
         }
-        guard mothFall == nil else { return }
+        guard mothFall == nil, incubator?.finale == nil else { return }
 
         if case .program = script {
             presses.append(.skip)
@@ -748,6 +762,11 @@ package struct World: Sendable {
         guard carousel?.isInScene != true else {
             screen = .clear
             finishCarousel()
+            return
+        }
+        guard incubator?.isInScene != true else {
+            screen = .clear
+            finishIncubator()
             return
         }
 
@@ -1007,6 +1026,7 @@ package struct World: Sendable {
             case .mall: scene.enterWormFight()
             case .roof: scene.enterMothFight(harry: CombatSpace.native(player.position))
             case .carousel: scene.enterCarouselFight()
+            case .nowhere: scene.enterIncubatorFight()
             default: break
             }
         }
@@ -1207,13 +1227,16 @@ package struct World: Sendable {
     private mutating func advanceCombat(
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
     ) {
-        if advanceMothFall(raw: raw, dt: dt) || advanceCarousel(raw: raw, dt: dt) { return }
+        if advanceMothFall(raw: raw, dt: dt) || advanceCarousel(raw: raw, dt: dt) || advanceIncubator(raw: raw) {
+            return
+        }
 
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
         guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
         let farView = controls.contains(.farView)
         aimCarousel(looksAhead: farView, isNew: false, seconds: dt)
+        aimIncubator(looksAhead: farView)
         let pace = trailPace(brisk: farView || encounter?.scene.hasTarget == true)
         let cut = roadCamera.update(
             trail.follow(subject, pace: pace, seconds: dt), seconds: dt, farView: farView, lens: lens)
@@ -1221,10 +1244,11 @@ package struct World: Sendable {
         previousStep = (player, cut && carousel == nil ? roadCamera.pose : oldView)
         if lens.shade > 0 { lens.advance(active: false, seconds: Double(dt)) }
         let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
-        let ear = eye
+        let ear = eye, step = combatClock.next(raw: raw)
         encounter?.scene.tick(
-            combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
+            step, player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        followIncubator(step)
         recenterLook(after: subject, from: oldView, seconds: dt)
         tickMusic(isDead: encounter?.scene.injury.dead == true)
     }
@@ -1517,7 +1541,7 @@ package struct World: Sendable {
     }
 
     mutating func advanceMovie(_ ticks: Int) {
-        if (ticks + 1) * StoryMedia.fps >= (map.media?.frames.count ?? 0) * Self.hz {
+        if (ticks + 1) * StoryMedia.fps >= (movie?.frames.count ?? 0) * Self.hz {
             completeEvent()
             if visit != nil { screen.start(.reveals) }
         } else {

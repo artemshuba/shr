@@ -40,6 +40,12 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
     case carousel = 1617, cybilRide = 1618, pistolCock = 1620, pistolDrop = 1621, cybilShot = 1622, cybilStrike = 1630
+    /// The Incubator throws Harry back.
+    case repulse = 1673
+    /// Its lightning. The last one sounds while lightning gathers, the one before it when a bolt hits him.
+    case thunderClap = 1680, thunderRoll = 1681, boltStrike = 1682, boltHit = 1683
+    /// Fire that has fallen burns on the ground.
+    case groundFire = 1692
 
     /// Harry's steps on the floors of MAP0_S00. All of them come from the standard bank.
     static let footsteps: [CombatCue] = [.concrete, .grass, .floor4, .metal, .floor8, .floor9]
@@ -59,6 +65,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case mall = "SND/MAP403.VAB"
         case roof = "SND/MAP405.VAB"
         case carousel = "SND/MAP604.VAB"
+        case nursery = "SND/MAP703.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
@@ -80,6 +87,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1557...1567: .mall
         case 1569...1573: .roof
         case 1617...1630: .carousel
+        case 1673...1692: .nursery
         default: .outdoor
         }
     }
@@ -104,7 +112,9 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .splitRoar, .splitDeath: 0
         case .carousel, .cybilRide, .pistolCock, .pistolDrop, .cybilShot: 0
         case .floor2, .houseFloor9, .hallStep, .feelerCry, .feelerBurrow, .feelerAcid, .feelerRise, .feelerCrawl: 0
+        case .repulse, .thunderClap, .thunderRoll, .boltStrike, .boltHit: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
+        case .groundFire: 2
         }
     }
 
@@ -172,7 +182,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .wormHum: 52
         case .wormGurgle: 53
         case .carousel, .cybilRide, .pistolCock, .pistolDrop: rawValue - 1565
-        case .cybilShot, .cybilStrike: 48
+        case .cybilShot, .cybilStrike, .groundFire: 48
+        case .repulse, .thunderClap, .thunderRoll, .boltStrike, .boltHit: rawValue - 1620
         case .clawStep: 35
         case .clawGround: 48
         case .clawHurt: 49
@@ -320,6 +331,7 @@ package final class CombatAssets: Sendable {
     package let twinfeeler: TwinfeelerAssets
     package let floatstinger: FloatstingerAssets
     package let monsterCybil: MonsterCybilAssets
+    package let monsterIncubator: MonsterIncubatorAssets
     package let angle: AngleTable
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
@@ -435,6 +447,7 @@ package final class CombatAssets: Sendable {
         floatstinger = try FloatstingerAssets(library)
         monsterCybil = try MonsterCybilAssets(library)
         angle = try AngleTable(library)
+        monsterIncubator = try MonsterIncubatorAssets(library, angle: angle)
         child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)
         doctor = try PuppetAssets(library, species: .doctor)

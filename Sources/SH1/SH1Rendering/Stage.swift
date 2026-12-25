@@ -95,6 +95,7 @@ package final class Stage {
     private var roomLights: RoomLights?
     /// The lights that belong to the map, in ``LightingMode/enhanced``.
     private var pitLights: PitLights?
+    private var nowhereLights: NowhereLights?
     /// Whether Combat Test shows its dark version of the street.
     private var isNight = false
     /// Draws the night in ``LightingMode/original``. The other modes have lights.
@@ -173,6 +174,8 @@ package final class Stage {
     private var drool: DroolMesh?
     /// The acid of the Twinfeeler and the marks of its digging.
     private var twinfeeler: TwinfeelerMesh?
+    /// The lightning and the halo of the last boss.
+    private var storm: StormMesh?
     private var pitFlame: PitFlame?
     private var pitEmbers: PitEmberMesh?
     /// The figures of a scene by the names of their models.
@@ -218,6 +221,7 @@ package final class Stage {
             try PitFlame.register(on: metal)
             try PitSurface.register(on: metal)
             try TwinfeelerMesh.register(on: metal)
+            try StormMesh.register(on: metal)
         }
     }
 
@@ -303,7 +307,7 @@ package final class Stage {
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
         heroKeys = map.heroKeys
-        sceneKeys = map.heroKeys ?? map.finale?.heroKeys
+        sceneKeys = map.heroKeys ?? map.finaleKeys
         hasFog = arena == nil
         supportsLayeredFog = supportsMods
         streetBarriers = supportsLayeredFog ? map.barriers : nil
@@ -317,6 +321,7 @@ package final class Stage {
             case .mall where arena != nil: [122, 0, -140]
             case .roof where arena != nil: [-120, 0, -104]
             case .carousel where arena != nil: [20, 0, -100]
+            case .nowhere where arena != nil: NowhereLights.middle
             default: Self.middle(of: map)
             }
         fixedLamp = map.lamp.map {
@@ -347,9 +352,12 @@ package final class Stage {
         flameMotion = FlameMotion()
         shade = map.opening != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
-        drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
+        drool = map.fire == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = arena?.location == .mall || arena?.location == .roof
         twinfeeler = hasAcid ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
+        storm =
+            map.location == .nowhere && arena != nil
+            ? combatAssets.map { StormMesh(parent: root, assets: $0.monsterIncubator) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
@@ -357,7 +365,8 @@ package final class Stage {
         scene.root.addChild(root)
         mapNode = root
         // Nothing hides the end of an arena, and the grey of the brightness screen lies over the emptiness around it.
-        let background = arena != nil ? OpeningLight(night: .fire).background : OpeningFog.background
+        let night = map.lamp?.environment ?? .fire
+        let background = arena != nil ? OpeningLight(night: night).background : OpeningFog.background
         mapBackground = .color(Vector3(background.x, background.y, background.z))
         if let mapBackground { scene.environment.background = mapBackground }
         scene.renderSettings.fog = MapEnvironment.openingFog(enabled: false)
@@ -796,6 +805,8 @@ package final class Stage {
         roomLights = nil
         pitLights?.remove()
         pitLights = nil
+        nowhereLights?.remove()
+        nowhereLights = nil
         clearSky()
         lightingMode = .original
         scene.environment.ambientLight = .rendererDefault
@@ -957,15 +968,22 @@ package final class Stage {
         lights = StreetLights(
             parent: scene.root, sun: arena == nil ? sun : nil,
             flash: fixedLamp == nil ? StreetLights.flashIntensity : PitLights.flashIntensity, isEnhanced: enhanced)
-        pitLights = fixedLamp.map {
-            PitLights(parent: scene.root, lamp: $0, pit: FirePit.center - renderOrigin)
+        if storm != nil {
+            nowhereLights = NowhereLights(parent: scene.root)
+        } else {
+            pitLights = fixedLamp.map {
+                PitLights(parent: scene.root, lamp: $0, pit: FirePit.center - renderOrigin)
+            }
         }
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
         if light != .street { applyLight() }
     }
 
+    /// What no lamp of the room gives, in linear RGB.
+    private var lampAmbient: SIMD3<Float> { storm == nil ? PitLights.ambient : NowhereLights.ambient }
+
     private func setAmbientLight() {
-        let color = fixedLamp == nil ? Self.ambientLight * light.gain : PitLights.ambient
+        let color = fixedLamp == nil ? Self.ambientLight * light.gain : lampAmbient
         scene.environment.ambientLight = .color(Vector3(color.x, color.y, color.z))
     }
 
@@ -1205,9 +1223,11 @@ package final class Stage {
         if lightingMode == .enhanced, let roomLight {
             air.base = .room(roomLight.probes)
         } else {
-            air.base = .even(fixedLamp == nil ? AirLight.day * light.gain : PitLights.ambient)
+            air.base = .even(fixedLamp == nil ? AirLight.day * light.gain : lampAmbient)
         }
-        air.lamp = fixedLamp.map(PitLights.air)
+        if let fixedLamp {
+            air.lamp = storm == nil ? PitLights.air(under: fixedLamp) : NowhereLights.air(under: lamp ?? fixedLamp)
+        }
         if fixedLamp == nil, let night, let lamp { air.beam = SnowBeam(lamp: lamp, share: Self.share(of: night)) }
         return air
     }
@@ -1417,10 +1437,28 @@ package final class Stage {
         pitEmbers?.update(at: center, time: time, view: view)
     }
 
+    /// - Parameter view: In the renderer's space.
+    private func updateStorm(
+        _ combat: CombatScene?, night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float
+    ) {
+        guard let storm else { return }
+
+        let isEnhanced = lightingMode == .enhanced, lightning = combat?.lightning, halo = combat?.halo ?? []
+        storm.update(
+            lightning, halo: halo,
+            shot: StormMesh.Shot(
+                view: view, origin: renderOrigin, fov: fov, isSmooth: isEnhanced,
+                brightness: isEnhanced ? 0 : NightStreet.brightness / 255))
+        if let lamp, let night {
+            nowhereLights?.update(
+                night.steady, lamp: lamp, lightning: lightning, halo: halo, origin: renderOrigin)
+        }
+    }
+
     private func updateEnemies(_ combat: CombatScene?) {
         let figures = combat?.figures ?? []
         // A slot without a figure has nothing to show, such as a Stalker whose body is gone.
-        for slot in enemies.indices where enemies[slot].isInstalled {
+        for slot in enemies.indices where enemies[slot].isInstalled || glows[slot]?.isInstalled == true {
             guard slot >= figures.count || figures[slot] == nil else { continue }
 
             enemies[slot].clear()
@@ -1438,10 +1476,12 @@ package final class Stage {
                 glows[slot]?.clear()
                 enemyModels[slot] = figure.model.name
             }
-            updateActor(
-                mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
-                height: figure.height, fade: figure.fade)
-            TranslucentBody.setFade(figure.fade, on: mesh.material)
+            if !figure.model.isGlow {
+                updateActor(
+                    mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
+                    height: figure.height, fade: figure.fade)
+                TranslucentBody.setFade(figure.fade, on: mesh.material)
+            }
             updateGlow(of: figure, in: slot)
         }
     }
@@ -1460,6 +1500,7 @@ package final class Stage {
                 glow, material: NightStreet.body(image: image, as: .glow, opacityThreshold: Self.cutout),
                 jointOrigins: true)
         }
+        TranslucentBody.setFade(figure.fade, on: mesh.material)
         mesh.pose(figure.pose.joints)
         mesh.place(at: figure.position + [0, figure.height, 0] - renderOrigin, yaw: figure.yaw)
     }
@@ -1534,7 +1575,7 @@ package final class Stage {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
         }
         let lamp =
-            fixedLamp ?? placedLamp
+            placedLamp ?? fixedLamp
             ?? player.flatMap { player in harryPose.map { nightLamp(player, pose: $0) } }
         if let lamp, let night { lightNight(night, lamp: lamp) }
         if night == nil {
@@ -1581,6 +1622,7 @@ package final class Stage {
             combat?.effects,
             light: night.flatMap { night in night.lamp.map { LampLevel($0, environment: night.environment) } },
             shot: DroolMesh.Shot(view: view, origin: renderOrigin, fov: fov))
+        updateStorm(combat, night: night, lamp: lamp, view: view, fov: fov)
         twinfeeler?.update(
             combat?.effects,
             shot: lamp.flatMap { lamp in
