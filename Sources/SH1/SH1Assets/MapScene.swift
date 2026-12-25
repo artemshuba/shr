@@ -78,7 +78,8 @@ public struct MapScene: Sendable {
     package var cafe: CafeTrack?
     /// The story of any other map, only with its story.
     package var story: MapStory?
-    /// What the menus show. Only a map with its story has it.
+    /// What the menus show. Only a map with its story has it, and the merry-go-round, whose fight can end with
+    /// something from the inventory.
     package var menus: MenuAssets?
     /// What the functions of the map can put into it.
     package var objects: MapObjects?
@@ -125,7 +126,9 @@ extension MapScene {
     /// Harry's keys for the scene that ends a fight. Only an arena has them.
     package var finaleKeys: HeroKeys? { finale?.heroKeys ?? ending?.heroKeys }
     package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? story?.sounds ?? ambientSounds }
-    package var subtitleFont: Atlas? { opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont }
+    package var subtitleFont: Atlas? {
+        opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont ?? menus?.font
+    }
     /// The words for yes and no, in this order.
     package var answers: [String]? { cafe?.answers ?? story?.answers }
     /// The hints after Harry's death, in the order of the files.
@@ -160,7 +163,8 @@ extension Library {
                     banks[place] = chunk.local
                 }
                 for kind in MapProp.Kind.allCases where kind.sector == id && kind.location == location {
-                    if !kind.isPlaced || loadStory && location.hasOwnStory {
+                    let leaves = !loadStory && MapProp.Kind.leaving.contains(kind)
+                    if !kind.isPlaced || leaves || loadStory && location.hasOwnStory {
                         props.append(try prop(kind, in: chunk.local))
                     } else if !loadStory && MapProp.Kind.start.contains(kind) {
                         // Without its story a map stays as Harry finds it. MapObjects has them in the other stories.
@@ -196,7 +200,8 @@ extension Library {
             props: props, nightmare: nightmare,
             songs: loadStory || location.isArena ? try songs(of: location, overlay: overlay) : [],
             cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
-            ambientSounds: try ambientSounds(of: location), lamp: lamp(of: location, loadStory: loadStory),
+            ambientSounds: try ambientSounds(of: location, overlay: overlay),
+            lamp: lamp(of: location, loadStory: loadStory),
             fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self,
             foliage: try foliage(of: builder), location: location, batches: builder.batches,
             instances: builder.count, climate: try MapClimate(overlay: overlay))
@@ -210,12 +215,13 @@ extension Library {
             scene.story = try MapStory(location.name, overlay: overlay, library: self)
             scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
         }
-        if !loadStory && location == .carousel { scene.finale = try CarouselFinale(self, overlay: overlay) }
+        let hasFinale = !loadStory && location == .carousel
+        if hasFinale { scene.finale = try CarouselFinale(self, overlay: overlay) }
         if !loadStory && location == .nowhere {
             scene.ending = try IncubatorFinale(self, overlay: overlay)
             scene.incubusEnding = try IncubusFinale(self, overlay: overlay)
         }
-        if loadStory { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
+        if loadStory || hasFinale { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
         return scene
     }
 
@@ -272,7 +278,7 @@ extension Library {
         }
     }
 
-    private func ambientSounds(of location: Location) throws -> StorySounds? {
+    private func ambientSounds(of location: Location, overlay: Data) throws -> StorySounds? {
         switch location {
         case .opening, .cafe: nil
         case .boilerRoom:
@@ -280,6 +286,9 @@ extension Library {
                 map: file("SND/MAP105.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.boilerRoom)
         case .roof:
             try StorySounds(map: file("SND/MAP405.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.roof)
+        case .carousel:
+            try StorySounds(
+                ambience: SoundCatalog.MapHeader(overlay: overlay).ambience, catalog: soundCatalog(), library: self)
         default: try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
         }
     }

@@ -193,14 +193,17 @@ extension MapMachine {
         case 19: low = a
         case 24: store(UInt64(bitPattern: Int64(signedA) * Int64(signedB)))
         case 25: store(UInt64(a) * UInt64(b))
+        // The processor does not stop at a division by zero. It leaves the number as the rest.
+        case 26 where b == 0:
+            low = signedA < 0 ? 1 : .max
+            high = a
+        case 27 where b == 0:
+            low = .max
+            high = a
         case 26:
-            guard b != 0 else { break }
-
             low = UInt32(bitPattern: signedA.dividedReportingOverflow(by: signedB).partialValue)
             high = UInt32(bitPattern: signedA.remainderReportingOverflow(dividingBy: signedB).partialValue)
         case 27:
-            guard b != 0 else { break }
-
             low = a / b
             high = a % b
         case 32, 33: registers[result] = a &+ b

@@ -15,8 +15,8 @@ public struct CharacterModel: Sendable {
     private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
     /// Models with semitransparent faces and no BlendMode_Subtractive in CHARA_FILE_INFOS. Those faces add to what is
     /// behind them, unless a figure of the model says otherwise: the wings of the Floatstinger, the women of the last
-    /// room, the ghosts of the child and of the doctor, and the light of the Flauros.
-    private static let additive: Set<String> = ["MTH", "MAR", "BAR", "TAR", "DOC", "BFLU"]
+    /// room, the ghosts of the child and of the doctor, the light of the Flauros and the parasite of Cybil.
+    private static let additive: Set<String> = ["MTH", "MAR", "BAR", "TAR", "DOC", "BFLU", "ICU"]
     /// The joints whose faces have no thickness, by model: the wings of the Incubus.
     private static let sheets: [String: Set<Int>] = ["BOS": Set(11...16)]
     /// The place of `rootYOffset` in the header of the animations.

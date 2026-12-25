@@ -48,6 +48,13 @@ extension CombatEffects.Sprite {
     }
 }
 
+extension ParasiteFumes.Puff {
+    /// The same pictures as the smoke of a gun.
+    package var tile: CombatTile {
+        CombatTile(kind: .smoke, column: 7, row: 5 + picture, orientation: 0, intensity: intensity, palette: 4)
+    }
+}
+
 extension CombatEffects.Stain {
     package var tile: CombatTile {
         CombatTile(

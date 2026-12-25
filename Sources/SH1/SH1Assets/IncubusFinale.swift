@@ -2,7 +2,8 @@ import Foundation
 
 /// The end of the fight with the Incubus: func_800E62CC and func_800E86BC of MAP7_S03 with their tracks, the bodies that
 /// only they show, and the baby. A movie follows each of the scenes.
-package struct IncubusFinale: Sendable {
+/// A class, for the same reason as ``CafeTrack``.
+package final class IncubusFinale: Sendable {
     /// Harry's animations in ANIM/HB_M7S03.ANM, by the states of the original.
     package enum HarryKeys {
         /// 174, he looks at the woman in the light.

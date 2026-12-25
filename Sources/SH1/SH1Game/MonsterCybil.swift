@@ -82,6 +82,20 @@ struct MonsterCybil: Sendable {
         ride.reset()
     }
 
+    /// The first step of `func_800E3244`. The merry-go-round stands still at once.
+    mutating func surrender() {
+        control.surrender()
+        ride.reset()
+    }
+
+    /// What the scene of her rescue has her do next, where she is.
+    mutating func act(_ phase: MonsterCybilControl.Phase) {
+        control.stage(phase, at: [positionQ12.x, positionQ12.z], yaw: control.yaw)
+    }
+
+    /// The track of the scene has her.
+    mutating func place(at place: SIMD2<Int>, yaw: Int) { control.place(at: place, yaw: yaw) }
+
     /// The functions of the map have shown how she throws the pistol away.
     mutating func resume(at place: SIMD2<Int>, yaw: Int) {
         control.stage(.disarms, at: place, yaw: yaw)

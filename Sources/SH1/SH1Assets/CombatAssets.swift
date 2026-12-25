@@ -40,6 +40,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
     case carousel = 1617, cybilRide = 1618, pistolCock = 1620, pistolDrop = 1621, cybilShot = 1622, cybilStrike = 1630
+    /// The parasite leaves Cybil: her pain, and the end of it.
+    case cybilRelief = 1631, cybilPain = 1632
     /// The Incubator throws Harry back.
     case repulse = 1673
     /// The Incubus dies, and beats its wings.
@@ -92,7 +94,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1424...1427, 1578...1584: .sewer
         case 1557...1567: .mall
         case 1569...1573: .roof
-        case 1617...1630: .carousel
+        case 1617...1632: .carousel
         case 1673...1694, 67224...67225: .nursery
         default: .outdoor
         }
@@ -102,7 +104,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .gasp, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .wound, .bite, .burn, .beak, .floor8, .metal, .padlock: 1
-        case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath, .cybilStrike: 1
+        case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath, .cybilStrike, .cybilRelief, .cybilPain: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .nightCry, .nightPain, .nightCall, .nightAttack: 2
         case .nightDeath, .nightHoverWing, .nightGlideWing, .nightTransition: 2
@@ -190,7 +192,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .wormGurgle: 53
         case .carousel, .cybilRide, .pistolCock, .pistolDrop: rawValue - 1565
         case .cybilShot, .cybilStrike, .groundFire: 48
-        case .emberBurst: 50
+        case .cybilRelief: 49
+        case .cybilPain, .emberBurst: 50
         case .tremor, .tremorEcho, .lastTremor, .lastTremorEcho: 52
         case .repulse, .incubusDeath, .wingBeat, .thunderClap, .thunderRoll, .boltStrike, .boltHit: rawValue - 1620
         case .clawStep: 35
@@ -432,6 +435,19 @@ package final class CombatAssets: Sendable {
         return MotorAnchors(
             right: right.world(), left: hand(6).world(),
             exhaust: right.world(weapon == .chainsaw ? [2, 20, 57] : [2, 24, 67]))
+    }
+
+    /// One of Harry's joints while a scene of a map poses him.
+    ///
+    /// - Parameter keys: Those of the map.
+    package func bone(
+        _ index: Int, sample: PoseSample, keys: HeroKeys, at position: SIMD3<Float>, facing heading: Float
+    ) -> CombatBone? {
+        guard keys.contains(sample.frame) else { return nil }
+
+        return hero.motion.combatBone(
+            index, bank: keys.bank, lower: sample, upper: nil, position: position,
+            heading: CombatBone.angle(heading), pitch: 0, yaw: 0, firstFrame: HeroKeys.first)
     }
 
     /// A full-body action of an unarmed Harry, such as his fall.

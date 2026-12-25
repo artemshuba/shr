@@ -371,7 +371,7 @@ package final class Stage {
         flame = map.opening.map { LighterSprite(parent: root, picture: $0.flame) }
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
-        shade = map.opening != nil ? ScreenShade(parent: root) : nil
+        shade = map.opening != nil || map.finale != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = map.location == .mall || map.location == .roof
@@ -1397,6 +1397,8 @@ package final class Stage {
     }
 
     /// Returns the pose that Harry shows.
+    ///
+    /// - Parameter held: What he has in his right hand without fighting with it.
     private func updateHarry(
         _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, prop: CharacterModel?, hero: CharacterModel
     ) -> CharacterPose? {
@@ -1654,9 +1656,10 @@ package final class Stage {
         snowCover: Float? = nil, figures: [StoryFigure] = [], prop: CharacterModel? = nil,
         parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
-        shards: [GlassShard] = [], closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [],
+        shards: [GlassShard] = [], closeUp shownItem: ItemCloseUp? = nil, pit: FirePit? = nil,
+        objects: [PlacedObject] = [],
         day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
-        lostLevels: Int = 0
+        lostLevels: Int = 0, tint: SIMD3<Int> = .zero
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1731,7 +1734,8 @@ package final class Stage {
             let effects = LampOcclusion.Effects(particles: combatParticles, beams: beamMesh, snow: snow)
             lensFlare?.matchesLamp = lightingMode != .original
             lensFlare?.update(
-                lamp: lamp, intensity: placedLamp == nil ? Float(light.flare) / 4096 : 0, camera: pose, view: view,
+                lamp: lamp, intensity: placedLamp == nil || night?.hasFlare == true ? Float(light.flare) / 4096 : 0,
+                camera: pose, view: view,
                 fov: fov, time: sceneTime
             ) {
                 lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, moving: moving, effects: effects)
@@ -1743,8 +1747,11 @@ package final class Stage {
             light: light, isLit: lighter.isBurning)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
         glass?.update(shards, view: view, origin: renderOrigin, fov: fov)
-        closeUp?.update(thing, view: view)
-        shade?.update(levels: lostLevels, view: view)
+        closeUp?.update(shownItem, view: view)
+        // The tint of a scene goes under the brightness screen, which only the original look has.
+        let hasTint = tint != .zero, grey = lightingMode == .original ? NightStreet.brightness : 0
+        shade?.update(
+            levels: hasTint ? tint : SIMD3(repeating: lostLevels), brightness: hasTint ? grey : 0, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
         drool?.update(

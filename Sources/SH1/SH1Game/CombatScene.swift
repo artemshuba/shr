@@ -826,6 +826,12 @@ package struct CombatScene: Sendable {
         group.direct(kind, change)
     }
 
+    /// A scene adds effects and sounds of its own.
+    mutating func affect(_ change: (inout CombatField) -> Void) { change(&field) }
+
+    /// Sd_SfxStop for a lasting sound of an enemy.
+    mutating func silence(_ cue: CombatCue) { field.stopLoop(cue) }
+
     /// Lets go of the buttons and lowers the weapon while a scene has Harry. He keeps it in his hands.
     mutating func standDown() {
         guard injury.animation == nil && injury.pin == nil else { return }
@@ -857,11 +863,14 @@ package struct CombatScene: Sendable {
 
     /// A scene takes the flashlight from Harry's chest.
     ///
-    /// - Parameter preset: The light of the world that goes with it. Nil for that of the map.
+    /// - Parameters:
+    ///   - preset: The light of the world that goes with it. Nil for that of the map.
+    ///   - hasFlare: Whether it still shines into the camera there.
     mutating func moveLight(
-        to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int, preset: LightPreset? = nil
+        to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int, preset: LightPreset? = nil,
+        hasFlare: Bool = false
     ) {
-        night = night?.moved(to: (point, direction, intensity), under: preset)
+        night = night?.moved(to: (point, direction, intensity), under: preset, hasFlare: hasFlare)
     }
 
     /// Game_FlashlightAttribsSet

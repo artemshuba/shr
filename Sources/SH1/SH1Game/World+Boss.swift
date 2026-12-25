@@ -98,10 +98,12 @@ extension World {
     /// The boss has lost, or a scene divides the fight. The row of the scene waits for the flag.
     private mutating func endFights() {
         for (slot, enemy) in (encounter?.scene.enemies ?? []).enumerated() {
-            guard let boss = enemy as? any SceneBoss, boss.awaitsScene else { continue }
+            guard let boss = enemy as? any SceneBoss else { continue }
 
             let kind = type(of: boss).staged
-            events.setFlag(kind.endFlag(isHalfway: boss.isAlive))
+            guard boss.awaitsScene || kind.isSaved(events.flags) else { continue }
+
+            if boss.awaitsScene { events.setFlag(kind.endFlag(isHalfway: boss.isAlive)) }
             visit?.restingBoss = boss.isAlive ? boss : nil
             encounter?.scene.put(AbsentEnemy(), in: slot)
             encounter?.scene.injury.isImmune = false

@@ -30,8 +30,10 @@ package struct MapProp: Sendable {
 
         /// What stands in a map before anything has happened.
         static let start: [Kind] = [
-            .window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle, .fallenStairs, .carouselChair,
+            .window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle, .fallenStairs,
         ]
+        /// What a scene takes away from a map without its story.
+        static let leaving: [Kind] = [.carouselChair]
 
         /// 0xFE1F, 4096 units a turn.
         private static let chairYaw = -481

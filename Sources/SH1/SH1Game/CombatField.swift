@@ -5,7 +5,7 @@ import SH1Assets
 /// keep one order across the player and the enemies.
 struct CombatField: Sendable {
     /// Where a lasting sound is silent, metres from Harry.
-    private static let loopRange: Float = 16
+    static let loopRange: Float = 16
 
     var random: CombatRandom
     var effects = CombatEffects()

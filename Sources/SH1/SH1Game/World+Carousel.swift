@@ -4,15 +4,6 @@ import simd
 
 /// The fight on the merry-go-round of MAP6_S04, with the events that divide and end it.
 extension World {
-    /// The event flags of the fight.
-    private enum Flag {
-        static let hasDisarmed = 445, isGunPhaseOver = 444, isDefeated = 446, isOver = 447, isFree = 450
-        /// She rides a horse, or the merry-go-round still turns after that.
-        static let rides = 455
-        /// The scene of her death has ended, and its movie before it.
-        static let hasEnded = 463, hasShown = 470
-    }
-
     /// Where the scene with the pistol puts Harry, on the map.
     private static let harryPlace = SIMD2<Float>(23, -103), harryYaw = Float.pi * 3 / 4
     private static let pistolEye = SIMD3<Float>(18, 1.5, -94.5), pistolTarget = SIMD3<Float>(18, 1.3, -96)
@@ -22,10 +13,13 @@ extension World {
         if let parts = lastFight?.scene?.stage.parts { return parts }
         guard carousel != nil, let combatAssets else { return [] }
 
-        return (cybil?.ride ?? MerryGoRound()).parts(horses: combatAssets.monsterCybil.horses)
+        return (cybil?.ride ?? carousel?.ride ?? MerryGoRound()).parts(horses: combatAssets.monsterCybil.horses)
     }
 
-    private var cybil: MonsterCybil? {
+    /// What stands there until a scene takes it away.
+    var carouselParts: Set<MapProp.Kind> { carousel?.hasLostChair == true ? [] : [.carouselChair] }
+
+    var cybil: MonsterCybil? {
         encounter?.scene.enemies.lazy.compactMap { $0 as? MonsterCybil }.first
     }
 
@@ -50,11 +44,16 @@ extension World {
     mutating func advanceCarousel(raw: Int, dt: Float) -> Bool {
         guard let fight = carousel else { return false }
 
-        if cybil?.ride.speed ?? 0 != 0 { events.setFlag(Flag.rides) } else { events.clearFlag(Flag.rides) }
+        if cybil?.ride.speed ?? 0 != 0 {
+            events.setFlag(CarouselFlag.rides)
+        } else {
+            events.clearFlag(CarouselFlag.rides)
+        }
         switch fight.stage {
         case .over: return false
         case .fights: return beginScene(raw: raw, dt: dt)
         case .disarms(let scene): advance(scene, raw: raw, dt: dt)
+        case .rescues(let scene): advance(scene, raw: raw)
         case .ends: advanceEnd(raw: raw, dt: dt)
         case .shows: advanceShow()
         case .dies(let scene): advance(scene, raw: raw)
@@ -68,10 +67,11 @@ extension World {
         case .disarms:
             encounter?.scene.direct(MonsterCybil.self) { $0.freeze(false) }
             leaveDisarming()
+        case .rescues: finishRescue()
         case .ends, .shows, .dies:
             script = nil
-            events.setFlag(Flag.hasShown)
-            events.setFlag(Flag.hasEnded)
+            events.setFlag(CarouselFlag.hasShown)
+            events.setFlag(CarouselFlag.hasEnded)
             leaveFinale()
         case .fights, .over, nil: break
         }
@@ -81,14 +81,20 @@ extension World {
     private mutating func beginScene(raw: Int, dt: Float) -> Bool {
         guard let cybil, encounter?.scene.injury.dead == false else { return false }
 
-        if cybil.control.isDone, !events.flags.contains(Flag.hasDisarmed) {
-            events.setFlag(Flag.isGunPhaseOver)
+        if cybil.control.isDone, !events.flags.contains(CarouselFlag.hasDisarmed) {
+            events.setFlag(CarouselFlag.isGunPhaseOver)
             carousel?.stage = .disarms(DisarmScene())
+            return advanceCarousel(raw: raw, dt: dt)
+        }
+        if events.flags.contains(CarouselFlag.isTreated), !events.flags.contains(CarouselFlag.isRescued),
+            let rescue = map.finale?.rescue
+        {
+            beginRescue(of: rescue)
             return advanceCarousel(raw: raw, dt: dt)
         }
         guard !cybil.isAlive else { return false }
 
-        events.setFlag(Flag.isDefeated)
+        events.setFlag(CarouselFlag.isDefeated)
         releaseMotor()
         carousel?.stage = .ends
         screen.start(.covers)
@@ -134,8 +140,8 @@ extension World {
 
     private mutating func leaveDisarming() {
         carousel?.stage = .fights
-        events.setFlag(Flag.isGunPhaseOver)
-        events.setFlag(Flag.hasDisarmed)
+        events.setFlag(CarouselFlag.isGunPhaseOver)
+        events.setFlag(CarouselFlag.hasDisarmed)
         encounter?.scene.direct(MonsterCybil.self) { $0.beginLastPhase() }
         encounter?.scene.returnLight()
         encounter?.scene.standReady()
@@ -172,7 +178,7 @@ extension World {
             return
         }
 
-        events.setFlag(Flag.hasShown)
+        events.setFlag(CarouselFlag.hasShown)
         if let finale = map.finale {
             carousel?.stage = .dies(CybilDeathScene(finale))
         } else {
@@ -194,7 +200,7 @@ extension World {
         case .reveals:
             screen.start(.reveals)
         case .fades:
-            events.setFlag(Flag.hasEnded)
+            events.setFlag(CarouselFlag.hasEnded)
             screen.start(.covers, speed: CybilDeathScene.fadeSpeed)
         case .leaves:
             leaveFinale()
@@ -218,9 +224,14 @@ extension World {
     /// The story leaves the park. In Combat Test Harry stays in the tent.
     private mutating func leaveFinale() {
         let place = carousel?.finale?.harryPlace
+        events.setFlag(CarouselFlag.isOver)
+        leaveCybil(at: place)
+    }
+
+    /// Harry has the tent for himself after either end.
+    mutating func leaveCybil(at place: SceneTrack.Place?) {
         carousel?.stage = .over
-        events.setFlag(Flag.isOver)
-        events.setFlag(Flag.isFree)
+        events.setFlag(CarouselFlag.isFree)
         encounter?.scene.put(AbsentEnemy(), in: 0)
         encounter?.scene.isWeaponHidden = false
         encounter?.scene.returnLight()

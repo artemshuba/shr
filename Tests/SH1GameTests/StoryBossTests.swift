@@ -57,6 +57,21 @@ struct StoryBossTests {
         #expect(walker.play(for: 400) { $0.world.nextLocation != nil })
     }
 
+    /// The functions of the map show the rescue, and the fight does not begin again.
+    @Test func aglaophotisSavesCybilInTheStory() throws {
+        var walker = try StoryWalker(.carousel, at: [25, -100], flags: [440])
+        walker.world.belongings.take(.unknownLiquid, count: 1)
+        #expect(walker.play(for: 240) { $0.boss is MonsterCybil })
+        CybilRescueTests.approach(&walker.world)
+        try CybilRescueTests.treat(&walker.world)
+        #expect(walker.play(for: 10) { $0.flags.contains(448) && $0.boss == nil })
+        // The parasite is next to her.
+        #expect(walker.play(for: 60) { $0.world.figures.count == 2 })
+        #expect(walker.play(for: 120) { $0.boss != nil || $0.flags.isSuperset(of: [449, 450, 462]) })
+        #expect(walker.boss == nil && walker.flags.isDisjoint(with: [444, 446, 447]))
+        #expect(walker.play(for: 400) { $0.world.nextLocation != nil })
+    }
+
     @Test func incubatorComesOutOfTheSceneAndDies() throws {
         var walker = try StoryWalker(.nowhere, at: [139.7, 101.1])
         #expect(walker.play(for: 240) { $0.flags.contains(577) && $0.boss is MonsterIncubator })

@@ -61,6 +61,13 @@ package struct StorySounds: Sendable {
         /// Swells while the Floatstinger falls.
         package static let omen = Self(rawValue: 1522)
 
+        // MAP604.VAB. Harry stamps on the parasite.
+        package static let stamp = Self(rawValue: 1619)
+        /// The voice of the parasite, which goes on until it is dead, and its first cry.
+        package static let parasite = Self(rawValue: 1624), parasiteCry = Self(rawValue: 1625)
+        /// The bottle of the Aglaophotis.
+        package static let bottle = Self(rawValue: 1629)
+
         /// What a map without a story still plays.
         static let doors: [Self] = [.doorOpens, .doorCloses]
         /// What the menus play.

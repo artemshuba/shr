@@ -384,7 +384,7 @@ final class LocationSession {
         case .move(.farView): controlling
         case .move, .run: true
         case .toggleRun: !inCutscene
-        case .interact: controlling && combatStatus == nil
+        case .interact: controlling && (combatStatus == nil || subtitle != nil)
         case .flashlight: controlling && combatStatus?.flashlight != nil
         case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon:
             controlling && !inCutscene && world.canFight
@@ -598,7 +598,7 @@ final class LocationSession {
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon,
-            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels)
+            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint)
     }
 
     /// A scene takes the controls away, and a menu only some of them.

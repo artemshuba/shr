@@ -14,6 +14,8 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
     private static let mothFlags = (begins: 349, ends: 350)
     /// EventFlag_467, 444, 445 and 446: Cybil fights, has no use for her pistol, has thrown it away, and has lost.
     private static let cybilFlags = (begins: 467, halfway: 444, goesOn: 445, ends: 446)
+    /// EventFlag_448: Harry has used the Aglaophotis on Cybil.
+    private static let treatedFlag = 448
 
     /// EventFlag_577 and 582: the scene before the fight is over, and the Incubator has no health left.
     private static let incubatorFlags = (begins: 577, ends: 582)
@@ -70,6 +72,7 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
         case .monsterCybil:
             flags.contains(Self.cybilFlags.begins) && !flags.contains(Self.cybilFlags.ends)
                 && (!flags.contains(Self.cybilFlags.halfway) || flags.contains(Self.cybilFlags.goesOn))
+                && !isSaved(flags)
         case .incubus:
             flags.contains(Self.incubusFlags.begins) && !flags.contains(Self.incubusFlags.ends)
         case .monsterIncubator:
@@ -77,6 +80,9 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
                 && !flags.contains(Self.vialFlag)
         }
     }
+
+    /// Whether Harry has ended the fight without a loser. The scene that follows waits for the item itself.
+    package func isSaved(_ flags: Set<Int>) -> Bool { self == .monsterCybil && flags.contains(Self.treatedFlag) }
 
     /// The flag that ends the fight, or its first half.
     ///
