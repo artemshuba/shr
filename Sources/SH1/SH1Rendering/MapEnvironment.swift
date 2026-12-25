@@ -6,6 +6,6 @@ enum MapEnvironment {
         let rgb = light.linearBackground
         let color = Vector3(rgb.x, rgb.y, rgb.z)
         return RendererFogSettings(
-            isEnabled: enabled, color: color, density: 0.125 * light.fogDensity, startDistance: 0.65)
+            isEnabled: enabled, color: color, density: 0.125, startDistance: 0.65)
     }
 }

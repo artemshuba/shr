@@ -2,8 +2,8 @@ import AtomicBase
 import SHCore
 import simd
 
-/// A rectangle of the mesh, in the renderer's space. ``GunfireShader`` explains its numbers.
-struct GunfireQuad {
+/// A rectangle of a mesh, in the renderer's space. The shader that draws it explains its numbers.
+struct ParticleQuad {
     typealias View = CameraView
 
     /// The middle of the picture that it shows.
@@ -24,9 +24,9 @@ struct GunfireQuad {
             strength: strength, look: look)
     }
 
-    /// Smoke that faces the viewer.
+    /// A cloud that faces the viewer.
     /// - Parameters:
-    ///   - length: From the middle to the end of a puff that is longer than wide.
+    ///   - length: From the middle to the end of a cloud that is longer than wide.
     ///   - light: Tells the light at each corner.
     init(
         facing view: View, at middle: SIMD3<Float>, radius: Float, length: SIMD3<Float>, opacity: Float, look: Float,
@@ -47,7 +47,7 @@ struct GunfireQuad {
         strength: Float, look: Float
     ) {
         let middle = start + way / 2, side = simd_cross(way, view.eye - middle)
-        // Seen exactly from behind, the strip has no flat side, and the burst hides it anyway.
+        // Seen exactly from behind, the strip has no flat side.
         let up = simd_length(side) > 1e-6 ? simd_normalize(side) * halfWidth : .zero
         self.init(
             middle: middle, across: way / 2, up: up, colors: Array(repeating: color, count: 4), strength: strength,

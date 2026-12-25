@@ -86,7 +86,7 @@ package final class Stage {
     }
 
     private var fogMode = FogMode.original
-    private var lightingMode = LightingMode.original
+    private var lightingMode = LightingMode.original { didSet { setColorPrecision() } }
     private var shadowStyle = ShadowStyle.soft
     /// The sky of a mod, while it is drawn.
     private var sky: StreetSky?
@@ -536,7 +536,7 @@ package final class Stage {
         groups: ([MapScene.Corner]) -> [SurfaceGroup]
     ) {
         let atlas = batch.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.smoothPixels)
         // LM packets already have CCW winding after import. A street sign
         // has separate coplanar faces for its lettering and plain backing.
         let diffuse = TextureReference.generated(image)
@@ -544,8 +544,8 @@ package final class Stage {
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
             opacityThreshold: CutoutMap.threshold, cullMode: .back)
         let cutouts = street == nil ? nil : CutoutMap(atlas)
-        for (corners, bias) in [(batch.drawnCorners, MeshDepthBias.none), (batch.overlays, .decal)]
-        where !corners.isEmpty {
+        let layers = batch.layers.sorted { $0.key < $1.key }.map { ($0.value, MeshDepthBias.layer($0.key)) }
+        for (corners, bias) in layers + [(batch.overlays, .decal)] where !corners.isEmpty {
             for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
                 let node = Node(name: batch.texture)
                 let mesh = Mesh(
@@ -774,8 +774,14 @@ package final class Stage {
 
     /// The clouds keep their distance from the fog behind them when it grows dark.
     private var cloudTint: SIMD3<Float> {
+        let day = SIMD3<Float>(0.35, 0.35, 0.39), street = OpeningLight.street.backgroundLuminance
+        // Grey clouds would look brown in the blue night of Enhanced.
+        guard !isNight || lightingMode != .enhanced else {
+            return light.linearBackground * (simd_dot(day, OpeningLight.luminance) / street)
+        }
+
         // One factor for all channels, or the violet of the street's fog would leave the clouds brown.
-        [0.35, 0.35, 0.39] * (light.backgroundLuminance / OpeningLight.street.backgroundLuminance)
+        return day * (light.backgroundLuminance / street)
     }
 
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
@@ -794,6 +800,15 @@ package final class Stage {
         lightingMode = .original
         scene.environment.ambientLight = .rendererDefault
         scene.renderSettings.shadow.isEnabled = false
+    }
+
+    /// The night fog of Enhanced spans about ten steps of an 8-bit display. Rounding after each translucent layer adds up
+    /// to blotches with hard edges, so the frame stays in floating point until one dithered step at the end. The other
+    /// modes keep the rounding of their shaders.
+    private func setColorPrecision() {
+        let isFine = lightingMode == .enhanced
+        runtime.renderer.hdrOrdering = isFine ? .always : .temporalOnly
+        runtime.renderer.outputDithering = isFine
     }
 
     private func clearSky() {
@@ -1099,6 +1114,7 @@ package final class Stage {
             for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
         }
         combatParticles?.hidesGunfire = mods.replacesGunfire
+        combatParticles?.hidesSpray = mods.replacesSpray
         if addition?.sky != nil, lightingMode == .enhanced {
             lights?.remove()
             clearSky()
@@ -1221,7 +1237,9 @@ package final class Stage {
             beam = SnowBeam(lamp: lamp, share: Self.share(of: night))
         }
 
-        snow?.update(flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam)
+        snow?.update(
+            flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam,
+            isRound: lightingMode != .original)
     }
 
     private func registerNightShaders(on metal: MetalRenderer) -> Bool {
@@ -1470,8 +1488,8 @@ package final class Stage {
         figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
         shards: [GlassShard] = [], closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [],
-        day: DayLight? = nil,
-        hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
+        day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
+        lostLevels: Int = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1483,7 +1501,8 @@ package final class Stage {
         roomShades.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
         updateEnemies(combat)
-        let weapon = player != nil && combat?.showsWeapon == true ? combat?.weapon : nil
+        let showsWeapon = player != nil && combat?.showsWeapon == true && !hidesWeapon
+        let weapon = showsWeapon ? combat?.weapon : nil
         if equipped != weapon ?? prop {
             item.clear()
             equipped = weapon ?? prop

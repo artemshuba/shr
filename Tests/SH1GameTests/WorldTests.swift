@@ -24,9 +24,18 @@ import Testing
     #expect(world.camera.position == moved)
 }
 
+/// Swift Testing takes the values of a failed expectation apart. With the parts of a world it never came to an end.
+@Test(.needsDisc)
+func failedExpectationsDoNotTakeWorldsApart() throws {
+    let map = try TestDisc.map(.cafe), assets = try TestDisc.combatAssets()
+    let world = World(map: map, combatAssets: assets, isPractice: false)
+    let parts = [Mirror(reflecting: world), Mirror(reflecting: map), Mirror(reflecting: assets)].map(\.children.count)
+    #expect(parts == [0, 0, 0])
+}
+
 @Test(.needsDisc)
 func cameraModesAndReset() throws {
-    var world = World(map: try TestDisc.map(.town))
+    var world = World.town(try TestDisc.map(.town))
     world.lookStyle = .free
     let spawn = try #require(world.visiblePlayer?.position)
     #expect(abs(world.defaultFOV - 55.959) < 0.001)

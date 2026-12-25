@@ -1,3 +1,4 @@
+import AtomicBase
 import Foundation
 import SH1Assets
 import SH1TestSupport
@@ -1028,3 +1029,37 @@ func openingSubtitleBitmaps() throws {
         }
     }
 #endif
+
+/// The original has no fog in the light of the flashlight. Enhanced keeps that of the day there, because its light
+/// reaches farther.
+@Test @MainActor func enhancedKeepsItsFogAtNight() {
+    let material = ShaderMaterial(shaderID: OpeningFog.id)
+    let night = OpeningLight(night: .on)
+    func ramp(_ light: OpeningLight, enhanced: Bool) -> Float {
+        light.applyFog(to: material, enhanced: enhanced)
+        return material.parameters.vector3.x
+    }
+
+    #expect(ramp(night, enhanced: false) == -1)
+    #expect(ramp(night, enhanced: true) == ramp(.street, enhanced: true))
+    #expect(MapEnvironment.openingFog(enabled: true, under: night).density == 0.125)
+}
+
+/// Only Enhanced keeps the frame in floating point until one dithered step at the end. The other modes and a new
+/// location keep the rounding of their shaders.
+@Test(.needsDisc, .needsMetal)
+@MainActor func enhancedRoundsTheFrameOnce() throws {
+    let resources = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage { _ in }, renderer = stage.output.runtime.renderer
+    stage.install(world)
+
+    for mode in [LightingMode.original, .dynamic, .enhanced, .original, .enhanced] {
+        try stage.setLighting(mode)
+        #expect(renderer.hdrOrdering == (mode == .enhanced ? .always : .temporalOnly), "\(mode)")
+        #expect(renderer.outputDithering == (mode == .enhanced), "\(mode)")
+    }
+
+    stage.install(world)
+    #expect(renderer.hdrOrdering == .temporalOnly && !renderer.outputDithering)
+}

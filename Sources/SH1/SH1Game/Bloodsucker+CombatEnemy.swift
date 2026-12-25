@@ -5,7 +5,7 @@ extension Bloodsucker: CombatEnemy {
     /// CHARA_FILE_INFOS row 21, -0.7 m in Q8.
     private static let cameraLift = 179 * 16
 
-    var blood: BloodSource { .bloodsucker }
+    var blood: BloodSource? { .bloodsucker }
     var facing: Int { yaw }
     var isAlive: Bool { true }
     var lowAimPriority: Bool { false }

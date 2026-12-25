@@ -30,6 +30,8 @@ final class CombatParticles {
 
     /// Leaves out the flash and the smoke of the weapons, because a mod draws its own.
     var hidesGunfire = false
+    /// Leaves out the spray of a hit, because a mod draws its own. The stains and pools stay.
+    var hidesSpray = false
 
     /// Draws the effects as in a dark map, without fog. `nil` for the day.
     /// - Parameter brightness: What the brightness screen adds to the picture. Blood does not go below it.
@@ -144,7 +146,7 @@ final class CombatParticles {
 
     func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool) {
         let flashes = hidesGunfire ? [] : effects.flashes
-        let sprites = hidesGunfire ? effects.sprites.filter { !$0.smoke } : effects.sprites
+        let sprites = effects.sprites.filter { !($0.smoke ? hidesGunfire : hidesSpray) }
         let visible = !flashes.isEmpty || !sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
         guard visible || active else { return }
 

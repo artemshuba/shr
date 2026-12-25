@@ -499,7 +499,7 @@ package struct CombatScene: Sendable {
         if motor.skipSecondContact { feet.skipSecondContact() }
         let events = feet.advance(
             motor.legs.contact, material: material, wall: motor.wall.material,
-            grounded: grounded, random: &field.random)
+            grounded: grounded, in: collision.location, at: player.groundPosition, random: &field.random)
         for event in events {
             field.play(.cue(event.cue), at: field.listener.player, volume: event.gain, pitch: event.pitch)
             field.noise = event.noise

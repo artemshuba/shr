@@ -19,12 +19,6 @@ inline float3 sky_radiance(float3 ray, constant ShaderMaterialParameters& params
     return mix(params.vector0.rgb, params.vector1.rgb * (1.0f + side), height);
 }
 
-// Half a step of the 8-bit display either way, in linear light. It hides the bands of the slow gradient.
-inline float3 sky_dither(float2 pixel, float3 color) {
-    float noise = fract(52.9829189f * fract(dot(floor(pixel), float2(0.06711056f, 0.00583715f)))) - 0.5f;
-    return noise * (2.2f / 255.0f) * pow(max(color, 0.0f), 0.545f);
-}
-
 fragment float4 street_air(ShaderMaterialVertex in [[stage_in]],
                            constant ShaderMaterialFrame& frame [[buffer(1)]],
                            constant ShaderMaterialParameters& params [[buffer(5)]],
@@ -50,6 +44,5 @@ fragment float4 street_air(ShaderMaterialVertex in [[stage_in]],
     float alpha = fog * coverage;
     if (alpha < 0.002f) discard_fragment();
 
-    float3 color = haze + change / coverage;
-    return float4(color + sky_dither(in.position.xy, color), alpha);
+    return float4(haze + change / coverage, alpha);
 }

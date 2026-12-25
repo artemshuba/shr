@@ -16,12 +16,7 @@ package struct PaperMapScreen: Sendable {
     }
 
     /// What the picture shows of the map.
-    package struct View: Sendable, Equatable {
-        /// The upper left corner, in pixels of the map. One of them is two half-lines high.
-        package let scroll: SIMD2<Int>
-        /// Q12: how much of the map there is on the screen.
-        package let scale: Int
-    }
+    package typealias View = ProgramRequest.MapView
 
     /// Q12.
     private static let one = 4096

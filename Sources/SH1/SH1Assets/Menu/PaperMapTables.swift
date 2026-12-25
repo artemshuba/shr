@@ -3,7 +3,7 @@ import Foundation
 /// What the paper maps are made of besides their pictures: the tables of `paper_map.c`, by `e_PaperMapIdx`.
 package struct PaperMapTables: Sendable {
     /// A mark that Harry makes on a map once its flag is set.
-    package struct Mark: Sendable {
+    package struct Mark: Sendable, Equatable {
         package let flag: Int
         /// The upper left corner on the picture of the map, from its center. A pixel is half a line high.
         package let place: SIMD2<Int>

@@ -19,8 +19,19 @@ public struct MapScene: Sendable {
         package internal(set) var surfaces = [MapSurface](), overlaySurfaces = [MapSurface]()
         /// How far some of the ``corners`` go down in the picture, in meters. See ``GroundSeams``.
         var dips = [Int: Float]()
+        /// The triangles of ``corners`` that the original draws under other faces in the same place. See ``layers``.
+        var depths = [Int: Int]()
 
-        /// The ``corners`` as they are drawn. Harry walks on the ground of the disc.
+        /// The ``corners`` as they are drawn, by how many layers lie above them. Where two faces share a plane, the one
+        /// in the upper layer shows.
+        package var layers: [Int: [Corner]] {
+            let drawn = drawnCorners
+            guard !depths.isEmpty else { return [0: drawn] }
+
+            return Dictionary(grouping: drawn.indices) { depths[$0 / 3] ?? 0 }.mapValues { $0.map { drawn[$0] } }
+        }
+
+        /// Harry walks on the ground of the disc.
         package var drawnCorners: [Corner] {
             var drawn = corners
             for (index, dip) in dips {
@@ -108,7 +119,7 @@ public struct MapScene: Sendable {
 /// What every map with a story has.
 extension MapScene {
     package var events: [MapEvent] { opening?.events ?? cafe?.events ?? story?.events ?? [] }
-    package var heroKeys: HeroKeys? { opening?.heroKeys ?? cafe?.heroKeys }
+    package var heroKeys: HeroKeys? { opening?.heroKeys ?? cafe?.heroKeys ?? story?.heroKeys }
     package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? story?.sounds ?? ambientSounds }
     package var subtitleFont: Atlas? { opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont }
     /// The words for yes and no, in this order.
@@ -292,4 +303,9 @@ extension Library {
             removed: builder.sectorStart..<builder.batches.count, batches: sector.batches,
             barriers: changed.flatMap(\.barriers), rayGrids: Array(changed))
     }
+}
+
+/// A test that fails shows each value of its expectation with all of its parts. A map has far too many. See `World`.
+extension MapScene: CustomReflectable {
+    public var customMirror: Mirror { Mirror(self, children: []) }
 }

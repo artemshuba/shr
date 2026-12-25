@@ -2,52 +2,95 @@ import SH1Assets
 
 /// What the story of a map keeps while Harry is there, for the maps whose tables and functions tell it.
 struct MapVisit: Sendable {
-    /// The pictures of the original in a second. Its maps look at the world once for each.
-    private static let frameRate = 25
+    /// What a scene has told the camera last.
+    struct Shot: Sendable {
+        var eye, target: SIMD3<Float>?
+        var panLimit = CameraFraming.panLimit
+    }
+
+    /// The pictures of the original in a second. Its maps look at the world once for each. Without the world the game
+    /// is done within one blank of the television instead of two.
+    private static let frameRate = 25, worldlessRate = 50
+    /// Q12 seconds of such a picture, as the chip counts its lines. The functions round with every picture, so that a
+    /// length that changes by a tick would add up to other times.
+    private static let pictureLength = 162, worldlessLength = 81
 
     let story: MapStory
-    /// One bit for each enemy of the map that has not died for good.
-    var livingEnemies: UInt32
-    /// What the functions of the map have made of it.
-    private(set) var surroundings = MapSurroundings()
+    /// The functions of the map at work.
+    var program: MapProgram
+    /// `mapEnemyStates`: one bit for each enemy that has not died for good, for all maps.
+    var enemies: [UInt32]
+    /// Whether no new enemy may come: SysFlag_NoEnemySpawn.
+    var bansEnemies = false
+    /// Whether a scene has Harry: g_Player_DisableControl.
+    var isHarryDirected = false
+    /// How far the light has gone over to another one, from 0 to 1.
+    var lightShare: Float?
+    var shot = Shot()
+    /// The Q12 seconds of a picture of the original. Nil for a tick without a picture.
+    private(set) var frame: Int?
     /// `mapRoomIdx`
     private(set) var room = 0
     /// The light without and with the flashlight.
     private(set) var lights: (off: LightPreset, on: LightPreset)?
     var spawner = StorySpawner()
     var radio = StoryRadio()
+    var padlock = PadlockWatch()
     /// `s_MapOverlayHdr.bgmCmd`: the song that rooms ask for. Nil if a function of the map picks it.
     private var song: Int?
     /// The light of a map that is not dark.
     var light: LightPreset? { lights.flatMap { $0.on.hasLamp ? nil : $0.on } }
-    /// What ``surroundings`` belongs to.
-    private var situation: MapSituation?
+    /// The numbers behind ``lights`` and how far they have changed.
+    private var shownLights: (numbers: SIMD2<Int>?, next: SIMD2<Int>?, share: Float?)?
     /// Starts full, so that the first tick is a frame.
     private var phase = World.hz - frameRate
 
-    init(_ story: MapStory, livingEnemies: UInt32 = .max) {
+    /// What the functions of the map have made of it.
+    var surroundings: MapSurroundings { program.surroundings }
+    /// The enemies of this map in ``enemies``.
+    var livingEnemies: UInt32 {
+        get { enemies[number] }
+        set { enemies[number] = newValue }
+    }
+
+    private let number: Int
+
+    /// - Parameter enemies: The maps without an entry still have all of theirs.
+    init(_ story: MapStory, map: MapName, enemies: [MapName: UInt32] = [:]) {
         self.story = story
-        self.livingEnemies = livingEnemies
+        program = MapProgram(story.code)
+        self.enemies = MapName.all.map { enemies[$0] ?? .max }
+        number = MapName.all.firstIndex(of: map) ?? 0
         song = story.song
     }
 
-    /// Counts one simulation tick. Returns true for those on which the original draws a picture.
-    mutating func isFrame() -> Bool {
-        phase += Self.frameRate
-        guard phase >= World.hz else { return false }
+    /// Counts one simulation tick. ``frame`` is there for those on which the original draws a picture.
+    ///
+    /// - Parameter hidesWorld: Whether a scene shows something else than the world.
+    mutating func tick(hidesWorld: Bool) {
+        phase += hidesWorld ? Self.worldlessRate : Self.frameRate
+        guard phase >= World.hz else {
+            frame = nil
+            return
+        }
 
         phase -= World.hz
-        return true
+        frame = hidesWorld ? Self.worldlessLength : Self.pictureLength
     }
 
-    /// Map_WorldObjectsUpdate. Returns the new surroundings, or nil as long as nothing has changed.
-    mutating func look(at situation: MapSituation) -> MapSurroundings? {
-        guard situation != self.situation else { return nil }
+    /// WorldEnv_Update: the light that the functions of the map have chosen.
+    ///
+    /// - Returns: Nil as long as it stays the same.
+    mutating func updateLights() -> (off: LightPreset, on: LightPreset)? {
+        let numbers = surroundings.lights, next = lightShare == nil ? nil : surroundings.nextLights
+        if let shownLights, shownLights == (numbers, next, lightShare) { return nil }
 
-        self.situation = situation
-        surroundings = story.code.surroundings(in: situation)
-        lights = story.lights(in: surroundings)
-        return surroundings
+        shownLights = (numbers, next, lightShare)
+        lights = story.lights(numbers)
+        if let last = lights, let next, let share = lightShare, let target = story.lights(next) {
+            lights = (last.off.blended(with: target.off, share: share), last.on.blended(with: target.on, share: share))
+        }
+        return lights
     }
 
     /// Game_MapRoomIdxUpdate
@@ -63,9 +106,15 @@ struct MapVisit: Sendable {
     }
 
     /// The enemies of a room. All slots are free again.
-    mutating func enter(in situation: MapSituation) {
-        spawner = StorySpawner(story.code.enemies(in: situation))
+    mutating func enter() {
+        spawner = StorySpawner(program.enemies)
         radio = StoryRadio()
-        self.situation = nil
+        shownLights = nil
+    }
+
+    /// The functions of the map can bring other enemies while Harry is there.
+    mutating func updateEnemies() {
+        let table = program.enemies
+        if table != spawner.table { spawner.change(to: table) }
     }
 }

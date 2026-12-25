@@ -92,6 +92,8 @@ final class LocationSession {
     @ObservationIgnored private var subtitleLength = 0
     /// The answers under a question.
     private(set) var choiceImage: CGImage?
+    /// The row of the original's picture that the first answer starts in.
+    var choiceRow: Int { choice?.row ?? 0 }
     @ObservationIgnored private var choice: StoryChoice?
     /// What covers the room. Nil while it shows.
     private(set) var screen: StoryScreen?
@@ -99,6 +101,7 @@ final class LocationSession {
     @ObservationIgnored private var shownPicture: StoryPicture?
     @ObservationIgnored private var gameOverPicture: GameOverPicture?
     @ObservationIgnored private let menuPainter: MenuPainter?
+    @ObservationIgnored private let scenePainter: ScenePainter?
     /// Whether a menu has stopped the game.
     @ObservationIgnored private var inMenu = false
     /// Whether a menu has the picture to itself.
@@ -197,6 +200,7 @@ final class LocationSession {
         self.world = world
         self.onRequest = onRequest
         menuPainter = world.map.menus.map(MenuPainter.init)
+        scenePainter = world.map.story.map { ScenePainter($0, assets: world.map.menus) }
         self.hero = hero
         self.stage = stage
         map = world.map
@@ -576,8 +580,8 @@ final class LocationSession {
             moving: world.movingParts, wheelchair: world.wheelchair, insects: world.insects.shown,
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
-            hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
-            lostLevels: world.lostLevels)
+            hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon,
+            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels)
     }
 
     /// A scene takes the controls away, and a menu only some of them.
@@ -631,12 +635,13 @@ final class LocationSession {
 
             // Only the light of a picture changes while it shows.
             let isSame = shownPicture?.subject == picture.subject
-            let image = isSame ? screen?.picture : load(picture)?.image
+            let image = isSame ? screen?.picture : load(picture)
             shownPicture = picture
             screen = StoryScreen(picture: image, shade: picture.shade)
             return
         }
 
+        if shownPicture != nil { scenePainter?.forget() }
         shownPicture = nil
         if gameOver == nil && !world.showsPaperMap {
             if screen != nil { screen = nil }
@@ -653,10 +658,14 @@ final class LocationSession {
         }
     }
 
-    private func load(_ picture: StoryPicture) -> DiscPicture? {
+    private func load(_ picture: StoryPicture) -> CGImage? {
         switch picture.subject {
-        case .paperMap(let map): self.map.story?.paperMap(map)
-        case .file(let file): map.story?.picture(file)
+        case .paperMap(let map): self.map.story?.paperMap(map)?.image
+        case .file(let file): map.story?.picture(file)?.image
+        case .blend, .map:
+            scenePainter?.picture(of: picture.subject, isFine: hasFineMenus).flatMap {
+                CGImage.make(width: $0.width, height: $0.height, data: $0.rgba)
+            }
         }
     }
 

@@ -6,6 +6,8 @@ import simd
 
 /// The flakes of ``SnowField`` as camera-facing sprites. One additive
 /// mesh lets the street, car and Harry occlude snow behind them.
+///
+/// They have the pixels of the original's ``FlakeSprite``, or are round dots with the same light.
 @MainActor
 final class Snowfall {
     /// The color of a packet that keeps the color of its texture.
@@ -13,14 +15,23 @@ final class Snowfall {
     /// Sprites closer than 1 m have no place in the ordering table.
     private static let nearest: Float = 1
 
+    /// Texels along the picture of the round flake. It is odd, so that one texel lies exactly in the middle.
+    private static let pictureSide = 17
+    /// The picture is on average half as bright as its middle.
+    private static let meanCoverage: Float = 0.5
+
     private struct Sprite {
         let middle: SIMD3<Float>
-        let radius, depth: Float
+        /// Half of the side.
+        let radius: Float
+        let depth: Float
+        let flake: FlakeSprite
         /// Where 1 keeps the color of the texture.
         let shade: SIMD3<Float>
     }
 
     private var sprites = [Sprite]()
+    private var isRound = false
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let material: TextureMaterial
 
@@ -36,20 +47,19 @@ final class Snowfall {
         parent.addChild(node)
     }
 
-    /// Particle_SnowDraw uses an additive, diagonally oriented sprite. Its color comes from the vertices.
-    private static func coverage(_ u: Float, _ v: Float) -> Float {
-        max(0, 1 - 0.5 * (u - v) * (u - v) - 3 * (u + v) * (u + v))
-    }
+    /// Of the round flake, from -1 to 1 along both sides.
+    private static func coverage(_ u: Float, _ v: Float) -> Float { max(0, 1 - u * u - v * v) }
 
     private static func sprite() -> TextureAsset {
+        let middle = Float(pictureSide - 1) / 2
         var rgba = [UInt8]()
-        for y in 0..<16 {
-            for x in 0..<16 {
-                let u = (Float(x) - 7.5) / 7.5, v = (Float(y) - 7.5) / 7.5
-                rgba += [255, 255, 255, UInt8(255 * coverage(u, v))]
+        for y in 0..<pictureSide {
+            for x in 0..<pictureSide {
+                let share = coverage((Float(x) - middle) / middle, (Float(y) - middle) / middle)
+                rgba += [255, 255, 255, UInt8(255 * share)]
             }
         }
-        return TextureAsset(width: 16, height: 16, bytes: rgba)
+        return TextureAsset(width: pictureSide, height: pictureSide, bytes: rgba)
     }
 
     /// - Parameters:
@@ -57,45 +67,39 @@ final class Snowfall {
     ///   - origin: The renderer's origin on the map, where the flakes are.
     ///   - color: The color of the flakes, where the street has 48.
     ///   - beam: What lights some of them more.
+    ///   - isRound: Whether they are round dots instead of the original's pixels.
     func update(
         _ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>,
-        beam: SnowBeam? = nil
+        beam: SnowBeam? = nil, isRound: Bool
     ) {
         let halfPixel = tan(fov * .pi / 360) / 255
+        self.isRound = isRound
         sprites.removeAll(keepingCapacity: true)
         for flake in flakes {
             let point = flake.point - origin
             let depth = simd_dot(point - view.eye, view.forward)
             guard depth > Self.nearest else { continue }
 
-            // 4, 3 or 1 screen pixels according to the ordering-table
-            // depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep the size stable during lens cuts.
-            let pixels: Float = depth < 2 ? 4 : (depth < 8 ? 3 : 1)
-            let radius = depth * halfPixel * pixels
+            // The size follows the ordering-table depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep it stable
+            // during lens cuts.
+            let sprite = FlakeSprite(depth: depth)
+            let radius =
+                depth * halfPixel * (isRound ? 2 * sqrt(sprite.area / Self.meanCoverage / .pi) : Float(sprite.side))
             // The flake stands on its point, so that the ground does not cover half of it.
             // The renderer decodes the color of a vertex from sRGB, so this is the factor of the original.
             let color = color + (beam?.light(at: point) ?? .zero)
             sprites.append(
                 Sprite(
-                    middle: point + view.up * radius, radius: radius, depth: depth,
+                    middle: point + view.up * radius, radius: radius, depth: depth, flake: sprite,
                     shade: flake.brightness * color / Self.neutral))
         }
         var vertices = [Vertex]()
         vertices.reserveCapacity(sprites.count * 6)
         var low = SIMD3<Float>(repeating: .infinity), high = -low
         for sprite in sprites {
-            let x = view.right * sprite.radius, y = view.up * sprite.radius, middle = sprite.middle
-            let tint = Vector3(sprite.shade.x, sprite.shade.y, sprite.shade.z)
-            let corners = [middle - x + y, middle + x + y, middle - x - y, middle + x - y]
-            low = simd_min(low, middle - sprite.radius * 2)
-            high = simd_max(high, middle + sprite.radius * 2)
-            for corner in [0, 1, 2, 2, 1, 3] {
-                let place = corners[corner]
-                vertices.append(
-                    Vertex(
-                        position: Vector3(place.x, place.y, place.z), color: tint,
-                        uv: Vector2(Float(corner % 2), Float(corner / 2))))
-            }
+            low = simd_min(low, sprite.middle - sprite.radius * 2)
+            high = simd_max(high, sprite.middle + sprite.radius * 2)
+            append(sprite, view: view, to: &vertices)
         }
         let bounds =
             sprites.isEmpty
@@ -113,10 +117,47 @@ final class Snowfall {
 
             let offset = ray.eye + ray.way * (sprite.depth / ray.depth) - sprite.middle
             let across = simd_dot(offset, view.right) / sprite.radius, down = -simd_dot(offset, view.up) / sprite.radius
-            guard abs(across) <= 1, abs(down) <= 1 else { return nil }
+            guard abs(across) < 1, abs(down) < 1, let level = level(of: sprite, across, down) else { return nil }
 
-            let light = 31 * Self.coverage(across, down) * sprite.shade
+            let light = level * sprite.shade
             return WhitePixel.Layer(depth: sprite.depth, paint: .adds(SIMD3<Int>(light, rounding: .down)))
         }
+    }
+
+    private func append(_ sprite: Sprite, view: CameraView, to vertices: inout [Vertex]) {
+        func quad(_ middle: SIMD3<Float>, radius: Float, level: Float, spread: Float) {
+            let shade = sprite.shade * (level / FlakeSprite.white), tint = Vector3(shade.x, shade.y, shade.z)
+            for corner in [0, 1, 2, 2, 1, 3] {
+                let u = Float(corner % 2 * 2 - 1), v = Float(corner / 2 * 2 - 1)
+                let place = middle + (view.right * u - view.up * v) * radius
+                vertices.append(
+                    Vertex(
+                        position: Vector3(place.x, place.y, place.z), color: tint,
+                        uv: Vector2(0.5 + u * spread, 0.5 + v * spread)))
+            }
+        }
+
+        guard !isRound else {
+            quad(sprite.middle, radius: sprite.radius, level: sprite.flake.brightest, spread: 0.5)
+            return
+        }
+
+        // Each pixel shows only the solid middle of the picture.
+        let half = sprite.radius / Float(sprite.flake.side)
+        for texel in sprite.flake.texels {
+            let across = Float(2 * texel.column + 1 - sprite.flake.side) * half
+            let down = Float(2 * texel.row + 1 - sprite.flake.side) * half
+            quad(
+                sprite.middle + view.right * across - view.up * down, radius: half, level: texel.level, spread: 0)
+        }
+    }
+
+    /// The 5-bit color of a flake at a place from -1 to 1 along both sides.
+    private func level(of sprite: Sprite, _ across: Float, _ down: Float) -> Float? {
+        guard !isRound else { return sprite.flake.brightest * Self.coverage(across, down) }
+
+        let side = Float(sprite.flake.side)
+        let column = Int((across + 1) / 2 * side), row = Int((down + 1) / 2 * side)
+        return sprite.flake.texels.first { $0.column == column && $0.row == row }?.level
     }
 }

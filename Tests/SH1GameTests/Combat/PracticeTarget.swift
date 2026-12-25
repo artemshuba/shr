@@ -18,7 +18,7 @@ struct PracticeTarget: CombatEnemy {
     private(set) var hits = 0
 
     /// Its blood has one particle for every weapon, and none without room for it.
-    let blood = BloodSource.bloodsucker
+    let blood: BloodSource? = .bloodsucker
     let facing = 0
     let healthQ12 = 30000 * 4096
     let lowAimPriority = false

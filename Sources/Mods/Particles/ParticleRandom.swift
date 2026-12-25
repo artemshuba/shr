@@ -1,5 +1,5 @@
 /// Separate from the game's generator, whose order of draws the combat depends on.
-struct GunfireRandom {
+struct ParticleRandom {
     private var state: UInt32
 
     init(seed: Int) { state = UInt32(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 1514 }

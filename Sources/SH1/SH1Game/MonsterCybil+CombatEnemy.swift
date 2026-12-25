@@ -13,7 +13,7 @@ extension MonsterCybil: HoldingEnemy {
     /// Sfx_HarryFallGasp when he stumbles.
     private static let gaspVolume = 32
 
-    var blood: BloodSource { .monsterCybil }
+    var blood: BloodSource? { .monsterCybil }
     var facing: Int { control.yaw }
     var healthQ12: Int { control.health }
     var isAlive: Bool { control.health > 0 }
@@ -144,9 +144,10 @@ extension MonsterCybil: HoldingEnemy {
             }
         harry.contact(blow.damage, from: turn.slot, sound: sound, attack: blow.attack.rawValue, push: blow.push)
         if blow.attack == MonsterCybilControl.shot {
+            let point = CombatSpace.world(blow.point)
             field.bleed(
-                at: CombatSpace.world(blow.point), size: Self.shotBlood, owner: -1, blood: .harry,
-                anchor: turn.player.bloodAnchor, on: turn.collision)
+                at: point, size: Self.shotBlood, owner: -1, blood: .harry, anchor: turn.player.bloodAnchor,
+                bullet: Wounds.Bullet(weapon: .handgun, way: simd_normalize(point - muzzlePoint)), on: turn.collision)
         }
     }
 

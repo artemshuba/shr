@@ -4,6 +4,8 @@ import SH1Assets
 package struct MapGaps: Sendable {
     /// Rows of the event table by the slot of the function that they call. Its scene belongs to the map alone.
     package private(set) var scenes = [Int: [Int]]()
+    /// The functions of the main program that keep the scenes of ``scenes`` from playing, by the same slots.
+    package private(set) var sceneCalls = [Int: Set<UInt32>]()
     package private(set) var movies = [Int]()
     /// `e_CharaId` and the first step of enemies that SHR cannot make.
     package private(set) var enemies = Set<SIMD2<Int>>()
@@ -22,7 +24,9 @@ package struct MapGaps: Sendable {
         for event in story.events where !playable.contains(event.row) {
             switch event.target {
             case .movie: movies.append(event.row)
-            case .function(let slot): scenes[slot, default: []].append(event.row)
+            case .function(let slot):
+                scenes[slot, default: []].append(event.row)
+                sceneCalls[slot, default: []].formUnion(story.missingCalls[slot] ?? [])
             default: break
             }
         }
@@ -40,8 +44,14 @@ extension MapGaps {
     /// One line for each kind of gap. Empty for a map without any.
     package var lines: [String] {
         func list(_ rows: [Int]) -> String { rows.map(String.init).joined(separator: ", ") }
+        func addresses(_ calls: Set<UInt32>) -> String {
+            calls.sorted().map { "0x" + String($0, radix: 16) }.joined(separator: ", ")
+        }
 
-        var lines = scenes.sorted { $0.key < $1.key }.map { "Scene of function \($0.key): rows \(list($0.value))" }
+        var lines = scenes.sorted { $0.key < $1.key }.map { slot, rows in
+            let calls = sceneCalls[slot] ?? [], reason = calls.isEmpty ? "" : ", for its calls of \(addresses(calls))"
+            return "Scene of function \(slot): rows \(list(rows))\(reason)"
+        }
         if !movies.isEmpty { lines.append("Movies: rows \(list(movies))") }
         for enemy in enemies.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }) {
             lines.append("Enemy: character \(enemy.x), first step \(enemy.y)")
@@ -49,10 +59,7 @@ extension MapGaps {
         if weather != .none { lines.append("Weather: \(weather)") }
         if !effects.isEmpty { lines.append("Surfaces with an effect: \(effects.sorted().joined(separator: ", "))") }
         if !roads.isEmpty { lines.append("Camera over the shoulder: roads \(list(roads))") }
-        if !calls.isEmpty {
-            let addresses = calls.sorted().map { "0x" + String($0, radix: 16) }
-            lines.append("Calls from the function of the world: \(addresses.joined(separator: ", "))")
-        }
+        if !calls.isEmpty { lines.append("Calls from the function of the world: \(addresses(calls))") }
         return lines
     }
 }

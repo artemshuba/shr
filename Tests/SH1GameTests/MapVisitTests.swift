@@ -22,7 +22,7 @@ struct MapVisitTests {
             row: event.row, requiredFlag: Self.spareFlag, completeFlag: event.completeFlag,
             transitionFlags: event.transitionFlags, target: event.target, trigger: .tick, activation: .automatic,
             sound: event.sound, song: event.song)
-        world.events = EventDispatcher([row], flags: [Self.spareFlag])
+        world.play([row], flags: [Self.spareFlag])
         return world
     }
 
@@ -40,7 +40,10 @@ struct MapVisitTests {
                 hasStarted = hasStarted || world.script != nil
                 // Some rows can be read again, and would start over at once.
                 if hasStarted { world.events.clearFlag(Self.spareFlag) }
-                if step.isMultiple(of: 4) { world.interact() }
+                guard step.isMultiple(of: 4) else { continue }
+
+                // The first answers of a choice can lead back to it, and the last one leaves.
+                if world.question?.prompt.answers == nil { world.interact() } else { world.decline() }
             }
             #expect(hasStarted, "\(location.title) row \(event.row) \(event.target)")
             #expect(hasEnded, "\(location.title) row \(event.row) \(event.target) does not end")

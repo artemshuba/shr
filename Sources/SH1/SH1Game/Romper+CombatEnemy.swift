@@ -2,7 +2,7 @@ import SHCore
 import SH1Assets
 
 extension Romper: HoldingEnemy {
-    var blood: BloodSource { .romper }
+    var blood: BloodSource? { .romper }
     var facing: Int { state.yaw }
     var collidable: Bool { solid }
     var lowAimPriority: Bool { health.down }

@@ -8,7 +8,7 @@ extension LarvalStalker: CombatEnemy {
     private static let volume = 128
 
     /// The type that its unused death would bleed with.
-    var blood: BloodSource { .mumbler }
+    var blood: BloodSource? { .mumbler }
     var facing: Int { control.yaw }
     var body: BodyVolume { BodyVolume(position: position, yaw: shapeYaw, shape: shape) }
     var cylinder: ActorCylinder { ActorCylinder(position: position, yaw: shapeYaw, shape: shape) }

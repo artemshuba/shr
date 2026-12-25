@@ -26,10 +26,11 @@ The opening, the café and the boiler room of Combat Test have code of their own
 
 - `Location.all` is every map on the disc with content.
 - `Library.map(_:loadStory:after:)` reads its geometry and its [MapStory](../Sources/SH1/SH1Assets/MapStory.swift). `MapCode` recognises what the functions of the overlay do.
+- [MapProgram](../Sources/SH1/SH1Assets/MapCode/MapProgram.swift) runs the scenes of a map from the disc, see [the audit](SH1_PORT_AUDIT.md#scenes-of-a-map). SHR answers their calls of the main program.
 - [World+Map](../Sources/SH1/SH1Game/World+Map.swift) plays the rows. [StorySave](../Sources/SH1/SH1Game/StorySave.swift) is what Harry carries to the next map.
 - [MapGaps](../Sources/SH1/SH1Game/MapGaps.swift) lists what is left, in [SH1_UNPORTED.md](SH1_UNPORTED.md).
 
-To port a scene, add it for its function and regenerate the list. The entry disappears.
+To port a scene, answer the calls that the list names and regenerate it. The entry disappears. Then compare the scene with the original.
 
 ## Street renderer
 
@@ -53,6 +54,7 @@ A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor l
 - **A sky.** A [StreetSky](../Sources/SH1/SH1Rendering/StreetSky.swift) replaces the ambient light, background, fog and sun strength of Enhanced lighting, and can put a node in front of the camera. When the alley grows dark or Combat Test shows its night, the game dims these itself and hands the sky a [StreetDimming](../Sources/SH1/SH1Rendering/StreetDimming.swift) for its own materials. The other lighting modes ignore it. With several, the mod listed first wins. A mod that does nothing outside Enhanced sets `needsEnhancedLighting`, and the menu disables its option there.
 - **Every frame.** An addition with an `update` receives a [StreetFrame](../Sources/SH1/SH1Rendering/StreetFrame.swift) before each frame while its option is on: the camera, the game's clock, the wind, where Harry and the living enemies stand, the bullets that hit no enemy as [StrayShots](../Sources/SH1/SH1Game/StrayShots.swift), and the shots and exhaust of the weapons as [Discharges](../Sources/SH1/SH1Game/Discharges.swift) with the current flash. [AirLight](../Sources/SH1/SH1Rendering/AirLight.swift) tells how bright the daylight, the lamps and the flashlight make something in the air at a point, in every lighting mode. It only draws, and cannot change the simulation. A mod that sets `needsCombat` is offered only where Harry can fight.
 - **The game's gunfire.** An addition with `replacesGunfire` makes the game leave out its own muzzle flash and weapon smoke while the option is on. Blood and the light of the flash stay.
+- **The game's spray of blood.** An addition with `replacesSpray` makes the game leave out the sprites that spread from a hit while the option is on. The stains and pools on the ground stay. `StreetFrame.wounds` tells the update where the latest hits were, whose blood it is and which bullet made them.
 - **Wind.** An addition with a `wind` closure returns for each frame how fast the air moves at a point. Stage asks for it before the updates and passes it to all of them in `StreetFrame.wind`, so mods that move things do not need to know which mod blows. With several, the mod listed first wins. Without one the value is `nil`. LocationSession also hands the wind of the last frame to `World.wind`, which carries the snow.
 - **Shaders.** `registerShaders(on:)` registers the shaders of the mod's own materials, once. `StreetScene.shaderSource(_:)` puts the fog functions of the street before a shader, and `StreetScene.material(shader:)` makes a material that takes that fog. A live frame draws a white surface until a shader is compiled, so pass the shaders of effects that appear later to `ShaderWarmup.add(_:to:)`.
 - **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
@@ -119,4 +121,4 @@ The scene, the weapon code, the stage and the app need no changes. An enemy that
 
 ## Tests
 
-Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Take locations and combat assets from `TestDisc.map(_:loadStory:)` and `TestDisc.combatAssets()`. They are loaded once per test process and shared, because decoding them takes longer than most tests. Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.
+Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Take locations and combat assets from `TestDisc.map(_:loadStory:)` and `TestDisc.combatAssets()`. The tests of a process share them, because decoding them takes longer than most tests. The maps of the four places with tests of their own stay in memory. Of all others `TestDisc` keeps only the latest few. Tests that need an Apple GPU add `.needsMetal`. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.

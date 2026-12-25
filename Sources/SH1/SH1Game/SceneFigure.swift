@@ -31,6 +31,9 @@ struct SceneFigure: Sendable {
 
     init(_ clip: SceneClip) { self.clip = clip }
 
+    /// Somebody whom no scene has directed yet, in the middle of a pose.
+    init(holding pose: PoseSample) { clip = SceneClip(keys: pose.frame...max(pose.frame, pose.next), rate: 0) }
+
     mutating func play(_ next: SceneClip) {
         blend = next.blendRate == nil ? PoseBlend() : PoseBlend(from: sample, weight: 0)
         clip = next

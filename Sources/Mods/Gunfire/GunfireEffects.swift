@@ -17,6 +17,8 @@ final class GunfireEffects {
     private(set) var puffs = [SmokePuff]()
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let origin: SIMD3<Float>
+    /// The surfaces that stop the smoke.
+    private let street: StreetRay
     private var flame: MuzzleFlame?
     /// `nil` until the first frame. Shots before the option is turned on leave nothing.
     private var lastSerial: Int?
@@ -25,8 +27,9 @@ final class GunfireEffects {
 
     init(in scene: StreetScene) {
         origin = scene.origin
+        street = StreetRay(scene.map.batches)
         material = scene.material(shader: GunfireShader.id)
-        material.textures = [.generated(SmokeNoise.picture(), colorEncoding: .linear)]
+        material.textures = [.generated(CloudNoise.picture(), colorEncoding: .linear)]
         part.material = material
         part.castsShadows = false
         let node = Node(name: "Smoke and flames")
@@ -69,10 +72,11 @@ final class GunfireEffects {
         }
         let seconds = min(Float(discharges.clock - clock), Self.longestFrame)
         clock = discharges.clock
+        if let clearing = discharges.clearing { puffs.removeAll { $0.time <= clearing } }
 
         for discharge in discharges.latest where discharge.serial > last {
             last = discharge.serial
-            puffs += SmokePuff.puffs(of: discharge)
+            puffs += SmokePuff.puffs(of: discharge, in: street)
             flame = MuzzleFlame(discharge) ?? flame
         }
         lastSerial = last
@@ -82,12 +86,12 @@ final class GunfireEffects {
         guard let wind, seconds > 0 else { return }
 
         for index in puffs.indices {
-            let place = puffs[index].position(age: Float(clock - puffs[index].time))
-            puffs[index].blow(wind([place.x, place.z]), seconds: seconds)
+            let age = Float(clock - puffs[index].time), place = puffs[index].position(age: age)
+            puffs[index].blow(wind([place.x, place.z]), age: age, seconds: seconds, in: street)
         }
     }
 
-    private func smoke(in frame: StreetFrame) -> [GunfireQuad] {
+    private func smoke(in frame: StreetFrame) -> [ParticleQuad] {
         let flash = frame.flash.map { (muzzle: $0.muzzle - origin, light: MuzzleFlame.lightColor * $0.brightness) }
         func light(at point: SIMD3<Float>) -> SIMD3<Float> {
             var color = frame.light.color(at: point)
@@ -102,7 +106,7 @@ final class GunfireEffects {
             let age = Float(clock - puff.time)
             // The fraction must stay below 1, where the next seed begins.
             let decay = min(age / puff.life, 0.99)
-            return GunfireQuad(
+            return ParticleQuad(
                 facing: frame.view, at: puff.position(age: age) - origin, radius: puff.radius(age: age),
                 length: puff.length(age: age), opacity: puff.opacity(age: age),
                 look: GunfireShader.Look.smoke + Float(puff.seed) + decay,

@@ -2,7 +2,7 @@ import SHCore
 import SH1Assets
 
 extension AirScreamer: CombatEnemy {
-    var blood: BloodSource { .air }
+    var blood: BloodSource? { .air }
     var finishRadius: Int { 4915 }
     var facing: Int { yaw }
     // The outdoor BIRD never reads or writes the shared leap flag.

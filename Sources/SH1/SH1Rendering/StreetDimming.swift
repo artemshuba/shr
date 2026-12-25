@@ -4,7 +4,7 @@ import simd
 /// and Harry lights his lighter. Combat Test has a
 /// night. All values are factors, the colors in linear light, and start at one.
 package struct StreetDimming: Equatable {
-    static let none = StreetDimming(haze: .one, surfaces: .one, sky: .one, fogDensity: 1)
+    static let none = StreetDimming(haze: .one, surfaces: .one, sky: .one)
 
     /// Of the fog color.
     package let haze: SIMD3<Float>
@@ -12,6 +12,4 @@ package struct StreetDimming: Equatable {
     package let surfaces: SIMD3<Float>
     /// Of the sky overhead.
     package let sky: SIMD3<Float>
-    /// Of the density of the fog.
-    package let fogDensity: Float
 }

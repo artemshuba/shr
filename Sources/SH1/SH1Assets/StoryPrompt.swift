@@ -1,28 +1,44 @@
 import Foundation
 
-/// A question of the map messages that Harry answers with yes or no.
+/// A question of the map messages.
 package struct StoryPrompt: Sendable {
     package let text: String
     /// One for every character of the text.
     package let colors: [TextColor]
+    /// The answers from top to bottom. The last one stands for a player who wants none. Nil for yes and no.
+    package let answers: [String]?
 
-    /// Asks with the two answers at the lower left.
+    /// `MapMsgReturnCode_YesOrNo`. A smaller code is the number of answers, which are the messages that follow.
     private static let yesOrNo = 4
+    private static let choices = 2...3
+
+    /// How many answers there are.
+    package var count: Int { answers?.count ?? 2 }
 
     /// - Parameter id: The index of a message that ends with a choice.
     init(_ id: Int, in overlay: Data) throws {
         let message = try MarkedText(StoryMessage.raw(id, in: overlay))
+        let kind = message.codes.lazy.compactMap { code -> Int? in
+            if case .question(let kind) = code { kind } else { nil }
+        }.first
         // The pictures behind a text of half the height have twice the lines, which makes it look as always.
-        guard message.codes.contains(.question(Self.yesOrNo)), !message.text.isEmpty else {
+        guard let kind, !message.text.isEmpty, kind == Self.yesOrNo || Self.choices.contains(kind) else {
             throw FormatError("Message \(id) is not a question.")
         }
 
         text = message.text
         colors = message.colors
+        answers =
+            kind == Self.yesOrNo
+            ? nil : try (1...kind).map { try MarkedText(StoryMessage.raw(id + $0, in: overlay)).text.trimmed }
     }
 
     /// The words for yes and no.
     static func answers(in overlay: Data) throws -> [String] {
-        try [0, 1].map { try StoryMessage.raw($0, in: overlay).trimmingCharacters(in: .whitespaces) }
+        try [0, 1].map { try StoryMessage.raw($0, in: overlay).trimmed }
     }
+}
+
+extension String {
+    fileprivate var trimmed: String { trimmingCharacters(in: .whitespaces) }
 }

@@ -147,11 +147,13 @@ struct MenuWorldTests {
             row.requiredItem = item.rawValue
 
             var world = World(map: map, combatAssets: try TestDisc.combatAssets(), isPractice: false)
+            world.play([], flags: [])
             Self.run(&world, 120)
-            world.events = EventDispatcher([row], flags: [Self.spareFlag])
+            world.play([row], flags: [Self.spareFlag])
             world.belongings.take(item)
             Self.press(&world, .inventory)
-            let count = try #require(world.inventoryScreen).inventory.slotCount
+            let screen = world.inventoryScreen
+            let count = try #require(screen).inventory.slotCount
             for _ in 0..<count where world.inventoryScreen.flatMap({ $0.item(at: $0.selected) }) != item {
                 Self.press(&world, .right)
             }

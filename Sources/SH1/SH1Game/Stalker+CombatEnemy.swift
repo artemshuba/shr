@@ -5,7 +5,7 @@ extension Stalker: HoldingEnemy {
     /// CHARA_FILE_INFOS rows 7 and 9, -0.8 m in Q8.
     private static let cameraLift = 204 * 16
 
-    var blood: BloodSource { assets.map.species == .stalker ? .stalker : .mumbler }
+    var blood: BloodSource? { assets.map.species == .stalker ? .stalker : .mumbler }
     var facing: Int { state.yaw }
     var collidable: Bool { solid }
     var lowAimPriority: Bool { state.helpless }

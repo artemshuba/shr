@@ -32,27 +32,12 @@ final class MapPainter {
     func paint(_ screen: PaperMapScreen, marks: [PaperMapTables.Mark], on canvas: inout ScreenCanvas) {
         if shown?.page != screen.page { load(screen.page) }
         if let shown {
-            let part = Float(screen.view.scale) / Self.one
-            // A pixel of the scroll is two half lines.
-            let corner = SIMD2<Float>(screen.view.scroll) * [1, 2]
-            if canvas.isFine {
-                canvas.draw(shown.paper, at: -Self.middle, size: Self.size, from: corner, extent: Self.size * part)
-            } else {
-                paintPieces(of: shown.paper, view: screen.view, on: &canvas)
-            }
-            if let ink = shown.ink {
-                for mark in marks {
-                    let size = SIMD2<Float>(mark.size)
-                    canvas.draw(
-                        ink, at: (SIMD2<Float>(mark.place) + Self.middle - corner) / part - Self.middle,
-                        size: size / part, from: SIMD2<Float>(mark.origin), extent: size, blend: .subtract)
-                }
-            }
+            Self.paint(shown.paper, view: screen.view, on: &canvas)
+            shown.ink.map { Self.paint(marks, ink: $0, view: screen.view, on: &canvas) }
         }
 
-        // The lower bar of the PAL picture is a little too high for the map.
-        canvas.fill([-Self.middle.x, Self.lowerBar], Self.middle, .zero)
-        if let harry = screen.harry { paint(harry, view: screen.view, on: &canvas) }
+        Self.paintLowerBar(on: &canvas)
+        if let harry = screen.harry { Self.paint(harry, view: screen.view, on: &canvas) }
         if screen.above != nil { paintFloorArrow(up: true, on: &canvas) }
         if screen.below != nil { paintFloorArrow(up: false, on: &canvas) }
         if screen.darkness > 0 {
@@ -67,9 +52,40 @@ final class MapPainter {
         }
     }
 
+    // MARK: - Parts that scenes share
+
+    static func paint(_ paper: ScreenCanvas.Texture, view: PaperMapScreen.View, on canvas: inout ScreenCanvas) {
+        guard canvas.isFine else { return paintPieces(of: paper, view: view, on: &canvas) }
+
+        canvas.draw(
+            paper, at: -middle, size: size, from: corner(of: view), extent: size * (Float(view.scale) / one))
+    }
+
+    /// - Parameter shade: The share of the ink.
+    static func paint(
+        _ marks: [PaperMapTables.Mark], ink: ScreenCanvas.Texture, view: PaperMapScreen.View, shade: Float = 1,
+        on canvas: inout ScreenCanvas
+    ) {
+        let part = Float(view.scale) / one, corner = corner(of: view)
+        for mark in marks {
+            let size = SIMD2<Float>(mark.size)
+            canvas.draw(
+                ink, at: (SIMD2<Float>(mark.place) + middle - corner) / part - middle, size: size / part,
+                from: SIMD2<Float>(mark.origin), extent: size, shade: SIMD3(repeating: shade), blend: .subtract)
+        }
+    }
+
+    /// The lower bar of the PAL picture is a little too high for the map.
+    static func paintLowerBar(on canvas: inout ScreenCanvas) {
+        canvas.fill([-middle.x, lowerBar], middle, .zero)
+    }
+
+    /// A pixel of the scroll is two half lines.
+    private static func corner(of view: PaperMapScreen.View) -> SIMD2<Float> { SIMD2<Float>(view.scroll) * [1, 2] }
+
     /// PaperMap_DrawScaled. The picture lies in the memory of the chip in pieces of 128 pixels, and the last row of each
     /// one is a line short. So its lower half moves up by a line.
-    private func paintPieces(
+    private static func paintPieces(
         of paper: ScreenCanvas.Texture, view: PaperMapScreen.View, on canvas: inout ScreenCanvas
     ) {
         let columns = Self.pieces(from: view.scroll.x, count: Self.columns, scale: view.scale)
@@ -100,7 +116,7 @@ final class MapPainter {
     }
 
     /// The arrow for Harry, blue at its tip.
-    private func paint(_ harry: PaperMapPlace, view: PaperMapScreen.View, on canvas: inout ScreenCanvas) {
+    static func paint(_ harry: PaperMapPlace, view: PaperMapScreen.View, on canvas: inout ScreenCanvas) {
         let middle = SIMD2(Self.columns, Self.lines) / 2
         // Q12.
         let place = SIMD2<Int>(

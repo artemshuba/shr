@@ -6,7 +6,7 @@ extension Floatstinger: CombatEnemy {
     /// CHARA_FILE_INFOS row 15, 2.3 m in Q8: the camera looks under the moth.
     private static let cameraLift = 588 * 16
 
-    var blood: BloodSource { .floatstinger }
+    var blood: BloodSource? { .floatstinger }
     var facing: Int { control.flight.yaw }
     var healthQ12: Int { control.health }
     var isAlive: Bool { control.health > 0 }

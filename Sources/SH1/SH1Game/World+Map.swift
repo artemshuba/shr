@@ -27,9 +27,13 @@ extension World {
         switch script {
         case .picture(let scene): scene.picture
         case .foundMap(let scene): scene.picture
+        case .program(let scene): scene.picture
         default: nil
         }
     }
+
+    /// Whether a scene of the map keeps the world out of the picture. The world has no part in the time then.
+    var hidesWorld: Bool { if case .program(let scene) = script { scene.hidesWorld } else { false } }
 
     // MARK: - Arrival
 
@@ -37,7 +41,7 @@ extension World {
     mutating func startVisit(from save: StorySave?) {
         guard let story = map.story, !isPractice else { return }
 
-        visit = MapVisit(story, livingEnemies: save?.livingEnemies[map.location.name] ?? .max)
+        visit = MapVisit(story, map: map.location.name, enemies: save?.livingEnemies ?? [:])
         if save == nil {
             screen = .black
             screen.start(.reveals)
@@ -63,11 +67,12 @@ extension World {
 
     /// GameBoot_NpcInit. The enemies of the room wait for Harry, even close to him.
     private mutating func settle() {
-        let situation = situation
-        visit?.findRoom(at: situation.position)
-        visit?.enter(in: situation)
-        encounter?.scene.empty(slots: visit?.spawner.rows.count ?? 0)
-        look()
+        visit?.findRoom(at: player.groundPosition)
+        enterProgram()
+        visit?.enter()
+        startSnow(in: visit?.room ?? 0)
+        encounter?.scene.empty(slots: max(visit?.spawner.rows.count ?? 0, Padlock.slot + 1))
+        look(raw: 0)
         spawnEnemies(isArriving: true)
     }
 
@@ -75,39 +80,39 @@ extension World {
 
     /// The part of GameState_InGame_Update after the event of the tick.
     mutating func updateVisit() {
-        guard visit != nil, gameOver == nil, !holdsFrames, nextLocation == nil, visit?.isFrame() == true else { return }
+        guard gameOver == nil, !holdsFrames, nextLocation == nil, !hidesWorld, let frame = visit?.frame else { return }
 
-        look()
+        look(raw: frame)
         if script == nil { visit?.findRoom(at: player.groundPosition) }
         spawnEnemies(isArriving: false)
         removeEnemies()
+        watchPadlock()
         answerCalls()
         tuneRadio()
     }
 
     /// Map_WorldObjectsUpdate
-    private mutating func look() {
-        let situation = situation
-        guard let surroundings = visit?.look(at: situation) else { return }
+    private mutating func look(raw: Int) {
+        updateProgram(raw: raw)
+        visit?.updateEnemies()
+        guard let surroundings = visit?.surroundings else { return }
 
-        surroundings.setFlags.forEach { events.setFlag($0) }
-        surroundings.clearedFlags.forEach { events.clearFlag($0) }
-        collision.surfaces = surroundings.surfaces
-        guard let lights = visit?.lights else { return }
-
-        let burns = situation.flags.contains(Self.pitFireFlag)
+        if collision.surfaces != surroundings.surfaces { collision.surfaces = surroundings.surfaces }
+        let burns = events.flags.contains(Self.pitFireFlag)
         pit?.isBurning = burns
         let lamp = pit != nil && burns ? map.lamp : surroundings.lamp
-        encounter?.scene.light(by: lights, lamp: lamp, isPutOut: surroundings.turnsFlashlightOff)
+        if let lights = visit?.updateLights() ?? visit?.lights {
+            encounter?.scene.light(by: lights, lamp: lamp, isPutOut: surroundings.turnsFlashlightOff)
+        }
     }
 
     // MARK: - Enemies
 
     private mutating func spawnEnemies(isArriving: Bool) {
-        guard encounter != nil, let living = visit?.livingEnemies else { return }
+        guard encounter != nil, let visit, !visit.bansEnemies else { return }
 
-        let arrivals = visit?.spawner.fill(
-            around: player.groundPosition, living: living, difficulty: Self.difficulty.rawValue,
+        let arrivals = self.visit?.spawner.fill(
+            around: player.groundPosition, living: visit.livingEnemies, difficulty: Self.difficulty.rawValue,
             isArriving: isArriving, canBePlaced: StoryEnemyFactory.canMake)
         arrivals?.forEach { place($0) }
     }
@@ -202,7 +207,11 @@ extension World {
             var situation = situation
             // SysState_EventCallback_Update sets it before the function runs.
             if row.transitionFlags != 0 { situation.flags.insert(row.completeFlag) }
-            if let action = story.action(of: row, in: situation) { begin(action, of: story) }
+            if let action = story.action(of: row, in: situation) {
+                begin(action, of: story)
+            } else if let slot = row.slot, story.missingCalls[slot] == nil {
+                beginProgram(row: row.row, slot: slot)
+            }
         case .save(let place): startSaving(at: place)
         case .movie, .setFlag, .callback, .cafe: break
         }

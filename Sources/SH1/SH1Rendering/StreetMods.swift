@@ -58,6 +58,8 @@ import SH1Game
 
     /// Whether a mod that is on draws the flash and the smoke of the weapons.
     var replacesGunfire: Bool { shown.contains { additions[$0]?.replacesGunfire == true } }
+    /// Whether a mod that is on draws the spray of a hit.
+    var replacesSpray: Bool { shown.contains { additions[$0]?.replacesSpray == true } }
 
     /// The switches of a location.
     /// - Parameters:

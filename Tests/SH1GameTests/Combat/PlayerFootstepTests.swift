@@ -193,8 +193,11 @@ private extension PlayerLocomotion {
         ])
     #expect(noise == 13 && feet.runStepCount == 0)
     #expect(
-        [0, 1, 3, 4, 6, 7, 8, 9, 10, 11].map { PlayerFootsteps.sound(on: $0).rawValue }
-            == [1311, 1311, 1312, 1313, 1332, 1311, 1330, 1331, 1332, 1332])
+        [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11].map { PlayerFootsteps.sound(on: $0).rawValue }
+            == [1311, 1311, 1389, 1312, 1313, 1332, 1311, 1330, 1331, 1332, 1332])
+    #expect(PlayerFootsteps.sound(on: 9, in: .townHouses) == .houseFloor9)
+    #expect(PlayerFootsteps.sound(on: 8, in: .town, at: [100, 30]) == .floor2)
+    #expect(PlayerFootsteps.sound(on: 8, in: .town, at: [100, -30]) == .floor8)
     for material in [1, 10] {
         var other = PlayerFootsteps()
         // Crossing 173 and 174 together emits the step before the impact.

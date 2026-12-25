@@ -8,7 +8,7 @@ extension Puppet: HoldingEnemy {
     /// The original animates enemies within this distance, metres.
     private static let visibleDistance: Float = 15
 
-    var blood: BloodSource { .puppet }
+    var blood: BloodSource? { .puppet }
     var facing: Int { control.yaw }
     var healthQ12: Int { health.amount }
     var collidable: Bool { solid }

@@ -18,4 +18,9 @@ final class LoadedOnce<Value: Sendable>: Sendable {
             return loaded
         }.get()
     }
+
+    /// Lets go of the value. The next test to ask for it loads it again.
+    func release() {
+        result.withLock { $0 = nil }
+    }
 }

@@ -68,7 +68,7 @@ extension WeaponController {
             let slot = contact.index
             guard let body = trace.bodies[slot] else { continue }
 
-            field.play(finishes ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
+            field.hit(enemies[slot], with: finishes ? .cue(.finish) : .impact(weapon), at: contact.point)
             let multiplier = enemies[slot].hasDetectedPlayer ? 1 : 4
             let amount = finishes && trace.flagged.contains(slot) ? 1000 : strike.damage
             enemies.take(
@@ -148,7 +148,8 @@ extension WeaponController {
             field.effects.hit(
                 at: point, size: gun.bloodSize, owner: slot, blood: enemies[slot].blood,
                 anchor: trace.bodies[slot]?.center ?? point,
-                camera: camera, surface: trace.collision.bloodSurface, random: &stream)
+                bullet: Wounds.Bullet(weapon: weapon, way: simd_normalize(point - ray.origin)), camera: camera,
+                surface: trace.collision.bloodSurface, random: &stream)
         } onMiss: { delta in
             misses.append(delta)
         }
@@ -161,8 +162,8 @@ extension WeaponController {
         // update consumes damage once. Only the rifle imparts momentum.
         var totals = DamageTotals(slots: enemies.enemies.count)
         for hit in hits {
-            if weapon != .blaster && totals.amounts[hit.index] == 0 {
-                field.play(.impact(weapon), at: hit.point, volume: 192)
+            if totals.amounts[hit.index] == 0 {
+                field.hit(enemies[hit.index], with: weapon == .blaster ? nil : .impact(weapon), at: hit.point)
             }
             totals.add(hit.damage, impulse: hit.impulse, to: hit.index)
         }
@@ -213,10 +214,12 @@ extension WeaponController {
                 let slot = contact.index
                 guard let body = trace.bodies[slot] else { continue }
 
-                if gas.cutting {
+                let isFirst = struck & (1 << slot) == 0
+                if gas.cutting && !(isFirst && enemies[slot].hitCue != nil) {
                     gas.touch()
-                } else if struck & (1 << slot) == 0 {
-                    field.play(weapon.isGasPowered ? .cue(.finish) : .impact(weapon), at: contact.point, volume: 192)
+                } else if isFirst {
+                    field.hit(
+                        enemies[slot], with: weapon.isGasPowered ? .cue(.finish) : .impact(weapon), at: contact.point)
                 }
                 struck |= 1 << slot
                 let amount = result.roll(aware: enemies[slot].hasDetectedPlayer, random: &field.random)
