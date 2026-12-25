@@ -165,10 +165,6 @@ final class LocationSession {
             try stage.setMod(title, enabled: settings[mod: title])
             graphics[mod: title] = settings[mod: title]
         }
-        if settings.enhancedTextures != graphics.enhancedTextures {
-            stage.setEnhancedTextures(settings.enhancedTextures)
-            graphics.enhancedTextures = settings.enhancedTextures
-        }
     }
 
     /// Chooses every option at once, here and in the locations and launches to come.
@@ -213,17 +209,12 @@ final class LocationSession {
         combatAudio = CombatAudio(chip: chip, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
-        let materials =
-            map.location.isOutdoors
-            // The art lives next to the game's folder, not in it.
-            ? SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: "Art/Street/Local") }
-                .first { FileManager.default.fileExists(atPath: $0.path) }
-            : nil
+        // The art lives next to the game's folder, not in it.
+        let art = map.location.isOutdoors ? "Art/Street/Local" : "Art/Rooms/Local"
+        let materials = SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: art) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
         stage.install(world, materialDirectory: materials)
-        if stage.hasEnhancedTextures {
-            stage.setEnhancedTextures(true)
-            graphics.enhancedTextures = true
-        }
+        for title in stage.shownModTitles { graphics[mod: title] = true }
         if world.openingAmbience { storyAudio.playAmbience() }
         prepareMovie()
         render()

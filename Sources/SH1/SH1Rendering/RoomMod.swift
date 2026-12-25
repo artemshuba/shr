@@ -1,12 +1,27 @@
+import Foundation
 import SH1Assets
 
 /// An optional addition to the interiors that lives outside the base game, like a ``StreetMod`` for the streets.
 ///
-/// An interior has ``LightingMode/enhanced`` only if a mod describes its light.
+/// An interior has ``LightingMode/enhanced`` only if a mod describes its light. For each addition, the first mod in the
+/// list that has one for the location wins.
 package protocol RoomMod: Sendable {
     /// The light of a location, or `nil` for one that the mod does not know.
     func lighting(of location: Location) -> RoomLighting?
 
     /// Snow that comes in, or `nil` for a location that stays closed. It needs ``lighting(of:)``.
     func draft(in location: Location) -> RoomDraft?
+
+    /// Finer patterns for the surfaces, or `nil` for a location that keeps those of the disc. It works in every
+    /// ``LightingMode``, and is on until the player chooses otherwise.
+    /// - Parameter directory: The player's own pictures. They are not part of the app.
+    func detail(of location: Location, pictures directory: URL?) -> RoomDetail?
+}
+
+extension RoomMod {
+    package func lighting(of location: Location) -> RoomLighting? { nil }
+
+    package func draft(in location: Location) -> RoomDraft? { nil }
+
+    package func detail(of location: Location, pictures directory: URL?) -> RoomDetail? { nil }
 }
