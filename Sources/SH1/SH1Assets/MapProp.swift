@@ -12,9 +12,11 @@ package struct MapProp: Sendable {
         case nearDrink, farDrink
         /// The two rings that turn over and in the fire of the boiler room.
         case pitWheel, pitSphere
+        /// The wall of the mall that the Twinfeeler leaves whole, and the rifle in a window next to it.
+        case mallWall, huntingRifle
 
-        /// What stands in the café before anything has happened.
-        static let cafeStart: [Kind] = [.window, .knife, .flashlight, .map, .radio]
+        /// What stands in a map before anything has happened.
+        static let start: [Kind] = [.window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle]
 
         /// The place in the world. Nil for a part that the game moves: its corners are around the origin, unturned.
         package var isPlaced: Bool {
@@ -37,6 +39,8 @@ package struct MapProp: Sendable {
             case .nearDrink, .farDrink: ["DRINK_NE"]
             case .pitWheel: ["WHEEL_HI"]
             case .pitSphere: ["SPHERE_H"]
+            case .mallWall: ["MAL6_27_"]
+            case .huntingRifle: ["MAL5_21_"]
             }
         }
 
@@ -48,6 +52,8 @@ package struct MapProp: Sendable {
             case .windowOutside, .knife, .flashlight, .map, .radio: "THRFF06"
             case .nearDrink, .farDrink: nil
             case .pitWheel, .pitSphere: "SU00FF"
+            case .mallWall: "SPU0303"
+            case .huntingRifle: "SPU0203"
             }
         }
 
@@ -56,11 +62,13 @@ package struct MapProp: Sendable {
             switch self {
             case .wheel: .opening
             case .pitWheel, .pitSphere: .boilerRoom
+            case .mallWall, .huntingRifle: .mall
             default: .cafe
             }
         }
 
-        /// MAP0_S01 supplies these separately from the static buffers of its sectors. In metres with Y down.
+        /// MAP0_S01 and MAP4_S03 supply these separately from the static buffers of their sectors. In metres with Y
+        /// down.
         var transform: Transform {
             switch self {
             case .wheel, .pitWheel, .pitSphere: Transform()
@@ -71,13 +79,18 @@ package struct MapProp: Sendable {
             case .radio: Self.stands([2.31, -0.6, 273.95], yaw: 147)
             case .nearDrink: Self.stands([5.1, -1, 273.7], yaw: 51.94)
             case .farDrink: Self.stands([4.95, -1, 267.5], yaw: 68.99)
+            case .mallWall: Self.stands([132, -0.75, 140], yaw: 90, pitch: 90)
+            case .huntingRifle: Self.stands([117.2464, -0.685, 145.896], yaw: 243, pitch: -36, roll: 60.21)
             }
         }
 
-        private static func stands(_ point: SIMD3<Float>, yaw: Float, pitch: Float = 0) -> Transform {
+        private static func stands(
+            _ point: SIMD3<Float>, yaw: Float, pitch: Float = 0, roll: Float = 0
+        ) -> Transform {
             let turn = simd_quatf(angle: yaw * .pi / 180, axis: [0, 1, 0])
             let tilt = simd_quatf(angle: pitch * .pi / 180, axis: [1, 0, 0])
-            return Transform(basis: simd_float3x3(turn * tilt), offset: point)
+            let lean = simd_quatf(angle: roll * .pi / 180, axis: [0, 0, 1])
+            return Transform(basis: simd_float3x3(turn * tilt * lean), offset: point)
         }
     }
 

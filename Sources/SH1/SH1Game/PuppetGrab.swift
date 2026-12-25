@@ -3,7 +3,7 @@ import SH1Assets
 /// Attack 56, a grab around Harry's torso that does no damage. It stops on contact.
 struct PuppetGrab: Sendable {
     static let attack = MeleeSweep.Attack(
-        56, 0...98, damage: 0, blood: 0, shock: 0, range: 0...0, size: [819, 819, 819])
+        56, 0...99, damage: 0, blood: 0, shock: 0, range: 0...0, size: [819, 819, 819])
 
     private var sweep = MeleeSweep()
 

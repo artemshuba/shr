@@ -375,7 +375,8 @@ import Testing
                 #expect(player.inner?.center.z == 1 - Float(offsets[i].y) / 4096)
             }
             if tick < hit { #expect(update.offset == nil) }
-            if tick == hit { #expect(update.offset == (stomp ? 8 : 13)) }
+            // The incoming key opens the window, and Player_CombatUpdate sees the advanced one.
+            if tick == hit { #expect(update.offset == (stomp ? 9 : 14)) }
             #expect(action.released == (tick == end))
             #expect(action.slot == (tick == end ? nil : 1))
             if tick >= end - 1 { #expect(action.playback.complete) }
@@ -386,6 +387,40 @@ import Testing
         var action = FinisherPlayback(FinishingMove(slot: 0, action: .kick), from: 503)
         #expect(action.advance(CombatStep(vCount: 625), heading: 0, bearing: angle).yaw == expected)
     }
+}
+
+// ae9ba34 EUR func_80070DF0, Anim_PlayOnce and Anim_BlendLinear, then Combat_AttackPerform and
+// Combat_AttackCleanup with rows 8 and 9 of weapon_data.c. Isolated with an exact 25 or 120 Hz
+// schedule in Q12 and no hits. Tick 0 is the first update of the move. The last check is on the
+// update whose advanced time reaches the end of the window. The next one still submits the
+// attack for the last incoming key, and gets no check.
+@Test(arguments: [25, 120], [FinishingMove.Action.kick, .stomp])
+func combatFinisherChecks(hz: Int, action: FinishingMove.Action) {
+    let (checked, release) =
+        switch (hz, action) {
+        case (25, .kick): (23...30, 40)
+        case (25, .stomp): (17...22, 28)
+        case (_, .kick): (104...144, 188)
+        case (_, .stomp): (74...103, 128)
+        }
+    let empty = CombatTrace(bodies: [], collision: RangeFixture(distance: 2).collision)
+    let line = MeleeLine(hand: [0, 0.4, 0], direction: [0, 0, 1])
+    var move = FinisherPlayback(FinishingMove(slot: 0, action: action), from: 503)
+    var sweep = MeleeSweep()
+    var checks = [Int]()
+
+    for tick in 0...release {
+        let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz
+        let update = move.advance(CombatStep(delta: delta, control: delta), heading: 0, bearing: 0)
+        if let offset = update.offset, !sweep.finished {
+            checks.append(tick)
+            #expect(sweep.finish(move.strike, offset: offset, player: .zero, line: line, trace: empty) == nil)
+        }
+        #expect(sweep.finished == (tick >= checked.upperBound))
+        #expect((move.weaponAttack == move.strike) == (checked.lowerBound..<release).contains(tick))
+        #expect(move.released == (tick == release))
+    }
+    #expect(checks == Array(checked))
 }
 
 @Test func combatFinisherExit() {
@@ -634,5 +669,33 @@ func combatHeadBank() throws {
             hero: assets.hero, locomotion: pose, from: nil,
             blend: 1, upper: nil, weight: 0, pitch: 0, mapBank: assets.mapBank)
         #expect(!mesh.item.isEmpty && mesh.item.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+    }
+}
+
+// attackReceived of the PAL source. PlayerLowerBodyState_DamageTorso*, DamageFeet* and DamagePush* (player_control.c
+// 2395–2509) clear it on their last key, DamageHead (1982–2254) clears it on every update.
+@Test func combatInjuryStaysUnanswered() {
+    func struckUpdates(attack: Int) -> (struck: Int, reacting: Int) {
+        var injury = PlayerInjury(location: .town)
+        injury.contact(4096, from: 0, attack: attack)
+        _ = injury.receive(heading: 2048, changingGait: false)
+        var struck = 0, reacting = 0
+        while injury.reacting {
+            reacting += 1
+            if injury.struck { struck += 1 }
+            #expect(!injury.held)
+            _ = injury.advance(delta: 164)
+        }
+        #expect(!injury.struck)
+        return (struck, reacting)
+    }
+
+    for attack in [43, 53] {
+        let run = struckUpdates(attack: attack)
+        #expect(run.struck == run.reacting && run.reacting > 10, "Attack \(attack)")
+    }
+    for attack in [41, 42] {
+        let run = struckUpdates(attack: attack)
+        #expect(run.struck == 0 && run.reacting > 10, "Attack \(attack)")
     }
 }

@@ -165,6 +165,39 @@ func combatRomperClock() throws {
     }
 }
 
+// ae9ba34 EUR Romper_ControlJump, Combat_AttackPerform, Combat_AttackCleanup and the leap clip.
+// Isolated with an exact 25 or 120 Hz schedule in Q12 from the link into the leap. Harry stands
+// still ahead. Row 54 of weapon_data.c starts at key 3 and lasts two keys, so every update on keys
+// 5 and 6 of the leap checks for him. Bring him into reach on each tick in turn: the grab lands on
+// the first check from then on.
+@Test(.needsDisc, arguments: [(25, 9...12), (120, 37...56)])
+func combatRomperGrabChecks(hz: Int, checks: ClosedRange<Int>) throws {
+    let assets = try RomperAssets(TestDisc.library())
+    let street = try combatStreet()
+    let near = BodyVolume.harry(CombatSpace.world([0, 0, 2048]))
+    let far = BodyVolume.harry(CombatSpace.world([0, 0, 40960]))
+
+    for arrival in 0...(checks.upperBound + 1) {
+        var leap = RomperControl(yaw: 0, assets: assets)
+        leap.clock = RomperPlayback(.run, tracks: assets.tracks, key: 119)
+        leap.clock.link(.leap)
+        leap.control = .leap
+        leap.speed = 11000
+        var sweep = MeleeSweep()
+        var landed: Int?
+
+        for tick in 0..<(hz * 2) where landed == nil && leap.clock.motion == .leap {
+            let delta = (tick + 1) * 4096 / hz - tick * 4096 / hz
+            let grab = leap.leap(from: .zero, to: RomperTarget(point: [0, 0, 10500]), delta: delta)
+            let point = grab?.contact(
+                &sweep, from: .zero, eye: [0, 1, 0], player: tick < arrival ? far : near, collision: street)
+            if point != nil { landed = tick }
+            leap.animate(delta: delta, assets: assets)
+        }
+        #expect(landed == (arrival > checks.upperBound ? nil : max(arrival, checks.lowerBound)))
+    }
+}
+
 // EUR controls 5, 10 and 11. Inject the attack result and a flat floor.
 // The final case constrains Harry's X displacement to 100 Q12 units.
 // Compare movement, status, both destinations, drain, blood and group

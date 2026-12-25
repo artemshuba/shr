@@ -53,7 +53,7 @@ func originalMaps() throws {
         #expect(map.batches.count == expected.pages + shared)
         if location == .cafe {
             // The things that the story takes away or changes. They stand in the café from the start.
-            let parts = map.props.filter { MapProp.Kind.cafeStart.contains($0.kind) }.flatMap(\.batches)
+            let parts = map.props.filter { MapProp.Kind.start.contains($0.kind) }.flatMap(\.batches)
             #expect(parts.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 } == 550)
         }
         #expect(map.foliage?.sprites.count == expected.sprites)

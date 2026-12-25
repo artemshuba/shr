@@ -28,11 +28,11 @@ struct CombatStep: Sendable {
         frames = Double(delta * 120) / 4096
     }
 
-    // Tests supply the exact schedule of a reference run.
-    init(delta: Int, control: Int) {
+    // Tests supply the exact schedule of a reference run, and its gravity if that is not the one of 120 Hz.
+    init(delta: Int, control: Int, gravity: Int = 335) {
         self.delta = delta
         self.control = control
-        gravityQ12 = 335
+        gravityQ12 = gravity
         frames = 1
     }
 }

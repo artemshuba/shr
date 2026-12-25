@@ -218,7 +218,7 @@ func combatLegHoldGrid(hz: Int, expected: (updates: Int, check: UInt32)) {
     #expect(limits == [[700, 800], [1400, 1600], [2100, 2400]])
 
     // A walk-to-run link keeps the grab for the next update. A reaction to
-    // another hit drops it.
+    // another hit drops it, and that hit stays unanswered until the reaction ends.
     var injury = PlayerInjury(location: .town)
     injury.grab(from: 0, .legs)
     _ = injury.receive(heading: 2048, changingGait: true)
@@ -230,7 +230,7 @@ func combatLegHoldGrid(hz: Int, expected: (updates: Int, check: UInt32)) {
     _ = hurt.receive(heading: 2048, changingGait: false)
     hurt.grab(from: 0, .legs)
     _ = hurt.receive(heading: 2048, changingGait: false)
-    #expect(!hurt.struck && hurt.pin == nil && hurt.bank == .torso)
+    #expect(hurt.struck && !hurt.held && hurt.pin == nil && hurt.bank == .torso)
 }
 
 // Each hold has its own bank. A death blends from the pose of the hold, so

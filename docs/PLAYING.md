@@ -138,6 +138,8 @@ Choose **Bloodsuckers** for three worms on one spot, from the hospital’s store
 
 Choose **Split Head** to fight the first boss in the boiler room under the school, or launch with `--boiler-room`. It circles, rams Harry with its body and roars. After enough hits its head opens. Shoot into the open jaws, which hurts it far more, but stay out of their reach: a bite kills Harry at once, whatever health he has. The scenes before and after the fight are not there. The room has its own light, so **Time** and the flashlight have no effect. **Enhanced** lighting works here too: the fire gets flames and embers made in code, lights the room together with the lamp, and both throw shadows. There is no Dynamic lighting, fog or mod for it. Any other opponent takes Harry back to the street.
 
+Choose **Twinfeeler** to fight the giant larva in the hall under the mall, or launch with `--mall`. It waits under the floor, comes up near Harry, spits acid and crawls after him. Then it digs itself in again. No weapon reaches it down there, so shoot while it is up, and step out of the way of the acid. The scenes before and after the fight are not there. The hall is always dark, so **Time** has no effect, but the flashlight does. **Enhanced** lighting works here too, Dynamic lighting, fog modes and mods do not.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

@@ -13,19 +13,23 @@ struct EnemyStrike {
     let sound: CombatCue
     /// A slash that already bled since the last PAL poll only does damage.
     let bleeds: Bool
+    /// How hard all of its contacts together shove Harry, native Q12.
+    let push: SIMD3<Int>
 
     init(
-        attack: MeleeSweep.Attack, points: [SIMD3<Float>], share: Int, sound: CombatCue, bleeds: Bool = true
+        attack: MeleeSweep.Attack, points: [SIMD3<Float>], share: Int = whole, sound: CombatCue, bleeds: Bool = true,
+        push: SIMD3<Int> = .zero
     ) {
         self.attack = attack
         self.points = points
         self.share = share
         self.sound = sound
         self.bleeds = bleeds
+        self.push = push
     }
 
-    init(attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue) {
-        self.init(attack: attack, points: [point], share: Self.whole, sound: sound)
+    init(attack: MeleeSweep.Attack, point: SIMD3<Float>, sound: CombatCue, push: SIMD3<Int> = .zero) {
+        self.init(attack: attack, points: [point], sound: sound, push: push)
     }
 
     /// Combat_HitApply, for one contact.

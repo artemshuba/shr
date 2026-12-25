@@ -92,9 +92,20 @@ struct PlayerInjury: Sendable {
     private(set) var pin: PlayerPin?
     private var cueActive = false
     private var pendingAttack = 43
+    /// A reaction of the torso or the feet to an attack leaves attackReceived set until it ends.
+    private var reelsFromAttack = false
     private(set) var headReaction = false
     /// Where a Bloodsucker has thrown Harry, a turn from the way he faces.
     private var push: Int?
+    /// damage.position, how hard the attacks since the last update have shoved him. Native Q12
+    private var impact = SIMD3<Int>.zero
+    /// What is left of it to do in this update, if it has started a reaction.
+    private var jolt = SIMD3<Int>.zero
+    /// A slash shoves him bit by bit. All that comes before the next PAL poll counts as one blow, as one frame of the
+    /// original adds it up.
+    private var gathersJolt = false
+    /// g_Player_DisableDamage. Nothing can hurt him any more, because the boss is dying.
+    var isImmune = false
     /// How the body of a boss pushes him about.
     var shove = PlayerShove()
     /// Whether he staggers from such a push, and which way.
@@ -125,11 +136,12 @@ struct PlayerInjury: Sendable {
 
     /// The grab is pending or Harry is still pinned (attackReceived in the EUR source).
     var held: Bool { pin?.holding == true || (attacker != nil && PlayerPin.Hold(attack: pendingAttack) != nil) }
-    /// Harry has not answered an attack yet, whatever it was. A hold lasts
-    /// as long as this.
-    var struck: Bool { attacker != nil || pin?.holding == true }
+    /// attackReceived is set. Harry has not answered an attack yet, whatever it was, or he still reels from one. Any
+    /// grab catches him then, and a hold lasts as long as this.
+    var struck: Bool { attacker != nil || pin?.holding == true || (reelsFromAttack && reacting) }
 
     mutating func fall() {
+        reelsFromAttack = false
         isFalling = true
         hasGasped = false
         animation = CombatPlayback(Self.fallClip, linkRate: Self.fallLinkRate)
@@ -152,20 +164,43 @@ struct PlayerInjury: Sendable {
         pendingAttack = hold.attack.rawValue
     }
 
-    /// Damage from a hold that is no attack of its own (attack 50). The cue
+    /// Damage from a hold that is no attack of its own (attacks 50 and 55). The cue
     /// stays that of the last attack.
     mutating func drain(_ damage: Int) {
-        guard damage > 0 && !dead else { return }
+        // Harry's death in a hold does not stop the drain.
+        guard damage > 0 && (!dead || pin != nil) else { return }
+
         pending += damage
     }
 
-    mutating func contact(_ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43) {
-        // Harry's death in a hold does not stop the drain.
+    mutating func contact(
+        _ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43, push: SIMD3<Int> = .zero
+    ) {
         guard damage > 0 && (!dead || pin != nil) else { return }
         pending += damage
+        impact &+= push
+        if gathersJolt { jolt &+= push }
         attacker = slot
         hurtSound = sound
         pendingAttack = attack
+    }
+
+    /// Acid does no damage of its own. What it costs depends on what Harry is doing when it burns him.
+    mutating func splash(from slot: Int) {
+        guard !dead else { return }
+
+        attacker = slot
+        hurtSound = .burn
+        pendingAttack = AcidStream.attack
+    }
+
+    /// The shove of the blow that has just made him react. Native Q12
+    mutating func takeJolt(isPoll: Bool) -> SIMD3<Int> {
+        guard !gathersJolt || isPoll else { return .zero }
+
+        gathersJolt = false
+        defer { jolt = .zero }
+        return jolt
     }
 
     // Player_ReceiveDamage uses the difference of the two actors' Q12
@@ -254,16 +289,25 @@ struct PlayerInjury: Sendable {
     /// spends HP, without replaying the cue or restarting the animation.
     /// Getting up after a pin accepts a new attack like normal control does.
     mutating func receive(heading: Int, changingGait: Bool) -> Bool {
+        if isImmune {
+            dropContact()
+            return false
+        }
         if let pin, pin.stage != .rising { return receivePinned() }
+
+        burn(changingGait: changingGait)
         let grab = attacker == nil ? nil : PlayerPin.Hold(attack: pendingAttack)
         guard pending != 0 || grab != nil, !dead, !changingGait || reacting else { return false }
         let first = !reacting
-        if !first { meetAnotherHit() }
-        let hurt = pending != 0
+        if !first {
+            meetAnotherHit()
+            if attacker != nil { reelsFromAttack = !headReaction && !isFalling }
+        }
+        let hurt = pending != 0, impact = impact
         spend()
         pin = nil
         if let grab, !dead {
-            // The torso states ignore a grab and clear attackReceived.
+            // The torso states ignore a grab.
             guard first else { return false }
             pin = PlayerPin(grab, heading: heading)
             bank = grab.bank
@@ -273,7 +317,7 @@ struct PlayerInjury: Sendable {
         if dead || first {
             // Player_ReceiveDamage uses the strike ID, independently
             // of the hurt cue (40 and 41 play the same sound).
-            headReaction = !dead && (pendingAttack == 41 || pendingAttack == 42)
+            headReaction = !dead && [41, 42, AcidStream.attack].contains(pendingAttack)
             let clip: CombatClip
             if dead {
                 clip = CombatClip(Self.deathKeys, 10)
@@ -287,11 +331,25 @@ struct PlayerInjury: Sendable {
                     clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading, at: location)
                 }
             }
+            jolt = dead ? .zero : impact
+            gathersJolt = !dead && PuppetSlash.isAttack(pendingAttack)
+            reelsFromAttack = !dead && !headReaction
             push = !dead && pendingAttack == Bloodsucker.bite.rawValue ? GroanerMovement.signed(heading) : nil
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
         }
         return first
+    }
+
+    /// Player_ReceiveDamage lets acid cost ten points, whatever else has hit him. It does nothing while he reacts.
+    private mutating func burn(changingGait: Bool) {
+        guard attacker != nil, pendingAttack == AcidStream.attack, !dead, !changingGait || reacting else { return }
+
+        if reacting {
+            if pending == 0 { attacker = nil }
+        } else {
+            pending = AcidStream.damage
+        }
     }
 
     /// While Harry reacts to anything, the bite of a Bloodsucker costs no health. Any other hit ends its push.
@@ -324,12 +382,14 @@ struct PlayerInjury: Sendable {
     /// Player_ReceiveDamage takes no damage while he has no control, and the attack is gone when he gets it back.
     mutating func dropContact() {
         pending = 0
+        impact = .zero
         attacker = nil
     }
 
     private mutating func spend() {
         health -= difficulty.damage(pending, at: location)
         pending = 0
+        impact = .zero
         attacker = nil
         if health < 0 { health = -1 }
     }
@@ -379,6 +439,7 @@ struct PlayerInjury: Sendable {
             if protection == nil { protection = 0 }
             if current.complete {
                 animation = nil
+                reelsFromAttack = false
                 headReaction = false
                 push = nil
                 isFalling = false
@@ -400,6 +461,9 @@ struct FinisherPlayback: Sendable {
     let move: FinishingMove
     private(set) var playback: CombatPlayback
     private(set) var released = false
+    /// The attack that stands in for the weapon's own one. func_80070DF0 sets it with the first
+    /// check and gives the weapon its attack back on release.
+    private(set) var weaponAttack: MeleeSweep.Attack?
     private(set) var box = SIMD2<Int>.zero  // Q12 X/Z in game space
     private let fromKey: Int
 
@@ -422,6 +486,10 @@ struct FinisherPlayback: Sendable {
     ]
     private static let stomp = [0, 0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 18, 17, 15, 12, 8, 4, 0]
 
+    /// Turns to the enemy and plays the move.
+    ///
+    /// The incoming key decides whether the foot is checked. The returned offset is the advanced key,
+    /// as Player_CombatUpdate runs after the animation.
     mutating func advance(_ time: CombatStep, heading: Int, bearing: Int) -> (yaw: Int, offset: Int?) {
         guard time.delta > 0 && !released else { return (heading, nil) }
         var yaw = heading & 4095
@@ -430,8 +498,10 @@ struct FinisherPlayback: Sendable {
         if time.control > 0 && abs(error) >= 96 { yaw = (yaw + error.signum() * 96) & 4095 }
         let offset = playback.key - playback.clip.keys.lowerBound
         let check = playback.active && strike.window.contains(offset)
+        if check { weaponAttack = strike }
         if playback.complete {
             released = true
+            weaponAttack = nil
             box = .zero
         } else if playback.active {
             let cm = move.action == .kick ? Self.kick[offset] : Self.stomp[offset]
@@ -440,6 +510,6 @@ struct FinisherPlayback: Sendable {
             box.y = -((side * CombatAngles.sine(yaw)) >> 12)
         }
         playback.advance(delta: time.delta)
-        return (yaw, check ? offset : nil)
+        return (yaw, check ? playback.key - playback.clip.keys.lowerBound : nil)
     }
 }

@@ -226,6 +226,10 @@ func combatPCM() throws {
         (.splitHeadbutt, 15428, -1784613, 14976), (.splitStep, 4452, -3232, 8904), (.splitKill, 44100, 124380, 10584),
         (.splitBite, 22120, -174990, 11219), (.droolDrop, 6384, -373828, 6665), (.splitRoar, 28448, -498038, 9421),
         (.splitDeath, 52444, -2648972, 7063),
+        // PAL SND/MAP403.VAB program 0, and tone 9 of BASE.VAB. The burrow repeats from block 338 on, the crawl from 2.
+        (.hallStep, 4676, 23664, 8484), (.feelerCry, 19376, 64604, 9895), (.feelerBurrow, 27692, 45930, 12080),
+        (.feelerAcid, 6328, 51937, 5233), (.feelerRise, 25564, -1708056, 9873), (.feelerCrawl, 11004, -28534, 6708),
+        (.burn, 5152, 13599, 11671),
     ]
     for (cue, count, sum, rate) in cues {
         try check(assets.cues[cue], count, sum, rate)

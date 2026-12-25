@@ -30,6 +30,7 @@ struct TownCollision: Sendable {
         runZones = map.runZones
         ceilings = map.ceilings
         area = map.area
+        if map.isArena { surfaces = map.location.arenaSurfaces }
         // The café's chair outlines are only 92/256 m tall. Exclude the
         // doormat at floor level, but keep the chairs and the booth bases.
         let threshold: Float = location == .cafe ? 0.1 : 0.36
@@ -141,7 +142,8 @@ struct TownCollision: Sendable {
 extension TownCollision {
     /// ray.c 279–522. Walk the longer axis in cell units, visiting the
     /// adjacent cell on the correct side of each minor-axis crossing.
-    func traceStreet(_ ray: inout CombatRay, ignoringFloors: Bool = false) {
+    /// - Parameter leastPost: The radius of the thinnest post that stops the ray, Q8 metres.
+    func traceStreet(_ ray: inout CombatRay, ignoringFloors: Bool = false, leastPost: Int = 0) {
         // Standalone simulation fixtures supply outlines without an IPD.
         if rayGrids.isEmpty {
             for (id, wall) in barriers.enumerated() {
@@ -188,6 +190,7 @@ extension TownCollision {
                     let shape = grid.shapes[id]
                     guard surfaces & (1 << shape.trigger) != 0 else { continue }
                     guard ignoringFloors ? shape.surfaceSides != 3 : shape.solid else { continue }
+                    guard shape.radius == 0 || shape.radius >= leastPost else { continue }
                     ray.test(
                         start: shape.start, end: shape.end, radius: shape.radius,
                         object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0,

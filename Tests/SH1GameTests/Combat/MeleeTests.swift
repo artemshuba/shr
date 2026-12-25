@@ -217,6 +217,8 @@ private extension RangeFixture {
             #expect(probe(last - 1, 0, edge + 1) == nil)
             #expect(probe(last, 0, edge) != nil)
             sweep = MeleeSweep()
+            // A first update beyond the end is clamped into the window and checks once.
+            #expect(probe(last + 1, 0, z) != nil)
             #expect(probe(last + 1, 0, z) == nil)
         }
     }

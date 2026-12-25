@@ -380,7 +380,11 @@ import Testing
         #expect(miss.finished)
         #expect(step(&miss, last, center) == nil)
         #expect(step(&miss, last + 1, center) == nil)
+        // Combat_AttackUpdate clamps a first update beyond the end into the window,
+        // so it still checks once. The C gives one check of four lines there.
         var late = MeleeSweep()
+        #expect(step(&late, last + 1, center)?.mask == 1)
+        #expect(late.finished)
         #expect(step(&late, last + 1, center) == nil)
 
         // Both reach edges, lateral tangency and a corner where the

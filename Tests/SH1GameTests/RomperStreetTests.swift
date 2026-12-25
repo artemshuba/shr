@@ -125,7 +125,7 @@ func combatRomperFinish() throws {
                 player: RomperTarget(point: .zero), noise: 0, difficulty: .normal,
                 canLeap: false, step: clock.next(raw: 34))
             _ = jack.advance(
-                view, harry: .harry([0, 0, 0]), held: false, collision: street, others: [],
+                view, harry: .harry([0, 0, 0]), struck: false, collision: street, others: [],
                 targeted: targeted, random: &random)
         }
     }
@@ -407,4 +407,31 @@ func combatHoldInterrupted(_ hold: PlayerPin.Hold) throws {
     advance(1)
     #expect(scene.injury.dead && scene.fall?.frame == 678 && scene.reaction == hold.bank)
     #expect(scene.actionFrom == from && scene.actionBlend > blend && scene.actionBlend < 1)
+}
+
+// Combat_AttackPerform answers an enemy by Harry's attackReceived. JACK's leap that touches nobody ends in the hold
+// while Harry has not answered the attack of someone else.
+@Test(.needsDisc)
+func combatRomperCatchesStruckHarry() throws {
+    let assets = try RomperAssets(TestDisc.library())
+    let street = try combatStreet()
+
+    func states(struck: Bool) -> Set<RomperControl.State> {
+        var random = CombatRandom()
+        var jack = Romper(at: [0, 0, 0], yaw: 0, difficulty: .normal, assets: assets, random: &random)
+        var clock = CombatClock(), states = Set<RomperControl.State>()
+        for _ in 0..<(120 * 12) {
+            let view = RomperView(
+                player: RomperTarget(point: [0, 0, 9000]), noise: 200, difficulty: .normal,
+                canLeap: true, step: clock.next(raw: 34))
+            _ = jack.advance(
+                view, harry: .harry([50, 0, 50]), struck: struck, collision: street, others: [], random: &random)
+            states.insert(jack.state.control)
+        }
+        return states
+    }
+
+    let missed = states(struck: false), caught = states(struck: true)
+    #expect(missed.contains(.leap) && !missed.contains(.pin))
+    #expect(caught.contains(.leap) && caught.contains(.pin))
 }
