@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import Metal
 import SH1Assets
 import SH1Rendering
 import SH1TestSupport
@@ -7,8 +6,6 @@ import SHCore
 import Testing
 @testable import SH1Game
 @testable import SHR
-
-private let hasMetal = MTLCreateSystemDefaultDevice() != nil
 
 /// The café after the talk, with Harry in front of the health drink by the flashlight.
 @MainActor private func cafe() throws -> LocationSession {
@@ -31,7 +28,7 @@ private let hasMetal = MTLCreateSystemDefaultDevice() != nil
     for _ in 0..<4 { game.tick(seconds: 1 / 60) }
 }
 
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func keysAnswerAQuestion() throws {
     let game = try cafe()
     for _ in 0..<30 { game.tick(seconds: 1 / 60) }
@@ -66,7 +63,7 @@ func keysAnswerAQuestion() throws {
 @MainActor private func holdTheMainThread() { usleep(10_000) }
 
 /// A picture of the movie may be on its way when the player skips the scene and the pictures are dropped.
-@MainActor @Test(.needsDisc, .enabled(if: hasMetal))
+@MainActor @Test(.needsDisc, .needsMetal)
 func skippingDropsTheMovieWhileItLoads() async throws {
     let map = try TestDisc.map(.cafe), assets = try TestDisc.combatAssets()
     let hero = try TestDisc.library().model("HERO"), stage = try Stage { _ in }
