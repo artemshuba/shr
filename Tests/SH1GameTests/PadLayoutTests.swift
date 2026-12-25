@@ -15,8 +15,6 @@ import Testing
     ]
     let pad = PadLayout.original
     for (button, actions) in layout { #expect(pad.actions(for: button) == actions) }
-
-    #expect(pad.button(for: .aim) == .rightTrigger && pad.button(for: .select(.pipe)) == nil)
 }
 
 @Test func onlyContinuousActionsAreHeld() {
@@ -28,7 +26,7 @@ import Testing
 
 @Test func modernLayoutKeepsEveryAction() {
     let pad = PadLayout.modern
-    #expect(pad.button(for: .aim) == .leftTrigger && pad.button(for: .attack) == .rightTrigger)
+    #expect(pad.actions(for: .leftTrigger).contains(.aim) && pad.actions(for: .rightTrigger).contains(.attack))
 
     // The left stick covers the four directions that the D-pad gives up.
     let directions: Set<PlayerAction> = [.move(.forward), .move(.backward), .move(.left), .move(.right)]

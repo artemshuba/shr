@@ -52,17 +52,4 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .monsterIncubator: "Monster Incubator"
         }
     }
-
-    /// The enemies' name in the HUD.
-    package var name: String {
-        switch self {
-        case .groaners: "Groaners"
-        case .ground, .hover, .glide: "Air Screamer"
-        case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
-        case .bloodsuckers, .bloodPack, .fedBloodsuckers: "Bloodsuckers"
-        case .creepers, .rompers, .stalkers, .mumblers, .wormheads, .nightFlutter, .nurses, .doctor,
-            .larvalStalkers, .splitHead, .twinfeeler, .floatstinger, .monsterCybil, .monsterIncubator:
-            title
-        }
-    }
 }

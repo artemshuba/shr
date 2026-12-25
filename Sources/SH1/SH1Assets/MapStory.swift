@@ -130,9 +130,6 @@ extension MapStory {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
     }
 
-    /// A line that SD_Call plays, as a WAVE file.
-    package func voice(_ command: Int) -> Data? { try? library.voice(command: command) }
-
     package func paperMap(_ map: Int) -> DiscPicture? { library.paperMap(map) }
 
     /// The sounds of a door as Harry leaves and once he is there.

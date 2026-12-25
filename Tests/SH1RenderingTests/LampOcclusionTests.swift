@@ -20,7 +20,7 @@ import simd
 
     let player = try #require(world.visiblePlayer)
     let pose = try #require(resources.hero.pose(sample: player.sample))
-    let place = player.position + [0, HeroStance.originHeight, 0]
+    let place = player.position + [0, resources.hero.rootHeight, 0]
     let lamp = NightStreet.Lamp(pose: pose, at: place, yaw: player.yaw)
     let body = LampOcclusion.Body(
         skin: resources.hero.skin, atlas: resources.hero.atlas, pose: pose, position: place, yaw: player.yaw,
@@ -208,7 +208,7 @@ import simd
     for _ in 0..<60 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
     let player = try #require(world.visiblePlayer), pose = try #require(resources.hero.pose(sample: player.sample))
     let lamp = NightStreet.Lamp(
-        pose: pose, at: player.position + [0, HeroStance.originHeight, 0], yaw: player.yaw)
+        pose: pose, at: player.position + [0, resources.hero.rootHeight, 0], yaw: player.yaw)
 
     var time = 0.0
     func hasFlare(from eye: SIMD3<Float>) throws -> Bool {

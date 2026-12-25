@@ -5,6 +5,7 @@ import SH1Rendering
 /// mark that stays. The original shows and plays nothing there.
 struct SurfaceImpacts: StreetMod {
     let title = "Surface Impacts"
+    let locations = ModLocations.everywhere
     let needsCombat = true
 
     func registerShaders(on renderer: MetalRenderer) throws { try ImpactShader.register(on: renderer) }

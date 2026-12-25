@@ -77,9 +77,6 @@ extension Location {
 
     /// Whether the story of the map is written out in SHR. See ``MapStory`` for the others.
     package var hasOwnStory: Bool { self == .opening || self == .cafe }
-    /// Whether the map lies in the streets of the town. Its header does not tell: the café has the light, the fog and
-    /// the snow of the streets around it.
-    package var isOutdoors: Bool { self == .opening || self == .town }
 
     /// Whether SHR has the snow and the rain of the map. Each map has code of its own that keeps them out of its houses.
     package var hasWeather: Bool { Self.places.contains(self) || self == .townHouses }

@@ -57,7 +57,7 @@ import simd
     #expect(try await pixels(burning, start) == pixels(plain, start))
 }
 
-/// Interiors where Harry can shoot have the option too, unlike those for the streets.
+/// Interiors where Harry can shoot have the option too, unlike those for the streets of the town.
 @Test(.needsDisc, .needsMetal)
 @MainActor func gunfireWorksIndoors() throws {
     let resources = try TestDisc.combatAssets()
@@ -65,7 +65,7 @@ import simd
     let title = Gunfire().title
     let cafe = try TestDisc.map(.cafe, loadStory: false)
     stage.install(World(map: cafe, combatAssets: resources))
-    #expect(stage.modTitles == [title, Blood().title])
+    #expect(stage.modTitles == [SurfaceImpacts().title, title, Blood().title])
     try stage.setMod(title, enabled: true)
 
     // Without a weapon there is nothing to replace.

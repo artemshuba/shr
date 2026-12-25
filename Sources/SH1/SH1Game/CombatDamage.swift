@@ -79,6 +79,8 @@ struct PlayerInjury: Sendable {
     private static let collapseKey = 12, groundKey = 32, chokedGroundKey = 30
     /// Row 50, PlayerState_InstantDeath. The fall is the same, but far slower.
     private static let swallowedClip = CombatClip(deathKeys, 3), swallowedLinkRate = 1
+    /// SD_Call(4731), his cry as that state begins.
+    static let swallowedVoice = 4731
     /// Row 100, PlayerState_Unk7. Lightning goes through him. The bank of Cybil's fight has the keys of MAP7_S03, 4 later.
     private static let shockClip = CombatClip(682...692, 15)
     /// WEAPON_ATTACK(AttackType_Unk67) and AttackType_MonsterIncubator, what the Incubator does to him.

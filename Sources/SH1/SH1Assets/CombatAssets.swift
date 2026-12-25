@@ -281,14 +281,15 @@ package struct Armament: Sendable {
     /// - Parameters:
     ///   - mapBank: Has every key after those of HERO, in place of the weapon's.
     ///   - story: The keys of a scene that he blends from. The weapon has other keys with the same numbers.
+    ///   - style: Another way to draw the clips. The keys of a `mapBank` stay as they are.
     package func pose(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
         upper: PoseSample?, weight: Float, pitch: Float, yaw: Float = 0, running: Bool = false,
-        mapBank: Data? = nil, story: HeroKeys? = nil
+        mapBank: Data? = nil, story: HeroKeys? = nil, style: (any PoseStyle)? = nil
     ) -> CharacterPose? {
         skeleton(
             hero: hero, locomotion: locomotion, from: from, blend: blend, upper: upper, weight: weight,
-            pitch: pitch, yaw: yaw, mapBank: mapBank, story: story
+            pitch: pitch, yaw: yaw, mapBank: mapBank, story: story, style: style
         ).map {
             CharacterPose($0, variants: hero.visibleHands(weapon: weapon, running: running))
         }
@@ -296,7 +297,8 @@ package struct Armament: Sendable {
 
     func skeleton(
         hero: CharacterModel, locomotion: PoseSample, from: PoseSample?, blend: Float,
-        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?, story: HeroKeys? = nil
+        upper: PoseSample?, weight: Float, pitch: Float, yaw: Float, mapBank: Data?, story: HeroKeys? = nil,
+        style: (any PoseStyle)? = nil
     ) -> [Transform]? {
         guard hero.name == "HERO", hero.jointCount == 18, hero.frameCount == HeroAnimation.firstWeaponKey else {
             return nil
@@ -304,7 +306,7 @@ package struct Armament: Sendable {
         let crossesBanks = max(locomotion.frame, locomotion.next) >= HeroAnimation.firstWeaponKey && mapBank == nil
         let layer = layer(upper ?? (crossesBanks ? locomotion : nil), weight: weight, pitch: pitch, yaw: yaw)
         return hero.skeleton(
-            sample: locomotion, from: from, blend: blend, stabilizeIdle: mapBank == nil, story: story,
+            sample: locomotion, from: from, blend: blend, style: mapBank == nil ? style : nil, story: story,
             upper: layer, mapBank: mapBank)
     }
 }
@@ -417,7 +419,7 @@ package final class CombatAssets: Sendable {
         raisesLighter: Bool = false
     ) -> [Transform] {
         hero.skeleton(
-            sample: sample, from: from, blend: blend, stabilizeIdle: false, mapBank: bank(reaction, story: story),
+            sample: sample, from: from, blend: blend, mapBank: bank(reaction, story: story),
             raisesLighter: raisesLighter)
     }
 

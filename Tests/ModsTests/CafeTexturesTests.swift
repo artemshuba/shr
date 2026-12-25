@@ -94,15 +94,16 @@ func cafeKeepsItsFinishesWithoutPatterns() throws {
     let folder = try pictures()
     defer { try? FileManager.default.removeItem(at: folder) }
     let title = CafeTextures.title, world = World(map: try TestDisc.map(.cafe, loadStory: false))
-    let stage = try Stage(rooms: [CafeTextures()]) { _ in }
+    let stage = try Stage(rooms: [CafeTextures()], pictures: PictureFolders(rooms: folder)) { _ in }
 
-    stage.install(world, materialDirectory: folder)
+    stage.install(world)
     #expect(stage.modTitles == [title] && stage.shownModTitles == [title])
-    #expect(!stage.supportsEnhancedLighting && !stage.modNeedsEnhancedLighting(title))
+    #expect(!stage.modNeedsEnhancedLighting(title))
     #expect(stage.settings(for: .enhanced)[mod: title] && !stage.settings(for: .original)[mod: title])
     try stage.setMod(title, enabled: false)
     try stage.setMod(title, enabled: true)
 
+    try FileManager.default.removeItem(at: folder)
     stage.install(world)
     #expect(stage.modTitles.isEmpty && stage.shownModTitles.isEmpty)
 }

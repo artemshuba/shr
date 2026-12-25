@@ -31,6 +31,7 @@
 		223EBC604CDB0EA48782616A /* StrayShotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B4116654DF5EE937E17301F /* StrayShotTests.swift */; };
 		3DCFC528A7081E51779B2EE3 /* MonsterIncubatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147C0B59678D29E5F27B3392 /* MonsterIncubatorTests.swift */; };
 		4D45EC1557B2F37409241E12 /* IncubatorHoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3BA01F3C33763C5557EEAD /* IncubatorHoldTests.swift */; };
+		5626BF6B97D9C2E175A03AA2 /* VoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE29D013CF5617DF0B8D5A6C /* VoiceAudio.swift */; };
 		59934EAA7106178BC9D264CD /* IncubatorFinaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA8BEC5EA7E4625A862B3721 /* IncubatorFinaleTests.swift */; };
 		5AB585B87CE095A50C4398ED /* WoundsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEE5BE0DB7DBECFF90D182D /* WoundsTests.swift */; };
 		23DAE2B6651A0DD71168C0FD /* LocationRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCB4F35D342A2557AE89C2F1 /* LocationRequest.swift */; };
@@ -68,7 +69,6 @@
 		4E59F06529CED89E42DB6670 /* MonsterCybilTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E97C2D0E2E51B9C4977F10EA /* MonsterCybilTests.swift */; };
 		50593C24F06973C48144040D /* BoilerRoomPictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74977E34B5FB3ECE9D0F9303 /* BoilerRoomPictureTests.swift */; };
 		54E5E7FBB3BA0CEEA40CD59D /* CombatRayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32B5695FDCF546F0C5049E0 /* CombatRayTests.swift */; };
-		56910750DCF2B86B75A84766 /* CombatHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544F6D2DCC0B56FF1F881D6B /* CombatHUD.swift */; };
 		57DEEADCDF9F332407F224BC /* MapStoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47FFE906907B7AF5304DD17E /* MapStoryTests.swift */; };
 		5AE3128F43056E527CF4BB61 /* PlacedOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF17E70C03BB67522A7FA3B7 /* PlacedOutput.swift */; };
 		5D6F235AAC724B02CD302D91 /* BodyPriorityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F98DA503BEB5D3481134E0 /* BodyPriorityTests.swift */; };
@@ -296,7 +296,6 @@
 		4FEB00D5A6F56C3E1266674A /* MonsterIncubatorEncounterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonsterIncubatorEncounterTests.swift; sourceTree = "<group>"; };
 		503687583032BCD9B003C050 /* DischargesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DischargesTests.swift; sourceTree = "<group>"; };
 		534152BDFB2E29AE9700DB9A /* StartArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartArguments.swift; sourceTree = "<group>"; };
-		544F6D2DCC0B56FF1F881D6B /* CombatHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatHUD.swift; sourceTree = "<group>"; };
 		54DED7311B8F0E4B9ABAA2B9 /* OpeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpeningTests.swift; sourceTree = "<group>"; };
 		554BDF25A8FD598B1D424177 /* NightmareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightmareTests.swift; sourceTree = "<group>"; };
 		56992F47DBCB208B6001056C /* FirePitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirePitTests.swift; sourceTree = "<group>"; };
@@ -334,6 +333,7 @@
 		8080D9F93D034A8A3DB2B14D /* SurfaceImpactTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceImpactTests.swift; sourceTree = "<group>"; };
 		8D3BA01F3C33763C5557EEAD /* IncubatorHoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncubatorHoldTests.swift; sourceTree = "<group>"; };
 		C5AEB69001D2CFCB61B5245B /* FallingFiresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FallingFiresTests.swift; sourceTree = "<group>"; };
+		DE29D013CF5617DF0B8D5A6C /* VoiceAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAudio.swift; sourceTree = "<group>"; };
 		EA8BEC5EA7E4625A862B3721 /* IncubatorFinaleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncubatorFinaleTests.swift; sourceTree = "<group>"; };
 		F4FEE0C7DF37D07ADF74DCA1 /* BloodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BloodTests.swift; sourceTree = "<group>"; };
 		83C4B065CDE082C137DD26CD /* StalkerHauntTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StalkerHauntTests.swift; sourceTree = "<group>"; };
@@ -577,7 +577,6 @@
 		4DB7D62CEEB5EC134FE527CB /* Location */ = {
 			isa = PBXGroup;
 			children = (
-				544F6D2DCC0B56FF1F881D6B /* CombatHUD.swift */,
 				DCB4F35D342A2557AE89C2F1 /* LocationRequest.swift */,
 				7E938985661B09A6E60CCED3 /* LocationSession.swift */,
 				325EC9CAACBF989F2E2FC774 /* LocationView.swift */,
@@ -659,6 +658,7 @@
 				9EDAA3D63D2688CC997EA0E7 /* SoundStyle.swift */,
 				AC8D88B36EA12AD80D6242A2 /* StereoOutput.swift */,
 				C4413687979295F720B879D1 /* StoryAudio.swift */,
+				DE29D013CF5617DF0B8D5A6C /* VoiceAudio.swift */,
 			);
 			path = Audio;
 			sourceTree = "<group>";
@@ -869,7 +869,6 @@
 				E465C97398BC6D3460FF7505 /* ChipOutput.swift in Sources */,
 				AF61497A26F423AECEB14388 /* ChipPlayer.swift in Sources */,
 				A0FB117B3AF9146552BE5C25 /* CombatAudio.swift in Sources */,
-				56910750DCF2B86B75A84766 /* CombatHUD.swift in Sources */,
 				CD3B9E8B565BE885D3DD1D0C /* FrameRate.swift in Sources */,
 				065F6CD68DE64DDF7EAD4C93 /* InputDevice.swift in Sources */,
 				FF464CABD6D1905FD3BDF41C /* KeyBindings.swift in Sources */,
@@ -892,6 +891,7 @@
 				E4BCF3CD63E53494958A1FBF /* StoryAudio.swift in Sources */,
 				F94B4C536BB7766BE2836341 /* StoryOverlay.swift in Sources */,
 				D43EADD3D2F37689251C5447 /* StoryScreen.swift in Sources */,
+				5626BF6B97D9C2E175A03AA2 /* VoiceAudio.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -37,7 +37,6 @@ package final class Stage {
     private var hasTranslucentBody = false
     private let cherylActor: CharacterMesh
     private var cherylModel: CharacterModel?
-    private var cherylHeight: Float = 0
     private var foliage: (MapScene.Foliage, MeshComponent)?
     private var lastAngles: ViewAngles?
     /// The finer patterns that a mod has for the current interior, and what they are bound to.
@@ -76,14 +75,11 @@ package final class Stage {
     private var openingMaterials: [OpeningDraw] = []
     private var particles: FogParticles?
     private var streetBarriers: [StreetBarrier]?
-    package private(set) var supportsLayeredFog = false
+    /// The new fog can take the place of the old one wherever a map has any.
+    package var supportsLayeredFog: Bool { hasFog && supportsEnhancedLighting }
     /// A prototype for the combat test's street.
-    package var supportsDynamicLighting: Bool {
-        street != nil && isPractice && runtime.renderer is MetalRenderer
-    }
-    package var supportsEnhancedLighting: Bool {
-        (usesStreetLight || room != nil) && runtime.renderer is MetalRenderer
-    }
+    package var supportsDynamicLighting: Bool { isPractice && arena == nil && supportsEnhancedLighting }
+    package var supportsEnhancedLighting: Bool { map != nil && runtime.renderer is MetalRenderer }
 
     private var fogMode = FogMode.original
     private var lightingMode = LightingMode.original { didSet { setColorPrecision() } }
@@ -113,11 +109,9 @@ package final class Stage {
     /// Whether the map has fog that the player can change.
     package private(set) var hasFog = true
     /// The street of the combat test has a dark version. An arena is always dark.
-    package var supportsNight: Bool { street != nil && isPractice && hasCombatPalette == true }
+    package var supportsNight: Bool { isPractice && arena == nil && hasCombatPalette == true }
     /// The light of the current map, if Harry does not carry it.
     private var fixedLamp: NightStreet.Lamp?
-    /// Whether the map takes the light of a dark or foggy place from ``OpeningLight``.
-    private var usesStreetLight: Bool { street != nil || arena != nil }
     private var hasLitStreet = false
     private var hasLitRoom = false
     private var hasDetailShader = false
@@ -125,31 +119,25 @@ package final class Stage {
     package var wind: AirFlow? { mods.wind }
     /// The mods that the current location can use, by title.
     package var modTitles: [String] {
-        guard map != nil, runtime.renderer is MetalRenderer else { return [] }
+        guard let map, runtime.renderer is MetalRenderer else { return [] }
 
-        let ofRoom = supportsEnhancedLighting ? draft.map { [$0.title] } ?? [] : []
-        return ofRoom + mods.titles(combat: hasFights, indoors: street == nil) + (detail.map { [$0.title] } ?? [])
+        return (draft.map { [$0.title] } ?? []) + mods.titles(in: map.location, combat: hasFights)
+            + (detail.map { [$0.title] } ?? [])
     }
-    /// The ones that ``install(_:materialDirectory:)`` has already turned on.
+    /// The ones that ``install(_:)`` has already turned on.
     package var shownModTitles: [String] { detail.map { [$0.title] } ?? [] }
     package func modNeedsEnhancedLighting(_ title: String) -> Bool {
         title == draft?.title || mods.needsEnhancedLighting(title)
     }
     private var mods: StreetMods
-    /// Whether the streets of the current map can have surfaces and fog from a mod.
-    private var supportsMods: Bool { street != nil && supportsEnhancedLighting }
     private var map: MapScene?
     /// Whether Harry can use a weapon here: in the practice encounter, and in the maps where the story hands him one.
     private var hasFights: Bool {
         combatAssets != nil && (isPractice || map?.story != nil || map?.cafe != nil)
     }
-    /// The current map if it lies outdoors, `nil` otherwise. Everything that belongs to the streets asks for it.
-    private var street: MapScene?
     /// The current map if a boss fights there. Such a hall is dark and has a roof.
     private var arena: MapScene?
-    /// A map in the light of its tables, whose walls can hide the flashlight as well.
-    private var occluder: MapScene?
-    /// The light of the current map if it is an interior and a mod knows it.
+    /// The light of the current map if a mod describes it. The others share the light of the streets.
     private var room: RoomLighting?
     /// Measured when Enhanced is first chosen.
     private var roomLight: LitRoom.Light?
@@ -160,6 +148,8 @@ package final class Stage {
     private var draftSnow: DraftSnow?
     private var showsDraft = false
     private let rooms: [any RoomMod]
+    /// The player's own pictures. Only the mods read them.
+    private let pictures: PictureFolders
     private var snow: Snowfall?
     private var rain: Rainfall?
     private var insects: InsectSwarm?
@@ -202,11 +192,14 @@ package final class Stage {
     // Losing low bits here can bury even a biased decal in the wall or floor.
     private var renderOrigin = SIMD3<Float>.zero
 
+    /// - Parameter pictures: The player's own pictures, which the mods get.
     package init(
-        mods: [any StreetMod] = [], rooms: [any RoomMod] = [], tick: @escaping @MainActor (Double) -> Void
+        mods: [any StreetMod] = [], rooms: [any RoomMod] = [], pictures: PictureFolders = PictureFolders(),
+        tick: @escaping @MainActor (Double) -> Void
     ) throws {
         self.mods = try StreetMods(mods)
         self.rooms = rooms
+        self.pictures = pictures
         output = try RenderStage(tick: tick)
         harry = CharacterMesh(parent: output.scene.root)
         item = CharacterMesh(parent: output.scene.root)
@@ -266,7 +259,7 @@ package final class Stage {
 
     /// Replace the location as one scene subtree. Drop previous material and
     /// actor references before constructing any of the new map's render state.
-    package func install(_ world: World, materialDirectory: URL? = nil) {
+    package func install(_ world: World) {
         let map = world.map
         clearOutdoorFog()
         clearLighting()
@@ -278,14 +271,13 @@ package final class Stage {
         shadowStyle = .soft
         mods.clear()
         self.map = map
-        street = map.location.isOutdoors ? map : nil
         arena = map.isArena ? map : nil
         room = rooms.lazy.compactMap { $0.lighting(of: map.location) }.first
         roomLight = nil
         roomBatches = room == nil ? [] : map.batches + map.props.filter { $0.kind == .window }.flatMap(\.batches)
         draft = room == nil ? nil : rooms.lazy.compactMap { $0.draft(in: map.location) }.first
         showsDraft = false
-        detail = roomDetail(of: map.location, pictures: materialDirectory)
+        detail = roomDetail(of: map.location, pictures: pictures.rooms)
         detailed.removeAll()
         surfaces.removeAll()
         props.removeAll()
@@ -294,7 +286,6 @@ package final class Stage {
         objects.removeAll()
         objectModels = map.objects
         hasPresets = map.story != nil && !world.isPractice
-        occluder = hasPresets ? map : nil
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
@@ -307,12 +298,9 @@ package final class Stage {
         combatAssets = world.combatAssets
         isPractice = world.isPractice
         cherylModel = map.cheryl
-        // Anchor once at the idle sole, preserving vertical motion thereafter.
-        cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
         heroKeys = map.heroKeys
         sceneKeys = map.heroKeys ?? map.finaleKeys
         hasFog = arena == nil
-        supportsLayeredFog = supportsMods
         streetBarriers = supportsLayeredFog ? map.barriers : nil
         let root = Node(name: map.location.title)
         renderOrigin =
@@ -335,7 +323,7 @@ package final class Stage {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
             hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
         }
-        installGeometry(map, under: root, materialDirectory: materialDirectory)
+        installGeometry(map, under: root)
         installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasTranslucentBody { ShaderWarmup.add([TranslucentBody.id], to: root) }
         beamMesh = combatAssets.map {
@@ -476,9 +464,10 @@ package final class Stage {
         return material
     }
 
-    private func installGeometry(_ map: MapScene, under root: Node, materialDirectory: URL?) {
+    private func installGeometry(_ map: MapScene, under root: Node) {
         let interior = room != nil || detail != nil ? RoomSurfaces(room, detail: detail) : nil
-        let street = StreetSurfaces(supportsMods ? mods.surfaces(of: map, pictures: materialDirectory) : [])
+        let hasSurfaces = arena == nil && interior == nil && runtime.renderer is MetalRenderer
+        let street = StreetSurfaces(hasSurfaces ? mods.surfaces(of: map, pictures: pictures.streets) : [])
         func add(_ batch: MapScene.Batch, under node: Node) {
             install(batch, under: node, origin: renderOrigin) { corners in
                 if let interior {
@@ -566,7 +555,8 @@ package final class Stage {
         let original = TextureMaterial(
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
             opacityThreshold: CutoutMap.threshold, cullMode: .back)
-        let cutouts = street == nil ? nil : CutoutMap(atlas)
+        // The other two have shaders of their own, which look for the holes themselves.
+        let cutouts = room != nil || arena != nil ? nil : CutoutMap(atlas)
         let layers = batch.layers.sorted { $0.key < $1.key }.map { ($0.value, MeshDepthBias.layer($0.key)) }
         for (corners, bias) in layers + [(batch.overlays, .decal)] where !corners.isEmpty {
             for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
@@ -740,7 +730,6 @@ package final class Stage {
     private func clearOutdoorFog() {
         particles?.detach()
         openingMaterials.removeAll()
-        supportsLayeredFog = false
         streetBarriers = nil
         fogMode = .original
     }
@@ -759,6 +748,7 @@ package final class Stage {
                 self.streetBarriers = nil
             }
             fog.attach(to: camera, tint: cloudTint)
+            fog.isVisible = hasClouds
         } else {
             particles?.detach()
         }
@@ -776,9 +766,16 @@ package final class Stage {
         runtime.requestRender()
     }
 
+    /// Whether the air of the moment has fog for the clouds. Enhanced keeps its fog in the light of the flashlight.
+    private var hasClouds: Bool { light.hasFog || lightingMode == .enhanced }
+
     /// The clouds keep their distance from the fog behind them when it grows dark.
     private var cloudTint: SIMD3<Float> {
         let day = SIMD3<Float>(0.35, 0.35, 0.39), street = OpeningLight.street.backgroundLuminance
+        if lightingMode == .enhanced, let room {
+            return day * (simd_dot(room.haze.color, OpeningLight.luminance) / street)
+        }
+
         // Grey clouds would look brown in the blue night of Enhanced.
         guard !isNight || lightingMode != .enhanced else {
             return light.linearBackground * (simd_dot(day, OpeningLight.luminance) / street)
@@ -786,6 +783,11 @@ package final class Stage {
 
         // One factor for all channels, or the violet of the street's fog would leave the clouds brown.
         return day * (light.backgroundLuminance / street)
+    }
+
+    private func updateClouds() {
+        particles?.setTint(cloudTint)
+        particles?.isVisible = hasClouds
     }
 
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
@@ -825,7 +827,7 @@ package final class Stage {
         if let mapBackground { scene.environment.background = mapBackground }
     }
 
-    /// Switches the look of the current location. ``install(_:materialDirectory:)`` returns to the original one.
+    /// Switches the look of the current location. ``install(_:)`` returns to the original one.
     package func setLighting(_ mode: LightingMode) throws {
         guard mode != lightingMode else { return }
         leaveNightStreet()
@@ -847,6 +849,7 @@ package final class Stage {
         lightingMode = mode
         combatParticles?.fadesSmoothly = mode == .enhanced
         try lightScene()
+        updateClouds()
         for draw in openingMaterials { light(draw) }
         for material in mods.materials { light(material) }
         // They come back with the normals of the new light. A translucent body has no light.
@@ -877,8 +880,10 @@ package final class Stage {
     /// the original use standard materials.
     private func light(_ draw: OpeningDraw) {
         let enhanced = lightingMode == .enhanced
-        guard usesStreetLight else {
+        // Finer patterns have a shader of their own, which knows only the original light and that of a room.
+        guard room == nil, draw.shaderID == OpeningFog.id || enhanced else {
             draw.shader.shaderID = draw.shaderID
+            draw.shader.baked = nil
             if enhanced, let finish = draw.finish { light(inRoom: draw.shader, finish: finish) }
             return
         }
@@ -1023,7 +1028,7 @@ package final class Stage {
         }
         for material in mods.materials { applyLight(to: material) }
         for material in mods.fogMaterials { light.applyFog(to: material, enhanced: lightingMode == .enhanced) }
-        particles?.setTint(cloudTint)
+        updateClouds()
         lights?.dim(light.gain)
         applyLightToScene()
     }
@@ -1070,7 +1075,7 @@ package final class Stage {
         }
     }
 
-    /// Changes the look of a surface. ``install(_:materialDirectory:)`` returns to the original one.
+    /// Changes the look of a surface. ``install(_:)`` returns to the original one.
     /// - Parameter look: One of ``looks(of:)``, or `nil` for the original.
     package func setSurfaceLook(_ look: String?, for name: String) {
         guard let choice = surfaces[name], look.map(choice.looks.contains) ?? true else { return }
@@ -1095,7 +1100,7 @@ package final class Stage {
         runtime.requestRender()
     }
 
-    /// Turns a mod on or off. ``install(_:materialDirectory:)`` turns all of them off again.
+    /// Turns a mod on or off. ``install(_:)`` turns all of them off again.
     /// - Parameter title: One of ``modTitles``.
     package func setMod(_ title: String, enabled: Bool) throws {
         if title == draft?.title {
@@ -1176,7 +1181,7 @@ package final class Stage {
             if fixedLamp == nil, let mapNode, let atlas = combatAssets?.lensFlare {
                 lensFlare = LensFlareMesh(parent: mapNode, atlas: atlas)
             }
-            lampOcclusion = (street ?? arena ?? occluder).map { LampOcclusion(street: $0, origin: renderOrigin) }
+            lampOcclusion = map.map { LampOcclusion(street: $0, origin: renderOrigin) }
         } else {
             leaveNightStreet()
             lensFlare?.remove()
@@ -1341,6 +1346,7 @@ package final class Stage {
 
         let hero = combatAssets?.hero ?? hero
         let running = player.action == .run || player.action == .runLeft || player.action == .runRight
+        let style = mods.playerStyle(for: hero)
         let pose: CharacterPose?
         if let combat, let weapon, let arm = combatAssets?[weapon] {
             let action = combat.fullBody, fadingTorso = action == nil ? player.fadingTorso : nil
@@ -1354,10 +1360,10 @@ package final class Stage {
                 running: running && combat.overlay == nil && action == nil,
                 mapBank: combat.reacting
                     ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? sceneKeys?.bank : nil,
-                story: player.leavesScene ? sceneKeys : nil)
+                story: player.leavesScene ? sceneKeys : nil, style: style)
             updateActor(
                 item, model: arm.model, pose: pose, at: player.position,
-                yaw: player.yaw, height: HeroStance.originHeight)
+                yaw: player.yaw, height: hero.rootHeight)
         } else if let combat, let action = combat.fall ?? combat.fullBody, let combatAssets {
             pose = combatAssets.deathPose(
                 action, from: combat.actionFrom, blend: combat.actionBlend,
@@ -1365,29 +1371,29 @@ package final class Stage {
         } else {
             pose = hero.pose(
                 sample: player.sample, from: player.previous, blend: player.blend,
-                stabilizeIdle: true, story: heroKeys, headYaw: player.headYaw, running: running,
+                style: style, story: heroKeys, headYaw: player.headYaw, running: running,
                 raisesLighter: player.carriesLighter)
             if let prop, let model = combatAssets?[prop].model {
                 updateActor(
                     item, model: model, pose: pose, at: player.position, yaw: player.yaw,
-                    height: HeroStance.originHeight)
+                    height: hero.rootHeight)
             }
         }
         updateActor(
             harry, model: hero, pose: pose, at: player.position,
-            yaw: player.yaw, height: HeroStance.originHeight)
+            yaw: player.yaw, height: hero.rootHeight)
 
         return pose
     }
 
-    private func nightLamp(_ player: TownPlayer, pose: CharacterPose) -> NightStreet.Lamp {
+    private func nightLamp(_ player: TownPlayer, hero: CharacterModel, pose: CharacterPose) -> NightStreet.Lamp {
         NightStreet.Lamp(
-            pose: pose, at: player.position + [0, HeroStance.originHeight, 0] - renderOrigin, yaw: player.yaw)
+            pose: pose, at: player.position + [0, hero.rootHeight, 0] - renderOrigin, yaw: player.yaw)
     }
 
     /// From Harry's own space to the renderer's, as ``CharacterMesh/place(at:yaw:)`` puts him there.
-    private func harryPlacement(_ player: TownPlayer) -> simd_float4x4 {
-        let origin = player.position + [0, HeroStance.originHeight, 0] - renderOrigin
+    private func harryPlacement(_ player: TownPlayer, hero: CharacterModel) -> simd_float4x4 {
+        let origin = player.position + [0, hero.rootHeight, 0] - renderOrigin
         var placement = simd_float4x4(simd_quatf(angle: -player.yaw, axis: [0, 1, 0]))
         placement.columns.3 = SIMD4(origin, 1)
         return placement
@@ -1547,14 +1553,14 @@ package final class Stage {
         let harryPose = updateHarry(player, combat: combat, weapon: weapon, prop: prop, hero: hero)
         shadeHarry(night: night)
         harry.isVisible = !hidesHarry
-        let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
+        let placement = player.map { harryPlacement($0, hero: hero) } ?? matrix_identity_float4x4
         setLight(
             day: day, darkness: darkness, lighter: lighter, night: night, pose: harryPose, placement: placement)
         if let cheryl, let model = cherylModel, mapNode != nil {
             let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
                 cherylActor, model: model, pose: pose,
-                at: cheryl.position, yaw: cheryl.yaw, height: cherylHeight)
+                at: cheryl.position, yaw: cheryl.yaw, height: model.rootHeight)
         } else if cherylActor.isInstalled {
             cherylActor.clear()
         }
@@ -1571,7 +1577,7 @@ package final class Stage {
         }
         let lamp =
             placedLamp ?? fixedLamp
-            ?? player.flatMap { player in harryPose.map { nightLamp(player, pose: $0) } }
+            ?? player.flatMap { player in harryPose.map { nightLamp(player, hero: hero, pose: $0) } }
         if let lamp, let night { lightNight(night, lamp: lamp) }
         if night == nil {
             // The dark alley has no fog either.

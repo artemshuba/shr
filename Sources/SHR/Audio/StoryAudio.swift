@@ -2,7 +2,7 @@ import AVFAudio
 import SH1Assets
 import SH1Game
 
-/// Music, effects and voices of the opening.
+/// Music and effects of a story, and the sound of its movies.
 ///
 /// The movie stops none of them, as in the original.
 @MainActor
@@ -19,10 +19,6 @@ final class StoryAudio {
     private let output: SoundOutput
     private let chip: ChipAudio?
     private let sounds: StorySounds?
-    private let voices: [Data]
-    /// Has the lines that the functions of the map play.
-    private let story: MapStory?
-    private var voice: AVAudioPlayer?
     private var movie: AVAudioPlayer?
     /// The loops that have started. Each of them starts once.
     private var loops = Set<StorySounds.Cue>()
@@ -31,8 +27,6 @@ final class StoryAudio {
         self.output = output
         self.chip = chip
         sounds = map.sounds
-        voices = map.media?.voices ?? []
-        story = map.story
     }
 
     /// Does nothing while the ambience is already playing.
@@ -49,18 +43,12 @@ final class StoryAudio {
         }
 
         // An earlier save is on.
-        if world.hasRestored {
-            stop()
-            stopVoice()
-        }
+        if world.hasRestored { stop() }
 
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
         if world.stopsWheel { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
         if let mix = world.pitMix { playLoop(.pit, mix: mix) }
-        if world.stopsVoice { stopVoice() }
-        if let cue = world.voiceCue, voices.indices.contains(cue) { speak(voices[cue], named: "voice \(cue)") }
-        if let command = world.voiceCommand, let line = story?.voice(command) { speak(line, named: "voice \(command)") }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
         case .opens: play(.alley, mix: Self.doorMix)
@@ -84,10 +72,6 @@ final class StoryAudio {
     }
 
     private func trim(of cue: StorySounds.Cue) -> Int { sounds?.trim(of: cue) ?? cue.trim }
-
-    func stopVoice() {
-        output.stop(voice)
-    }
 
     /// Starts the sound of the movie, if it has any.
     func play(_ media: StoryMedia) {
@@ -160,12 +144,6 @@ final class StoryAudio {
         } else if loops.remove(.omen) != nil {
             chip?.release(StorySounds.Cue.omen.rawValue)
         }
-    }
-
-    private func speak(_ line: Data, named name: String) {
-        output.stop(voice)
-        voice = output.player(for: line, named: name)
-        output.play(voice, named: name)
     }
 
     private func play(_ sound: StorySound) {

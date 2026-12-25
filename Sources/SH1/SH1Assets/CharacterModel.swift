@@ -35,7 +35,6 @@ public struct CharacterModel: Sendable {
     package let translucent: Bool
     /// Every packet uses a palette with STP bits, so the fog darkens the model without lightening it.
     package let masked: Bool
-    private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
     /// Metres from the ground to the origin of the skeleton. `Anim_BonesUpdate` lifts every key by it.
@@ -127,9 +126,6 @@ public struct CharacterModel: Sendable {
         self.masked = masked
         points = corners
         uvs = coords
-        stance =
-            name == "HERO" && motionPath == "ANIM/HB_BASE.ANM"
-            ? HeroStance(motion: motion, points: corners) : nil
     }
 
     /// The mesh for the original light: the body, then each interchangeable hand on its own. It keeps the disc's normals.
@@ -140,11 +136,17 @@ public struct CharacterModel: Sendable {
         skin(normals: OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals)
     }
 
+    /// The joints of a key, each in the space of its parent. For a ``PoseStyle``.
+    package func joints(at frame: Int) -> [Transform] { motion.joints(at: frame) }
+
+    /// The skeleton that ``joints(at:)`` or a change of them gives.
+    package func skeleton(of joints: [Transform]) -> [Transform] { motion.skeleton(of: joints) }
+
     package func groanerPose(sample: PoseSample, flex: Float) -> CharacterPose {
         CharacterPose(motion.pose(sample, groanerFlex: flex))
     }
 
-    /// The pose ``positions(sample:from:blend:stabilizeIdle:story:headYaw:)`` measures.
+    /// The pose ``positions(sample:from:blend:style:story:headYaw:)`` measures.
     ///
     /// - Parameters:
     ///   - running: Closes both hands.
@@ -152,12 +154,12 @@ public struct CharacterModel: Sendable {
     ///   - hands: The interchangeable hands to show, if a scene picks them.
     package func pose(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, story: HeroKeys? = nil, headYaw: Float = 0, running: Bool = false,
+        style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0, running: Bool = false,
         raisesLighter: Bool = false, hands: Set<Int>? = nil
     ) -> CharacterPose {
         CharacterPose(
             skeleton(
-                sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
+                sample: sample, from: previous, blend: blend, style: style,
                 story: story, headYaw: headYaw, raisesLighter: raisesLighter),
             variants: hands ?? visibleHands(running: running, raisesLighter: raisesLighter))
     }
@@ -183,29 +185,25 @@ public struct CharacterModel: Sendable {
         positions(sample: PoseSample(frame: frame))
     }
 
-    public func positions(
+    package func positions(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, story: HeroKeys? = nil, headYaw: Float = 0
+        style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0
     ) -> [SIMD3<Float>] {
         vertices(
             pose: skeleton(
-                sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
+                sample: sample, from: previous, blend: blend, style: style,
                 story: story, headYaw: headYaw))
     }
 
     func skeleton(
-        sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
+        sample: PoseSample, from previous: PoseSample?, blend: Float, style: (any PoseStyle)? = nil,
         story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
         mapBank: Data? = nil, raisesLighter: Bool = false
     ) -> [Transform] {
-        var pose = motion.pose(
-            sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
+        motion.pose(
+            sample, from: previous, blend: blend, style: style,
             story: name == "HERO" ? story : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
             mapBank: mapBank, raisesLighter: raisesLighter)
-        if stabilizeIdle {
-            stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
-        }
-        return pose
     }
 
     func vertices(pose: [Transform], weapon: Weapon? = nil, running: Bool = false) -> [SIMD3<Float>] {

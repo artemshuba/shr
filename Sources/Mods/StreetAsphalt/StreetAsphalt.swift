@@ -7,6 +7,7 @@ import SHRendering
 /// material. ``StreetMaterials`` reads them from the player's folder and can add more surfaces.
 struct StreetAsphalt: StreetMod {
     let title = "Asphalt"
+    let locations = ModLocations.everywhere
     let hasSwitch = false
 
     func surfaceDetail() throws -> SurfaceDetail? {

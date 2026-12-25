@@ -19,6 +19,7 @@ final class LocationSession {
     private let chip: ChipAudio?
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
+    private let voiceAudio: VoiceAudio
     /// Pictures that the clip needs before it starts, one second of them.
     private static let movieStore = StoryMedia.fps
     /// Nil for a picture that is still being decoded.
@@ -208,14 +209,11 @@ final class LocationSession {
             map: world.map, mix: world.musicMix, after: last?.chip, style: soundStyle, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
-        combatAudio = CombatAudio(chip: chip, output: sound)
+        combatAudio = CombatAudio(chip: chip)
+        voiceAudio = VoiceAudio(map: world.map, output: sound)
         controlling = world.controlling
         fov = world.defaultFOV
-        // The art lives next to the game's folder, not in it.
-        let art = map.location.isOutdoors ? "Art/Street/Local" : "Art/Rooms/Local"
-        let materials = SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: art) }
-            .first { FileManager.default.fileExists(atPath: $0.path) }
-        stage.install(world, materialDirectory: materials)
+        stage.install(world)
         for title in stage.shownModTitles { graphics[mod: title] = true }
         if world.openingAmbience { storyAudio.playAmbience() }
         prepareMovie()
@@ -300,7 +298,7 @@ final class LocationSession {
         stopMoving()
         combatAudio.stop()
         if controlling { storyAudio.stop() }
-        storyAudio.stopVoice()
+        voiceAudio.stop()
         world.reset(combatRules: combatRules)
         combatStatus = world.combatStatus
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
@@ -313,7 +311,7 @@ final class LocationSession {
     func controlHarry(_ enabled: Bool) {
         guard enabled != controlling else { return }
         stopMoving()
-        storyAudio.stopVoice()
+        voiceAudio.stop()
         combatAudio.stop()
         world.controlHarry(enabled)
         if world.spottedCheryl { discardMovie() }
@@ -331,7 +329,7 @@ final class LocationSession {
     func skipCutscene() {
         stopMoving()
         // The café ends a voice itself, once the picture is black.
-        if map.location != .cafe { storyAudio.stopVoice() }
+        if map.location != .cafe { voiceAudio.stop() }
         world.skipCutscene()
         if world.spottedCheryl { discardMovie() }
         render()
@@ -341,7 +339,7 @@ final class LocationSession {
     func openSavedGames() {
         guard world.canOpenSavedGames else { return }
 
-        storyAudio.stopVoice()
+        voiceAudio.stop()
         world.openSavedGames()
         render()
     }
@@ -537,6 +535,7 @@ final class LocationSession {
             combatAudio.play(combat, assets: assets)
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
+        voiceAudio.play(world)
         render()
         askHost()
     }

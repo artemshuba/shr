@@ -156,7 +156,7 @@ package struct World: Sendable {
         return ticks * StoryMedia.fps / Self.hz
     }
     package internal(set) var voiceCue: Int?
-    /// The voice that a function of the map has begun, by its number for SD_Call.
+    /// The voice that a function of the map or the fight has begun, by its number for SD_Call.
     package internal(set) var voiceCommand: Int?
     /// Whether the voice that is on has to stop.
     package internal(set) var stopsVoice = false
@@ -368,7 +368,7 @@ package struct World: Sendable {
     var sleepingChildren: Int { children.count }
     package let combatAssets: CombatAssets?
     package var combat: CombatScene? { encounter?.scene }
-    /// What the practice encounter shows on its display.
+    /// The state of the practice encounter.
     package var combatStatus: CombatStatus? { isPractice ? combat?.status : nil }
 
     package mutating func combatKey(_ key: CombatKey, down: Bool) {
@@ -1067,10 +1067,8 @@ package struct World: Sendable {
     private mutating func advanceEncounter(
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
     ) {
-        let heading = heading(controls: controls, stick: stick, running: running, seconds: dt), ear = eye
-        encounter?.scene.tick(
-            combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
-            heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
+        fight(combatClock.next(raw: raw), controls: controls, stick: stick, heading: heading, running: running)
         guard encounter?.scene.injury.dead == true else { return }
 
         guard map.location == .opening else {
@@ -1244,13 +1242,22 @@ package struct World: Sendable {
         previousStep = (player, cut && carousel == nil ? roadCamera.pose : oldView)
         if lens.shade > 0 { lens.advance(active: false, seconds: Double(dt)) }
         let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
-        let ear = eye, step = combatClock.next(raw: raw)
-        encounter?.scene.tick(
-            step, player: &player, controls: stick.steer(controls), stick: stick,
-            heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        let step = combatClock.next(raw: raw)
+        fight(step, controls: controls, stick: stick, heading: heading, running: running)
         followIncubator(step)
         recenterLook(after: subject, from: oldView, seconds: dt)
         tickMusic(isDead: encounter?.scene.injury.dead == true)
+    }
+
+    /// One step of the encounter with Harry in control, heard from where the camera is before it.
+    private mutating func fight(
+        _ step: CombatStep, controls: Set<Control>, stick: PlayerStick, heading: MoveHeading?, running: Bool
+    ) {
+        let ear = eye
+        encounter?.scene.tick(
+            step, player: &player, controls: stick.steer(controls), stick: stick,
+            heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        if let voice = encounter?.scene.voiceCommand { voiceCommand = voice }
     }
 
     private func trailPace(brisk: Bool) -> CameraTrail.Pace {

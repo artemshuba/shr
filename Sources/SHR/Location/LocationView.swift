@@ -42,15 +42,6 @@ struct LocationView: View {
                     }.allowsHitTesting(false)
                 }
             }
-            .overlay(alignment: .bottomLeading) {
-                if let status = session.combatStatus, session.controlling, !session.showsMenu {
-                    CombatHUD(
-                        status: status, gamepad: host.device == .gamepad ? host.gamepad : nil,
-                        padLayout: host.padLayout
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if active && host.showFPS { FrameRate(runtime: runtime) }
             }

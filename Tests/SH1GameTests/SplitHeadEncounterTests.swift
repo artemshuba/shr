@@ -76,11 +76,14 @@ extension World {
 
 /// Harry opens the head and then waits. The jaws close on him, whatever health he has, and the boss goes on.
 @Test(.needsDisc) func splitHeadBite() throws {
+    let scream = 4731
     var world = try arena(.easy), screams = 0, snaps = 0
+    // The arena has no story, but the voices of the disc.
+    #expect(world.map.voice(scream) != nil)
     world.fight(shooting: true) { $0.boss?.hasOpened == true }
     world.fight(shooting: false) { world in
         if world.hears(.splitKill) { snaps += 1 }
-        if world.combat?.harryScreams == true { screams += 1 }
+        if world.voiceCommand == scream { screams += 1 }
         return world.combat?.injury.isSwallowed == true
     }
     #expect(world.boss?.control.hasHarry == true && world.combatStatus?.isOver == true)
@@ -89,7 +92,7 @@ extension World {
     for _ in 0..<(120 * 10) {
         world.step()
         if world.hears(.splitKill) { snaps += 1 }
-        if world.combat?.harryScreams == true { screams += 1 }
+        if world.voiceCommand == scream { screams += 1 }
         chews = chews || world.boss?.control.playback.motion == .swallow
     }
     #expect(screams == 1 && snaps == 1 && chews)

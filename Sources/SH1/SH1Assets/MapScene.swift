@@ -102,7 +102,7 @@ public struct MapScene: Sendable {
     package var finale: CarouselFinale?
     /// The end of the fight with the Incubator. Only its arena has it.
     package var ending: IncubatorFinale?
-    /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
+    /// Where the map was read from, for its voices and for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
     public let location: Location
@@ -133,6 +133,9 @@ extension MapScene {
 
     /// The model of a thing that Harry finds here.
     package func item(_ item: StoryItem) -> ItemModel? { cafe?.items[item] ?? story?.item(item) }
+
+    /// A voice that SD_Call plays, as a WAVE file. A map without its story has them as well.
+    package func voice(_ command: Int) -> Data? { try? disc?.voice(command: command) }
 }
 
 extension Library {

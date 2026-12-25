@@ -270,6 +270,7 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
         #expect(try await matches(pixels(stage), original))
     }
 
-    stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
+    // An arena has a shader of its own.
+    stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
     #expect(stage.surfaceNames.isEmpty)
 }
