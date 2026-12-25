@@ -62,16 +62,20 @@ private func isUnit(_ normal: SIMD3<Float>) -> Bool { abs(simd_length(normal) - 
     let whole = NormalFixture(records: [(0, 127, 0, 1)]).data()
     #expect(throws: FormatError.self) { try MeshNormals(whole.dropLast(), header: 0) }
 
-    let empty = NormalFixture(records: [(0, 0, 0, 1)]).data()
-    #expect(throws: FormatError.self) { try MeshNormals(empty, header: 0) }
 }
 
-@Test(.needsDisc, arguments: Location.allCases)
+/// Some faces of the later maps have no direction. They get light from everywhere alike.
+@Test func keepsEmptyNormals() throws {
+    let empty = NormalFixture(records: [(0, 0, 0, 1)]).data()
+    #expect(try MeshNormals(empty, header: 0).slots == [.zero])
+}
+
+@Test(.needsDisc, arguments: TestDisc.locations)
 func mapNormalsFaceOutward(location: Location) throws {
     let map = try TestDisc.map(location, loadStory: false)
     var facing = Facing()
     for corners in map.batches.flatMap({ [$0.corners, $0.overlays] }) {
-        #expect(corners.allSatisfy { isUnit($0.normal) })
+        #expect(corners.allSatisfy { isUnit($0.normal) || location == .town && $0.normal == .zero })
         facing.add(normals: corners.map(\.normal), positions: corners.map(\.position))
     }
     // The disc smooths some normals around sharp edges, past the plane of a thin face.

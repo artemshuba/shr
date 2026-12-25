@@ -1,3 +1,5 @@
+import SH1Assets
+
 /// Untimed map messages: SysState_ReadMessage_Update, or func_800DB870 when Harry stops first.
 struct MessageScene: Sendable {
     private enum Phase: Sendable {
@@ -14,11 +16,12 @@ struct MessageScene: Sendable {
     private var reader: MessageReader
     private var steps = EventSteps()
 
-    var subtitle: String? { phase == .reading ? reader.subtitle : nil }
+    var page: StoryPage? { phase == .reading ? reader.page : nil }
+    var subtitle: String? { page?.text }
     var rollout: TextRollout? { phase == .reading ? reader.rollout : nil }
 
     /// - Parameter stopsFirst: Whether the text waits until Harry has come to a halt.
-    init(_ pages: [String], stopsFirst: Bool = false) {
+    init(_ pages: [StoryPage], stopsFirst: Bool = false) {
         reader = MessageReader(pages)
         isCallback = stopsFirst
         phase = stopsFirst ? .stopping : .reading

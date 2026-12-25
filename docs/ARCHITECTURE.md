@@ -20,6 +20,17 @@ The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
 
+## Maps
+
+The opening, the café and the boiler room of Combat Test have code of their own. Every other map runs on its tables:
+
+- `Location.all` is every map on the disc with content.
+- `Library.map(_:loadStory:after:)` reads its geometry and its [MapStory](../Sources/SH1/SH1Assets/MapStory.swift). `MapCode` recognises what the functions of the overlay do.
+- [World+Map](../Sources/SH1/SH1Game/World+Map.swift) plays the rows. [StorySave](../Sources/SH1/SH1Game/StorySave.swift) is what Harry carries to the next map.
+- [MapGaps](../Sources/SH1/SH1Game/MapGaps.swift) lists what is left, in [SH1_UNPORTED.md](SH1_UNPORTED.md).
+
+To port a scene, add it for its function and regenerate the list. The entry disappears.
+
 ## Street renderer
 
 `Location.isOutdoors` decides whether a location gets the look of the streets: Layered fog, their Enhanced lighting and their mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. All locations share the fog shader of the original. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow where the header names heavy snow. `Location.snowWall` keeps the flakes out of the café. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
@@ -59,6 +70,23 @@ A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) lights one interior by ha
 [LitRoom](../Sources/SH1/SH1Rendering/LitRoom.swift) draws the room and the characters with it. [RoomShade](../Sources/SH1/SH1Rendering/RoomShade.swift) gives up to four people a soft shadow away from the windows. Muzzle flashes and the lighter work as on the streets. `draft(in:)` can add a [RoomDraft](../Sources/SH1/SH1Rendering/RoomDraft.swift), snow through open windows, as an option of its own.
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
+
+## Sound
+
+One [SoundChip](../Sources/SH1/SH1Game/Music/SoundChip.swift) makes every sound of a location except the voices and the movie, which have players of their own. [ChipAudio](../Sources/SHR/Audio/ChipAudio.swift) collects the commands of an update, and `LocationSession.render` hands them over with the camera of the picture.
+
+[ChipPlayer](../Sources/SHR/Audio/ChipPlayer.swift) stands between the game and the audio thread. The audio thread never waits: it takes the commands that are due at the start of a block, or leaves them for the next one if the game is writing.
+
+A [ChipOutput](../Sources/SHR/Audio/ChipOutput.swift) carries the result to the device. The chip keeps its state when the player switches between the two:
+
+- [StereoOutput](../Sources/SHR/Audio/StereoOutput.swift), Original, plays what the PlayStation would.
+- [PlacedOutput](../Sources/SHR/Audio/PlacedOutput.swift), Enhanced, uses Atomic's optional `AtomicSound`. A `CombatMix` with a `source` takes one of 32 [SoundSlots](../Sources/SH1/SH1Game/Music/SoundSlots.swift), and the chip hands over its samples on their own. The rest and the reverb stay in stereo. A sound without a free slot plays as in Original.
+
+The system moves a source a little after it was told to, and a sound that starts sooner is heard from the slot's last place first. So all commands wait 40 ms in Enhanced, in their order, which also keeps the rhythm of the steps. The value was measured with the Mac's built-in output only.
+
+When the next map has the same song, its player takes over the chip, after the commands that still wait. The slots stay behind: an effect that is fading then goes to the sides.
+
+A sound that starts once stays where it started. A loop moves with its updates. The attenuation of the original is already in the mix, so the sources of Atomic have none.
 
 ## Input
 

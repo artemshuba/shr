@@ -30,6 +30,13 @@ package struct AirScreamer: Sendable {
     var isMuted = false
     /// The bird of the café does not get up again.
     var bleedsOut = false
+    var role = AirRole.roaming
+    var scale = AirPose.Scale.normal
+    /// The chance that it comes back to its map after it has died, Q12. Nil for a bird without a row in a map.
+    var returnChance: Int?
+    var isCrossedOff = false
+    /// Whether a leader has called a smaller bird that has not come yet.
+    var callsHelp = false
     package private(set) var pose: AirPose
     package var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
     var healthQ12: Int { life.value }
@@ -119,6 +126,7 @@ package struct AirScreamer: Sendable {
         sense.update(
             field: field, at: positionQ12, movement: movement, top: hull.top, control: control,
             shape: incoming, motion: clock.motion, mode: mode, alert: alert)
+        if role.isLeader { mode = 0 }
         let drive = decide(field, delta: delta, random: &random, spill: spill)
         if pain { voice.hurt(dead: healthQ12 <= 0) }
         guard healthQ12 >= 0 else { return nil }
@@ -144,7 +152,7 @@ package struct AirScreamer: Sendable {
             voice.strike(kind)
             result = Contact(kind: kind, hit: hit)
         }
-        hull = AirHull(pose: pose, position: positionQ12, shape: incoming, frames: frames)
+        hull = AirHull(pose: pose, position: positionQ12, shape: incoming, frames: frames, scale: scale)
         return result
     }
 
@@ -152,7 +160,14 @@ package struct AirScreamer: Sendable {
     mutating func updatePose(isStaged: Bool = false) {
         pose = AirPose(
             model: model, sample: clock.sample, position: positionQ12,
-            yaw: yaw, pitch: movement.pitch, roll: movement.roll, bend: movement.bend, shiftRoot: !isStaged)
+            yaw: yaw, pitch: movement.pitch, roll: movement.roll, bend: movement.bend,
+            scale: scale, shiftRoot: !isStaged)
+    }
+
+    /// After the motion or the size has changed without an update.
+    mutating func restoreBody() {
+        updatePose()
+        hull = AirHull(pose: pose, position: positionQ12, shape: shape, frames: frames, scale: scale)
     }
 
     func route(_ field: AirField) -> AirRoute {
@@ -165,6 +180,8 @@ package struct AirScreamer: Sendable {
         _ field: AirField, delta: Int, random: inout CombatRandom,
         spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> AirDrive {
+        if control == .alertGround { return wait(field, delta: delta, random: &random) }
+        if control == .feeding { return feed(field, delta: delta, random: &random) }
         if control == .grounded { return grounded(field, delta: delta, random: &random, spill: spill) }
         switch control {
         case .groundRecoil, .groundFall, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall, .glideRecoil,
@@ -187,7 +204,9 @@ package struct AirScreamer: Sendable {
             return drive
         }
         let kind = control.attackGroup
-        if control == kind.patrol { return patrol(kind, field: field, delta: delta, random: &random) }
+        if control == kind.patrol || control == kind.guarding {
+            return patrol(kind, field: field, delta: delta, random: &random)
+        }
         if control == kind.disengage { return disengage(kind, field: field, delta: delta, random: &random) }
         if control == kind.watch || control == kind.investigate {
             return investigate(kind, field: field, delta: delta, random: &random)

@@ -29,8 +29,11 @@ package enum TestDisc {
 
     private static let sharedCombatAssets = LoadedOnce { try CombatAssets(library()) }
 
+    /// The places that have tests of their own.
+    package static let locations: [Location] = [.opening, .cafe, .town, .boilerRoom]
+
     private static let sharedMaps: [MapKey: LoadedOnce<MapScene>] = {
-        let keys = Location.allCases.flatMap { location in
+        let keys = Location.all.flatMap { location in
             [true, false].map { MapKey(location: location, loadStory: $0) }
         }
         return Dictionary(

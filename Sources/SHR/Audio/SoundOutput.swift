@@ -74,7 +74,8 @@ final class SoundOutput {
         }
     }
 
-    private func report(_ name: String, reason: String) {
+    /// Logs the first failure of a sound, and tells the player about the first of all.
+    func report(_ name: String, reason: String) {
         guard failed.insert(name).inserted else { return }
 
         Self.log.error("Cannot play \(name, privacy: .public): \(reason, privacy: .public)")

@@ -24,6 +24,8 @@ package struct MapEvent: Sendable {
     package enum Target: Equatable, Sendable {
         case callback(Callback)
         case cafe(CafeCallback)
+        /// A function of any other map, by its slot. ``MapCode`` knows what it does.
+        case function(Int)
         case movie(Int)
         case setFlag
         /// Moves Harry to another room of the same map.
@@ -35,14 +37,22 @@ package struct MapEvent: Sendable {
         /// Opens the save menu.
         case save
     }
-    /// What a door between two maps sounds like, the first rows of SFX_PAIRS.
-    package enum MapSound: Int, Sendable {
-        case silent = 0
+    /// What a door sounds like, a row of SFX_PAIRS. See ``GameProgram/doorSounds(_:)``.
+    package struct MapSound: RawRepresentable, Hashable, Sendable {
+        package static let silent = Self(rawValue: 0)
         /// Sound 1309 as Harry leaves and 1310 once he is there.
-        case door = 1
+        package static let door = Self(rawValue: 1)
+        /// Sound 1354 as Harry leaves. The rooms of MAP0_S00 use no other.
+        package static let gate = Self(rawValue: 4)
+
+        package let rawValue: Int
+
+        package init(rawValue: Int) { self.rawValue = rawValue }
     }
     package enum Activation: Int, Sendable {
         case automatic = 0, exclusive = 1, button = 2
+        /// Harry uses a thing from his inventory.
+        case item = 3
     }
     package enum Trigger: Sendable {
         case tick
@@ -67,6 +77,17 @@ package struct MapEvent: Sendable {
     package let target: Target
     package let trigger: Trigger
     package let activation: Activation
+    /// The thing that Harry has to use here, for ``Activation/item``.
+    package var requiredItem: Int?
+    /// What the door of a ``Target/room(_:)`` sounds like.
+    package var sound = MapSound.silent
+    /// The song of the room behind the door. Zero keeps the one that plays.
+    package var song = 0
+
+    /// What the door to another room or map sounds like.
+    package var doorSound: MapSound {
+        if case let .map(_, _, sound) = target { sound } else { sound }
+    }
 
     package var callback: Callback? {
         guard case let .callback(slot) = target else { return nil }
@@ -81,17 +102,24 @@ package struct MapEvent: Sendable {
         case .message(let id): id <= Self.lastDarkParameter
         case .callback(let slot): slot.rawValue <= Self.lastDarkParameter
         case .cafe(let slot): slot.rawValue <= Self.lastDarkParameter
+        case .function(let slot): slot <= Self.lastDarkParameter
         case .movie(let id): id <= Self.lastDarkParameter
-        // Its parameter is 1.
+        // The one in the café. All others have the number of their place, and no light goes out there.
         case .save: true
         }
+    }
+
+    /// Whether the row is over for good once its flag is set. Event_Update still opens doors and shows pages whose
+    /// flag marks a place on the paper map.
+    package var endsWithFlag: Bool {
+        completeFlag < Self.firstMapMark || activation == .exclusive || target == .setFlag
     }
 
     static let overlayBase = 0x800cb370
 
     private static let lastDarkParameter = 1
-    /// SFX_PAIRS[4] opens with sound 1354 and closes in silence. The rooms of MAP0_S00 use no other pair.
-    private static let gateSoundPair = 4
+    /// Flags from here on mark places on the paper maps: EventFlag_MapMark_Begin.
+    private static let firstMapMark = 867
 
     private static let rowSize = 12
     /// The activation of the row that ends a table.
@@ -99,12 +127,21 @@ package struct MapEvent: Sendable {
 
     /// The table of MAP0_S00.
     static func decodeCrashSite(_ data: Data) throws -> [Self] {
-        try decode(data) { Callback(rawValue: $0).map { .callback($0) } }
+        let rows = try decode(data) { Callback(rawValue: $0).map { .callback($0) } }
+        guard !rows.isEmpty else { throw FormatError("Empty event table.") }
+
+        return rows
     }
 
     /// The table of MAP0_S01.
     static func decodeCafe(_ data: Data) throws -> [Self] {
         try decode(data) { CafeCallback(rawValue: $0).map { .cafe($0) } }
+    }
+
+    /// The table of any map. Its functions stay numbers, and it can be empty.
+    static func decode(_ data: Data) throws -> [Self] {
+        try data.check(0x28, 4)
+        return data.u32(0x28) == 0 ? [] : try decode(data) { .function($0) }
     }
 
     /// - Parameter callback: What a slot of the map's own functions stands for.
@@ -114,33 +151,30 @@ package struct MapEvent: Sendable {
         var rows = [Self](), row = data.u32(0x28) - overlayBase
         while true {
             try data.check(row, rowSize)
-            guard data.u8(row + 4) != terminator else { break }
+            guard data.u8(row + 4) & 15 != terminator else { break }
 
             rows.append(try Self(data, at: row, index: rows.count, points: points, callback: callback))
             row += rowSize
         }
-        guard !rows.isEmpty else { throw FormatError("Empty event table.") }
-
         return rows
     }
 
     fileprivate static func target(
-        of behavior: Int, in data: Data, points: Int, callback: (Int) -> Target?
+        of behavior: Int, in data: Data, points: Int, origin: Int, callback: (Int) -> Target?
     ) throws -> Target {
-        let parameter = behavior >> 5 & 0xff, sound = behavior >> 19 & 31
+        let parameter = behavior >> 5 & 0xff
+        func entry() throws -> RoomEntry {
+            try RoomEntry(
+                data, point: points + parameter * 12, origin: origin, hasDoorCamera: behavior >> 24 & 1 != 0)
+        }
+
         switch behavior & 31 {
         case 4: return .movie(parameter)
-        case 5:
-            guard let sound = MapSound(rawValue: sound) else { throw FormatError("Unsupported sound of a door.") }
-
-            return .map(behavior >> 25, entry: try RoomEntry(data, point: points + parameter * 12), sound: sound)
-        case 6:
-            guard sound == gateSoundPair else { throw FormatError("Unsupported sound of a room.") }
-
-            return .room(
-                try RoomEntry(data, point: points + parameter * 12, hasDoorCamera: behavior >> 24 & 1 != 0))
+        case 5: return .map(behavior >> 25, entry: try entry(), sound: try sound(of: behavior))
+        case 6: return .room(try entry())
         case 7: return .message(parameter)
-        case 8: return .save
+        // SysState_SaveMenu0 and SysState_SaveMenu1 run the same function.
+        case 8, 9: return .save
         case 10:
             guard let target = callback(parameter) else { throw FormatError("Invalid event callback.") }
 
@@ -148,6 +182,13 @@ package struct MapEvent: Sendable {
         case 11: return .setFlag
         default: throw FormatError("Unsupported event system state.")
         }
+    }
+
+    fileprivate static func sound(of behavior: Int) throws -> MapSound {
+        let pair = behavior >> 19 & 31
+        guard pair < GameProgram.soundPairCount else { throw FormatError("Unsupported sound of a door.") }
+
+        return MapSound(rawValue: pair)
     }
 
     fileprivate static func trigger(_ data: Data, at row: Int, points: Int) throws -> Trigger {
@@ -181,8 +222,14 @@ extension MapEvent {
         requiredFlag = data.i16(row)
         completeFlag = data.i16(row + 2)
         transitionFlags = behavior >> 13 & 63
-        target = try Self.target(of: behavior, in: data, points: points, callback: callback)
+        target = try Self.target(
+            of: behavior, in: data, points: points, origin: points + data.u8(row + 5) * 12, callback: callback)
         trigger = try Self.trigger(data, at: row, points: points)
         self.activation = activation
+        requiredItem = activation == .item ? data.u8(row + 6) : nil
+        guard case .room = target else { return }
+
+        sound = try Self.sound(of: behavior)
+        song = behavior >> 25
     }
 }

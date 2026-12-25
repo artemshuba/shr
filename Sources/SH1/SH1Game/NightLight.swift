@@ -13,6 +13,8 @@ package struct NightLight: Sendable {
 
     /// The lamp of the map. Nil where Harry carries the light.
     package let lamp: MapLamp?
+    /// The light without and with his flashlight.
+    private let off, on: LightEnvironment
     private var flicker = LampFlicker()
     /// The original starts with the flashlight on.
     package var isOn = true
@@ -26,14 +28,17 @@ package struct NightLight: Sendable {
     package var environment: LightEnvironment {
         guard isLitByShot else { return steady }
         // The flash adds to the preset, and the lamp of the map flickers with it.
-        if let lamp { return lamp.environment.brightened(by: Self.shotGain).flickering(at: flicker.intensity) }
+        if let lamp {
+            return lamp.environment.brightened(by: Self.shotGain).flickering(at: lamp.intensity ?? flicker.intensity)
+        }
 
         return steady.isDark ? .shot : steady.brightened(by: Self.shotGain)
     }
 
     /// The same without the flash of a shot, for a look that has a light of its own for it.
     package var steady: LightEnvironment {
-        lamp?.environment.flickering(at: flicker.intensity) ?? .off.mixed(with: .on, weight: ramp)
+        lamp.map { $0.environment.flickering(at: $0.intensity ?? flicker.intensity) }
+            ?? off.mixed(with: on, weight: ramp)
     }
 
     /// Whether the flashlight is on. Nil where it has no effect, because both environments of the map are the same.
@@ -52,9 +57,28 @@ package struct NightLight: Sendable {
 
     var enemyLight: EnemyLight { environment.isDark ? .dark : .lamp }
 
-    /// - Parameter lamp: The light of the map, if Harry's flashlight does nothing there.
-    init(lamp: MapLamp? = nil) {
+    /// - Parameters:
+    ///   - lamp: The light of the map, if Harry's flashlight does nothing there.
+    ///   - isOn: Whether the flashlight is on.
+    ///   - off: The light without the flashlight.
+    ///   - on: The light with it.
+    init(lamp: MapLamp? = nil, isOn: Bool = true, off: LightEnvironment = .off, on: LightEnvironment = .on) {
         self.lamp = lamp
+        self.isOn = isOn
+        ramp = isOn ? Self.full : 0
+        self.off = off
+        self.on = on
+    }
+
+    /// The same moment under another light of the map.
+    func changed(to off: LightEnvironment, _ on: LightEnvironment, lamp: MapLamp?) -> Self {
+        var light = Self(lamp: lamp, off: off, on: on)
+        light.flicker = flicker
+        light.isOn = isOn
+        light.ramp = ramp
+        light.isLitByShot = isLitByShot
+        light.shotEnds = shotEnds
+        return light
     }
 
     /// - Parameter flash: Whether the previous update drew a new muzzle flash.

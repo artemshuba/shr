@@ -113,7 +113,7 @@ struct MusicLayers: Sendable {
     }
 
     /// `SD_Call(18)`.
-    private mutating func stop() {
+    mutating func stop() {
         phase = .starting
         isSounding = false
         isFadingOut = false

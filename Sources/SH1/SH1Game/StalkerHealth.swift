@@ -47,6 +47,8 @@ struct StalkerHealth: Sendable {
     private(set) var push = SIMD3<Int>.zero
     /// timer_C6, the time since the body settled. Q12 units of 4 s.
     private(set) var rest = 0
+    /// See ``CombatEnemy/isCrossedOff``.
+    private(set) var isCrossedOff = false
     /// Flag_9. The body lies still.
     private var settled = false
     private let limits: Limits
@@ -112,7 +114,7 @@ struct StalkerHealth: Sendable {
 
         if amount == 0 && stalker.speed == 0 {
             stalker.die(in: pose)
-            _ = difficulty.removesEnemy(random: &random)
+            isCrossedOff = difficulty.removesEnemy(random: &random)
         } else if amount > limits.weak && step.control > 0 && random.rand16(.decision) & 7 == 0
             && stalker.slide == nil
         {

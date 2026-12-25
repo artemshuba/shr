@@ -212,6 +212,58 @@ func channelsChooseTheReverb(reverb: MusicEvent.Reverb, tone: Bool, isHeard: Boo
     #expect(onsets(interrupts: 80).isEmpty)
 }
 
+/// Two maps with one song: the notes go on, the effects do not. Another song starts from its beginning.
+@Test func songPlaysOnInTheNextMap() throws {
+    let part = [
+        MusicEvent(wait: 0, action: .tempo(256)), MusicEvent(wait: 0, action: .noteOn(note: 60, velocity: 127)),
+        MusicEvent(wait: 5, action: .noteOff(note: 60)),
+    ]
+    let song = try MapMusic.tone(tracks: [part], number: 7), other = try MapMusic.tone(tracks: [part], number: 8)
+    let mix = MusicMix(layers: [0, 0], sequence: 127)
+    var chip = SoundChip([song])
+    #expect(chip.continued(with: [song], mix: mix) == nil)
+
+    chip.apply(mix)
+    for _ in 0..<1000 { _ = chip.next() }
+    #expect(chip.continued(with: [other], mix: mix) == nil && chip.continued(with: [song], mix: nil) == nil)
+
+    var second = mix
+    second.song = 1
+    var next = try #require(chip.continued(with: [other, song], mix: second))
+    next.apply(second)
+    for _ in 0..<2000 {
+        let (old, new) = (chip.next(), next.next())
+        #expect(old == new)
+    }
+}
+
+/// Both floors of the other school have one song. It does not begin again on the stairs between them.
+@Test(.needsDisc)
+func musicComesAlongWithHarry() throws {
+    let first = try TestDisc.map(#require(Location(code: "1_02")))
+    let second = try TestDisc.map(#require(Location(code: "1_03")))
+    #expect(first.songs[0].number == second.songs[0].number)
+
+    let assets = try TestDisc.combatAssets()
+    var world = World(map: first, combatAssets: assets, isPractice: false)
+    for _ in 0..<600 { world.advance(seconds: 1 / 60, controls: [], running: false) }
+    // Taken out of the world first: a failed check describes everything that it reads from.
+    let music = world.storyMusic
+    let mix = try #require(music?.mix)
+    #expect(mix.layers.contains { $0 != 0 })
+
+    var save = world.saveStory(at: .zero, facing: 0)
+    save.music = music
+    var next = World(map: second, combatAssets: assets, isPractice: false, arrival: save)
+    let begun = next.musicMix
+    #expect(begun == mix)
+
+    // A second start begins the song over.
+    next.restart(from: next.arrival)
+    let restarted = next.musicMix
+    #expect(restarted == nil)
+}
+
 @Test(.needsDisc)
 func droneStartsAfterTheMovie() throws {
     var walk = AlleyWalk(World(map: try TestDisc.map(.opening)))
@@ -345,10 +397,10 @@ private struct EffectScript {
     }
 }
 
-private extension MapMusic {
+extension MapMusic {
     /// One program with a constant tone. Channel 1 belongs to layer 1.
     static func tone(
-        tracks: [[MusicEvent]], hasReverb: Bool = false, reverbDepth: Int = 0
+        tracks: [[MusicEvent]], number: Int = 0, hasReverb: Bool = false, reverbDepth: Int = 0
     ) throws -> MapMusic {
         // Both envelope registers rise and fall at their fastest.
         let tone = SoundTone(
@@ -360,6 +412,7 @@ private extension MapMusic {
             samples: [try VoiceSample(Data(block))])
         let layers = (0..<channelCount).map { $0 == 1 ? 1 : 0 }
         return try MapMusic(
-            score: MusicScore(tracks: tracks), bank: bank, channelLayers: layers, reverbDepth: reverbDepth)
+            number: number, score: MusicScore(tracks: tracks), bank: bank, channelLayers: layers,
+            reverbDepth: reverbDepth)
     }
 }

@@ -176,17 +176,18 @@ package struct AirFrames: Sendable {
         package let height: Int
     }
 
+    /// `collisionTriggers` of any map. Most maps have none.
     package static func ceilings(_ overlay: Data) throws -> [Ceiling] {
         // MAP0_S00 header has one additional word before the trigger list.
         let start = 0xd30
-        try overlay.check(start, 177 * 4)
+        // More than any map has.
+        let limit = 256
         var result: [Ceiling] = []
-        for i in 0...176 {
+        for i in 0..<limit {
+            try overlay.check(start + 4 * i, 4)
             let word = overlay.u32(start + 4 * i)
-            if word & 1 != 0 {
-                guard i == 176 else { throw FormatError("Incomplete street trigger list.") }
-                return result
-            }
+            if word & 1 != 0 { return result }
+
             func signed(_ shift: Int) -> Int { ((((word >> shift) + 512) & 1023) - 512) << 12 }
             let x = signed(1), z = signed(11)
             let width = ((word >> 21) & 15) << 12, depth = ((word >> 25) & 15) << 12

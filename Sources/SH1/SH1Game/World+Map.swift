@@ -1,0 +1,318 @@
+import SH1Assets
+import SHCore
+import simd
+
+/// The maps whose tables and functions tell their story: ``MapStory``.
+extension World {
+    /// The difficulty of the story, which SHR does not let the player choose yet.
+    private static let difficulty = CombatDifficulty.normal
+    /// EventFlag_134 and EventFlag_250. See ``StoryEnemyFactory``.
+    private static let laterTownFlag = 134, fedWormsFlag = 250
+    /// EventFlag_129: the fire of the boiler room burns.
+    private static let pitFireFlag = 129
+
+    // MARK: - For the picture
+
+    /// The things that the functions of the map have put there.
+    package var objects: [PlacedObject] { visit?.surroundings.objects ?? [] }
+    /// The light of the map while Harry's flashlight has no part in it. Nil for a map with a story of its own.
+    package var mapLight: LightPreset? { visit?.light }
+    /// The way of the light in a room by day, and nil while Harry carries it. Zero for none.
+    package var sunlight: SIMD3<Float>? {
+        let sun = roadCamera.sun
+        return sun == .harry ? nil : sun.direction ?? .zero
+    }
+    /// A picture of the disc that takes the place of the world.
+    package var picture: StoryPicture? {
+        switch script {
+        case .picture(let scene): scene.picture
+        case .foundMap(let scene): scene.picture
+        default: nil
+        }
+    }
+
+    // MARK: - Arrival
+
+    /// Harry stands in the map, with a save or without anything.
+    mutating func startVisit(from save: StorySave?) {
+        guard let story = map.story, !isPractice else { return }
+
+        visit = MapVisit(story, livingEnemies: save?.livingEnemies[map.location.name] ?? .max)
+        if save == nil {
+            screen = .black
+            screen.start(.reveals)
+        }
+        meetEnemies(in: save?.condition ?? StoryCondition())
+        let situation = situation
+        if let first = visit?.pickSong(behind: 0, in: situation), !map.songs.isEmpty {
+            storyMusic = StoryMusic(map.location.name, songs: map.songs.map(\.number), first: first)
+        }
+        if let music = save?.music { storyMusic?.goOn(from: music) }
+        settle()
+    }
+
+    /// Game_PlayerMapPositionSet and Bgm_SongChange for another room of the same map.
+    mutating func changeRoom(through door: MapEvent) {
+        guard visit != nil else { return }
+
+        let situation = situation
+        if let song = visit?.pickSong(behind: door.song, in: situation) { storyMusic?.swap(to: song) }
+        settle()
+        playDoor(map.story?.sounds(of: door.sound).closes)
+    }
+
+    /// GameBoot_NpcInit. The enemies of the room wait for Harry, even close to him.
+    private mutating func settle() {
+        let situation = situation
+        visit?.findRoom(at: situation.position)
+        visit?.enter(in: situation)
+        encounter?.scene.empty(slots: visit?.spawner.rows.count ?? 0)
+        look()
+        spawnEnemies(isArriving: true)
+    }
+
+    // MARK: - Each picture
+
+    /// The part of GameState_InGame_Update after the event of the tick.
+    mutating func updateVisit() {
+        guard visit != nil, gameOver == nil, !holdsFrames, nextLocation == nil, visit?.isFrame() == true else { return }
+
+        look()
+        if script == nil { visit?.findRoom(at: player.groundPosition) }
+        spawnEnemies(isArriving: false)
+        removeEnemies()
+        answerCalls()
+        tuneRadio()
+    }
+
+    /// Map_WorldObjectsUpdate
+    private mutating func look() {
+        let situation = situation, isOn = arrival?.condition.isFlashlightOn ?? true
+        guard let surroundings = visit?.look(at: situation) else { return }
+
+        surroundings.setFlags.forEach { events.setFlag($0) }
+        surroundings.clearedFlags.forEach { events.clearFlag($0) }
+        collision.surfaces = surroundings.surfaces
+        guard let lights = visit?.lights else { return }
+
+        let burns = situation.flags.contains(Self.pitFireFlag)
+        pit?.isBurning = burns
+        let lamp = pit != nil && burns ? map.lamp : surroundings.lamp
+        encounter?.scene.light(
+            by: lights, lamp: lamp, isPutOut: surroundings.turnsFlashlightOff,
+            isOn: isOn)
+    }
+
+    // MARK: - Enemies
+
+    private mutating func spawnEnemies(isArriving: Bool) {
+        guard encounter != nil, let living = visit?.livingEnemies else { return }
+
+        let arrivals = visit?.spawner.fill(
+            around: player.groundPosition, living: living, difficulty: Self.difficulty.rawValue,
+            isArriving: isArriving, canBePlaced: StoryEnemyFactory.canMake)
+        arrivals?.forEach { place($0) }
+    }
+
+    private mutating func place(_ arrival: StorySpawner.Arrival) {
+        guard let combatAssets else { return }
+
+        let flags = events.flags
+        let factory = StoryEnemyFactory(
+            assets: combatAssets, map: map.location.name, collision: collision, player: player,
+            difficulty: Self.difficulty, isLaterTown: flags.contains(Self.laterTownFlag),
+            hasFedWorms: flags.contains(Self.fedWormsFlag))
+        if let enemy = factory.make(arrival.spawn, random: &random) { encounter?.scene.put(enemy, in: arrival.slot) }
+    }
+
+    /// Savegame_EnemyStateUpdate, and Game_NpcUpdate for those that are far away.
+    private mutating func removeEnemies() {
+        guard let visit, let enemies = encounter?.scene.enemies else { return }
+
+        for (slot, row) in visit.spawner.rows.enumerated() where enemies.indices.contains(slot) {
+            guard let row else { continue }
+
+            if enemies[slot].isCrossedOff { self.visit?.livingEnemies &= ~(1 << UInt32(row)) }
+            guard
+                StorySpawner.leaves(enemies[slot], harry: player.groundPosition, isInterior: visit.story.isInterior)
+            else { continue }
+
+            self.visit?.spawner.leave(slot)
+            encounter?.scene.put(AbsentEnemy(), in: slot)
+        }
+    }
+
+    /// The smaller birds that a leader has called.
+    private mutating func answerCalls() {
+        for leader in encounter?.scene.takeCallers() ?? [] {
+            guard let caller = encounter?.scene.enemies[leader] as? AirScreamer,
+                let helper = visit?.spawner.call(
+                    to: leader, harry: player.groundPosition, character: caller.species.character)
+            else { continue }
+
+            place(helper)
+        }
+    }
+
+    private mutating func tuneRadio() {
+        guard let isInterior = visit?.story.isInterior else { return }
+
+        let harry = player.groundPosition, sector = MapArea.sector(at: harry)
+        let sources = (encounter?.scene.enemies ?? []).enumerated().compactMap { slot, enemy -> StoryRadio.Source? in
+            guard enemy.healthQ12 > 0, !enemy.isSilentOnRadio,
+                !isInterior || MapArea.sector(at: enemy.point) == sector
+            else { return nil }
+
+            return StoryRadio.Source(
+                slot: slot, position: [enemy.position.x, 0, enemy.position.z],
+                distance: simd_distance(enemy.point, harry))
+        }
+        visit?.radio.update(sources, isOn: belongings.hasRadio, isInterior: isInterior)
+    }
+
+    // MARK: - What the map asks
+
+    var situation: MapSituation {
+        MapSituation(
+            flags: events.flags, items: belongings.inventory(with: encounter?.scene.condition ?? StoryCondition()),
+            position: player.groundPosition, difficulty: Self.difficulty.rawValue,
+            enemies: visit?.livingEnemies ?? .max)
+    }
+
+    /// What the music of the map listens to besides the flags.
+    func describe(_ scene: inout MusicScene) {
+        guard let visit else { return }
+
+        let place = CombatSpace.native(player.position)
+        scene.room = visit.room
+        scene.position = place
+        scene.allowsFlashlight = visit.lights?.on.allowsFlashlight ?? false
+        scene.hasExaminationRoomKey = belongings.has(.examinationRoomKey)
+        scene.hasRadioNoise = belongings.hasRadio && visit.radio.isDisturbed
+        scene.elapsed = isFrozen ? 0 : scene.elapsed
+    }
+
+    // MARK: - Events
+
+    /// Starts what a row asks for. A row that has no answer after all leaves the map.
+    mutating func prepare(_ row: MapEvent, of story: MapStory) {
+        switch row.target {
+        case .movie where map.media != nil: script = .movie(ticks: 0)
+        case .message(let message): read(story.pages(from: message))
+        case .room(let entry): script = .room(RoomChange(entry))
+        case .map: script = .map(LoadingShade())
+        case .function:
+            var situation = situation
+            // SysState_EventCallback_Update sets it before the function runs.
+            if row.transitionFlags != 0 { situation.flags.insert(row.completeFlag) }
+            if let action = story.action(of: row, in: situation) { begin(action, of: story) }
+        case .movie, .setFlag, .callback, .cafe, .save: break
+        }
+
+        switch script {
+        case nil: events.leaveOut()
+        case .room, .map: playDoor(story.sounds(of: row.doorSound).opens)
+        default: break
+        }
+    }
+
+    private mutating func read(_ pages: [StoryPage]) {
+        if !pages.isEmpty { script = .message(MessageScene(pages)) }
+    }
+
+    private mutating func begin(_ action: EventAction, of story: MapStory) {
+        switch action.scene {
+        case let .remark(message, sound, place):
+            let pages = story.pages(from: message)
+            if !pages.isEmpty { script = .remark(RemarkScene(pages, sound: .init(rawValue: sound), at: place)) }
+        case .picture(let scene):
+            script = .picture(
+                PictureShow(
+                    scene, bright: scene.message.map(story.pages) ?? [],
+                    dimmed: scene.dimmedMessage.map(story.pages) ?? []))
+        case let .item(item, count, flag, message):
+            ask(message, for: StoryItem(rawValue: item), count: count, flag: flag, of: story)
+        case let .supply(supply, flag):
+            let count = supply.count * (supply.isAmmunition && Self.difficulty == .easy ? 2 : 1)
+            ask(supply.message, for: supply.item, count: count, flag: flag, of: story)
+        case let .paperMap(map, flag, message):
+            script = story.question(message).map { .foundMap(PaperMapScene(map, prompt: $0, flag: flag)) }
+        }
+        guard script != nil else { return }
+
+        action.usedItems.forEach { belongings.use(StoryItem(rawValue: $0)) }
+        action.setFlags.forEach { events.setFlag($0) }
+        action.clearedFlags.forEach { events.clearFlag($0) }
+    }
+
+    private mutating func ask(_ message: Int, for item: StoryItem, count: Int, flag: Int, of story: MapStory) {
+        script = story.question(message).map { .item(ItemTakeScene(item, count: count, prompt: $0, flag: flag)) }
+    }
+
+    mutating func advance(_ incoming: RemarkScene, raw: Int) {
+        var scene = incoming
+        holdHarry(raw: raw)
+        let isOver = scene.tick(raw: raw, confirm: takeConfirmation())
+        if scene.isSounding {
+            sceneSounds.append(
+                StorySound(
+                    cue: scene.sound,
+                    mix: CombatMix(
+                        storySoundAt: scene.place, trim: trim(of: scene.sound), player: player.position, camera: eye)))
+        }
+        if isOver { completeEvent() } else { script = .remark(scene) }
+    }
+
+    mutating func advance(_ incoming: PictureShow, raw: Int) {
+        var scene = incoming
+        holdHarry(raw: raw)
+        scene.tick(raw: raw, confirm: takeConfirmation(), screen: screen)
+        script = .picture(scene)
+        for effect in scene.effects {
+            switch effect {
+            case .fade(let fade, let speed): screen.start(fade, speed: speed)
+            case .leave: completeEvent()
+            }
+        }
+    }
+
+    mutating func advance(_ incoming: PaperMapScene, raw: Int) {
+        var scene = incoming
+        scene.tick(raw: raw, keys: takePresses(), screen: screen)
+        script = .foundMap(scene)
+        scene.sound.map { playInterface($0) }
+        for effect in scene.effects {
+            switch effect {
+            case .fade(let fade): screen.start(fade)
+            case .take:
+                belongings.takePaperMap(scene.map)
+                events.setFlag(scene.flag)
+            case .leave: completeEvent()
+            }
+        }
+    }
+
+    // MARK: - Things
+
+    /// What Harry has taken goes to his pockets, or to his weapons.
+    mutating func take(_ item: StoryItem, count: Int) {
+        if let weapon = item.weapon {
+            encounter?.scene.carry(weapon, rounds: count)
+        } else if let weapon = item.ammunition {
+            encounter?.scene.arms.ammunition.add(count, for: weapon)
+        } else {
+            belongings.take(item, count: count)
+        }
+    }
+
+    // MARK: - Sounds
+
+    /// SD_Call, which plays a door as loud as it is.
+    mutating func playDoor(_ cue: StorySounds.Cue?) {
+        guard let cue else { return }
+
+        sceneSounds.append(StorySound(cue: cue, mix: CombatMix(attenuation: 0, trim: trim(of: cue))))
+    }
+
+    func trim(of cue: StorySounds.Cue) -> Int { map.sounds?.trim(of: cue) ?? cue.trim }
+}

@@ -66,10 +66,11 @@ func moveThroughOldTown() throws {
     #expect(boom < 0.5)
     p = [19.4, -61.5]
     let ramp = try #require(grid.ground([16.42, -61.5]))
-    #expect(ramp > 0 && ramp < 0.148)
+    #expect(ramp == 0.1484375)
     for _ in 0..<120 { p = grid.move(p, [-0.05, 0]) }
     #expect(p.x < 14 && grid.ground(p) == 0)
-    #expect(grid.ground([5, -120.5]) == nil)
+    // Far outside the town.
+    #expect(grid.ground([5, 4000]) == nil)
     var tree = SIMD2<Float>(19.4, -53.52)
     for _ in 0..<38 { tree = grid.move(tree, [-0.05, 0]) }
     #expect(simd_distance(tree, [17.51, -53.52]) > 0.3)

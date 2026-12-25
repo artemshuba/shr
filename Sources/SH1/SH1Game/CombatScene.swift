@@ -42,7 +42,7 @@ package struct CombatScene: Sendable {
         injury.dead || reacting || finisher != nil || arms.phase != .lowered && arms.phase != .lowering
     }
     /// What the enemies see Harry by.
-    private let light: EnemyLight
+    private(set) var light: EnemyLight
     package var sounds: [CombatSound] { field.sounds }
     package var loops: [CombatLoop] { field.loops }
     package var effects: CombatEffects { field.effects }
@@ -89,7 +89,7 @@ package struct CombatScene: Sendable {
     }
 
     /// The light of the dark map, or nil by day.
-    package private(set) var night: NightLight?
+    package var night: NightLight?
     var arms: WeaponController
     var injury: PlayerInjury
     private(set) var field: CombatField
@@ -132,10 +132,12 @@ package struct CombatScene: Sendable {
     /// An encounter of the story. Harry has empty hands.
     init(
         enemies: [any CombatEnemy], rig: CombatRig, light: EnemyLight, random: CombatRandom,
-        difficulty: CombatDifficulty, location: Location, condition: StoryCondition = StoryCondition()
+        difficulty: CombatDifficulty, location: Location, condition: StoryCondition = StoryCondition(),
+        night: NightLight? = nil
     ) {
         self.rig = rig
         self.light = light
+        self.night = night
         isStory = true
         carried = condition.weapons
         arms = WeaponController(rules: CombatRules(difficulty: difficulty))
@@ -640,17 +642,55 @@ package struct CombatScene: Sendable {
     var condition: StoryCondition {
         StoryCondition(
             health: injury.health, weapons: carried, weaponInHand: isArmed ? weapon : nil,
-            ammunition: arms.ammunition)
+            ammunition: arms.ammunition, isFlashlightOn: night?.isOn ?? true)
     }
 
-    mutating func carry(_ weapon: Weapon) {
+    /// Harry finds a weapon. A second one of its kind is of no use to him.
+    ///
+    /// - Parameter rounds: How many are in a gun.
+    mutating func carry(_ weapon: Weapon, rounds: Int = 0) {
         guard !carried.contains(weapon) else { return }
+
+        arms.ammunition.load(weapon, with: rounds)
 
         carried.append(weapon)
         carried.sort { $0.rawValue < $1.rawValue }
     }
 
     mutating func add(_ enemy: any CombatEnemy) { group.add(enemy) }
+
+    /// Harry has come into another room, where only empty slots wait for him.
+    mutating func empty(slots: Int) {
+        group = CombatEnemyGroup([any CombatEnemy](repeating: AbsentEnemy(), count: slots))
+        captor = nil
+    }
+
+    /// The map has another light from now on.
+    ///
+    /// - Parameters:
+    ///   - lamp: What the map has instead of the flashlight.
+    ///   - isPutOut: Whether the map switches the flashlight off.
+    ///   - isOn: Whether the flashlight is on in a map that has just become dark.
+    mutating func light(
+        by lights: (off: LightPreset, on: LightPreset), lamp: MapLamp?, isPutOut: Bool, isOn: Bool
+    ) {
+        let off = lights.off.environment, on = lights.on.environment
+        light = !lights.on.allowsFlashlight ? .day : off.isDark ? .dark : .lamp
+        guard lights.on.hasLamp else {
+            night = nil
+            return
+        }
+
+        if night == nil { night = NightLight(isOn: isOn, off: off, on: on) }
+        night = night?.changed(to: off, on, lamp: lamp?.shining(in: on))
+        if isPutOut { night?.isOn = false }
+    }
+
+    /// Another enemy, or none, takes a slot.
+    mutating func put(_ enemy: any CombatEnemy, in slot: Int) { group.put(enemy, in: slot) }
+
+    /// The slots of birds that have called for help.
+    mutating func takeCallers() -> [Int] { group.takeCallers() }
 
     /// A scene directs the first enemy of a kind.
     mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, _ change: (inout Enemy) -> Void) {

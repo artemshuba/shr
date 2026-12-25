@@ -7,6 +7,7 @@ extension Romper: HoldingEnemy {
     var collidable: Bool { solid }
     var lowAimPriority: Bool { health.down }
     var hasDetectedPlayer: Bool { state.detected }
+    var isCrossedOff: Bool { health.isCrossedOff }
     var leaping: Bool { state.locked }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: 204 * 16, floor: floor) }
     var figure: EnemyFigure? { EnemyFigure(model: assets.model, pose: pose.characterPose) }

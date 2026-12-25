@@ -80,6 +80,8 @@ final class StoryAudio {
         chip?.apply(world.musicMix)
     }
 
+    private func trim(of cue: StorySounds.Cue) -> Int { sounds?.trim(of: cue) ?? cue.trim }
+
     func stopVoice() {
         output.stop(voice)
     }
@@ -116,9 +118,12 @@ final class StoryAudio {
 
     /// SD_Call starts both loops at the full volume of their entries, and the same frame sets their level.
     private func playRadio(_ sounds: [StorySound]) {
+        for cue in [StorySounds.Cue.radioInterference, .radioStatic] where !sounds.contains(where: { $0.cue == cue }) {
+            if loops.remove(cue) != nil { chip?.release(cue.rawValue) }
+        }
         for (cue, mix) in sounds.map({ ($0.cue, $0.mix) }) {
             if loops.insert(cue).inserted {
-                play(cue, mix: CombatMix(attenuation: 0, trim: cue.trim, fine: cue.fine))
+                play(cue, mix: CombatMix(attenuation: 0, trim: trim(of: cue), fine: cue.fine))
             }
             chip?.update(cue.rawValue, mix: mix)
         }

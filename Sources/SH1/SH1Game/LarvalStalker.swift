@@ -30,6 +30,7 @@ struct LarvalStalker: Sendable {
     private(set) var healthQ12 = Self.fullHealth
     /// timer_C6, the time since it started to fade. Q12 units of 4 s.
     private(set) var rest = 0
+    private(set) var isCrossedOff = false
     private(set) var shape: EnemyShape
     /// The yaw that the offsets of ``shape`` were turned by.
     private(set) var shapeYaw: Int
@@ -82,7 +83,7 @@ struct LarvalStalker: Sendable {
 
         rest = Self.remains
         control.state = .vanished
-        // One chance in four that it never comes back to the map. SHR has no saved enemies.
-        if step.control > 0 { _ = random.rand16(.decision) }
+        // One chance in four that it never comes back to the map.
+        if step.control > 0 && random.rand16(.decision).isMultiple(of: 4) { isCrossedOff = true }
     }
 }

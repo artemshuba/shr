@@ -128,6 +128,8 @@ package final class Stage {
     private var street: MapScene?
     /// The current map if a boss fights there. Such a hall is dark and has a roof.
     private var arena: MapScene?
+    /// A map in the light of its tables, whose walls can hide the flashlight as well.
+    private var occluder: MapScene?
     /// The light of the current map if it is an interior and a mod knows it.
     private var room: RoomLighting?
     /// Measured when Enhanced is first chosen.
@@ -162,6 +164,13 @@ package final class Stage {
     /// Harry's keys that only this map has.
     private var heroKeys: HeroKeys?
     private var mapNode: Node?
+    /// Nil for a map that is one piece.
+    private var sectors: SectorNodes?
+    /// Everything that the functions of the map have put into it so far.
+    private var objects = [PlacedObject: Node]()
+    private var objectModels: MapObjects?
+    /// Whether the tables of the map choose its light. See ``MapStory``.
+    private var hasPresets = false
     /// What the nightmare removes from the courtyard, and what it puts there.
     private var oldSector, newSector: Node?
     /// Whether the map has the practice encounter. The story brings the same assets for its nightmare.
@@ -245,7 +254,7 @@ package final class Stage {
         shadowStyle = .soft
         mods.clear()
         street = map.location.isOutdoors ? map : nil
-        arena = map.location.isArena ? map : nil
+        arena = map.isArena ? map : nil
         room = rooms.lazy.compactMap { $0.lighting(of: map.location) }.first
         roomLight = nil
         roomBatches = room == nil ? [] : map.batches + map.props.filter { $0.kind == .window }.flatMap(\.batches)
@@ -254,6 +263,10 @@ package final class Stage {
         detailed.removeAll()
         surfaces.removeAll()
         props.removeAll()
+        objects.removeAll()
+        objectModels = map.objects
+        hasPresets = map.story != nil && !world.isPractice
+        occluder = hasPresets ? map : nil
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
@@ -272,19 +285,20 @@ package final class Stage {
         hasFog = arena == nil
         supportsLayeredFog = supportsMods
         streetBarriers = supportsLayeredFog ? map.barriers : nil
-        let root = Node(name: map.location.rawValue)
+        let root = Node(name: map.location.title)
         renderOrigin =
             switch map.location {
             case .opening: [0, 0, -160]
             case .cafe: [0, 0, -270]
             case .town: .zero
             case .boilerRoom: FirePit.center
-            case .mall: [122, 0, -140]
+            case .mall where arena != nil: [122, 0, -140]
+            default: Self.middle(of: map)
             }
         fixedLamp = map.lamp.map {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
         }
-        camera.getComponent(CameraComponent.self)?.near = map.location == .town ? 0.01 : 0.05
+        camera.getComponent(CameraComponent.self)?.near = map.sectors.isEmpty ? 0.05 : 0.01
         installGeometry(map, under: root, materialDirectory: materialDirectory)
         installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
@@ -303,7 +317,7 @@ package final class Stage {
         rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
-        closeUp = map.cafe.map { CloseUpMesh(parent: root, items: $0.items) }
+        closeUp = map.events.isEmpty ? nil : CloseUpMesh(parent: root) { map.item($0) }
         flame = map.opening.map { LighterSprite(parent: root, picture: $0.flame) }
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
@@ -311,7 +325,7 @@ package final class Stage {
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         twinfeeler =
-            map.location == .mall ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
+            arena?.location == .mall ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
@@ -361,6 +375,15 @@ package final class Stage {
             opacityThreshold: hasHoles ? original.opacityThreshold : 0, cullMode: original.cullMode)
     }
 
+    /// The middle of the sectors of a map, on the ground.
+    private static func middle(of map: MapScene) -> SIMD3<Float> {
+        guard !map.sectors.isEmpty else { return .zero }
+
+        let sum = map.sectors.reduce(SIMD2<Float>.zero) { $0 + SIMD2(Float($1.place.x), Float($1.place.y)) + 0.5 }
+        let middle = sum / Float(map.sectors.count) * MapArea.sectorSize
+        return [middle.x.rounded(), 0, -middle.y.rounded()]
+    }
+
     /// Without a reflection. The disc smooths normals around hems and cuffs until they face away from the camera, and
     /// the sky would shine there as a gray rim.
     private static func litActor(_ original: TextureMaterial) -> TextureMaterial {
@@ -406,7 +429,11 @@ package final class Stage {
         oldSector = change.map { _ in Node(name: "Courtyard") }
         newSector = change.map { _ in Node(name: "Nightmare") }
         newSector?.isVisible = false
-        for (index, batch) in map.batches.enumerated() {
+        sectors = map.sectors.isEmpty ? nil : SectorNodes(map, under: root)
+        for sector in map.sectors {
+            for batch in map.batches[sector.batches] { add(batch, under: sectors?[sector.place] ?? root) }
+        }
+        for (index, batch) in map.batches.enumerated() where map.sectors.isEmpty {
             add(batch, under: change?.removed.contains(index) == true ? oldSector ?? root : root)
         }
         for batch in change?.batches ?? [] { add(batch, under: newSector ?? root) }
@@ -502,6 +529,39 @@ package final class Stage {
         }
         openingMaterials.append(draw)
         return material
+    }
+
+    private func updateSectors(harry: SIMD2<Float>?, camera: CameraPose) {
+        let eye = SIMD2(camera.position.x, camera.position.z)
+        sectors?.update(harry: harry ?? eye, camera: eye, hasFog: fogMode != .off)
+    }
+
+    /// Map_WorldObjectsUpdate. A thing that has gone keeps its node, because most of them come back.
+    private func updateObjects(_ shown: [PlacedObject]) {
+        for (object, node) in objects where node.isVisible && !shown.contains(object) { node.isVisible = false }
+        for object in shown {
+            let node = objects[object] ?? install(object)
+            if node?.isVisible == false { node?.isVisible = true }
+        }
+    }
+
+    private func install(_ object: PlacedObject) -> Node? {
+        guard let mapNode, let objectModels else { return nil }
+
+        // Its materials join those of the map.
+        leaveNightStreet()
+        let node = Node(name: object.model), first = openingMaterials.count
+        for batch in objectModels.batches(of: object) {
+            install(batch, under: node, origin: renderOrigin, cafe: nil) { [SurfaceGroup(corners: $0)] }
+        }
+        for draw in openingMaterials[first...] {
+            light(draw)
+            applyLight(to: draw.shader)
+            draw.shader.parameters.vector0.w = fogMode == .off ? 0 : 1
+        }
+        mapNode.addChild(node)
+        objects[object] = node
+        return node
     }
 
     private func updateSector(isChanged: Bool) {
@@ -791,13 +851,22 @@ package final class Stage {
         scene.environment.ambientLight = .color(Vector3(color.x, color.y, color.z))
     }
 
-    /// Follows the darkness of the alley and Harry's lighter. The world has none anywhere else.
+    /// The light of a room by day.
+    private func dayLight(_ day: DayLight, pose: CharacterPose?, placement: simd_float4x4) -> OpeningLight {
+        let harry = pose.map { NightStreet.Lamp(pose: $0, at: .zero, yaw: 0).direction }
+        let carried = harry.map { placement * SIMD4($0, 0) }.map { SIMD3($0.x, $0.y, $0.z) }
+        return OpeningLight(day: day.preset, sunlight: day.sunlight ?? carried ?? .zero)
+    }
+
+    /// Follows the darkness of the alley and Harry's lighter, or the light that the map asks for.
     private func setLight(
-        darkness: Float, lighter: Lighter, night: NightLight?, pose: CharacterPose?, placement: simd_float4x4
+        day: DayLight?, darkness: Float, lighter: Lighter, night: NightLight?, pose: CharacterPose?,
+        placement: simd_float4x4
     ) {
         let isOriginal = lightingMode == .original
         var next =
             night.map { OpeningLight(night: isOriginal ? $0.environment : $0.steady) }
+            ?? day.map { dayLight($0, pose: pose, placement: placement) }
             ?? OpeningLight(darkness: darkness, lighter: lighter.light)
         // The other modes have a light for the flashlight, and their materials do not ask where it is.
         if let pose, night == nil || isOriginal { next.lamp?.follow(pose, placement: placement) }
@@ -960,7 +1029,9 @@ package final class Stage {
 
     /// Changes between the day and the dark version of the street.
     private func setNight(_ enabled: Bool) {
-        guard enabled != isNight, !enabled || supportsNight || arena != nil && hasCombatPalette == true else {
+        guard enabled != isNight,
+            !enabled || supportsNight || (arena != nil || fixedLamp != nil || hasPresets) && hasCombatPalette == true
+        else {
             return
         }
 
@@ -972,7 +1043,7 @@ package final class Stage {
             if fixedLamp == nil, let mapNode, let atlas = combatAssets?.lensFlare {
                 lensFlare = LensFlareMesh(parent: mapNode, atlas: atlas)
             }
-            lampOcclusion = (street ?? arena).map { LampOcclusion(street: $0, origin: renderOrigin) }
+            lampOcclusion = (street ?? arena ?? occluder).map { LampOcclusion(street: $0, origin: renderOrigin) }
         } else {
             leaveNightStreet()
             lensFlare?.remove()
@@ -1256,13 +1327,15 @@ package final class Stage {
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
         figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [], shards: [GlassShard] = [],
-        closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil,
+        closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [], day: DayLight? = nil,
         hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
         setNight(night != nil)
+        updateObjects(objects)
         enterNightStreet()
+        updateSectors(harry: player.map { [$0.position.x, $0.position.z] }, camera: pose)
         bodies.removeAll(keepingCapacity: true)
         roomShades.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
@@ -1278,7 +1351,7 @@ package final class Stage {
         harry.isVisible = !hidesHarry
         let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
         setLight(
-            darkness: darkness, lighter: lighter, night: night, pose: harryPose, placement: placement)
+            day: day, darkness: darkness, lighter: lighter, night: night, pose: harryPose, placement: placement)
         if let cheryl, let model = cherylModel, mapNode != nil {
             let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
@@ -1293,7 +1366,12 @@ package final class Stage {
         if let combat {
             combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
         }
-        let lamp = fixedLamp ?? player.flatMap { player in harryPose.map { nightLamp(player, pose: $0) } }
+        let placedLamp = night?.lamp.map {
+            NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
+        }
+        let lamp =
+            fixedLamp ?? placedLamp
+            ?? player.flatMap { player in harryPose.map { nightLamp(player, pose: $0) } }
         if let lamp, let night { lightNight(night, lamp: lamp) }
         if night == nil {
             // The dark alley has no fog either.
@@ -1317,7 +1395,8 @@ package final class Stage {
             let effects = LampOcclusion.Effects(particles: combatParticles, beams: beamMesh, snow: snow)
             lensFlare?.matchesLamp = lightingMode != .original
             lensFlare?.update(
-                lamp: lamp, intensity: Float(light.flare) / 4096, camera: pose, view: view, fov: fov, time: sceneTime
+                lamp: lamp, intensity: placedLamp == nil ? Float(light.flare) / 4096 : 0, camera: pose, view: view,
+                fov: fov, time: sceneTime
             ) {
                 lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, effects: effects) ?? false
             }

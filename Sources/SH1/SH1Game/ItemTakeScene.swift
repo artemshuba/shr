@@ -10,6 +10,8 @@ struct ItemTakeScene: Sendable {
     private static let fullScale = 4096, halfScale = 2048
 
     let item: StoryItem
+    /// How many of it there are. A gun has as many rounds in it.
+    let count: Int
     /// The event flag that hides the thing in the room.
     let flag: Int
     private var phase = Phase.loading
@@ -36,8 +38,9 @@ struct ItemTakeScene: Sendable {
         }
     }
 
-    init(_ item: StoryItem, prompt: StoryPrompt, flag: Int) {
+    init(_ item: StoryItem, count: Int = 1, prompt: StoryPrompt, flag: Int) {
         self.item = item
+        self.count = count
         self.flag = flag
         reader = PromptReader(prompt)
     }

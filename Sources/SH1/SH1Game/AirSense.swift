@@ -35,7 +35,7 @@ struct AirSense: Sendable {
         let bonus = (field.difficulty.rawValue + 1) * 2048
         let index = (alert ? [1, 2, 2, 1, 2, 0] : [1, 2, 0, 0, 2, 2])[mode]
         let radius =
-            [4096, 6144, 8192][index] + bonus + (control == .alertGround || control == .alertPursuit ? 4096 : 0)
+            [4096, 6144, 8192][index] + bonus + (control == .alertGround || control == .feeding ? 4096 : 0)
         let close = delta &- AirField.offset([3072, 4096, 5120][index], movement.yaw)
         nearby = AirField.squared(close) <= (AirField.square(radius) * threat) >> 12
 

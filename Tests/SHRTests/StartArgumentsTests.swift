@@ -1,0 +1,28 @@
+import SH1Assets
+import Testing
+@testable import SHR
+
+/// What the command line can ask for.
+struct StartArgumentsTests {
+    @Test func places() throws {
+        let school = try #require(Location(code: "1_01"))
+        #expect(StartArguments(["SHR"]).location == .opening)
+        #expect(StartArguments(["SHR", "--cafe"]).location == .cafe)
+        #expect(StartArguments(["SHR", "--town"]).location == .town)
+        #expect(StartArguments(["SHR", "disc.bin", "--map", "1_01"]).location == school)
+        #expect(StartArguments(["SHR", "--boiler-room"]).location == .boilerRoom)
+        #expect(StartArguments(["SHR", "--mall"]).location == .mall)
+    }
+
+    /// A number that names no map is passed over, and so is one that is missing.
+    @Test(arguments: ["9_99", "1", "", "1_01_1", "school"]) func unknownMaps(_ code: String) {
+        #expect(StartArguments(["SHR", "--map", code]).location == .opening)
+        #expect(StartArguments(["SHR", "--map"]).location == .opening)
+    }
+
+    @Test func practice() {
+        #expect(!StartArguments(["SHR", "--cafe"]).isCombat)
+        #expect(StartArguments(["SHR", "--combat"]).isCombat && StartArguments(["SHR", "--boiler-room"]).isCombat)
+        #expect(StartArguments(["SHR", "--mall"]).isCombat && !StartArguments(["SHR", "--map", "4_03"]).isCombat)
+    }
+}

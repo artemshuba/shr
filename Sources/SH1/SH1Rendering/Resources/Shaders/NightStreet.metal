@@ -75,7 +75,7 @@ vertex ShaderMaterialVertex night_street_vertex(NightVertex in [[stage_in]],
                                                 constant ShaderMaterialParameters& params [[buffer(5)]],
                                                 uint instance [[instance_id]]) {
     float4 world = draws[instance].model * float4(in.position, 1);
-    float3 normal = normalize(draws[instance].normalMatrix * in.normal);
+    float3 normal = unit_normal(draws[instance].normalMatrix * in.normal);
     float3 ray = world.xyz - NIGHT_LAMP;
     float2 lamp = night_lamp(ray, dot(-normal, ray) * NIGHT_NORMAL, params);
     float level = min(lamp.x + NIGHT_WORLD * 128.0f + lamp.y, NIGHT_LIMIT);

@@ -7,6 +7,7 @@ struct StoryCondition: Sendable {
     var weapons = [Weapon]()
     var weaponInHand: Weapon?
     var ammunition = Self.noAmmunition
+    var isFlashlightOn = true
 
     /// What a game starts with.
     static let noAmmunition = CombatAmmunition(

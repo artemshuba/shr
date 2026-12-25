@@ -43,7 +43,7 @@ struct RoomReverb: Sendable {
     private static let upShift = 14
 
     private let left = leftSide, right = rightSide
-    private let outputVolume: Int
+    private var outputVolume: Int
     private var buffer = [Int](repeating: 0, count: bufferLength)
     /// The buffer address, which moves by one sample at each half-rate step.
     private var origin = 0
@@ -53,8 +53,11 @@ struct RoomReverb: Sendable {
 
     /// `depth` is the argument of `SdUtSetReverbDepth`, up to 127.
     init(depth: Int) {
-        outputVolume = depth << 8
+        outputVolume = Self.volume(depth)
     }
+
+    /// `SdUtSetReverbDepth`. What echoes already goes on.
+    mutating func setDepth(_ depth: Int) { outputVolume = Self.volume(depth) }
 
     /// Takes one sample of the voices that ask for reverb and returns only the reverb.
     mutating func next(left: Int, right: Int) -> (left: Int, right: Int) {
@@ -101,6 +104,8 @@ struct RoomReverb: Sendable {
         get { buffer[(origin + offset) % Self.bufferLength] }
         set { buffer[(origin + offset) % Self.bufferLength] = newValue }
     }
+
+    private static func volume(_ depth: Int) -> Int { depth << 8 }
 
     private static func scale(_ sample: Int, _ volume: Int) -> Int {
         (sample * volume) >> 15

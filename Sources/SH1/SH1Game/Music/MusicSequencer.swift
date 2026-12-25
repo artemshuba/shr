@@ -35,6 +35,11 @@ struct MusicSequencer: Sendable {
         tracks = music.score.tracks.map(MusicTrackCursor.init)
     }
 
+    /// Makes room for the longest list of tracks, so that ``load(_:on:)`` never allocates on the audio thread.
+    mutating func reserveTracks(_ count: Int) {
+        tracks.reserveCapacity(count)
+    }
+
     /// `SdSeqPlay` from the beginning.
     mutating func start() {
         isPlaying = true
@@ -55,8 +60,9 @@ struct MusicSequencer: Sendable {
     mutating func load(_ next: MapMusic, on voices: inout [SoundVoice]) {
         stop(on: &voices)
         music = next
-        tracks = next.score.tracks.map(MusicTrackCursor.init)
-        channels = [MusicChannel](repeating: MusicChannel(), count: Self.midiChannels)
+        tracks.removeAll(keepingCapacity: true)
+        for events in next.score.tracks { tracks.append(MusicTrackCursor(events)) }
+        for index in channels.indices { channels[index] = MusicChannel() }
         // The next update must not take the notes of the last song for those of this one.
         for index in notes.indices where notes[index].channel != Self.effectChannel { notes[index] = MusicVoice() }
     }
@@ -90,8 +96,9 @@ struct MusicSequencer: Sendable {
     /// `SdUtKeyOn` and `SdUtKeyOnV`. `left` and `right` go up to 127, `fine` counts 1/128 semitones.
     ///
     /// Returns the voice, or nil when the original drops the sound because every voice is busy.
+    /// - Parameter slot: The place the sound is heard from, if it has one.
     mutating func play(
-        _ effect: SoundEffect, id: Int?, left: Int, right: Int, fine: Int, on voices: inout [SoundVoice]
+        _ effect: SoundEffect, id: Int?, left: Int, right: Int, fine: Int, slot: Int?, on voices: inout [SoundVoice]
     ) -> Int? {
         let tone = effect.tone, pitch = (effect.note << 7) + fine
         guard tone.notes.contains(pitch >> 7),
@@ -109,6 +116,9 @@ struct MusicSequencer: Sendable {
 
         voices[index].left = (effect.left * left) >> 7
         voices[index].right = (effect.right * right) >> 7
+        voices[index].placement = slot.map {
+            .init(slot: $0, level: (max(effect.left, effect.right) * max(left, right)) >> 7)
+        }
         voices[index].pitch = notes[index].pitch
         voices[index].hasReverb = tone.hasReverb
         voices[index].keyOn(effect.sample, attackDecay: tone.attackDecay, sustainRelease: tone.sustainRelease)
@@ -124,12 +134,23 @@ struct MusicSequencer: Sendable {
         }
     }
 
+    /// `Sd_AllSfxWithRRStop`. The song plays on.
+    mutating func releaseEffects(on voices: inout [SoundVoice]) {
+        for index in notes.indices where notes[index].channel == Self.effectChannel && notes[index].state != .free {
+            voices[index].keyOff()
+            notes[index].state = .free
+        }
+    }
+
     /// `Sd_SfxAttributesUpdate` with volumes in the units of ``SoundVoice``. A sound that found no voice stays silent.
-    mutating func update(_ id: Int, left: Int, right: Int, pitchChange: Int, on voices: inout [SoundVoice]) {
+    mutating func update(
+        _ id: Int, left: Int, right: Int, pitchChange: Int, slot: Int?, on voices: inout [SoundVoice]
+    ) {
         guard let index = notes.indices.last(where: { isPlaying(id, on: $0) }) else { return }
 
         voices[index].left = left
         voices[index].right = right
+        voices[index].placement = slot.map { .init(slot: $0, level: max(left, right)) }
         voices[index].pitch = notes[index].pitch + pitchChange
     }
 
@@ -220,6 +241,7 @@ struct MusicSequencer: Sendable {
             guard volume.left | volume.right != 0 else { continue }
 
             (voices[index].left, voices[index].right) = volume
+            voices[index].placement = nil
             voices[index].pitch = MusicVoice.pitch(note: note, bend: channels[channel].bend, tone: tone)
             voices[index].keyOn(
                 music.bank.samples[tone.sample], attackDecay: tone.attackDecay, sustainRelease: tone.sustainRelease)

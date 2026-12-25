@@ -85,11 +85,11 @@
             isEnabled = "NO">
          </CommandLineArgument>
          <CommandLineArgument
-            argument = "--town"
+            argument = "--map 1_01"
             isEnabled = "NO">
          </CommandLineArgument>
          <CommandLineArgument
-            argument = "--boiler-room"
+            argument = "--town"
             isEnabled = "NO">
          </CommandLineArgument>
       </CommandLineArguments>

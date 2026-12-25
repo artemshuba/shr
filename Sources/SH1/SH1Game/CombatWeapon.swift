@@ -124,6 +124,9 @@ struct CombatAmmunition: Sendable {
     var unlimited: Bool
     private var slots: [Count]
 
+    /// func_8004F190 joins the rounds of a gun up to this.
+    private static let mostRounds = 200
+
     init(unlimited: Bool = true, inventory: [Weapon: Count] = [:]) {
         self.unlimited = unlimited
         slots = Weapon.allCases.map { weapon in
@@ -148,6 +151,18 @@ struct CombatAmmunition: Sendable {
         let amount = unlimited ? missing : min(missing, self[weapon].reserve)
         slots[weapon.rawValue].loaded += amount
         if !unlimited { slots[weapon.rawValue].reserve -= amount }
+    }
+
+    /// Harry finds rounds for a gun.
+    mutating func add(_ rounds: Int, for weapon: Weapon) {
+        slots[weapon.rawValue].reserve = min(Self.mostRounds, self[weapon].reserve + rounds)
+    }
+
+    /// Harry finds a gun with rounds in it.
+    mutating func load(_ weapon: Weapon, with rounds: Int) {
+        guard weapon.hasMagazine else { return }
+
+        slots[weapon.rawValue].loaded = min(weapon.capacity, rounds)
     }
 
     mutating func fire(_ weapon: Weapon) -> Bool {

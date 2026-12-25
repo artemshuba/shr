@@ -1,24 +1,33 @@
-/// Gfx_MapMsg_Draw for untimed pages. The first press completes a page, the next one turns it.
+import SH1Assets
+
+/// Gfx_MapMsg_Draw for the pages of a map. The first press completes a page, the next one turns it. A few pages turn on
+/// their own.
 struct MessageReader: Sendable {
-    private let pages: [String]
-    private var page = 0
+    private let pages: [StoryPage]
+    private var index = 0
+    /// Q12 seconds that the page has been on.
+    private var elapsed = 0
     /// Nil while the original spends one call on the setup of a page.
     private(set) var rollout: TextRollout?
 
-    var subtitle: String? { rollout == nil ? nil : pages[page] }
+    var page: StoryPage? { rollout == nil ? nil : pages[index] }
+    var subtitle: String? { page?.text }
 
-    init(_ pages: [String]) {
+    init(_ pages: [StoryPage]) {
         precondition(!pages.isEmpty)
         self.pages = pages
     }
 
-    /// Returns true once the last page is confirmed.
+    /// Returns true once the last page is over.
     mutating func tick(raw: Int, confirm: Bool) -> Bool {
         guard var typing = rollout else {
-            rollout = TextRollout(pages[page])
+            rollout = TextRollout(pages[index].text)
+            elapsed = 0
             return false
         }
-        guard confirm && typing.isComplete else {
+
+        elapsed += raw
+        guard typing.isComplete && turns(confirm: confirm) else {
             typing.advance(raw: raw)
             if confirm { typing.complete() }
             rollout = typing
@@ -26,9 +35,13 @@ struct MessageReader: Sendable {
         }
 
         rollout = nil
-        guard page + 1 < pages.count else { return true }
+        guard index + 1 < pages.count else { return true }
 
-        page += 1
+        index += 1
         return false
+    }
+
+    private func turns(confirm: Bool) -> Bool {
+        confirm || pages[index].duration.map { elapsed >= Int($0 * 4096) } == true
     }
 }

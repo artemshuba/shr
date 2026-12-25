@@ -67,7 +67,7 @@ extension AirScreamer {
     mutating func take(_ multiplier: Int, field: AirField, delta: Int) -> AirHealth.Hit {
         life.take(
             multiplier, heading: field.yaw - yaw,
-            injured: clock.active && clock.motion == .injuredHover, delta: delta)
+            injured: clock.active && clock.motion == .injuredHover, delta: delta, large: role.isLeader)
     }
 
     mutating func damaged(_ kind: AirAttack, field: AirField, multiplier: Int, delta: Int) -> Bool {
@@ -86,6 +86,8 @@ extension AirScreamer {
     private mutating func recover(_ kind: AirAttack, random: inout CombatRandom) {
         let fraction = Int(Int32(truncatingIfNeeded: healthQ12 << 12)) / (380 * 4096)
         let bonus = alert ? 409 : 0
+        if role.isLeader { callHelp(Self.injuryHelp, random: &random) }
+
         let roll = random.randomQ12(.decision)
         if sense.visible {
             if mode == 5 {
@@ -101,6 +103,8 @@ extension AirScreamer {
         } else if mode == 5 {
             change(kind.evade)
             if roll < fraction { mode = 3 }
+        } else if mode != 2 {
+            recoverCalmly(kind, roll: roll, bonus: bonus, random: &random)
         } else {
             change(kind.investigate)
             if roll > fraction + bonus * 2 {
@@ -109,6 +113,22 @@ extension AirScreamer {
                 mode = 3
             }
         }
+    }
+
+    /// A bird that had not chosen between attack and flight does so now.
+    private mutating func recoverCalmly(_ kind: AirAttack, roll: Int, bonus: Int, random: inout CombatRandom) {
+        let stays: Int, fights: Int
+        if mode == 0 {
+            let bonus = role.isLeader ? 4096 : bonus
+            stays = 1638 + bonus * 3
+            fights = 2457 + bonus * 2
+        } else {
+            stays = 819 + bonus * 5
+            fights = 2048 + bonus * 3
+        }
+
+        change(roll < stays ? kind.investigate : kind.evade)
+        mode = random.randomQ12(.decision) < fights ? 2 : 5
     }
 
     private mutating func injured(_ field: AirField, delta: Int, random: inout CombatRandom) -> AirDrive {
@@ -230,6 +250,18 @@ extension AirScreamer {
         return false
     }
 
+    private mutating func die(random: inout CombatRandom) {
+        life.retire()
+        crossOff(random: &random)
+    }
+
+    /// sharedFunc_800D3DFC. The birds outside the maps have no row to cross off.
+    mutating func crossOff(random: inout CombatRandom) {
+        guard let returnChance else { return }
+
+        isCrossedOff = random.randomQ12(.enemyState) >= returnChance
+    }
+
     mutating func grounded(
         _ field: AirField, delta: Int, random: inout CombatRandom,
         spill: BloodLayout.Emit = BloodLayout.ignore
@@ -243,11 +275,12 @@ extension AirScreamer {
         let ready = supported(field, delta: delta, random: &random)
         let ground = field.ground(positionQ12)
         if positionQ12.y >= 32768 || (ground.material == 7 && positionQ12.y >= ground.height) {
-            life.retire()
+            die(random: &random)
         } else if healthQ12 <= 0 {
             if clock.active && clock.motion == .stunned && ready {
                 life.retire()
                 spill(.air, positionQ12, yaw, &random)
+                crossOff(random: &random)
                 step = 1
             }
         } else if take(4096, field: field, delta: delta) == .kill {

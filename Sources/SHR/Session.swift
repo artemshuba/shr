@@ -18,6 +18,7 @@ final class Session {
     private static let padLayoutKey = "gamepadLayout"
     private static let movementKey = "movementStyle"
     private static let lookKey = "cameraLook"
+    private static let soundKey = "soundStyle"
 
     private let defaults: UserDefaults
     private let isMuted: Bool
@@ -52,6 +53,13 @@ final class Session {
             defaults.set(movement.rawValue, forKey: Self.movementKey)
         }
     }
+    /// Chosen apart from the graphics, and kept as well.
+    var soundStyle: SoundStyle {
+        didSet {
+            game?.soundStyle = soundStyle
+            defaults.set(soundStyle.rawValue, forKey: Self.soundKey)
+        }
+    }
     /// Set by the player. Other reasons to hold the game do not show here.
     var paused = false {
         didSet {
@@ -70,6 +78,7 @@ final class Session {
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
+        soundStyle = defaults.string(forKey: Self.soundKey).flatMap(SoundStyle.init) ?? .original
         gamepad.onChange = { [weak self] in self?.gamepadChanged(from: $0, to: $1) }
     }
 
@@ -199,11 +208,12 @@ final class Session {
         _ disc: Library, _ location: Location, combat: Bool, rules: CombatRules? = nil, arrival: StorySave? = nil
     ) async throws -> World {
         let practice = combat && (location == .opening || location.isArena)
-        async let map = disc.map(location, loadStory: !practice)
-        // The story of the opening ends in a nightmare with enemies, and Harry leaves the café with weapons.
-        async let combatAssets = location != .town || arrival != nil ? CombatAssets(disc) : nil
+        async let map = disc.map(location, loadStory: !practice, after: arrival?.flags ?? [])
+        // The story of the opening ends in a nightmare with enemies, and Harry walks among them in the later maps.
+        async let combatAssets = CombatAssets(disc)
+        let start = try arrival ?? (practice ? nil : disc.visit(to: location))
         return try await World(
-            map: map, combatAssets: combatAssets, isPractice: practice, rules: rules, arrival: arrival)
+            map: map, combatAssets: combatAssets, isPractice: practice, rules: rules, arrival: start)
     }
 
     /// - Parameters:
@@ -238,7 +248,7 @@ final class Session {
 
     private func play(_ world: World, hero: CharacterModel, stage: Stage) {
         game = LocationSession(
-            world: world, hero: hero, stage: stage, isMuted: isMuted,
+            world: world, hero: hero, stage: stage, after: game, soundStyle: soundStyle, isMuted: isMuted,
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
             onLeaving: { [weak self] in self?.select($0, fadesIn: true, arrival: $1) })
         paused = false
@@ -261,7 +271,7 @@ final class Session {
 
         // Holds the frame until it is rendered, then keeps the game waiting for the panel.
         suspensions.insert(.panel)
-        let name = game.map.location.rawValue + ".png"
+        let name = game.map.location.title + ".png"
         Task {
             defer { suspensions.remove(.panel) }
             do {
@@ -274,5 +284,14 @@ final class Session {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+extension Library {
+    /// How Harry comes to a place that the player has chosen. Nil for one whose own story puts him there.
+    fileprivate func visit(to location: Location) throws -> StorySave? {
+        guard !location.hasOwnStory else { return nil }
+
+        return try entrance(of: location.name).map { StorySave(visiting: $0) }
     }
 }

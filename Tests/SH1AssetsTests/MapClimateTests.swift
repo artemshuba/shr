@@ -29,5 +29,5 @@ private let climates: [(light: Int, weather: Int)] = [
         #expect(try TestDisc.map(location).climate == MapClimate(light: .day, weather: .heavySnow))
     }
     #expect(try TestDisc.map(.boilerRoom).climate == MapClimate(light: .special, weather: .none))
-    #expect(Location.allCases.filter(\.isOutdoors) == [.opening, .town])
+    #expect(TestDisc.locations.filter(\.isOutdoors) == [.opening, .town])
 }

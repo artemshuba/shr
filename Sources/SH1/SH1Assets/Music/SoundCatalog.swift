@@ -79,9 +79,8 @@ package struct SoundCatalog: Sendable {
 
     private let program: Data
 
-    /// - Parameter program: BODYPROG.BIN as it is on the disc.
-    init(_ program: Data) throws {
-        self.program = Self.decode(program)
+    init(_ program: GameProgram) throws {
+        self.program = program.data
         try self.program.check(0, Table.end)
         // The first and the last song, and the first ambience after the title.
         guard self.program.u16(Table.songs + 2 * Self.songs.lowerBound) == 32,
@@ -138,18 +137,5 @@ extension SoundCatalog {
         guard (0..<Table.fileCount).contains(row) else { throw FormatError("Unknown sound file.") }
 
         return program.u32(Table.files + Table.fileSize * row + Table.sector)
-    }
-
-    /// `Fs_DecryptOverlay`. Every word is masked with the next state of a generator.
-    static func decode(_ data: Data) -> Data {
-        var mask: UInt32 = 0
-        var result = [UInt8]()
-        result.reserveCapacity(data.count)
-        for word in 0..<data.count / 4 {
-            mask = (mask &+ 0x0130_9125) &* 0x03a4_52f7
-            let value = UInt32(data.u32(4 * word)) ^ mask
-            withUnsafeBytes(of: value.littleEndian) { result.append(contentsOf: $0) }
-        }
-        return Data(result)
     }
 }

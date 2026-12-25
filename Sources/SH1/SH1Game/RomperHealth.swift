@@ -14,6 +14,8 @@ struct RomperHealth: Sendable {
     private(set) var damage = 0
     /// CharaFlag_Unk2. Harry can finish him with a kick or a stomp.
     private(set) var down = false
+    /// See ``CombatEnemy/isCrossedOff``.
+    private(set) var isCrossedOff = false
     private var fallen = false
     private var bled = false
 
@@ -80,7 +82,7 @@ struct RomperHealth: Sendable {
         jack.control = .retire
         jack.clock.link(.collapse)
         jack.wait = 0
-        _ = difficulty.removesEnemy(random: &random)
+        isCrossedOff = difficulty.removesEnemy(random: &random)
     }
 
     /// Romper_Control_8. The body leaves collision once Harry aims elsewhere.

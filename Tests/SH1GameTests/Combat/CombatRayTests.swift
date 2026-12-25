@@ -293,10 +293,11 @@ import Testing
     let map = MapScene(
         opening: nil, media: nil, cheryl: nil, cameraZones: [], barriers: grid.barriers,
         rayGrids: [grid], foliage: nil, location: .opening, batches: [], instances: 0)
-    let arena = TownCollision(map: map)
+    var arena = TownCollision(map: map)
     for (flags, index) in [(1, 3), (2, 4), (3, 4)] {
+        arena.surfaces = flags
         var ray = try #require(CombatRay(from: [0, 1, -1], along: [2, 0, 0]))
-        arena.traceStreet(&ray, triggers: flags)
+        arena.traceStreet(&ray)
         #expect(ray.hit?.object == .street(chunk: 0, shape: index))
         // gpu.h gte_ldR13R21 negates packed 0x00001000. R21
         // becomes -1, so the Q8 side is -1 and the chord length

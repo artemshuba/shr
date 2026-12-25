@@ -1,0 +1,277 @@
+import Foundation
+import SHCore
+import simd
+
+public struct MapScene: Sendable {
+    public struct Corner: Sendable {
+        public let position: SIMD3<Float>
+        /// The authored unit normal, pointing out of the surface. Zero in the few faces that no lamp lights.
+        public internal(set) var normal: SIMD3<Float> = [0, 1, 0]
+        public let uv: SIMD2<Float>
+    }
+
+    public struct Batch: Sendable {
+        public let texture: String
+        public let atlas: Atlas
+        public internal(set) var corners = [Corner]()
+        public internal(set) var overlays = [Corner]()
+        /// One per triangle of ``corners`` and ``overlays``.
+        package internal(set) var surfaces = [MapSurface](), overlaySurfaces = [MapSurface]()
+        /// How far some of the ``corners`` go down in the picture, in meters. See ``GroundSeams``.
+        var dips = [Int: Float]()
+
+        /// The ``corners`` as they are drawn. Harry walks on the ground of the disc.
+        package var drawnCorners: [Corner] {
+            var drawn = corners
+            for (index, dip) in dips {
+                let corner = corners[index]
+                drawn[index] = Corner(position: corner.position - [0, dip, 0], normal: corner.normal, uv: corner.uv)
+            }
+            return drawn
+        }
+    }
+
+    public struct Sprite: Sendable {
+        public let center: SIMD3<Float>
+        public let halfWidth, halfHeight: Float
+        /// The point of the tree where the flashlight meets all its sprites, Gfx_BillboardDraw.
+        package let anchor: SIMD3<Float>
+    }
+
+    public struct Foliage: Sendable {
+        public let atlas: Atlas
+        public let sprites: [Sprite]
+        public let uvs: [SIMD2<Float>]
+    }
+
+    /// The batches of one sector, in a map that keeps them apart.
+    package struct Sector: Sendable {
+        /// In sectors along X and Z of the original. See ``MapArea/sector(at:)``.
+        package let place: SIMD2<Int>
+        package let batches: Range<Int>
+    }
+
+    package let opening: OpeningTrack?
+    package let media: StoryMedia?
+    package let cheryl: CharacterModel?
+    package let cameraZones: [CameraZone]
+    package let barriers: [StreetBarrier]
+    package var rayGrids: [IPDRayGrid] = []
+    /// The moving parts, which ``batches`` leaves out.
+    package var props: [MapProp] = []
+    /// What the nightmare makes of the courtyard. Only the opening has it, and only with its story.
+    package var nightmare: SectorChange?
+    /// Background music, one song at a time. Only a map with a story has it.
+    package var songs: [MapMusic] = []
+    /// The story of the café. Only the café has it, and only with its story.
+    package var cafe: CafeTrack?
+    /// The story of any other map, only with its story.
+    package var story: MapStory?
+    /// What the functions of the map can put into it.
+    package var objects: MapObjects?
+    /// Empty for a map that is one piece.
+    package var sectors: [Sector] = []
+    /// The models that wait for a surface of their own. See ``MapBuilder/effects``.
+    package var effects = Set<String>()
+    /// The part of the world that the map lies in.
+    package var area: MapArea?
+    /// How fast Harry runs.
+    package var runZones = RunZones.normal
+    /// What stops the birds in the air.
+    package var ceilings = [AirFrames.Ceiling]()
+    /// What a map without a story plays: the door that Harry comes through, or the fire of an arena.
+    package var ambientSounds: StorySounds?
+    /// The light of a map that has one of its own. Everywhere else Harry carries it.
+    package var lamp: MapLamp?
+    /// Only the boiler room has it.
+    package var fire: FireSprites?
+    /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
+    package var disc: Library?
+    public let foliage: Foliage?
+    public let location: Location
+    public let batches: [Batch]
+    public let instances: Int
+    package var climate = MapClimate(light: .day, weather: .none)
+    public var triangles: Int {
+        2 * (foliage?.sprites.count ?? 0) + batches.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 }
+    }
+    public var chunks: Int { rayGrids.count }
+    /// Whether the map is the hall of a boss, with walls and a floor of its own, no sky and no fog. The mall is one
+    /// only without its story, which loads all of its rooms.
+    package var isArena: Bool { location.isArena && sectors.isEmpty }
+}
+
+/// What every map with a story has.
+extension MapScene {
+    package var events: [MapEvent] { opening?.events ?? cafe?.events ?? story?.events ?? [] }
+    package var heroKeys: HeroKeys? { opening?.heroKeys ?? cafe?.heroKeys }
+    package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? story?.sounds ?? ambientSounds }
+    package var subtitleFont: Atlas? { opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont }
+    /// The words for yes and no, in this order.
+    package var answers: [String]? { cafe?.answers ?? story?.answers }
+    /// The hints after Harry's death, in the order of the files.
+    package var tips: [DiscPicture] { cafe?.tips ?? story?.tips ?? [] }
+
+    /// The model of a thing that Harry finds here.
+    package func item(_ item: StoryItem) -> ItemModel? { cafe?.items[item] ?? story?.item(item) }
+}
+
+extension Library {
+    /// - Parameter flags: The events that have happened before. The town sounds different later on.
+    package func map(_ location: Location, loadStory: Bool = true, after flags: Set<Int> = []) throws -> MapScene {
+        var overlay = try file(location.name.file)
+        if location.name == LaterTown.map { LaterTown.setAmbience(in: &overlay, after: flags) }
+        let area = try MapArea(overlay: overlay, program: program)
+        let global = try area.sharedModels.map { try ModelBank(file(path(ofFile: $0)), base: 0) }
+        var builder = MapBuilder(library: self)
+        var sectors = [MapScene.Sector](), banks = [SIMD2<Int>: ModelBank]()
+        var grids = [IPDRayGrid]()
+        var props = [MapProp]()
+        let changes = loadStory && location == .opening
+        let files = location.files(withStory: loadStory)
+        for id in files ?? self.sectors(of: area) {
+            do {
+                let chunk = try MapChunk(file("BG/\(id).IPD"))
+                grids.append(try IPDRayGrid(chunk.local.data))
+                for tree in chunk.trees { try builder.canopy(tree) }
+                if files == nil || changes && id == SectorChange.courtyard { builder.beginSector() }
+                try builder.add(chunk, global: global)
+                if files == nil, let place = area.sector(named: id) {
+                    sectors.append(.init(place: place, batches: builder.sectorStart..<builder.batches.count))
+                    banks[place] = chunk.local
+                }
+                for kind in MapProp.Kind.allCases where kind.sector == id && kind.location == location {
+                    if !kind.isPlaced || loadStory && location.hasOwnStory {
+                        props.append(try prop(kind, in: chunk.local))
+                    } else if !loadStory && MapProp.Kind.start.contains(kind) {
+                        // Without its story a map stays as Harry finds it. MapObjects has them in the other stories.
+                        try builder.add(kind, in: chunk.local)
+                    }
+                }
+            } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
+        }
+        guard !builder.batches.isEmpty else { throw FormatError("No map geometry.") }
+        builder.layerGround()
+
+        let items = try ModelBank(file("BG/BG_ITEM.PLM"), base: 0)
+        if loadStory {
+            let kinds = MapProp.Kind.allCases.filter { $0.sector == nil && $0.location == location }
+            props += try kinds.map { try prop($0, in: items) }
+        }
+        let nightmare = try changes ? sectorChange(after: builder, grids: grids, global: global) : nil
+
+        var scene = MapScene(
+            opening: location == .opening ? try openingTrack(overlay: overlay) : nil,
+            media: loadStory ? try storyMedia(of: location, overlay: overlay) : nil,
+            cheryl: loadStory && location == .opening ? try cheryl() : nil,
+            cameraZones: try CameraZone.decode(overlay), barriers: grids.flatMap(\.barriers), rayGrids: grids,
+            props: props, nightmare: nightmare,
+            songs: loadStory || location.isArena ? try songs(of: location, overlay: overlay) : [],
+            cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
+            ambientSounds: try ambientSounds(of: location), lamp: location == .boilerRoom ? .boilerRoom : nil,
+            fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self,
+            foliage: try foliage(of: builder), location: location, batches: builder.batches,
+            instances: builder.count, climate: try MapClimate(overlay: overlay))
+        scene.area = area
+        // Map_SpeedZoneTypeGet never looks at the zones of the first map.
+        scene.runZones = location == .opening ? .normal : area.runZones
+        scene.ceilings = try AirFrames.ceilings(overlay)
+        scene.sectors = sectors
+        scene.effects = builder.effects
+        if loadStory && !location.hasOwnStory {
+            scene.story = try MapStory(location.name, overlay: overlay, library: self)
+            scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
+        }
+        return scene
+    }
+
+    private func openingTrack(overlay: Data) throws -> OpeningTrack {
+        try OpeningTrack(
+            dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"), overlay: overlay,
+            font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"), baseBank: file("1ST/BASE.VAB"),
+            sprites: file("TIM/BG_ETC.TIM"), flame: file("TIM/FLAME.TIM"))
+    }
+
+    private func cheryl() throws -> CharacterModel {
+        let cheryl = try model("SRL")
+        guard cheryl.frameCount >= 56 else { throw FormatError("Missing SRL animation frames.") }
+
+        return cheryl
+    }
+
+    /// The crowns of the trees. Nil for a map without any.
+    private func foliage(of builder: MapBuilder) throws -> MapScene.Foliage? {
+        guard !builder.sprites.isEmpty else { return nil }
+
+        let atlas = try Atlas(file("TIM/BG_ETC.TIM"))
+        let uvs = try [(128, 0), (191, 0), (128, 63), (191, 63)].map { try atlas.uv($0.0, $0.1, 2) }
+        return .init(atlas: atlas, sprites: builder.sprites, uvs: uvs)
+    }
+
+    /// The songs that a map can ask for, all with the reverb of its ambience.
+    private func songs(of location: Location, overlay: Data) throws -> [MapMusic] {
+        let header = try SoundCatalog.MapHeader(overlay: overlay)
+        var numbers = header.song.map { [$0] } ?? location.name.chosenSongs
+        // The doors of some rooms ask for another one.
+        let events = location.hasOwnStory ? [] : try MapEvent.decode(overlay)
+        for song in events.map(\.song) where SoundCatalog.songs.contains(song) && !numbers.contains(song) {
+            numbers.append(song)
+        }
+        guard !numbers.isEmpty else { return [] }
+
+        let catalog = try soundCatalog()
+        return try numbers.map {
+            try MapMusic(song: $0, ambience: header.ambience, catalog: catalog, library: self)
+        }
+    }
+
+    private func ambientSounds(of location: Location) throws -> StorySounds? {
+        switch location {
+        case .opening, .cafe: nil
+        case .boilerRoom:
+            try StorySounds(
+                map: file("SND/MAP105.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.boilerRoom)
+        default: try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
+        }
+    }
+
+    private func prop(_ kind: MapProp.Kind, in bank: ModelBank) throws -> MapProp {
+        // The models of every map borrow the textures of the inventory.
+        var parts = MapBuilder(library: self, folder: kind.sector == nil ? "ITEM" : "BG")
+        try parts.add(kind, in: bank)
+        return MapProp(kind: kind, batches: parts.batches)
+    }
+
+    /// Nil for a map without a movie of its own.
+    private func storyMedia(of location: Location, overlay: Data) throws -> StoryMedia? {
+        switch location {
+        case .opening:
+            try storyMedia(movie: "XA/M2_01190.XA", commands: OpeningTrack.voiceCommands(overlay))
+        case .cafe: try storyMedia(movie: "XA/M3_02570.XA", commands: CafeTrack.voiceCommands(overlay))
+        default:
+            // It has no voices, which belong to the scenes.
+            try MapStory.firstMovie(in: MapEvent.decode(overlay)).map {
+                try storyMedia(movie: MapStory.movie($0.parameter, in: self), commands: [])
+            }
+        }
+    }
+
+    /// Builds the sector that takes the place of the last one of the opening.
+    private func sectorChange(
+        after builder: MapBuilder, grids: [IPDRayGrid], global: ModelBank?
+    ) throws -> SectorChange {
+        let data = try MapChunk.moved(
+            file("BG/\(SectorChange.nightmare).IPD"), to: file("BG/\(SectorChange.courtyard).IPD"))
+        let chunk = try MapChunk(data)
+        guard chunk.trees.isEmpty else { throw FormatError("Unexpected trees in \(SectorChange.nightmare).") }
+
+        var sector = MapBuilder(library: self)
+        try sector.add(chunk, global: global)
+        sector.layerGround()
+
+        let changed = try grids.dropLast() + [IPDRayGrid(data)]
+        return SectorChange(
+            removed: builder.sectorStart..<builder.batches.count, batches: sector.batches,
+            barriers: changed.flatMap(\.barriers), rayGrids: Array(changed))
+    }
+}

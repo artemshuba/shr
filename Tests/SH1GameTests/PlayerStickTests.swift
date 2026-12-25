@@ -60,8 +60,8 @@ private func advance(
     for row in forward {
         var pace = StickPace(stick: stick(y: row[0]))
         pace.latch(forward: true)
-        #expect(pace.speed(in: .walk) == row[1] && pace.runSpeed(key: 32) == row[2])
-        #expect(pace.runSpeed(key: 38) == 16384)
+        #expect(pace.speed(in: .walk) == row[1] && pace.runSpeed(.normal, key: 32) == row[2])
+        #expect(pace.runSpeed(.normal, key: 38) == 16384)
         #expect(pace.keyRate(.walk, key: 10) == row[3] && pace.keyRate(.run, key: 32) == row[4])
         #expect(pace.keyRate(.run, key: 38) == 131072)
 
@@ -78,7 +78,7 @@ private func advance(
     }
 
     let digital = StickPace()
-    #expect(digital.speed(in: .walk) == 5734 && digital.runSpeed(key: 32) == 16384)
+    #expect(digital.speed(in: .walk) == 5734 && digital.runSpeed(.normal, key: 32) == 16384)
     #expect(digital.keyRate(.walk, key: 10) == nil && digital.keyRate(.idle, key: 503) == nil)
 }
 

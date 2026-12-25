@@ -11,7 +11,9 @@ extension World {
         switch script {
         case .message where !isCallback:
             (activeEvent?.transitionFlags ?? 0) & Self.unfreezeBit == 0 && canFreeze
-        case .item: canFreeze
+        case .item, .remark: canFreeze
+        // Event_PaperMapTake stops the time whoever is there.
+        case .foundMap: true
         default: false
         }
     }
@@ -33,6 +35,8 @@ extension World {
         switch script {
         case .item(let scene): advance(scene, raw: raw)
         case .message(let scene): advanceMessage(scene, raw: raw)
+        case .remark(let scene): advance(scene, raw: raw)
+        case .foundMap(let scene): advance(scene, raw: raw)
         default: break
         }
     }

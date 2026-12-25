@@ -2,16 +2,17 @@ import SH1Assets
 
 /// PAL BIRD controlState. The same control can run several stateStep
 /// phases, including steering while a height change is still in progress.
-/// Controls 1, 3 and 9 are only sampled by the rate and perception helpers.
+/// Control 9 is only sampled by the perception helpers. No row of a map begins with it.
 enum AirControl: Int, Sendable {
     case freeFlight = 1
     case grounded = 2
     case alertGround = 3
     case groundPatrol = 4
+    case groundGuard = 5
     case groundWatch = 6
     case groundInvestigate = 7
     case groundEvaluate = 8
-    case alertPursuit = 9
+    case feeding = 9
     case groundPursue = 10
     case groundWithdraw = 11
     case standBite = 12
@@ -21,6 +22,7 @@ enum AirControl: Int, Sendable {
     case groundRecoil = 16
     case groundFall = 17
     case hoverPatrol = 18
+    case hoverGuard = 19
     case hoverWatch = 20
     case hoverInvestigate = 21
     case hoverEvaluate = 22
@@ -35,6 +37,7 @@ enum AirControl: Int, Sendable {
     case injuredHover = 31
     case hoverFall = 32
     case glidePatrol = 33
+    case glideGuard = 34
     case glideWatch = 35
     case glideInvestigate = 36
     case glideEvaluate = 37
@@ -56,15 +59,18 @@ enum AirControl: Int, Sendable {
 
     var attackGroup: AirAttack {
         switch self {
-        case .alertGround, .groundPatrol, .groundWatch, .groundInvestigate, .groundEvaluate, .alertPursuit,
-            .groundPursue, .groundWithdraw, .standBite, .groundSearch, .groundEvade, .groundDisengage, .groundRecoil,
+        case .alertGround, .groundPatrol, .groundGuard, .groundWatch, .groundInvestigate, .groundEvaluate,
+            .feeding, .groundPursue, .groundWithdraw, .standBite, .groundSearch, .groundEvade, .groundDisengage,
+            .groundRecoil,
             .groundFall:
             return .standBite
-        case .hoverPatrol, .hoverWatch, .hoverInvestigate, .hoverEvaluate, .hoverPursue, .hoverWithdraw, .hoverBite,
+        case .hoverPatrol, .hoverGuard, .hoverWatch, .hoverInvestigate, .hoverEvaluate, .hoverPursue, .hoverWithdraw,
+            .hoverBite,
             .hoverSearch, .hoverEvade, .hoverDisengage, .hoverRecoil, .injuredBite, .injuredHover, .hoverFall,
             .cafeAmbush, .cafePursue, .cafeWithdraw, .cafeBite, .cafeRecoil, .cafeFall:
             return .hoverBite
-        case .glidePatrol, .glideWatch, .glideInvestigate, .glideEvaluate, .glidePursue, .glideWithdraw, .scratch,
+        case .glidePatrol, .glideGuard, .glideWatch, .glideInvestigate, .glideEvaluate, .glidePursue, .glideWithdraw,
+            .scratch,
             .glideSearch, .glideEvade, .glideDisengage, .glideRecoil, .glideFall:
             return .scratch
         case .freeFlight, .grounded: preconditionFailure("No active pursuit group")
@@ -84,6 +90,7 @@ extension AirAttack {
     }
 
     var patrol: AirControl { route(.groundPatrol, .hoverPatrol, .glidePatrol) }
+    var guarding: AirControl { route(.groundGuard, .hoverGuard, .glideGuard) }
     var watch: AirControl { route(.groundWatch, .hoverWatch, .glideWatch) }
     var investigate: AirControl { route(.groundInvestigate, .hoverInvestigate, .glideInvestigate) }
     var evaluate: AirControl { route(.groundEvaluate, .hoverEvaluate, .glideEvaluate) }
@@ -157,7 +164,11 @@ extension AirScreamer {
         }
         var retreat = mode == 5 ? (range / 128 + sense.threat / 5 - bias * 2) : 0
         if healthQ12 > 300 * 4096 { retreat /= 2 }
-        if slot.isMultiple(of: 2) { retreat /= 2 }
+        switch role {
+        case .roaming: if slot.isMultiple(of: 2) { retreat /= 2 }
+        case .guarding: retreat = slot.isMultiple(of: 2) ? 0 : retreat / 2
+        case .leading: retreat = 0
+        }
         return (attack, retreat)
     }
 
@@ -223,6 +234,7 @@ extension AirScreamer {
         if first {
             let odds = chances(kind, slot: random.actor ?? 0)
             if random.randomQ12(.decision) < odds.attack {
+                if role.isLeader { callHelp(Self.attackHelp, random: &random) }
                 change(kind.pursue)
                 voice.call()
             } else if random.randomQ12(.decision) < odds.retreat {

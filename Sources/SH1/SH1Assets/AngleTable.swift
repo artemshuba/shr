@@ -10,7 +10,7 @@ package struct AngleTable: Sendable {
     private let angles: [Int]
 
     init(_ library: Library) throws {
-        let program = SoundCatalog.decode(try library.file("1ST/BODYPROG.BIN"))
+        let program = library.program.data
         try program.check(Self.start, Self.count * 2)
         angles = (0..<Self.count).map { Int(program.i16(Self.start + $0 * 2)) }
         guard angles.first == 0, angles.last == Self.eighth else {

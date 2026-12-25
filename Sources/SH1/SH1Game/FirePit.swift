@@ -20,8 +20,10 @@ package struct FirePit: Sendable {
     /// Elapsed Q12 seconds, until both parts are back at the start.
     private var time = 0
     private var fire = PitFire()
+    /// The story lights it, sharedData_800D8568.field_1.
+    var isBurning = true
 
-    package var particles: [FireParticle] { fire.shown(around: Self.center) }
+    package var particles: [FireParticle] { isBurning ? fire.shown(around: Self.center) : [] }
     /// Radians, as Harry's.
     package var wheelYaw: Float { Self.angle(time * Self.wheelStep) }
     package var sphereYaw: Float { Self.angle(time * Self.sphereStep) }

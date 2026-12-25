@@ -431,7 +431,7 @@ extension TownCollision {
             guard local.x >= 0, local.y >= 0,
                 local.x < grid.width * grid.cellSize, local.y < grid.depth * grid.cellSize
             else { continue }
-            sample.visit(grid, chunk: 0, triggers: triggers, sampleOnly: true)
+            sample.visit(grid, chunk: 0, triggers: surfaces, sampleOnly: true)
             break
         }
         return CombatMove(
@@ -455,7 +455,7 @@ extension TownCollision {
         var total = Pair.zero
         while true {
             for (chunk, grid) in rayGrids.enumerated() {
-                pass.visit(grid, chunk: chunk, triggers: triggers, sampleOnly: false)
+                pass.visit(grid, chunk: chunk, triggers: surfaces, sampleOnly: false)
             }
             for (slot, other) in actors.enumerated() { pass.visit(other, slot: slot) }
             let (step, residual) = pass.resolve(request, vertical: offset.y >> 4)

@@ -485,8 +485,9 @@ func combatAirPursuit() throws {
         #expect(bird.sense.visible)
         #expect(bird.control.rawValue == kind.control.rawValue - 2)
     }
-    #expect(assets.ceilings.count == 176)
-    for zone in assets.ceilings {
+    let street = try TestDisc.map(.opening, loadStory: false)
+    #expect(street.ceilings.count == 176)
+    for zone in street.ceilings {
         let point: SIMD3<Int> = [
             (zone.x.lowerBound + zone.x.upperBound) / 2, 0, (zone.z.lowerBound + zone.z.upperBound) / 2,
         ]

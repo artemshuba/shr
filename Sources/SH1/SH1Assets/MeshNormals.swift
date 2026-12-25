@@ -22,7 +22,7 @@ struct MeshNormals {
     /// Byte offset of the four slot indices in a 20-byte packet.
     static let packetSlots = 16
 
-    /// Outward unit directions by slot, in the space of the mesh's vertices.
+    /// Outward unit directions by slot, in the space of the mesh's vertices. Zero for a face that no lamp lights.
     let slots: [SIMD3<Float>]
 
     /// - Parameters:
@@ -37,10 +37,9 @@ struct MeshNormals {
         for index in 0..<count {
             let record = records + index * Record.size
             let stored = SIMD3(Float(data.i8(record)), Float(data.i8(record + 1)), Float(data.i8(record + 2)))
-            guard stored != .zero else { throw FormatError("Empty mesh normal.") }
-
             // The disc's directions point into the surface.
-            slots.append(contentsOf: repeatElement(-simd_normalize(stored), count: data.u8(record + Record.run)))
+            let direction = stored == .zero ? .zero : -simd_normalize(stored)
+            slots.append(contentsOf: repeatElement(direction, count: data.u8(record + Record.run)))
         }
         self.slots = slots
     }

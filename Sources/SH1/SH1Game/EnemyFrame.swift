@@ -5,7 +5,7 @@ import SH1Assets
 struct EnemyFrame {
     let step: CombatStep
     let player: TownPlayer
-    let collision: TownCollision
+    var collision: TownCollision
     let difficulty: CombatDifficulty
     let armed, aiming: Bool
     let aimTime: Int

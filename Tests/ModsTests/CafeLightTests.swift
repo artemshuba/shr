@@ -16,7 +16,7 @@ import simd
     // Daylight comes in from the shop front only.
     #expect(light.panels.allSatisfy { $0.direction.x == 1 && $0.middle.x < 1.1 })
 
-    for location in Location.allCases where location != .cafe {
+    for location in TestDisc.locations where location != .cafe {
         #expect(mod.lighting(of: location) == nil && mod.draft(in: location) == nil)
     }
 }

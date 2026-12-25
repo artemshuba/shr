@@ -31,14 +31,8 @@ struct SHRApp: App {
                         }
                     }
                     guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
-                    let args = CommandLine.arguments
-                    let arena: Location? =
-                        args.contains("--boiler-room") ? .boilerRoom : args.contains("--mall") ? .mall : nil
-                    session.open(
-                        disc,
-                        initial: arena
-                            ?? (args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening),
-                        combat: arena != nil || args.contains("--combat"))
+                    let start = StartArguments(CommandLine.arguments)
+                    session.open(disc, initial: start.location, combat: start.isCombat)
                 }
         }
         .defaultSize(width: 1280, height: 720)
@@ -111,9 +105,12 @@ struct SHRApp: App {
                 }
                 .pickerStyle(.menu)
                 Menu("Location") {
-                    ForEach(Location.places, id: \.self) { place in
-                        Button(place.rawValue) { session.select(place) }
-                            .disabled(place == session.game?.map.location && session.game?.combatStatus == nil)
+                    ForEach(Location.places, id: \.self) { button(to: $0) }
+                    Divider()
+                    ForEach(Location.chapters, id: \.first) { chapter in
+                        Menu("Chapter \(chapter[0].chapter)") {
+                            ForEach(chapter, id: \.self) { button(to: $0) }
+                        }
                     }
                 }
                 .disabled(session.game == nil || session.loading)
@@ -179,6 +176,12 @@ struct SHRApp: App {
                 }
                 Toggle("Show FPS", isOn: $session.showFPS)
             }
+            CommandMenu("Sound") {
+                Toggle("Original", isOn: soundBinding(.original))
+                    .keyboardShortcut("1", modifiers: [.command, .option])
+                Toggle("Enhanced", isOn: soundBinding(.enhanced))
+                    .keyboardShortcut("2", modifiers: [.command, .option])
+            }
         }
     }
 
@@ -198,6 +201,11 @@ struct SHRApp: App {
             roots.insert(URL(fileURLWithPath: root, isDirectory: true), at: 0)
         }
         return roots
+    }
+
+    private func button(to place: Location) -> some View {
+        Button(place.title) { session.select(place) }
+            .disabled(place == session.game?.map.location && session.game?.combatStatus == nil)
     }
 
     /// Leaves out what the current lighting cannot show, unless it is already chosen.
@@ -241,6 +249,11 @@ struct SHRApp: App {
             set: { _ in
                 do { try game.setPreset(preset) } catch { session.error = error.localizedDescription }
             })
+    }
+
+    /// Choosing the checked style changes nothing.
+    private func soundBinding(_ style: SoundStyle) -> Binding<Bool> {
+        Binding(get: { session.soundStyle == style }, set: { _ in session.soundStyle = style })
     }
 
     private func startupDisc() -> URL? {
