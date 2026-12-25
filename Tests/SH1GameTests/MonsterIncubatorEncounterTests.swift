@@ -60,7 +60,7 @@ extension World {
         world.encounter?.scene.injury.recover(to: 100 * 4096, healing: 0)
         world.step([.forward], running: true)
         nearest = min(nearest, world.boss.map { simd_distance($0.position, world.player.position) } ?? 0)
-        waves += world.combat?.lightning?.wave == nil ? 0 : 1
+        waves += world.combat?.lightning?.waves.count ?? 0
         isPushed = isPushed || world.hears(.repulse)
     }
     #expect(nearest > 1 && nearest < 4 && waves > 10 && isPushed, "\(nearest) \(waves)")

@@ -8,13 +8,14 @@ import SH1Assets
 struct MonsterIncubator: Sendable {
     typealias Vector = SIMD3<Int>
 
+    static let chestJoint = 1
+
     /// 2.5 m in Q12, how close Harry can come.
     private static let reach = 10240
     /// Q12, how much of Harry's way the strikes aim ahead.
     private static let lead = 2867, easyLead = 819
     /// Q8(0.5)
     private static let pushVolume = 128
-    private static let chestJoint = 1
 
     let assets: MonsterIncubatorAssets
     private(set) var positionQ12: Vector

@@ -125,6 +125,9 @@ package enum ProgramRequest: Sendable, Equatable {
     /// An enemy that SHR moves comes.
     case spawn(EnemySpawn)
 
+    /// Somebody bleeds without a wound, or Harry pours something out.
+    case spill(at: SIMD3<Float>, isLiquid: Bool)
+
     // MARK: The end of the game
 
     /// The song for the names of those who have made the game gets ready, by `e_GameEnding`.

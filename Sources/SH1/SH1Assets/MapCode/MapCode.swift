@@ -13,6 +13,8 @@ package struct MapCode: Sendable {
     private static let base = MapEvent.overlayBase
     /// The program of the console starts here, and its file has a header before it.
     private static let executableBase = 0x8001_0000, executableHeader = 0x800
+    /// The last room draws so much itself that SHR reads it there, see ``LastRoomDrawing``.
+    private static let lastRoom = MapName(7, 3)
     /// `return 0;`
     private static let doesNothing: [UInt32] = [0x03e0_0008, 0x0000_1021]
     /// Steps of an event at which a function that only shares an event function still does the same.
@@ -23,6 +25,8 @@ package struct MapCode: Sendable {
     /// The console with the map loaded and nothing started.
     let memory: ConsoleMemory
     let range: Range<UInt32>
+    /// What runs in a ``MapProgram``: ``range`` without the functions that SHR replaces.
+    let running: [Range<UInt32>]
     let mapNumber: Int
 
     init(overlay: Data, program: GameProgram, executable: Data, map: MapName) throws {
@@ -32,6 +36,7 @@ package struct MapCode: Sendable {
         try memory.load(program.data, at: GameProgram.base)
         try memory.load(overlay, at: Self.base)
         range = UInt32(Self.base)..<UInt32(Self.base + overlay.count)
+        running = map == Self.lastRoom ? LastRoomDrawing.cut(from: range) : [range]
 
         // SHR lets it rain and snow by itself. A scene that starts the weather would draw it.
         let weather = memory.word(Header.address(Header.weather))

@@ -598,7 +598,8 @@ final class LocationSession {
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon,
-            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint)
+            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint,
+            afterimage: world.afterimage, blackness: Float(world.blackOpacity))
     }
 
     /// A scene takes the controls away, and a menu only some of them.

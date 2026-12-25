@@ -3,9 +3,14 @@ import simd
 
 /// The camera as the functions of a map look for it. Metres on the axes of the original, with Y down.
 package struct ProgramView: Sendable, Equatable {
+    /// The console makes the picture so much higher, because its pixels are lower than wide.
+    package static let stretch = ConsoleLayout.View.stretch
+
     let position: SIMD3<Float>
     /// Of length one.
     let right, down, forward: SIMD3<Float>
+    /// How far away the screen is, in pixels.
+    package var projection = 240
     /// Whether the picture has jumped since the last one: `vcRetCamMvSmoothF`.
     package var hasCut = false
 

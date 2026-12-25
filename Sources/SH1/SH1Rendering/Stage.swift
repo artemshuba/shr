@@ -171,6 +171,8 @@ package final class Stage {
     private var flame: LighterSprite?
     private var fire: LighterFire?
     private var shade: ScreenShade?
+    /// Only in the last room.
+    private var afterimageLayer: AfterimageLayer?
     private var flameMotion = FlameMotion()
     /// The light of the streets, which fades in the alley.
     private var light = OpeningLight.street
@@ -228,6 +230,7 @@ package final class Stage {
             try InsectSwarm.register(on: metal)
             try LighterFire.register(on: metal)
             try ScreenShade.register(on: metal)
+            try AfterimageLayer.register(on: metal)
             try PitFireMesh.register(on: metal)
             try PitFlame.register(on: metal)
             try PitSurface.register(on: metal)
@@ -347,7 +350,7 @@ package final class Stage {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
         }
         camera.getComponent(CameraComponent.self)?.near = map.sectors.isEmpty ? 0.05 : 0.01
-        let hasSnow = world.hasSnow || map.incubusEnding != nil
+        let hasSnow = world.hasSnow || map.location == .nowhere
         if combatAssets != nil || hasSnow, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
             hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
@@ -372,6 +375,9 @@ package final class Stage {
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
         shade = map.opening != nil || map.finale != nil ? ScreenShade(parent: root) : nil
+        afterimageLayer =
+            map.location == .nowhere
+            ? (runtime.renderer as? MetalRenderer).flatMap { AfterimageLayer(parent: root, renderer: $0) } : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = map.location == .mall || map.location == .roof
@@ -1659,7 +1665,7 @@ package final class Stage {
         shards: [GlassShard] = [], closeUp shownItem: ItemCloseUp? = nil, pit: FirePit? = nil,
         objects: [PlacedObject] = [],
         day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
-        lostLevels: Int = 0, tint: SIMD3<Int> = .zero
+        lostLevels: Int = 0, tint: SIMD3<Int> = .zero, afterimage: Afterimage? = nil, blackness: Float = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1752,6 +1758,8 @@ package final class Stage {
         let hasTint = tint != .zero, grey = lightingMode == .original ? NightStreet.brightness : 0
         shade?.update(
             levels: hasTint ? tint : SIMD3(repeating: lostLevels), brightness: hasTint ? grey : 0, view: view)
+        afterimageLayer?.update(
+            afterimage, time: sceneTime, blackness: blackness, size: output.pictureSize, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
         drool?.update(

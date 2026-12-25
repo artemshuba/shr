@@ -1284,7 +1284,12 @@ package struct World: Sendable {
     }
 
     private mutating func updateSnow(seconds: Double) {
-        guard !isFrozen, snow?.stream == nil else { return }
+        guard !isFrozen else { return }
+
+        if visit != nil && (snowsInLastRoom || snow?.stream != nil) {
+            streamSnow(isOn: snowsInLastRoom, seconds: seconds)
+        }
+        guard snow?.stream == nil else { return }
 
         let harry = CombatSpace.native(player.position), room = visit?.room ?? 0, location = map.location
         snow?.walls.follow(harry, in: room, of: location)

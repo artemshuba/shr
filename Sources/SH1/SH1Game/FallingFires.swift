@@ -95,6 +95,14 @@ struct FallingFires: Sendable {
     private let assets: FallingFireAssets
     private let emberAssets: EmberAssets
 
+    /// The flames on the ground with their numbers.
+    var burning: [(slot: Int, fire: FallingFire)] {
+        fires.enumerated().compactMap { slot, fire in
+            guard let fire, fire.kind == .flame else { return nil }
+
+            return (slot, fire)
+        }
+    }
     /// How many there are, for tests.
     var living: [FallingFire] { fires.compactMap { $0 } }
 

@@ -170,11 +170,12 @@ package enum SharedFunction: UInt32, Sendable {
     case seeThrough = 0x8003_ceb0  // WorldGfx_CharaModelTransparentSet
     case mixModel = 0x8003_cf98  // WorldGfx_CharaModelMaterialSet
 
+    case spillBlood = 0x8005_f138  // func_8005F6B0
+
     // What SHR does not show yet.
     /// A place among the particles.
     case newParticle = 0x8005_e268  // Particle_FreeSlotGet
     case clearParticles = 0x8005_e194  // func_8005E70C
-    case spillBlood = 0x8005_f138  // func_8005F6B0
     case splashBlood = 0x8006_2090  // func_800625F4
     /// The colour of a shape in the light of the map.
     case lightColor = 0x8005_5950  // func_80055ECC
@@ -216,7 +217,7 @@ package enum SharedFunction: UInt32, Sendable {
     /// Whether the story goes on without what this one shows.
     var isMissing: Bool {
         switch self {
-        case .newParticle, .spillBlood, .splashBlood, .lightColor, .fogColor, .fogDepth, .shownParts,
+        case .newParticle, .splashBlood, .lightColor, .fogColor, .fogDepth, .shownParts,
             .drawGlow, .surfaceImage, .drawSpaceCredits:
             true
         default: false

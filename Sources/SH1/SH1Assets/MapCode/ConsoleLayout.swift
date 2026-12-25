@@ -25,9 +25,9 @@ enum ConsoleLayout {
         static let harryBaseClips: UInt32 = 0x800a_e820
         /// `vcWork.watch_pos_y`: the height of the point that the camera looks at.
         static let targetHeight: UInt32 = 0x800b_95a4
-        /// `GsOUT_PACKET_P`, and where the shapes that a function draws by itself go. Nothing reads them there: it is the
-        /// place of the menus outside the game, which SHR does not load.
-        static let packetPointer: UInt32 = 0x800c_6608, packets: UInt32 = 0x801e_2600
+        /// `GsOUT_PACKET_P`, and `TEMP_MEMORY_ADDR`, where the shapes that a function draws by itself go. Nothing reads
+        /// them there.
+        static let packetPointer: UInt32 = 0x800c_6608, packets: UInt32 = 0x801a_2600
     }
 
     /// `g_Screen_FadeStatus`
@@ -86,6 +86,8 @@ enum ConsoleLayout {
         static let harryBones: UInt32 = 0x890, boneSize: UInt32 = 0x50, harryBoneCount = 18
         /// `npcBoneCoordBuffer`
         static let characterBones: UInt32 = 0xfc0
+        /// `workm` in a `GsCOORDINATE2`.
+        static let boneMatrix: UInt32 = 0x24
         static let enemySlots: UInt32 = 0x2280, usualEnemySlots: UInt8 = 5
         /// `bgmStatusFlags`, whose lowest bit keeps the world out of the picture.
         static let pictureFlags: UInt32 = 0x22a0

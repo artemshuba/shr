@@ -70,7 +70,8 @@ extension World {
 
         let isBeaten = incubator?.control.isBeaten == true || incubus?.control.phase == .hovers
         if isBeaten, encounter?.scene.injury.dead == false { events.setFlag(fight.beatenFlag) }
-        guard step.control > 0, let assets = combatAssets?.halo else { return }
+        // In the story the functions of the map draw the light.
+        guard visit == nil, step.control > 0, let assets = combatAssets?.halo else { return }
 
         if let joint = incubator?.chest { fight.bossJoint = joint }
         if fight.halo == nil, fight.boss == .incubator {

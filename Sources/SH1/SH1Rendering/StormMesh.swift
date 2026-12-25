@@ -70,13 +70,16 @@ final class StormMesh {
     private let node = Node(name: "Storm")
     private let part: MeshComponent
     private let material: ShaderMaterial
-    private let ringColors, emberColors: [SIMD3<Float>]
+    /// The colors of each kind of light on a grid, by its strength.
+    private let waveColors: [LightningPicture.Wave.Look: [SIMD3<Float>]]
     private let star: StarShape
     private let profile: [Int]
 
     init(parent: Node, assets: CombatAssets) {
-        ringColors = assets.monsterIncubator.ringColors.map { SIMD3<Float>($0) / 255 }
-        emberColors = assets.embers.colors.map { SIMD3<Float>($0) / 255 }
+        waveColors = [
+            .ring: assets.monsterIncubator.ringColors, .embers: assets.embers.colors, .beam: assets.embers.beamColors,
+            .splash: assets.embers.splashColors,
+        ].mapValues { colors in colors.map { SIMD3<Float>($0) / 255 } }
         star = StarShape(colors: assets.embers.starColors)
         profile = assets.halo.profile
         part = MeshComponent(mesh: Mesh(vertices: []))
@@ -108,8 +111,8 @@ final class StormMesh {
         if let lightning {
             let palette = lightning.palette
             layers += lightning.pieces.compactMap { layer(of: $0, palette: palette, shot: shot) }
-            layers += lightning.sparks.compactMap { layer(of: $0, palette: palette, shot: shot) }
-            if let wave = lightning.wave { layers += self.layers(of: wave, shot: shot) }
+            layers += lightning.sparks.compactMap { layer(of: $0, shot: shot) }
+            layers += lightning.waves.flatMap { self.layers(of: $0, shot: shot) }
             layers += lightning.stars.compactMap { layer(of: $0, shot: shot) }
         }
         var vertices = layers.sorted { $0.depth > $1.depth }.flatMap(\.vertices)
@@ -139,13 +142,17 @@ final class StormMesh {
                 light: light, kind: .adds))
     }
 
-    private func layer(of spark: LightningPicture.Spark, palette: Int, shot: Shot) -> Layer? {
+    private func layer(of spark: LightningPicture.Spark, shot: Shot) -> Layer? {
         let view = shot.view, center = spark.position - shot.origin
         let depth = simd_dot(center - view.eye, view.forward)
         guard depth > 0, spark.light > 0 else { return nil }
 
         let frame = spark.frame, size = SIMD2<Float>(frame.size)
-        let corners = spark.plane == .screen ? flat(spark, at: center, on: view) : upright(spark, at: center, to: view)
+        let corners =
+            switch spark.plane {
+            case .screen: flat(spark, at: center, on: view)
+            case .upright(let lean): upright(spark, leaning: lean, at: center, to: view)
+            }
         // Only the flash has colors that add to the picture.
         let kind: Kind = frame.sheet == .sparks && !shot.isSmooth ? .covers : .adds
         return Layer(
@@ -154,7 +161,7 @@ final class StormMesh {
                 corners,
                 texels: Self.corners(
                     from: SIMD2<Float>(frame.origin), size: size,
-                    line: LightningSheets.line(of: frame.sheet, palette: palette)),
+                    line: LightningSheets.line(of: frame.sheet, palette: spark.palette)),
                 light: SIMD3(repeating: Float(spark.light) / Self.neutral), kind: kind))
     }
 
@@ -169,48 +176,57 @@ final class StormMesh {
 
     /// func_800D8D90. The size of the picture is only half of its width and height here.
     private func upright(
-        _ spark: LightningPicture.Spark, at center: SIMD3<Float>, to view: CameraView
+        _ spark: LightningPicture.Spark, leaning lean: Float, at center: SIMD3<Float>, to view: CameraView
     ) -> [SIMD3<Float>] {
         let extent = SIMD2<Float>(spark.frame.size) * spark.size / 256
         let right = simd_normalize(SIMD3(view.right.x, 0, view.right.z)), down = SIMD3<Float>(0, -1, 0)
-        let sine = sin(LightningPicture.roll), cosine = cos(LightningPicture.roll)
+        let sine = sin(lean), cosine = cos(lean)
         let across = right * cosine - down * sine, along = right * sine + down * cosine
         return (0..<4).map { index in
             center + across * (index % 2 == 0 ? -extent.x : extent.x) + along * (index / 2 == 0 ? -extent.y : extent.y)
         }
     }
 
-    /// func_800DF418 and func_800D77E4. The grid lies on the screen, as far away as the middle of the wave. The rows of
-    /// the embers come closer from the top to the bottom.
+    /// func_800DF418, func_800D77E4, func_800D625C and func_800D6C0C. The grid lies on the screen, as far away as the
+    /// middle of the wave. The rows of the embers come closer from the top to the bottom.
     private func layers(of wave: LightningPicture.Wave, shot: Shot) -> [Layer] {
         let middle = simd_dot(wave.place - shot.origin - shot.view.eye, shot.view.forward)
-        let palette: [SIMD3<Float>]
-        switch wave.look {
-        case .ring:
-            guard middle > 0 else { return [] }
+        guard let palette = waveColors[wave.look], middle > 0 || wave.look == .embers else { return [] }
 
-            palette = ringColors
-        case .embers: palette = emberColors
-        }
-
-        let colors = wave.grid.map { palette[Int($0)] }
+        let colors = wave.grid.map { palette[Int($0)] }, first = corner(of: wave, shot: shot)
         return (0..<wave.rows - 1).compactMap { row in
-            let depth = wave.look == .ring ? middle : max(middle, 0) + Self.farthestEmbers - Float(row) * Self.emberStep
+            let depth =
+                wave.look == .embers ? max(middle, 0) + Self.farthestEmbers - Float(row) * Self.emberStep : middle
             var vertices = [Vertex]()
             for column in 0..<wave.columns - 1 {
-                let first = row * wave.columns + column
-                let indices = [first, first + 1, first + wave.columns, first + wave.columns + 1]
+                let index = row * wave.columns + column
+                let indices = [index, index + 1, index + wave.columns, index + wave.columns + 1]
                 guard indices.contains(where: { colors[$0] != .zero }) else { continue }
 
                 for corner in Self.triangles {
                     let cell = SIMD2(column + corner % 2, row + corner / 2)
-                    let pixel = SIMD2<Float>(wave.corner &+ cell &* wave.cell)
+                    let pixel = first + SIMD2<Float>(cell) * wave.cell
                     vertices.append(
                         Self.vertex(point(at: pixel, depth: depth, shot: shot), color: colors[indices[corner]]))
                 }
             }
             return vertices.isEmpty ? nil : Layer(depth: depth, vertices: vertices)
         }
+    }
+
+    /// The first corner of a grid from the middle of the screen, in pixels.
+    private func corner(of wave: LightningPicture.Wave, shot: Shot) -> SIMD2<Float> {
+        guard wave.origin != .screen else { return wave.corner }
+
+        let place = wave.place - shot.origin, middle = project(place, shot: shot)
+        if wave.origin == .place { return middle.pixel + wave.corner }
+
+        // vbSetWorldScreenMatrix stretches the world before it turns it, so the error depends on where the camera looks.
+        let stretch = SIMD3<Float>(1, ProgramView.stretch, 1), pixel = SIMD2<Float>(1, 1 / ProgramView.stretch)
+        let eye = shot.view.eye, stretched = project(eye + (place - eye) * stretch, shot: shot)
+        guard middle.depth > 0, stretched.depth > 0 else { return wave.corner * pixel }
+
+        return middle.pixel + (wave.corner - stretched.pixel) * pixel
     }
 
     /// func_800D87D4

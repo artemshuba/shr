@@ -81,6 +81,17 @@ struct LightningBolt: Sendable {
         self.joint = joint
     }
 
+    /// What there is to see of a bolt that a function of the map moves.
+    init(_ bolt: MapEffects.Bolt) {
+        kind = .landed
+        form = Form(length: bolt.width, life: 0, turn: 0)
+        segments = bolt.segments.map { Segment(bone: $0.bone, roll: $0.roll, light: $0.light) }
+        count = segments.count
+        head = count
+        timer = 0
+        joint = nil
+    }
+
     /// func_800DC3EC
     mutating func run() {
         let half = form.life / 2

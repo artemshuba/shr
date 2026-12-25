@@ -43,7 +43,8 @@ package struct MapGaps: Sendable {
         enemies = Set(unknown.map { SIMD2($0.character, $0.start) })
         roads = map.cameraZones.filter { if case .shoulder = $0.view { true } else { false } }.map(\.id)
         calls = story.code.missingWorldCalls
-        weather = map.location.hasWeather ? .none : map.climate.weather
+        // It snows in the last room only while Harry runs away, and the code of the map asks for that itself.
+        weather = map.location.hasWeather || map.location == .nowhere ? .none : map.climate.weather
         effects = map.effects
     }
 }

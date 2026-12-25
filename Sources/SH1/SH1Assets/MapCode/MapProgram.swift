@@ -97,6 +97,10 @@ package struct MapProgram: Sendable {
     package private(set) var harry: HarryMotion?
     /// Those whom the functions have brought.
     package private(set) var actors = [ProgramActor]()
+    /// What the functions of the last room have drawn in the last picture.
+    package private(set) var effects = MapEffects()
+    /// The same for the picture that they are at. A scene draws before the world does.
+    private var drawing = LastRoomReader()
     /// How many functions have broken off, which none of the original does. The tests watch it.
     package private(set) var failures = 0
 
@@ -110,7 +114,7 @@ package struct MapProgram: Sendable {
     package init(_ code: MapCode, file: @escaping @Sendable (Int) -> Data?) {
         self.code = code
         decoder = CallDecoder(file: file)
-        machine = MapMachine(memory: code.memory, code: [code.range] + Self.helpers)
+        machine = MapMachine(memory: code.memory, code: code.running + Self.helpers)
         machine.memory.write(Address.game, at: Address.gamePointer)
         machine.memory.write(Address.game &+ ConsoleLayout.Game.pad, at: Address.padPointer)
         machine.memory.write(UInt16(Self.accept), at: Address.game &+ ConsoleLayout.Game.accept)
@@ -122,12 +126,12 @@ package struct MapProgram: Sendable {
 
     /// The calls of a function that have no answer here, by their addresses.
     static func unknownCalls(of function: UInt32, in code: MapCode) -> Set<UInt32> {
-        calls(of: function, in: code).filter { SharedFunction(rawValue: $0) == nil }
+        calls(of: function, in: code).filter { SharedFunction(rawValue: $0) == nil && !code.range.contains($0) }
     }
 
     /// Everything that a function calls and that does not run with it.
     static func calls(of function: UInt32, in code: MapCode) -> Set<UInt32> {
-        CallScan(of: function, in: code.memory, code: [code.range] + helpers).calls
+        CallScan(of: function, in: code.memory, code: code.running + helpers).calls
     }
 }
 
@@ -162,6 +166,11 @@ extension MapProgram {
         }
         moveActors(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
+        let last = effects.afterimage
+        effects = drawing.effects
+        effects.afterimage = Afterimage(
+            after: last, isLeft: effects.leavesTrail, isNear: effects.grids.contains { $0.look == .beam })
+        drawing = LastRoomReader()
         read(&state)
     }
 
@@ -255,6 +264,7 @@ extension MapProgram {
     /// - Returns: Whether Harry is free again.
     package mutating func runScene(slot: Int, _ state: inout ProgramState, answer: Answer) -> Bool {
         beginPicture(state)
+        drawing = LastRoomReader()
         let table = machine.memory.word(Header.address(Header.functions))
         let ends = call(machine.memory.word(table &+ 4 * UInt32(slot)), answer: answer)
         directHarry(answer: answer)
@@ -289,8 +299,13 @@ extension MapProgram {
             return false
         }
 
-        var decoder = decoder, notes = surroundings
+        var decoder = decoder, notes = surroundings, drawing = drawing
         let result = try? machine.run(function, arguments: arguments) { call, memory in
+            if code.range.contains(call.address) {
+                LastRoomDrawing(rawValue: call.address).map { drawing.read($0, call, in: &memory) }
+                return 0
+            }
+            if call.function == LastRoomDrawing.trail { drawing.leaveTrail() }
             MapCode.note(call, in: memory, names: &decoder.names, surroundings: &notes)
             switch decoder.decode(call, in: &memory) {
             case .answer(let value): return value
@@ -304,6 +319,7 @@ extension MapProgram {
         }
         self.decoder = decoder
         surroundings = notes
+        self.drawing = drawing
         if result == nil { failures += 1 }
         return result != nil
     }
@@ -339,10 +355,22 @@ extension MapProgram {
         machine.memory.write(healthAround: state.healthAround)
         state.rider.map { machine.memory.write($0) }
         machine.memory.write(state.view)
+        machine.geometry.setScreen(distance: state.view.projection)
+        writeBones(state)
         decoder.isCameraSteady = !state.view.hasCut
         decoder.floor = state.floor
         decoder.floorHeight = -state.height
         decoder.bones = state.bones
+        decoder.victimBones = state.victimBones
+    }
+
+    /// The light around the last boss follows a bone of it, func_800E1854.
+    private mutating func writeBones(_ state: ProgramState) {
+        guard let chest = state.bossChest else { return }
+
+        let bone = Address.work &+ Work.characterBones &+ Work.boneSize
+        machine.memory.write(
+            matrix: chest.axes, offset: chest.position, at: bone &+ Work.boneMatrix)
     }
 
     private mutating func write(keys: Set<ProgramState.Key>, stick: SIMD2<Int>) {

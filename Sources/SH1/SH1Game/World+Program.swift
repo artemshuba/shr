@@ -147,6 +147,8 @@ extension World {
         state.isHarryDirected = visit?.isHarryDirected ?? false
         state.view = ProgramView(eye)
         state.view.hasCut = hasCameraCut
+        state.view.projection = Int((visit?.projection ?? lens.projection).rounded())
+        writeLastBones(to: &state)
         if case .program = script {
             state.stick = menuInput.programStick
             state.bones = harryBones
@@ -202,6 +204,8 @@ extension World {
         case .flashlight(let isOn): encounter?.scene.isFlashlightOn = isOn
         case .flare(let isOn): visit?.hidesFlare = !isOn
         case .song(let song): storyMusic?.swap(to: song)
+        case .spill(let place, let isLiquid):
+            encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }
         case .spawn(let spawn): bring(spawn)
         case .prepareCredits(let ending): visit?.ending = ending
         case .startCredits: playEndingSong()

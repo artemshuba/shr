@@ -101,8 +101,10 @@ package struct CombatEffects: Sendable {
         var shift = ParticlePoint.zero
     }
 
-    /// How large a drop of the Aglaophotis is, in Q8 metres.
+    /// How large a drop of the Aglaophotis or of the blood in a scene is, in Q8 metres.
     private static let dropSize = 16
+    /// How many drops of blood a scene spills at once.
+    private static let leakDrops = 3
 
     private var slots = Array(repeating: Particle.empty, count: 200)
     private var cursor = 0
@@ -351,6 +353,27 @@ package struct CombatEffects: Sendable {
             Sprite(
                 position: point, pattern: Self.sprayPattern(random: &random), size: Self.dropSize, anchor: index,
                 elapsed: random.rand16(.blood) & 255, isLiquid: true))
+    }
+
+    /// The same function in a scene, for the blood of Alessa and for what Harry pours over Cybil. Nobody moves there,
+    /// so the drops go with nobody.
+    mutating func spill(at place: SIMD3<Float>, isLiquid: Bool, random: inout CombatRandom) {
+        for _ in 0..<(isLiquid ? 1 : Self.leakDrops) {
+            guard let slot = freeSlot() else { return }
+
+            var point = ParticlePoint(particle: place)
+            if !isLiquid {
+                point =
+                    point
+                    &+ ParticlePoint(
+                        random.rand16(.blood) % 512 - 255, random.rand16(.blood) % 512 - 255,
+                        random.rand16(.blood) % 512 - 255)
+            }
+            slots[slot] = .sprite(
+                Sprite(
+                    position: point, pattern: Self.sprayPattern(random: &random), size: Self.dropSize,
+                    anchor: anchors.count, elapsed: random.rand16(.blood) & 255, isLiquid: isLiquid))
+        }
     }
 
     /// The picture of a drop and how it is turned.

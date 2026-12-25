@@ -54,9 +54,11 @@ package struct CombatScene: Sendable {
     }
     /// One figure per slot. The slot numbers are stable for the whole encounter.
     package var figures: [EnemyFigure?] { group.enemies.map(\.figure) }
-    /// What the last boss throws, and then the fire that falls around it. Nil without both.
+    /// What the last boss throws, and then the fire that falls around it, or what a scene of the story has of them. Nil
+    /// without all of it.
     package var lightning: LightningPicture? {
         if let fires { return LightningPicture(fires) }
+        if let staged { return staged }
 
         for enemy in group.enemies {
             switch enemy {
@@ -71,6 +73,8 @@ package struct CombatScene: Sendable {
     }
     /// The fire that falls as the last boss dies.
     var fires: FallingFires?
+    /// What the functions of the last room draw in a scene of the story.
+    var staged: LightningPicture?
     /// The lasting sounds of a scene, which come from everywhere.
     private var hums = [CombatLoop]()
     /// The light around the last boss.

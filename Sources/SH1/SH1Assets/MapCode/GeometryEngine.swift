@@ -69,6 +69,11 @@ struct GeometryEngine: Sendable {
         }
     }
 
+    /// SetGeomScreen
+    ///
+    /// - Parameter distance: How far away the screen is, in pixels.
+    mutating func setScreen(distance: Int) { control[Control.distance] = Int32(distance) }
+
     func control(_ index: Int) -> UInt32 { UInt32(bitPattern: control[index]) }
 
     mutating func write(_ value: UInt32, toControl index: Int) {

@@ -8,6 +8,8 @@ extension World {
     private static let splitHeadFlags = (begins: 130, ends: 131)
     /// EventFlag_455: the merry-go-round turns under Cybil.
     private static let rideFlag = 455
+    /// Chara_EndingDahlia
+    private static let endingDahlia = 31
     /// The row of a boss that a scene has brought.
     private static let sceneRow = 0
     /// What SHR turns itself during the fight on the merry-go-round.
@@ -55,6 +57,7 @@ extension World {
         endFights()
         followCarousel()
         followLastFight()
+        followLastRoom()
     }
 
     private mutating func directSplitHead() {
@@ -139,15 +142,50 @@ extension World {
         return incubus
     }
 
-    /// The light and the far view exist only during the fight. The scene afterwards belongs to the map.
+    /// The far view exists only during the fight. The scene afterwards belongs to the map.
     private mutating func followLastFight() {
         guard let boss = lastBoss else {
-            if lastFight != nil { encounter?.scene.halo = [] }
             lastFight = nil
             return
         }
 
         if lastFight == nil { lastFight = LastFight(boss) }
+    }
+
+    /// What the functions of the last room draw. SHR has the lightning of a fight itself.
+    private mutating func followLastRoom() {
+        guard map.location == .nowhere, let effects = visit?.program.effects else { return }
+
+        let staged = lastBoss == nil ? LightningPicture(effects) : nil
+        encounter?.scene.halo = effects.halo.map { HaloCone($0) }
+        encounter?.scene.staged = staged
+    }
+
+    /// How the last picture shines through this one.
+    package var afterimage: Afterimage? {
+        map.location == .nowhere ? visit?.program.effects.afterimage : nil
+    }
+
+    /// Whether snow falls around Harry as he runs away in the last scene.
+    var snowsInLastRoom: Bool { visit?.program.effects.snows == true }
+
+    /// The bones that the functions of the last room ask for.
+    func writeLastBones(to state: inout ProgramState) {
+        guard map.location == .nowhere, let visit else { return }
+
+        if let fighter = encounter?.scene.enemies.lazy.compactMap({ $0 as? MonsterIncubator }).first {
+            state.bossChest = BonePlace(
+                axes: matrix_identity_float3x3, position: SIMD3<Float>(fighter.chest) / 4096)
+        } else if let boss = lastFigure(StagedEnemy.monsterIncubator.rawValue) {
+            state.bossChest = boss.bone(MonsterIncubator.chestJoint)
+        }
+        if let victim = lastFigure(Self.endingDahlia) { state.victimBones = victim.bones }
+
+        func lastFigure(_ character: Int) -> StoryFigure? {
+            visit.program.actors.first { $0.character == character }.flatMap { actor in
+                visit.story.actor(character).map { StoryFigure(actor, model: $0) }
+            }
+        }
     }
 
     private var lastBoss: LastFight.Boss? {

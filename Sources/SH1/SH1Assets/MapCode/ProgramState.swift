@@ -35,6 +35,10 @@ package struct ProgramState: Sendable, Equatable {
     package var view = ProgramView()
     /// The bones of Harry that a scene may ask for, by `e_HarryBone`.
     package var bones = [Int: BonePlace]()
+    /// The bones of Dahlia in the last room, which burn: `g_NpcBoneCoords`.
+    package var victimBones = [BonePlace]()
+    /// The bone of the last boss that the light around it follows: `npcBoneCoordBuffer[1]`.
+    package var bossChest: BonePlace?
     package var fade = Fade.clear
     /// Whether ``fade`` is one to white instead of black.
     package var isFadeWhite = false

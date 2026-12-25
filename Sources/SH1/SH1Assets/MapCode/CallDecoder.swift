@@ -34,6 +34,10 @@ struct CallDecoder: Sendable {
     private static let rootBones = 1
     /// NO_VALUE of Combat_AttackPerform
     private static let noHit = UInt32.max
+    /// The kinds of a hit that func_8005F6B0 draws without anybody whom the blood goes with.
+    private static let bleeding = 8, pouring = 9
+    /// `g_NpcBoneCoords` of MAP7_S03, which func_800E9260 gives to the third character of a scene.
+    private static let victimBones: UInt32 = 0x800f_5d94
     /// The first page belongs to the system of the console, and nothing reads what a function leaves there.
     private static let spareMemory: UInt32 = 0x8000_0000
     /// Everything that the console has.
@@ -49,6 +53,7 @@ struct CallDecoder: Sendable {
     /// The floor under Harry's feet, and its height in metres on the axis of the original.
     var floor = 0, floorHeight: Float = 0
     var bones = [Int: BonePlace]()
+    var victimBones = [BonePlace]()
     var isCameraSteady = true
     /// The last pose that a character has got.
     var pose: ProgramActor.Pose?
@@ -140,12 +145,21 @@ struct CallDecoder: Sendable {
                 call.arguments[0], with: UInt8(truncatingIfNeeded: call.arguments[1]), count: call.arguments[2],
                 in: &memory)
         case .newParticle: .answer(Self.noParticle)
+        case .spillBlood: spill(call, in: memory)
         case .beginCredits: .request(.prepareCredits(ending: call.number(0)))
         case .playCredits: .request(.startCredits)
         case .endCredits: endCredits(in: &memory)
         case .drawSpaceCredits: .done
         default: .answer(MapCode.answer(to: call))
         }
+    }
+
+    /// func_8005F6B0. The scenes know only two of its kinds of a hit.
+    private func spill(_ call: MapCall, in memory: ConsoleMemory) -> Reply {
+        let kind = call.number(2)
+        guard kind == Self.bleeding || kind == Self.pouring else { return .nothing }
+
+        return .request(.spill(at: Self.place(at: call.arguments[1], in: memory), isLiquid: kind == Self.pouring))
     }
 
     // MARK: - The end of the game
@@ -399,10 +413,17 @@ struct CallDecoder: Sendable {
 
     /// Vw_CoordHierarchyMatrixCompute
     private func leaveBone(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
-        let bone = bones[Self.bone(at: call.arguments[0])]
+        let bone = victimBone(at: call.arguments[0]) ?? bones[Self.bone(at: call.arguments[0])]
         memory.write(
             matrix: bone?.axes ?? matrix_identity_float3x3, offset: bone?.position ?? .zero, at: call.arguments[1])
         return .nothing
+    }
+
+    private func victimBone(at address: UInt32) -> BonePlace? {
+        guard address >= Self.victimBones else { return nil }
+
+        let index = Int((address - Self.victimBones) / Work.boneSize)
+        return victimBones.indices.contains(index) ? victimBones[index] : nil
     }
 
     /// Which bone of Harry a `GsCOORDINATE2` is.
