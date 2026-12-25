@@ -5,7 +5,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
     case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers, stalkers, mumblers
     case wormheads, nightFlutter, nurses, doctor, larvalStalkers
     case bloodsuckers, bloodPack, fedBloodsuckers
-    case splitHead, twinfeeler, floatstinger, monsterCybil, monsterIncubator
+    case splitHead, twinfeeler, floatstinger, monsterCybil, monsterIncubator, incubus
 
     /// Where they fight. Every boss has a room of its own, and the others come to the street.
     package var location: Location {
@@ -14,10 +14,18 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .twinfeeler: .mall
         case .floatstinger: .roof
         case .monsterCybil: .carousel
-        case .monsterIncubator: .nowhere
+        case .monsterIncubator, .incubus: .nowhere
         default: .opening
         }
     }
+
+    /// Where Harry stands and looks as the fight begins. Nil for the usual place of the map.
+    var start: (place: SIMD2<Float>, yaw: Float)? {
+        // LAST3.DMS, HERO in its last picture, 670. -129 of 4096 units a turn.
+        self == .incubus ? ([140.301, 104.102], -129 * .pi / 2048) : nil
+    }
+    /// The light of the fight. Nil for the one that the map has.
+    var lamp: MapLamp? { self == .incubus ? .incubus : nil }
 
     /// Whom a place starts with.
     static func first(at location: Location) -> Self {
@@ -50,6 +58,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .floatstinger: "Floatstinger"
         case .monsterCybil: "Monster Cybil"
         case .monsterIncubator: "Monster Incubator"
+        case .incubus: "Incubus"
         }
     }
 }

@@ -14,7 +14,9 @@ extension World {
 
     package var isMenuOpen: Bool { menu != nil }
     /// Whether this map and this way of playing have menus at all.
-    package var hasMenus: Bool { map.menus != nil && controlling && !isPractice }
+    ///
+    /// Combat Test has them only on the merry-go-round, where something from the inventory can end the fight.
+    package var hasMenus: Bool { map.menus != nil && controlling && (!isPractice || carousel != nil) }
     /// Whether a menu has the screen to itself.
     package var isWorldHidden: Bool { menu?.hidesWorld == true }
     package var inventoryScreen: InventoryScreen? {
@@ -79,10 +81,11 @@ extension World {
 
     private mutating func openInventory(_ menus: MenuAssets) {
         let condition = encounter?.scene.condition ?? StoryCondition()
-        let wanted = events.wantedItems(at: player.groundPosition, yaw: player.yaw, worldLit: isLit)
+        var wanted = Set(events.wantedItems(at: player.groundPosition, yaw: player.yaw, worldLit: isLit).keys)
+        if canTreatCybil { wanted.insert(.unknownLiquid) }
         let context = InventoryContext(
             isLit: isLit, ignoresFlashlight: encounter?.scene.night?.flashlight == nil,
-            hasPaperMap: belongings.hasPaperMap, hasTownMap: belongings.hasTownMap, wantedItems: Set(wanted.keys),
+            hasPaperMap: belongings.hasPaperMap, hasTownMap: belongings.hasTownMap, wantedItems: wanted,
             letters: menus.letters, difficulty: Self.difficulty)
         let counts = Dictionary(
             uniqueKeysWithValues: belongings.inventory(with: condition).map { (StoryItem(rawValue: $0), $1) })
@@ -265,6 +268,10 @@ extension World {
         keep(page)
         leaveMenu()
         reveal()
+        if page.usedItem == .unknownLiquid, carousel != nil {
+            events.setFlag(CarouselFlag.isTreated)
+            return
+        }
         guard let item = page.usedItem,
             let row = events.wantedItems(at: player.groundPosition, yaw: player.yaw, worldLit: isLit)[item]
         else { return }
@@ -311,7 +318,7 @@ extension World {
 
     /// Whether ``openSavedGames()`` does anything now.
     package var canOpenSavedGames: Bool {
-        hasMenus && menu == nil && movieFrame == nil && gameOver == nil && !holdsFrames
+        hasMenus && !isPractice && menu == nil && movieFrame == nil && gameOver == nil && !holdsFrames
     }
 
     /// The list of saves to go on from. Custom: the original has it on its title screen.

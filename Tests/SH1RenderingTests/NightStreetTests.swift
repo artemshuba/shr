@@ -89,6 +89,18 @@ import simd
     }
 }
 
+/// BlendMode_Average: half of the picture stays, and half of what an opaque body would show comes on it.
+@Test(.needsMetal)
+@MainActor func nightVeil() async throws {
+    let wall = try NightWall(), place = SIMD2<Float>(1, 4)
+    let body = try await wall.color(.body, light: .on, at: place, normal: normals[0])
+    for behind: Float in [0, 0.2, 0.8] {
+        let background = try await wall.empty(behind)
+        let shown = try await wall.color(.veil, light: .on, at: place, normal: normals[0], background: behind)
+        #expect(simd_reduce_max(simd_abs(shown - (background + body) / 2)) <= 6, "\(behind): \(shown)")
+    }
+}
+
 /// The street by night, back by day, and the Larval Stalkers in each light.
 @Test(.needsDisc, .needsMetal)
 @MainActor func nightOnTheStreet() async throws {
@@ -300,7 +312,8 @@ private enum Night {
     ) async throws -> SIMD3<Float> {
         crown.mesh.mutateVertices { $0 = [] }
         let material = NightStreet.body(
-            image: image, as: [.translucentBody, .glow].contains(surface) ? surface : .body, opacityThreshold: 0.4)
+            image: image, as: [.translucentBody, .glow, .veil].contains(surface) ? surface : .body,
+            opacityThreshold: 0.4)
         material.shaderID = surface.rawValue
         NightStreet.light(material, light.environment, lamp: Self.lamp)
         TranslucentBody.setFade(fade, on: material)

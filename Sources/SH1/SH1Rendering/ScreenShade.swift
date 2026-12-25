@@ -3,7 +3,7 @@ import Metal
 import SHCore
 import simd
 
-/// Darkens the finished picture while another place loads, see `screen_shade` in Shade.metal.
+/// Darkens the finished picture while another place loads, or tints it for a scene, see `screen_shade` in Shade.metal.
 @MainActor
 final class ScreenShade {
     private static let id = "shr.shade"
@@ -44,11 +44,12 @@ final class ScreenShade {
     }
 
     /// - Parameters:
-    ///   - levels: How many of its 31 levels each channel loses.
+    ///   - levels: How many of its 31 levels red, green and blue lose.
+    ///   - brightness: What the brightness screen adds to every pixel afterwards, of 255. Nothing gets darker than it.
     ///   - view: In the renderer's space.
-    func update(levels: Int, view: CameraView) {
-        node.isVisible = levels > 0
-        guard levels > 0 else { return }
+    func update(levels: SIMD3<Int>, brightness: Float = 0, view: CameraView) {
+        node.isVisible = levels != .zero
+        guard levels != .zero else { return }
 
         let center = view.eye + view.forward * Self.distance
         part.mesh.mutateVertices { vertices in
@@ -57,6 +58,6 @@ final class ScreenShade {
                 vertices[index].position = Vector3(point.x, point.y, point.z)
             }
         }
-        material.parameters.vector0.x = Float(levels)
+        material.parameters.vector0 = SIMD4(SIMD3<Float>(levels), (max(0, brightness - 4) / 8).rounded(.down))
     }
 }

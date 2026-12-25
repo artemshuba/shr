@@ -45,14 +45,25 @@ package enum TimeOfDay: CaseIterable, Sendable {
 /// Settings used when creating the practice encounter. The later town option
 /// supplies event 134 to Groaner_Init without advancing the story save.
 package struct CombatRules: Equatable, Sendable {
-    package var difficulty: CombatDifficulty = .normal
-    package var opponents: CombatOpponents = .groaners
-    package var laterTown = false
-    package var time: TimeOfDay = .day
-    package var blasterColor: BlasterColor = .red
+    package var difficulty: CombatDifficulty
+    package var opponents: CombatOpponents
+    package var laterTown: Bool
+    package var time: TimeOfDay
+    package var blasterColor: BlasterColor
     var aim = AimRules()
     package var extraAutoAiming: Bool {
         get { aim.extraAutoAiming }
         set { aim.extraAutoAiming = newValue }
+    }
+
+    package init(
+        difficulty: CombatDifficulty = .normal, opponents: CombatOpponents = .groaners, laterTown: Bool = false,
+        time: TimeOfDay = .day, blasterColor: BlasterColor = .red
+    ) {
+        self.difficulty = difficulty
+        self.opponents = opponents
+        self.laterTown = laterTown
+        self.time = time
+        self.blasterColor = blasterColor
     }
 }

@@ -18,7 +18,7 @@ struct SceneClip: Sendable {
 
     let keys: ClosedRange<Int>
     /// Keys a second.
-    let rate: Double
+    var rate: Double
     var loops = false
     /// How fast the clip takes over from the pose before it. Nil for one that starts at once.
     var blendRate: Double?

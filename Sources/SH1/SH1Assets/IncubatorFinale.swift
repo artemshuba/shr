@@ -8,8 +8,6 @@ package struct IncubatorFinale: Sendable {
         static let voices = 0x241e8
     }
 
-    /// The scene has ended, and so has the first movie. The rows of the movies wait for them.
-    private static let movieFlags = (first: 586, last: 590)
     /// Messages 82 to 90 of the American version.
     private static let messages = 83...91
     package static let firstMessage = messages.lowerBound
@@ -33,12 +31,12 @@ package struct IncubatorFinale: Sendable {
     init(_ library: Library, overlay: Data) throws {
         track = try SceneTrack(library.file("ANIM/LAST5.DMS"))
         heroKeys = try HeroKeys(
-            bank: library.file("ANIM/HB_M7S03.ANM"), story: [Self.waiting, Self.mourning])
+            bank: library.file("ANIM/HB_M7S03.ANM"), story: [Self.waiting, Self.mourning] + IncubusFinale.heroKeys)
         speech = try StoryMessage.timed(Self.messages, in: overlay)
-        lastMovie = try Self.movie(after: Self.movieFlags.last, voices: [], in: library, overlay: overlay)
+        lastMovie = try LastMovie.ending.load(library, overlay: overlay)
     }
 
-    /// The first movie, and everything that is said in the scene before it.
+    /// The first movie, everything that is said in the scene before it, and the voices of ``IncubusFinale``.
     static func media(_ library: Library, overlay: Data) throws -> StoryMedia {
         try overlay.check(Offset.voices, (messages.count + 1) * 2)
         let voices = (0..<messages.count).map { overlay.u16(Offset.voices + $0 * 2) }
@@ -46,20 +44,13 @@ package struct IncubatorFinale: Sendable {
             throw FormatError("Unexpected voices of the scene in MAP7_S03.")
         }
 
-        return try movie(after: movieFlags.first, voices: [firstVoice] + voices, in: library, overlay: overlay)
+        return try LastMovie.farewell.load(
+            library, overlay: overlay, voices: [firstVoice] + voices + IncubusFinale.voices)
     }
 
     /// The voice of a page in ``MapScene/media``. The one that is on from the start comes first.
     package static func voice(of message: Int) -> Int { message - firstMessage + 1 }
 
-    private static func movie(
-        after flag: Int, voices: [Int], in library: Library, overlay: Data
-    ) throws -> StoryMedia {
-        for event in try MapEvent.decode(overlay) where event.requiredFlag == flag {
-            guard case .movie(let parameter) = event.target else { continue }
-
-            return try library.storyMedia(movie: MapStory.movie(parameter, in: library), commands: voices)
-        }
-        throw FormatError("Missing a movie of the fight in MAP7_S03.")
-    }
+    /// The first voice of ``IncubusFinale``.
+    static var voiceCount: Int { messages.count + 1 }
 }

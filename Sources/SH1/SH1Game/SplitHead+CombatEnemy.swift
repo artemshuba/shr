@@ -55,6 +55,8 @@ extension SplitHead: CombatEnemy {
     mutating func update(
         _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
     ) -> EnemyStrike? {
+        guard !isWaiting else { return nil }
+
         let player = turn.player, obstacle = turn.harry(harry)
         let trace = PursuitTrace(
             origin: position, collision: turn.collision, actors: turn.obstacles, player: obstacle)

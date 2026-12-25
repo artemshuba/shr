@@ -11,6 +11,8 @@ struct BlackScreen: Equatable, Sendable {
 
     static let clear = BlackScreen(level: 0), black = BlackScreen(level: covered)
 
+    /// Whether it is white. That adds to the picture.
+    private(set) var isWhite = false
     private var level: Int
     private var fade: Fade?
     private var speed = usualSpeed
@@ -43,8 +45,9 @@ struct BlackScreen: Equatable, Sendable {
 
     private init(level: Int) { self.level = level }
 
-    mutating func start(_ next: Fade, speed: Double = usualSpeed) {
+    mutating func start(_ next: Fade, speed: Double = usualSpeed, isWhite: Bool = false) {
         fade = next
+        self.isWhite = isWhite
         self.speed = speed
         rest = 0
     }
@@ -54,13 +57,15 @@ struct BlackScreen: Equatable, Sendable {
         let speed = state.fadeSpeed == 0 ? Self.usualSpeed : Double(state.fadeSpeed) / 4096
         switch state.fade {
         case .clear: self = .clear
-        case .black: self = .black
+        case .black:
+            self = .black
+            isWhite = state.isFadeWhite
         case .covers:
             if state.restartsFade { level = 0 }
-            start(.covers, speed: speed)
+            start(.covers, speed: speed, isWhite: state.isFadeWhite)
         case .reveals:
             if state.restartsFade { level = Self.covered }
-            start(.reveals, speed: speed)
+            start(.reveals, speed: speed, isWhite: state.isFadeWhite)
         }
     }
 

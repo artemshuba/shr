@@ -17,7 +17,11 @@ struct NightmareScene: Sendable {
     private static let waitingEye = SIMD3<Float>(-254.63, 0.77, -219.56)
     /// The part of a turn that it can follow him by in a second. The scene asks for 0.039, but the console drops the
     /// fraction of every picture, which leaves 6 of 4096 units at 25 pictures a second.
-    static let panLimit: Float = 6 * 25 / 4096
+    static let limits = {
+        var limits = CameraLimits()
+        limits.turn.pan.speed = 6 * 25 / 4096
+        return limits
+    }()
     /// Above his feet, for the camera that follows him.
     private static let chest = SIMD3<Float>(0, 0.6, 0)
 
@@ -110,7 +114,7 @@ struct NightmareScene: Sendable {
         let cuts = walk == nil
         // The camera reads Harry before this tick moves him.
         command = .slowShot(
-            eye: Self.waitingEye, target: player.position + Self.chest, cuts: cuts, panLimit: Self.panLimit)
+            eye: Self.waitingEye, target: player.position + Self.chest, cuts: cuts, limits: Self.limits)
         if walk == nil {
             walk = FootstepMotion(route: Self.route, player: player, finalHeading: Self.finalHeading, gait: .walk)
             walk?.faceRoute(startsWalking: true)

@@ -22,8 +22,6 @@ package struct CombatScene: Sendable {
 
     /// Q8(1/2)
     private static let splashVolume = 128
-    /// Q8_CLAMPED(1.0)
-    private static let fireVolume = 255
     /// Q8(1/8), and the noise of a fall.
     private static let gaspVolume = 32, gaspNoise: UInt8 = 128
 
@@ -48,7 +46,7 @@ package struct CombatScene: Sendable {
     /// What the enemies see Harry by.
     private(set) var light: EnemyLight
     package var sounds: [CombatSound] { field.sounds }
-    package var loops: [CombatLoop] { field.loops }
+    package var loops: [CombatLoop] { field.loops + hums }
     package var effects: CombatEffects { field.effects }
     package var strayShots: StrayShots { field.strayShots }
     package var gasVoices: [GasVoice] {
@@ -60,12 +58,21 @@ package struct CombatScene: Sendable {
     package var lightning: LightningPicture? {
         if let fires { return LightningPicture(fires) }
 
-        return group.enemies.lazy.compactMap { $0 as? MonsterIncubator }.first { $0.fall == nil }.map {
-            LightningPicture($0.lightning, wave: $0.wave)
+        for enemy in group.enemies {
+            switch enemy {
+            case let boss as MonsterIncubator where boss.fall == nil:
+                return LightningPicture(boss.lightning, palette: boss.assets.lightning.palette, wave: boss.wave)
+            case let boss as Incubus where boss.control.runsLightning:
+                return LightningPicture(boss.lightning, palette: boss.assets.lightning.palette)
+            default: continue
+            }
         }
+        return nil
     }
     /// The fire that falls as the last boss dies.
     var fires: FallingFires?
+    /// The lasting sounds of a scene, which come from everywhere.
+    private var hums = [CombatLoop]()
     /// The light around the last boss.
     package internal(set) var halo: [HaloCone] = []
     package var status: CombatStatus {
@@ -389,6 +396,11 @@ package struct CombatScene: Sendable {
                 MapLamp(pose: pose, at: origin(of: player), yaw: player.yaw, environment: night.environment),
                 environment: night.environment)
         }
+    }
+
+    /// The same light at a place, in 1/128. Nil by day.
+    func lampLevel(at place: SIMD3<Float>, player: TownPlayer) -> Int? {
+        night.flatMap { lampLevel($0, player: player) }?.level(at: CombatSpace.native(place))
     }
 
     /// The joint of Harry's chest, native Q8.
@@ -807,6 +819,12 @@ package struct CombatScene: Sendable {
         group.direct(kind, change)
     }
 
+    /// A scene adds effects and sounds of its own.
+    mutating func affect(_ change: (inout CombatField) -> Void) { change(&field) }
+
+    /// Sd_SfxStop for a lasting sound of an enemy.
+    mutating func silence(_ cue: CombatCue) { field.stopLoop(cue) }
+
     /// Lets go of the buttons and lowers the weapon while a scene has Harry. He keeps it in his hands.
     mutating func standDown() {
         guard injury.animation == nil && injury.pin == nil else { return }
@@ -837,8 +855,15 @@ package struct CombatScene: Sendable {
     mutating func muteMotor() { arms.gas = GasWeapon() }
 
     /// A scene takes the flashlight from Harry's chest.
-    mutating func moveLight(to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int) {
-        night = night?.moved(to: (point, direction, intensity))
+    ///
+    /// - Parameters:
+    ///   - preset: The light of the world that goes with it. Nil for that of the map.
+    ///   - hasFlare: Whether it still shines into the camera there.
+    mutating func moveLight(
+        to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int, preset: LightPreset? = nil,
+        hasFlare: Bool = false
+    ) {
+        night = night?.moved(to: (point, direction, intensity), under: preset, hasFlare: hasFlare)
     }
 
     /// Game_FlashlightAttribsSet
@@ -855,15 +880,34 @@ package struct CombatScene: Sendable {
         advanceEffects(step, player: player, collision: collision)
     }
 
+    /// Sfx_WithFlagsPlay with SfxFlag_Mono and SfxFlag_NoDistAtten. A sound of two tones brings its echo along.
+    mutating func hum(_ cue: CombatCue) {
+        for cue in [cue, cue.echo].compactMap({ $0 }) {
+            hums.append(
+                CombatLoop(cue: cue, mix: CombatMix(attenuation: 0, trim: CombatSound.Sample.cue(cue).trim)))
+        }
+    }
+
+    /// Sd_SfxStop
+    mutating func hush(_ cue: CombatCue) { hums.removeAll { $0.cue == cue || $0.cue == cue.echo } }
+
+    mutating func hushAll() { hums = [] }
+
     /// The fire of the last scene, on the frames of the original.
     ///
-    /// - Parameter isFed: Whether more of it falls.
-    mutating func tickFires(_ step: CombatStep, isFed: Bool, collision: TownCollision) {
+    /// - Parameters:
+    ///   - order: What the scene asks for. Nil once nothing new comes.
+    ///   - project: Where a point is on the screen, in pixels from its middle. Native Q8
+    mutating func tickFires(
+        _ step: CombatStep, order: FallingFires.Order?, project: (SIMD3<Int>) -> SIMD2<Int>, collision: TownCollision
+    ) {
         guard step.control > 0, var fires else { return }
 
-        fires.advance(step.control, isFed: isFed, random: &field.random) { collision.bloodSurface($0).height }
-        for place in fires.sounds {
-            field.play(.cue(.groundFire), at: CombatSpace.world(place), volume: Self.fireVolume)
+        fires.advance(step.control, order: order, random: &field.random, project: project) {
+            collision.bloodSurface($0).height
+        }
+        for sound in fires.sounds {
+            field.play(.cue(sound.cue), at: CombatSpace.world(sound.place), volume: sound.volume)
         }
         self.fires = fires
     }

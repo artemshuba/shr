@@ -31,7 +31,7 @@ struct MusicLayers: Sendable {
     /// Q12 for each layer.
     private(set) var volumes = [Int](repeating: 0, count: count)
     private var phase = Phase.playing
-    private var isFadingOut = false
+    private(set) var isFadingOut = false
     private var limits = MusicCue.fullLimits
     /// The ninth entry of `bgmLayerVolumes`, Q12 that the song as a whole lacks.
     private var lowering = 0

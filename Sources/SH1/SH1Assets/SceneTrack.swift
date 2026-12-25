@@ -10,18 +10,25 @@ package struct SceneTrack: Sendable {
         package let eye, target: SIMD3<Float>
         /// The projection distance for `vcChangeProjectionValue`.
         package let projection: Float
+
+        package init(eye: SIMD3<Float>, target: SIMD3<Float>, projection: Float) {
+            self.eye = eye
+            self.target = target
+            self.projection = projection
+        }
     }
 
     package struct Place: Sendable {
         package static let origin = Place(position: .zero, yaw: 0, pitch: 0)
 
         package let position: SIMD3<Float>
-        package let yaw, pitch: Float
+        package let yaw, pitch, roll: Float
 
-        package init(position: SIMD3<Float>, yaw: Float, pitch: Float) {
+        package init(position: SIMD3<Float>, yaw: Float, pitch: Float, roll: Float = 0) {
             self.position = position
             self.yaw = yaw
             self.pitch = pitch
+            self.roll = roll
         }
     }
 
@@ -103,7 +110,8 @@ package struct SceneTrack: Sendable {
             characters[name] = try Self.track(data, at: entry, keySize: Size.character) { key in
                 Place(
                     position: Self.point(data, at: key, origin: origin),
-                    yaw: Float(data.i16(key + 8)) * .pi / 2048, pitch: Float(data.i16(key + 6)) * .pi / 2048)
+                    yaw: Float(data.i16(key + 8)) * .pi / 2048, pitch: Float(data.i16(key + 6)) * .pi / 2048,
+                    roll: Float(data.i16(key + 10)) * .pi / 2048)
             }
         }
         self.characters = characters
@@ -124,7 +132,8 @@ package struct SceneTrack: Sendable {
         return Place(
             position: from.position + (to.position - from.position) * share,
             yaw: from.yaw + (to.yaw - from.yaw).nearestTurn * share,
-            pitch: from.pitch + (to.pitch - from.pitch).nearestTurn * share)
+            pitch: from.pitch + (to.pitch - from.pitch).nearestTurn * share,
+            roll: from.roll + (to.roll - from.roll).nearestTurn * share)
     }
 
     /// `Dms_KeyframeInterpGet`.

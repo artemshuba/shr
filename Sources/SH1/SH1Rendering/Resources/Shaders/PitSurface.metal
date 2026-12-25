@@ -54,5 +54,6 @@ fragment float4 pit_surface(ShaderMaterialVertex in [[stage_in]], bool isFront [
     }
 
     float3 albedo = select(pow((texel.rgb + 0.055f) / 1.055f, 2.4f), texel.rgb / 12.92f, texel.rgb <= 0.04045f);
-    return float4(apply_view_transform(albedo * diffuse + shine, frame), 1.0f);
+    float3 lit = apply_fog(albedo * diffuse + shine, in.worldPos, frame);
+    return float4(apply_view_transform(lit, frame), 1.0f);
 }

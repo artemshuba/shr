@@ -33,7 +33,7 @@ struct LightningPath {
     private(set) var count = LightningBolt.mostSegments
 
     private let form: LightningBolt.Form
-    private let assets: MonsterIncubatorAssets
+    private let assets: LightningAssets
     /// Where the bolt has to go in the end.
     private let goal: Vector
     private var point: Vector, target: Vector
@@ -41,7 +41,7 @@ struct LightningPath {
 
     init(
         _ kind: LightningBolt.Kind, form: LightningBolt.Form, from start: Vector, to goal: Vector,
-        assets: MonsterIncubatorAssets, random: inout CombatRandom
+        assets: LightningAssets, random: inout CombatRandom
     ) {
         self.kind = kind
         self.form = form

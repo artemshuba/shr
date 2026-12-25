@@ -30,6 +30,14 @@ struct MonsterCybilHalf: Sendable {
         return true
     }
 
+    /// Blends into a motion that no act has, once.
+    mutating func begin(_ motion: MonsterCybilMotion) {
+        guard isNew else { return }
+
+        isNew = false
+        playback.link(motion)
+    }
+
     /// Starts a motion at one of its keys once.
     mutating func begin(_ motion: MonsterCybilMotion, time: Int) {
         guard isNew else { return }

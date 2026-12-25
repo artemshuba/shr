@@ -236,9 +236,12 @@ func combatPCM() throws {
         // PAL SND/MAP604.VAB programs 0 and 1. The motor repeats from block 348 on.
         (.carousel, 29120, -262441, 10680), (.cybilRide, 13944, 196578, 7063), (.pistolCock, 6048, 27476, 13910),
         (.pistolDrop, 15036, 69203, 19671), (.cybilShot, 9436, 102002, 11025), (.cybilStrike, 6916, -24127, 14384),
-        // PAL SND/MAP703.VAB programs 0 and 2.
+        // PAL SND/MAP703.VAB programs 0 to 2. Two tones of program 1 answer to the same note, and both repeat.
         (.repulse, 15428, -72849, 13835), (.thunderClap, 23716, 67228, 8581), (.thunderRoll, 23716, 67228, 18540),
         (.boltStrike, 24024, 719427, 13372), (.boltHit, 24024, 719427, 48590), (.groundFire, 12404, 407222, 8258),
+        (.incubusDeath, 16744, -209048, 16602), (.wingBeat, 15428, -6_018_740, 9873), (.emberBurst, 19292, 32794, 4910),
+        (.tremor, 29624, -65183, 9884), (.tremorEcho, 29624, -65183, 13189), (.lastTremor, 29624, -65183, 9884),
+        (.lastTremorEcho, 29624, -65183, 13189),
     ]
     for (cue, count, sum, rate) in cues {
         try check(assets.cues[cue], count, sum, rate)

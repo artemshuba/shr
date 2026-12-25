@@ -22,7 +22,7 @@ struct LightningSpark: Sendable {
 
     /// Native Q12
     let position: SIMD3<Int>
-    /// Which of ``MonsterIncubatorAssets/sprites`` it plays.
+    /// Which of ``LightningAssets/sprites`` it plays.
     let sprite: Int
     /// Q12
     let size: Int

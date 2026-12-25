@@ -6,7 +6,7 @@ struct CombatRandom: Sendable {
         case spread, radius, angle, blaster, damage, blood, replacement, drop, landing
         case poolSpawn, poolProbe
         case floor, enemyState, patrol, steering, decision, voice, pitch
-        case flicker, fire, dust, acid
+        case flicker, fire, dust, acid, fume
     }
 
     struct Draw: Equatable, Sendable {
@@ -28,6 +28,9 @@ struct CombatRandom: Sendable {
     mutating func restoreDemoSeed(_ recorded: UInt32?) {
         if let recorded { seed = recorded }
     }
+
+    /// `Rng_SetSeed(0)`, which the last scenes begin with.
+    mutating func restart() { seed = 0 }
 
     mutating func rand16(_ caller: Caller = .sample) -> Int {
         seed = seed &* 1664525 &+ 1013904223

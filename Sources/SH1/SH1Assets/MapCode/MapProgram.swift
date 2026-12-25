@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// The functions of a map at work while Harry is there. Unlike ``MapCode``, it keeps what they remember.
 ///
@@ -12,31 +13,69 @@ package struct MapProgram: Sendable {
     private typealias Work = ConsoleLayout.Work
     private typealias Character = ConsoleLayout.Character
     private typealias Header = ConsoleLayout.Header
+    private typealias Fade = ConsoleLayout.Fade
 
     /// The functions of the main program that run with the map.
     static let helpers: [Range<UInt32>] = [
-        // Random numbers.
+        // Rng_Rand32, Rng_Rand16, Rng_GetSeed, Rng_SetSeed and Rng_Rand12.
         0x8001_2098..<0x8001_211c,
+        // Savegame_EnemyStateUpdate
+        0x8003_7710..<0x8003_778c,
+        // Screen_FadeProgressGet
+        0x8003_1e60..<0x8003_1e74,
+        // Math_MatrixTransform
+        0x8003_541c..<0x8003_5470,
+        // Game_FlashlightAttribsSet and Game_FlashlightIsOn.
+        0x8003_e5e0..<0x8003_e634, 0x8003_e7a4..<0x8003_e7b4,
         // Anim_InfoGet to Anim_BlendEaseOut.
         0x8004_435c..<0x8004_4958,
+        // vwGetViewPosition and vwGetViewAngle.
+        0x8004_8520..<0x8004_8578,
+        // vwRetNewVelocityToTargetVal and vwRetNewAngSpdToTargetAng.
+        0x8004_8e0c..<0x8004_8f34,
+        // The matrices from the world to the screen: Vw_MultiplyAndTransformMatrix, then Vw_CoordToViewSpaceMatrix,
+        // Vw_CoordToWorldAndViewMatrices and Vw_WorldScreenMatrixAtPositionGet.
+        0x8004_9130..<0x8004_9268, 0x8004_957c..<0x8004_9788,
+        // WorldEnvRender_LightPositionGet and WorldEnvRender_LightRotationAndIntensityGet: the lamp.
+        0x8005_4eb8..<0x8005_4f14,
+        // Math_AngleNormalizeSigned
+        0x8005_b9bc..<0x8005_b9dc,
+        // Chara_NpcIdxGet, Chara_CollisionShapeOffsetsUpdate and Chara_MovementUpdate0.
+        0x8005_c254..<0x8005_c5a4,
+        // Player_VariableAnimDurationGet
+        0x8007_02cc..<0x8007_076c,
         // Player_FootstepSfxPlay and func_80071620.
         0x8007_0fd0..<0x8007_13b8,
         // Player_AnimUpdate
         0x8007_1550..<0x8007_18d0,
+        // func_8007E860: the clips of the map take the place of eight others.
+        0x8007_e448..<0x8007_e4a8,
+        // Player_AnimGetSomething
+        0x8007_eef0..<0x8007_ef14,
         // The starts of Harry's clips, Player_FootstepSfxGet and distances.
         0x8007_f71c..<0x8007_ffe4,
-        // The Event functions up to Event_PathWaypointSet. Those need a Harry that walks by himself.
-        0x8008_5958..<0x8008_61dc,
-        // Event_PaperMapCmd to Event_PaperMapTake.
-        0x8008_6394..<0x8008_7a88,
+        // Rng_RandQ12
+        0x8008_00fc..<0x8008_0128,
+        // Math_MulFixed and Math_MagnitudeShiftGet
+        0x8008_04bc..<0x8008_0510,
+        // Vc_LookAtPositionYGet
+        0x8008_0620..<0x8008_0630,
+        // vwRet3DLength
+        0x8008_56fc..<0x8008_5860,
+        // Event_SysStateStepIncrement to Event_PaperMapTake, and Bgm_NewSongPlay to Bgm_SongFadeOut.
+        0x8008_5958..<0x8008_7d98,
+        // Dms_HeaderFixOffsets to Dms_AngleLerp: the tracks of the DMS files.
+        0x8008_c584..<0x8008_d000,
+        // Math_RotMatrixZ to InitGeom and VectorNormalS to NG3_1, without SquareRoot0 between them.
+        0x8009_6498..<0x8009_6b34, 0x8009_6c50..<0x8009_8600,
     ]
     /// Player_AnimUpdate
     private static let moveHarry: UInt32 = 0x8007_1550
     /// The first of the clips that belong to a map: ANIM_STATUS(38, false).
     private static let firstMapClip: UInt8 = 76
     private static let bothClipFlags: UInt16 = 3
-    /// `SysState_Gameplay` and `SysState_EventCallback`.
-    private static let gameplay: UInt32 = 0, scene: UInt32 = 10
+    /// `SysState_Gameplay`, `SysState_StatusMenu` and `SysState_EventCallback`.
+    private static let gameplay: UInt32 = 0, menu: UInt32 = 2, scene: UInt32 = 10
     /// The pictures of the console last two of its fields.
     private static let pictureFields: UInt32 = 2
     /// SysFlag_NoEnemySpawn
@@ -46,19 +85,31 @@ package struct MapProgram: Sendable {
     /// The directions of the cross and those of the stick, pressed lightly and hard.
     private static let up: UInt32 = 1 << 4 | 1 << 16 | 1 << 24, down: UInt32 = 1 << 6 | 1 << 18 | 1 << 26
 
+    /// The clips of every map in which he stands still or idles. SHR knows them itself.
+    private static let idleClips: Set<UInt8> = [0, 1, 52, 53, 54, 55]
+
     private let code: MapCode
     private var machine: MapMachine
-    private var decoder = CallDecoder()
+    private var decoder: CallDecoder
     /// What the last picture of the world was made of.
     package private(set) var surroundings = MapSurroundings()
     /// What Harry does if a scene directs him.
     package private(set) var harry: HarryMotion?
+    /// Those whom the functions have brought.
+    package private(set) var actors = [ProgramActor]()
+    /// How many functions have broken off, which none of the original does. The tests watch it.
+    package private(set) var failures = 0
+
+    /// `sysStateSteps[0]`: how far the function of a scene has come.
+    package var step: Int { Int(machine.memory.word(Address.work &+ Work.steps)) }
 
     /// The enemies of the room as the functions have left them.
     package var enemies: EnemyTable { EnemyTable(in: machine.memory) }
 
-    package init(_ code: MapCode) {
+    /// - Parameter file: Reads a file of the disc by its number.
+    package init(_ code: MapCode, file: @escaping @Sendable (Int) -> Data?) {
         self.code = code
+        decoder = CallDecoder(file: file)
         machine = MapMachine(memory: code.memory, code: [code.range] + Self.helpers)
         machine.memory.write(Address.game, at: Address.gamePointer)
         machine.memory.write(Address.game &+ ConsoleLayout.Game.pad, at: Address.padPointer)
@@ -71,8 +122,12 @@ package struct MapProgram: Sendable {
 
     /// The calls of a function that have no answer here, by their addresses.
     static func unknownCalls(of function: UInt32, in code: MapCode) -> Set<UInt32> {
+        calls(of: function, in: code).filter { SharedFunction(rawValue: $0) == nil }
+    }
+
+    /// Everything that a function calls and that does not run with it.
+    static func calls(of function: UInt32, in code: MapCode) -> Set<UInt32> {
         CallScan(of: function, in: code.memory, code: [code.range] + helpers).calls
-            .filter { SharedFunction(rawValue: $0) == nil }
     }
 }
 
@@ -80,30 +135,112 @@ package struct MapProgram: Sendable {
 extension MapProgram {
     package typealias Answer = (ProgramRequest) -> Int
 
-    /// Harry comes into a room: Map_WorldObjectsInit and the function that places the enemies.
-    package mutating func enter(_ state: inout ProgramState, answer: Answer) {
+    /// Harry comes into a room: the function that places the enemies.
+    ///
+    /// - Parameter isNewMap: Whether the map is new as well. Only then its objects go back to their places:
+    ///   Map_WorldObjectsInit, which GameBoot_InGameInit calls and GameBoot_NpcInit does not.
+    package mutating func enter(_ state: inout ProgramState, isNewMap: Bool, answer: Answer) {
         write(state)
-        machine.memory.write(Work.usualEnemySlots, at: Address.work &+ Work.enemySlots)
-        for header in [Header.initObjects, Header.spawnEvent] {
-            call(machine.memory.word(Header.address(header)), answer: answer)
+        for slot in machine.memory.actorSlots {
+            machine.memory.write(UInt8(0), at: ConsoleMemory.character(in: slot) &+ Character.kind)
         }
+        if isNewMap {
+            machine.memory.write(Work.usualEnemySlots, at: Address.work &+ Work.enemySlots)
+            call(machine.memory.word(Header.address(Header.initObjects)), answer: answer)
+        }
+        call(machine.memory.word(Header.address(Header.spawnEvent)), answer: answer)
         read(&state)
     }
 
-    /// Map_WorldObjectsUpdate, once for each picture.
+    /// Map_WorldObjectsUpdate and what the map draws itself, once for each picture.
     package mutating func updateWorld(_ state: inout ProgramState, answer: Answer) {
-        write(state)
+        beginPicture(state)
         surroundings.objects = []
         surroundings.turnsFlashlightOff = false
-        call(machine.memory.word(Header.address(Header.updateObjects)), answer: answer)
+        for header in [Header.updateObjects, Header.updateShapes] {
+            call(machine.memory.word(Header.address(header)), answer: answer)
+        }
+        moveActors(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
         read(&state)
     }
 
+    /// A row of the enemies' table that brings somebody whom the map itself moves.
+    ///
+    /// - Returns: The slot. Nil if there is none left, or if the map has nothing for the character.
+    package mutating func bring(_ spawn: EnemySpawn, floor: Float, to place: Int? = nil) -> Int? {
+        guard moves(spawn.character), let kind = UInt8(exactly: spawn.character),
+            let slot = place ?? machine.memory.freeSlot
+        else { return nil }
+
+        machine.memory.bring(
+            kind, to: slot, at: ConsoleMemory.fixed(spawn.position), floor: ConsoleMemory.fixed(-floor),
+            yaw: Self.yaw(of: spawn),
+            start: UInt8(truncatingIfNeeded: spawn.start), row: spawn.row)
+        return slot
+    }
+
+    package mutating func remove(actor slot: Int) {
+        machine.memory.write(UInt8(0), at: ConsoleMemory.character(in: slot) &+ Character.kind)
+        actors.removeAll { $0.slot == slot }
+    }
+
+    /// SHR leaves a boss to the functions of the map: as they would have brought it, but where it is now.
+    ///
+    /// - Parameters:
+    ///   - height: Metres above the ground plane.
+    ///   - health: Q12
+    /// - Returns: The slot.
+    package mutating func stage(
+        _ enemy: StagedEnemy, as spawn: EnemySpawn, height: Float, health: Int, _ state: inout ProgramState
+    ) -> Int? {
+        write(state)
+        guard let slot = bring(spawn, floor: height, to: enemy.slot) else { return nil }
+
+        // The first call prepares it, and what it starts with has no place in a fight that is over.
+        moveActors { _ in 0 }
+        let place = ConsoleMemory.character(in: slot), position = ConsoleMemory.fixed(spawn.position)
+        machine.memory.write(position.x, at: place &+ Character.x)
+        machine.memory.write(ConsoleMemory.fixed(-height), at: place &+ Character.y)
+        machine.memory.write(position.y, at: place &+ Character.z)
+        machine.memory.write(Self.yaw(of: spawn), at: place &+ Character.yaw)
+        machine.memory.write(UInt32(bitPattern: Int32(health)), at: place &+ Character.health)
+        if let value = enemy.state(isBeaten: health == 0) {
+            if enemy == .monsterCybil {
+                machine.memory.write(UInt32(value), at: place &+ Character.cybilState)
+            } else {
+                machine.memory.write(UInt8(value), at: place &+ Character.control)
+            }
+        }
+        moveActors { _ in 0 }
+        read(&state)
+        return slot
+    }
+
+    /// Whether the functions of the map have somebody, by the `e_CharaId`.
+    package func moves(_ character: Int) -> Bool {
+        code.actors.contains(character)
+    }
+
+    /// In metres on the map. Nil if nobody is there any more.
+    package func position(ofActor slot: Int) -> SIMD2<Float>? {
+        guard machine.memory.actorSlots.contains(slot) else { return nil }
+
+        let place = machine.memory.vector(at: ConsoleMemory.character(in: slot) &+ Character.x)
+        return [place.x, -place.z]
+    }
+
+    private static func yaw(of spawn: EnemySpawn) -> UInt16 {
+        UInt16(truncatingIfNeeded: Int((spawn.yaw * 2048 / .pi).rounded()))
+    }
+
     /// Selects a row of the event table. Its function runs from the next picture on.
-    package mutating func begin(row: Int) {
+    ///
+    /// - Parameter usedItem: The number of the thing that Harry has used to begin it.
+    package mutating func begin(row: Int, usedItem: Int?) {
         let work = Address.work, table = machine.memory.word(Header.address(Header.events))
         machine.memory.write(table &+ UInt32(row * Header.eventSize), at: Address.eventData)
+        machine.memory.write(UInt32(usedItem ?? 0), at: Address.usedItem)
         machine.memory.write(Self.scene, at: work &+ Work.state)
         machine.memory.write(UInt32(0), at: work &+ Work.counter)
         for step in 0..<Work.stepCount { machine.memory.write(UInt32(0), at: work &+ Work.steps &+ 4 * UInt32(step)) }
@@ -117,14 +254,20 @@ extension MapProgram {
     ///
     /// - Returns: Whether Harry is free again.
     package mutating func runScene(slot: Int, _ state: inout ProgramState, answer: Answer) -> Bool {
-        write(state)
+        beginPicture(state)
         let table = machine.memory.word(Header.address(Header.functions))
         let ends = call(machine.memory.word(table &+ 4 * UInt32(slot)), answer: answer)
         directHarry(answer: answer)
+        surroundings.lamp = MapCode.lamp(in: machine.memory)
         let counter = Address.work &+ Work.counter
         machine.memory.write(machine.memory.word(counter) &+ 1, at: counter)
         read(&state)
-        return !ends || machine.memory.word(Address.work &+ Work.state) == Self.gameplay
+        let next = machine.memory.word(Address.work &+ Work.state)
+        // Only the last function of a game opens the menu, which shows what the player has done then.
+        if ends && next == Self.menu {
+            state.ending = Int(machine.memory.byte(Address.savegame &+ ConsoleLayout.Savegame.ending))
+        }
+        return !ends || next == Self.gameplay || next == Self.menu
     }
 
     /// The function of the header that places something to hit, such as a padlock.
@@ -161,7 +304,15 @@ extension MapProgram {
         }
         self.decoder = decoder
         surroundings = notes
+        if result == nil { failures += 1 }
         return result != nil
+    }
+
+    /// The shapes of every picture go to the same place again. A scene that stops the world draws on its own, so it has
+    /// to begin its picture itself.
+    private mutating func beginPicture(_ state: ProgramState) {
+        write(state)
+        machine.memory.write(Address.packets, at: Address.packetPointer)
     }
 
     private mutating func write(_ state: ProgramState) {
@@ -172,21 +323,29 @@ extension MapProgram {
         machine.memory.write(ConsoleMemory.fixed(-state.height), at: harry &+ Character.y)
         machine.memory.write(UInt16(truncatingIfNeeded: state.yaw), at: harry &+ Character.yaw)
         machine.memory.write(UInt32(bitPattern: Int32(state.health)), at: harry &+ Character.health)
-        machine.memory.write(UInt16(state.isStanding ? 0 : 1), at: harry &+ Character.walkingSpeed)
+        // A scene that lets him walk keeps his speed itself.
+        if !state.isStanding || !state.isHarryDirected {
+            machine.memory.write(UInt16(state.isStanding ? 0 : 1), at: harry &+ Character.walkingSpeed)
+        }
         machine.memory.write(UInt8(state.isHarryDirected ? 1 : 0), at: Address.isHarryDirected)
 
         machine.memory.write(UInt32(state.elapsed), at: Address.realTime)
         machine.memory.write(UInt32(state.worldTime), at: Address.worldTime)
         machine.memory.write(UInt32(Double(state.elapsed) * Self.gravity), at: Address.gravity)
-        machine.memory.write(UInt32(state.fade.rawValue), at: Address.fade)
+        machine.memory.write(UInt32(state.fade.rawValue) | (state.isFadeWhite ? Fade.white : 0), at: Address.fade)
         machine.memory.write(UInt32(state.bars.rawValue), at: work &+ Work.bars)
         machine.memory.write(UInt32(0), at: work &+ Work.pictureFlags)
-        write(keys: state.keys)
-        write(healthAround: state.healthAround)
+        write(keys: state.keys, stick: state.stick)
+        machine.memory.write(healthAround: state.healthAround)
+        state.rider.map { machine.memory.write($0) }
+        machine.memory.write(state.view)
+        decoder.isCameraSteady = !state.view.hasCut
         decoder.floor = state.floor
+        decoder.floorHeight = -state.height
+        decoder.bones = state.bones
     }
 
-    private mutating func write(keys: Set<ProgramState.Key>) {
+    private mutating func write(keys: Set<ProgramState.Key>, stick: SIMD2<Int>) {
         let buttons = keys.reduce(UInt32(0)) { bits, key in
             switch key {
             case .accept: bits | Self.accept
@@ -199,16 +358,8 @@ extension MapProgram {
         let pad = Address.game &+ ConsoleLayout.Game.pad
         machine.memory.write(buttons, at: pad &+ ConsoleLayout.Game.held)
         machine.memory.write(buttons, at: pad &+ ConsoleLayout.Game.clicked)
-    }
-
-    private mutating func write(healthAround: [Int]) {
-        for slot in 0..<Work.enemyCount {
-            let enemy = Address.work &+ Work.enemies &+ UInt32(slot) * Character.size
-            let health = healthAround.indices.contains(slot) ? healthAround[slot] : nil
-            // Any kind of enemy counts for the functions that look here.
-            machine.memory.write(UInt8(health == nil ? 0 : 2), at: enemy &+ Character.kind)
-            machine.memory.write(UInt32(bitPattern: Int32(health ?? 0)), at: enemy &+ Character.health)
-        }
+        machine.memory.write(UInt8(truncatingIfNeeded: stick.x), at: pad &+ ConsoleLayout.Game.stick)
+        machine.memory.write(UInt8(truncatingIfNeeded: stick.y), at: pad &+ ConsoleLayout.Game.stick &+ 1)
     }
 
     private mutating func read(_ state: inout ProgramState) {
@@ -231,10 +382,11 @@ extension MapProgram {
         readBars(&state)
     }
 
-    /// Screen_FadeUpdate goes on from the state that a function has set. The white bit makes no difference to the steps.
+    /// Screen_FadeUpdate goes on from the state that a function has set.
     private mutating func readFade(_ state: inout ProgramState) {
-        let status = memoryWord(Address.fade) & 7
-        state.restartsFade = status == 2 || status == 6
+        let word = memoryWord(Address.fade), status = word & Fade.states
+        state.isFadeWhite = word & Fade.white != 0
+        state.restartsFade = status == Fade.hides.lowerBound || status == Fade.reveals.lowerBound
         switch status {
         case 0, 1: state.fade = .clear
         case 2, 3: state.fade = .covers
@@ -290,7 +442,7 @@ extension MapProgram {
         }
     }
 
-    /// Player_Update without his walk: what his state does, and then his clip.
+    /// Player_Update: what his state does, his way, and then his clip.
     private mutating func directHarry(answer: Answer) {
         harry = nil
         guard machine.memory.byte(Address.isHarryDirected) != 0, machine.memory.word(Address.worldTime) != 0 else {
@@ -299,47 +451,85 @@ extension MapProgram {
 
         let work = Address.work
         let body = work &+ Work.harry, extra = work &+ Work.harryExtra, bones = work &+ Work.harryBones
-        call(
-            machine.memory.word(Header.address(Header.directHarry)), arguments: [body, extra, bones], answer: answer)
+        for header in [Header.directHarry, Header.moveHarry] {
+            call(machine.memory.word(Header.address(header)), arguments: [body, extra, bones], answer: answer)
+        }
         harry = motion(of: body)
         call(Self.moveHarry, arguments: [body, extra, 0, bones], answer: answer)
     }
 
-    /// Nil for the clips of every map, such as the one in which he stands.
-    private func motion(of model: UInt32) -> HarryMotion? {
-        let memory = machine.memory, id = memory.byte(model &+ Character.clip)
-        guard id >= Self.firstMapClip else { return nil }
+    /// Nil for a clip in which he only stands.
+    private mutating func motion(of model: UInt32) -> HarryMotion? {
+        let id = machine.memory.byte(model &+ Character.clip)
+        func info(_ id: UInt8) -> UInt32 { Address.harryBaseClips &+ UInt32(id) * ConsoleLayout.Clip.size }
 
-        func info(_ id: UInt8) -> UInt32 {
-            memory.word(model &+ Character.mapClips) &+ UInt32(id - Self.firstMapClip) * ConsoleLayout.Clip.size
-        }
-        let link = info(id), next = memory.byte(link &+ ConsoleLayout.Clip.next)
+        let link = info(id), next = machine.memory.byte(link &+ ConsoleLayout.Clip.next)
         let isBlending = id & 1 == 0, active = isBlending ? next : id
-        guard active >= Self.firstMapClip else { return nil }
+        guard !Self.idleClips.contains(active) else { return nil }
 
-        let clip = info(active)
+        let clip = info(active), clipRate = rate(of: clip), blendRate = isBlending ? rate(of: link) : nil
+        let memory = machine.memory
         let first = memory.signedHalf(clip &+ ConsoleLayout.Clip.first)
         let last = memory.signedHalf(clip &+ ConsoleLayout.Clip.last)
         let share = Double(memory.signedHalf(model &+ Character.clipShare)) / 4096
         return HarryMotion(
             clip: HarryClip(
                 id: Int(active), keys: min(first, last)...max(first, last),
-                rate: rate(of: clip),
+                rate: clipRate,
                 loops: memory.word(clip &+ ConsoleLayout.Clip.player) == Self.loop,
-                blendRate: isBlending ? rate(of: link) : nil),
+                blendRate: blendRate),
             isHeld: memory.half(model &+ Character.clipFlags) & 1 == 0,
             key: isBlending ? Double(first) : Double(memory.signedWord(model &+ Character.clipTime)) / 4096,
             share: isBlending ? share : 1)
     }
 
-    /// Keys or shares a second. Only the clips of a walk have a function there, and no scene that runs here lets Harry
-    /// walk.
-    private func rate(of clip: UInt32) -> Double {
-        guard machine.memory.byte(clip &+ ConsoleLayout.Clip.hasOwnRate) == 0 else { return 0 }
+    /// Keys or shares a second. The clips of a walk have a function there, which looks at his speed.
+    private mutating func rate(of clip: UInt32) -> Double {
+        let rate = machine.memory.word(clip &+ ConsoleLayout.Clip.rate)
+        guard machine.memory.byte(clip &+ ConsoleLayout.Clip.hasOwnRate) != 0 else {
+            return Double(Int32(bitPattern: rate)) / 4096
+        }
 
-        return Double(machine.memory.signedWord(clip &+ ConsoleLayout.Clip.rate)) / 4096
+        let own = try? machine.run(rate) { call, _ in MapCode.answer(to: call) }
+        return Double(Int32(bitPattern: own ?? 0)) / 4096
     }
 
     /// Anim_PlayLoop
     private static let loop: UInt32 = 0x8004_457c
+}
+
+/// The characters that the map itself moves.
+extension MapProgram {
+    /// The function of the header for an `e_CharaId`.
+    private func mover(of kind: UInt8) -> UInt32 {
+        machine.memory.word(Header.address(Header.characters + 4 * Int(kind)))
+    }
+
+    /// Game_NpcUpdate
+    private mutating func moveActors(answer: Answer) {
+        let bones = Address.work &+ Work.characterBones
+        actors = machine.memory.actorSlots.compactMap { slot in
+            let character = ConsoleMemory.character(in: slot), flags = character &+ Character.clipFlags
+            machine.memory.write(machine.memory.half(flags) | Character.runs, at: flags)
+            decoder.pose = nil
+            decoder.scale = .one
+            let kind = machine.memory.byte(character &+ Character.kind)
+            call(mover(of: kind), arguments: [character, 0, bones], answer: answer)
+            guard machine.memory.byte(character &+ Character.kind) == kind else { return nil }
+
+            let last = actors.first { $0.slot == slot }
+            guard let pose = decoder.pose ?? last?.pose else { return nil }
+
+            let blend = decoder.blends[Int(kind)]
+            return ProgramActor(
+                slot: slot, character: Int(kind),
+                position: machine.memory.vector(at: character &+ Character.x) * [1, -1, -1],
+                yaw: machine.memory.signedHalf(character &+ Character.yaw),
+                health: machine.memory.signedWord(character &+ Character.health),
+                isVisible: machine.memory.isVisible(slot), pose: pose, scale: decoder.scale,
+                parts: decoder.meshes[Int(kind)]?.shown, isTransparent: blend?.isTransparent,
+                blendMode: blend?.mode ?? machine.memory.blendMode(of: Int(kind)),
+                fade: simd_clamp(Float(machine.memory.signedHalf(character &+ Character.fade)) / 4096, 0, 1))
+        }
+    }
 }

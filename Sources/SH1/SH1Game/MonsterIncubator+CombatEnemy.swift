@@ -36,34 +36,16 @@ extension MonsterIncubator: CombatEnemy {
     mutating func update(
         _ turn: EnemyTurn, pack: inout EnemyPack, harry: inout PlayerInjury, field: inout CombatField
     ) -> EnemyStrike? {
-        advance(view(turn, of: harry, camera: field.listener.camera), random: &field.random)
+        advance(FinaleView(turn, of: harry, camera: field.listener.camera), random: &field.random)
         for event in events {
             switch event {
-            case .play(let cue, let point, let volume):
+            case .play(let cue, let point, let volume), .lightning(.play(let cue, let point, let volume)):
                 field.play(.cue(cue), at: CombatSpace.world(point), volume: volume)
             case .push(let heading): harry.repel(from: turn.slot, heading: heading)
-            case .shock(let damage): harry.shock(damage, from: turn.slot)
+            case .lightning(.shock(let damage)): harry.shock(damage, from: turn.slot)
             }
         }
         harry.isImmune = control.isBeaten
         return nil
     }
-
-    private func view(_ turn: EnemyTurn, of harry: PlayerInjury, camera: CameraPose) -> MonsterIncubatorView {
-        let place = CombatSpace.native(turn.player.position)
-        return MonsterIncubatorView(
-            step: turn.step,
-            harry: .init(position: place, chest: turn.frame.chest ?? place &>> 4, isDead: harry.dead),
-            difficulty: turn.frame.difficulty, hasRounds: turn.frame.hasRounds,
-            isAhead: { PALCamera.isAhead(Self.world($0), of: camera) },
-            project: { point, place, yaw in
-                let across = SIMD3(
-                    (point.x * CombatAngles.sine(yaw + 1024)) >> 12, point.y,
-                    -((point.x * CombatAngles.sine(yaw)) >> 12))
-                return PALCamera.project(Self.world(place &+ across), from: camera)
-            })
-    }
-
-    /// - Parameter point: Native Q8.
-    private static func world(_ point: SIMD3<Int>) -> SIMD3<Float> { CombatSpace.world(point &<< 4) }
 }

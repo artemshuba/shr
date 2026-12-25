@@ -1,4 +1,5 @@
 import Foundation
+import SH1Assets
 import simd
 
 /// Signed speed along one axis. Acceleration is bounded even when changing
@@ -24,7 +25,10 @@ struct CameraMotion: Sendable {
     private var velocity = SIMD2<Float>.zero
     private var vertical = CameraAxis()
 
-    mutating func move(to point: SIMD2<Float>, height y: Float, cut: Bool, seconds dt: Float) {
+    /// vcRenewalCamData
+    mutating func move(
+        to point: SIMD2<Float>, height y: Float, limits: CameraLimits = CameraLimits(), cut: Bool, seconds dt: Float
+    ) {
         if cut {
             eye = point
             height = y
@@ -38,12 +42,14 @@ struct CameraMotion: Sendable {
         let distance = simd_length(v)
         let forward: SIMD2<Float> = distance > 0 ? v / distance : [0, -1]
         let right = SIMD2(-forward.y, forward.x)
-        let motion = (velocity + forward * (10 * dt)).limited(to: 6)
-        let limit = max(0, distance - 0.1) * 4
+        let motion = (velocity + forward * (limits.move.ground.acceleration * dt)).limited(to: limits.move.ground.speed)
+        let limit = max(0, distance - 0.1) * limits.move.ground.acceleration * 0.4
         let side = simd_dot(motion, right).clamped((-limit / 2)...(limit / 2))
         velocity = forward * min(simd_dot(motion, forward), limit)
         velocity += right * (side - side.clamped((-12 * dt)...(12 * dt)))
         eye += velocity * dt
-        height += vertical.advance(error: y - height, acceleration: 3, maximum: 2, braking: 3, seconds: dt)
+        height += vertical.advance(
+            error: y - height, acceleration: limits.move.rise.acceleration, maximum: limits.move.rise.speed,
+            braking: limits.move.rise.acceleration, seconds: dt)
     }
 }

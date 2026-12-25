@@ -33,18 +33,33 @@ final class Snowfall {
     private var sprites = [Sprite]()
     private var isRound = false
     private let part = MeshComponent(mesh: Mesh(vertices: []))
-    private let material: TextureMaterial
+    private let dots: TextureMaterial
+    /// Adds the pixels to the colors of the display, as the PS1 does. The engine's own sum of light would hide them in
+    /// front of bright fog.
+    private let pixels: ShaderMaterial?
 
-    init(parent: Node) {
-        material = TextureMaterial(
+    /// - Parameter programmable: Whether the renderer has ``CombatPalette``.
+    init(parent: Node, programmable: Bool) {
+        dots = TextureMaterial(
             diffuse: .generated(Self.sprite()), lightingEnabled: false, usesVertexColor: true,
             blendMode: .additive, cullMode: .none)
-        material.colorEncoding = .linear
-        part.material = material
+        dots.colorEncoding = .linear
+        pixels = programmable ? Self.packets() : nil
+        part.material = dots
         part.castsShadows = false
         let node = Node(name: "Snow")
         node.addComponent(part)
         parent.addChild(node)
+        if programmable { ShaderWarmup.add([CombatPalette.beamID], to: parent) }
+    }
+
+    /// The vertices hold the whole color.
+    private static func packets() -> ShaderMaterial {
+        let white = TextureAsset(width: 1, height: 1, bytes: [255, 255, 255, 255])
+        return ShaderMaterial(
+            shaderID: CombatPalette.beamID, parameters: ShaderMaterialParameters([SIMD4(1, 0, 0, 0)]),
+            textures: [.generated(white, colorEncoding: .linear)], fallbackLightingEnabled: false,
+            rasterBlendMode: .alphaBlend, cullMode: .none)
     }
 
     /// Of the round flake, from -1 to 1 along both sides.
@@ -67,13 +82,16 @@ final class Snowfall {
     ///   - origin: The renderer's origin on the map, where the flakes are.
     ///   - color: The color of the flakes, where the street has 48.
     ///   - beam: What lights some of them more.
+    ///   - cover: The flakes behind this distance lie over everything that is farther away. Nil if all of them have
+    ///     their own place in the picture.
     ///   - isRound: Whether they are round dots instead of the original's pixels.
     func update(
         _ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>,
-        beam: SnowBeam? = nil, isRound: Bool
+        beam: SnowBeam? = nil, cover: Float? = nil, isRound: Bool
     ) {
         let halfPixel = tan(fov * .pi / 360) / 255
         self.isRound = isRound
+        if let pixels { part.material = isRound ? dots : pixels }
         sprites.removeAll(keepingCapacity: true)
         for flake in flakes {
             let point = flake.point - origin
@@ -88,9 +106,12 @@ final class Snowfall {
             // The flake stands on its point, so that the ground does not cover half of it.
             // The renderer decodes the color of a vertex from sRGB, so this is the factor of the original.
             let color = color + (beam?.light(at: point) ?? .zero)
+            // Closer to the eye, but in the same pixels.
+            let share = cover.map { min($0 / depth, 1) } ?? 1
+            let middle = view.eye + (point + view.up * radius - view.eye) * share
             sprites.append(
                 Sprite(
-                    middle: point + view.up * radius, radius: radius, depth: depth, flake: sprite,
+                    middle: middle, radius: radius * share, depth: depth * share, flake: sprite,
                     shade: flake.brightness * color / Self.neutral))
         }
         var vertices = [Vertex]()
@@ -126,7 +147,9 @@ final class Snowfall {
 
     private func append(_ sprite: Sprite, view: CameraView, to vertices: inout [Vertex]) {
         func quad(_ middle: SIMD3<Float>, radius: Float, level: Float, spread: Float) {
-            let shade = sprite.shade * (level / FlakeSprite.white), tint = Vector3(shade.x, shade.y, shade.z)
+            // A packet has 128 for the whole color, and a vertex 255.
+            let unit = isRound || pixels == nil ? 1 : Self.neutral / 255
+            let shade = sprite.shade * (level / FlakeSprite.white) * unit, tint = Vector3(shade.x, shade.y, shade.z)
             for corner in [0, 1, 2, 2, 1, 3] {
                 let u = Float(corner % 2 * 2 - 1), v = Float(corner / 2 * 2 - 1)
                 let place = middle + (view.right * u - view.up * v) * radius

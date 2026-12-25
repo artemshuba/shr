@@ -204,7 +204,8 @@ final class Session {
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
-    func open(_ url: URL, initial: Location = .opening, combat: Bool = false) {
+    /// - Parameter rules: The settings of the practice encounter.
+    func open(_ url: URL, initial: Location = .opening, combat: Bool = false, rules: CombatRules? = nil) {
         guard !loading else { return }
         game?.stopMoving()
         loading = true
@@ -212,7 +213,8 @@ final class Session {
             do {
                 let (disc, hero, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)
-                    return (disc, try disc.model("HERO"), try await Self.load(disc, initial, combat: combat))
+                    let world = try await Self.load(disc, initial, combat: combat, rules: rules)
+                    return (disc, try disc.model("HERO"), world)
                 }.value
                 let stage =
                     try self.stage

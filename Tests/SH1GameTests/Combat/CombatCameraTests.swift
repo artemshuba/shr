@@ -144,7 +144,7 @@ func combatCameraRoads() throws {
 /// vcMakeFarWatchTgtPos of EUR view/vc_main.c, compiled at ae9ba34 with the
 /// CHARA_FILE_INFOS table, for each kind in Combat Test that stands on
 /// CameraAnchor_Character. Harry is at the origin and looks along Z in a wide
-/// zone. combatRomperCamera covers JACK, who uses the floor.
+/// zone. combatRomperCamera covers JACK, who uses the floor, and combatIncubusCamera the boss that sets the height.
 @Test(.needsDisc)
 func combatCameraAnchors() throws {
     // Q12 distances around the cut at 6963 and the 10 m look-ahead limit,
@@ -186,12 +186,12 @@ func combatCameraAnchors() throws {
     ]
 
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
-    for opponents in CombatOpponents.allCases where opponents != .rompers {
+    for opponents in CombatOpponents.allCases where ![.rompers, .incubus].contains(opponents) {
         let rows =
             switch opponents {
             // Rows 14, 20 and 21 of the table hold the lift of row 2.
             case .groaners, .wormheads, .splitHead, .twinfeeler, .bloodsuckers, .bloodPack, .fedBloodsuckers: groaner
-            // Rows 6, 11 and 23 of the table hold the same lift.
+            // Rows 6, 11 and 36 of the table hold the same lift.
             case .creepers, .larvalStalkers, .monsterIncubator: creeper
             case .stalkers, .mumblers: stalker
             case .nurses, .doctor: puppet
@@ -224,6 +224,35 @@ func combatCameraAnchors() throws {
                     let at = try #require(seen).farWatch(from: harry, size: .wide) * 4096
                     #expect(at.y == expected[i] && abs(at.z) == reaches[i], "\(opponents) \(height) \(distance)")
                 }
+            }
+        }
+    }
+}
+
+/// CameraAnchor_Camera in vcMakeFarWatchTgtPos, row 22 of CHARA_FILE_INFOS. The height comes from
+/// Vc_LookAtPositionYSet alone, wherever the boss is, and near it the camera still looks up to `lim_y`.
+@Test(.needsDisc)
+func combatIncubusCamera() throws {
+    let world = World(
+        map: try TestDisc.map(.nowhere, loadStory: false), combatAssets: try TestDisc.combatAssets(),
+        rules: CombatRules(difficulty: .normal, opponents: .incubus))
+    let boss = try #require(world.combat?.enemies.first as? Incubus)
+    #expect(boss.cameraAnchor == CameraAnchor(lift: 0, floor: boss.lookHeight))
+
+    let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
+    // Native Q12 heights, then those that C returns at 0, 2000, 6976 and 43824.
+    let rows: [(Int, [Float])] = [(-8, [2048, 1048, 8, 8]), (-6000, [6000, 6000, 6000, 6000])]
+    for (look, expected) in rows {
+        for (index, distance) in [0, 2000, 6976, 43824].enumerated() {
+            for height in [Float(0), 9000] {
+                var tracker = CameraEnemy.Tracker()
+                let enemy = tracker.update(center: .zero, elapsed: 164, aimedAt: nil, count: 1) { _ in
+                    CameraEnemy.Actor(
+                        position: SIMD3<Float>(Float(distance), height, 0) / 4096, health: 1, knockedDown: false,
+                        anchor: CameraAnchor(lift: 0, floor: look))
+                }
+                let at = try #require(enemy).farWatch(from: harry, size: .wide) * 4096
+                #expect(at.y == expected[index], "\(look) \(height) \(distance)")
             }
         }
     }

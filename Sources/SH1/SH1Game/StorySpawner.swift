@@ -37,8 +37,12 @@ struct StorySpawner: Sendable {
 
     /// Whether an enemy is too far from Harry to stay.
     static func leaves(_ enemy: any CombatEnemy, harry: SIMD2<Float>, isInterior: Bool) -> Bool {
-        let limit = !isInterior && enemy.healthQ12 < 0 ? deadLeavingDistance : leavingDistance
-        return simd_distance(enemy.point, harry) > limit
+        leaves(enemy.point, isDead: enemy.healthQ12 < 0, harry: harry, isInterior: isInterior)
+    }
+
+    static func leaves(_ point: SIMD2<Float>, isDead: Bool, harry: SIMD2<Float>, isInterior: Bool) -> Bool {
+        let limit = !isInterior && isDead ? deadLeavingDistance : leavingDistance
+        return simd_distance(point, harry) > limit
     }
 
     /// - Parameters:
@@ -80,6 +84,19 @@ struct StorySpawner: Sendable {
             start: Self.helperStart, difficulty: 0)
         return Arrival(slot: slot, spawn: spawn)
     }
+
+    /// A scene has brought an enemy.
+    ///
+    /// - Returns: Nil if no slot is free.
+    mutating func occupy(row: Int) -> Int? {
+        guard let slot = rows.prefix(table.slots).firstIndex(of: nil) else { return nil }
+
+        rows[slot] = row
+        present.insert(row)
+        return slot
+    }
+
+    func row(in slot: Int) -> Int? { rows.indices.contains(slot) ? rows[slot] : nil }
 
     /// Frees a slot. Its enemy can come back.
     mutating func leave(_ slot: Int) {

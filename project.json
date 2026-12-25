@@ -39,7 +39,7 @@
     "SHRTests": {
       "type": "bundle.unit-test",
       "platform": "macOS",
-      "sources": [{ "path": "Tests", "excludes": ["SH1TestSupport", "SHRTests"] }],
+      "sources": [{ "path": "Tests", "excludes": ["SH1TestSupport", "SHRTests", "SH1GameTests/Route"] }],
       "dependencies": [
         { "package": "SHR", "product": "SH1" },
         { "package": "SHR", "product": "SH1TestSupport" }

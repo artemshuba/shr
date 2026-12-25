@@ -29,7 +29,11 @@ enum PALCamera {
     }
 
     /// RotTransPers. The pixel of a point from the middle of the screen, to the right and down.
-    static func project(_ point: SIMD3<Float>, from camera: CameraPose) -> SIMD2<Int> {
+    ///
+    /// - Parameter projection: The distance of the screen in a scene, vcChangeProjectionValue.
+    static func project(
+        _ point: SIMD3<Float>, from camera: CameraPose, projection: Float = projection
+    ) -> SIMD2<Int> {
         let view = CameraView(camera), way = point - view.eye
         let depth = simd_dot(way, view.forward) * 256
         let scale = depth > projection / 2 ? projection / depth : mostScale

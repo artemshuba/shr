@@ -31,6 +31,17 @@ struct MenuInput: Sendable {
         self.stick = stick.travel
     }
 
+    /// The way of the stick for the functions of a map. The four directions tilt it by 45: Joy_Update.
+    var programStick: SIMD2<Int> {
+        guard stick == .zero else { return stick }
+
+        let tilt = 45, buttons = buttons
+        func way(_ plus: MenuButton, _ minus: MenuButton) -> Int {
+            (buttons.contains(plus) ? tilt : 0) - (buttons.contains(minus) ? tilt : 0)
+        }
+        return [way(.right, .left), way(.down, .up)]
+    }
+
     mutating func clearPresses() { pressed = [] }
 
     /// Takes the presses since the last call.
