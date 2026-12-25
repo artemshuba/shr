@@ -23,7 +23,10 @@ extension World {
     mutating func updateProgram(raw: Int) {
         var state = programState(raw: raw), requests = [ProgramRequest]()
         if isFrozen { state.worldTime = 0 }
+        let lampLevel = lampLevel
         visit?.program.updateWorld(&state) { request in
+            if case .lampLevel(let place) = request { return lampLevel(place) }
+
             requests.append(request)
             return 0
         }
@@ -108,7 +111,8 @@ extension World {
             },
             isSpeaking: (visit?.voiceTime ?? 0) > 0, song: storyMusic?.song,
             isMusicFading: storyMusic?.isFadingOut ?? false,
-            balance: { CombatMix(storySoundAt: $0, player: listener.player, camera: listener.camera).balance })
+            balance: { CombatMix(storySoundAt: $0, player: listener.player, camera: listener.camera).balance },
+            lampLevel: lampLevel)
         scene.beginPicture()
         let isOver = visit?.program.runScene(slot: scene.slot, &state) { scene.answer($0, in: context) } ?? true
 
@@ -150,6 +154,11 @@ extension World {
         return state
     }
 
+    /// How much of the lamp gets to a place, in 1/128. The functions of a map ask while the world changes.
+    private var lampLevel: (SIMD3<Float>) -> Int {
+        { [encounter, player] in encounter?.scene.lampLevel(at: $0, player: player) ?? AcidRange.daylight }
+    }
+
     /// The head and the right hand, `HarryBone_Head` and `HarryBone_RightHand`.
     private static let sceneBones = [2, 10]
 
@@ -186,9 +195,9 @@ extension World {
         switch request {
         case .give(let item, let count): take(StoryItem(rawValue: item), count: count)
         case .use(let item): belongings.use(StoryItem(rawValue: item))
-        case .showWeapon(let isShown): hidesWeapon = !isShown
+        case .showWeapon(let isShown): hidesHeldThings = !isShown
         case .keepAutosave: autosave = saveStory(at: player.groundPosition, facing: player.yaw)
-        case .hold(let item): visit?.heldItem = item
+        case .hold(let item): visit?.hold(item: item)
         case .projection(let distance): visit?.projection = Float(distance)
         case .flashlight(let isOn): encounter?.scene.isFlashlightOn = isOn
         case .flare(let isOn): visit?.hidesFlare = !isOn

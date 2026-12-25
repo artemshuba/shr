@@ -57,6 +57,16 @@ struct Incubus: Sendable {
 
     mutating func hit(_ amount: Int) { damage += amount }
 
+    // MARK: - The scene before the fight
+
+    /// Goes on with the pose in which the scene has left it. A blend between two motions begins again.
+    mutating func fly(on scenePose: ProgramActor.Pose) {
+        guard assets.tracks[.flies].keys.contains(scenePose.from), scenePose.to == scenePose.from + 1 else { return }
+
+        playback.start(.flies, time: (scenePose.from << 12) + Int(scenePose.share * 4096))
+        lastKey = playback.frame
+    }
+
     // MARK: - The scene after the fight
 
     /// func_800DD9F8

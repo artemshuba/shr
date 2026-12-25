@@ -25,4 +25,10 @@ package struct ProgramActor: Sendable, Equatable {
     package let scale: SIMD3<Float>
     /// The parts of the model that take turns and show now. Nil for a character without any.
     package let parts: Set<Int>?
+    /// Whether a scene lets what is behind the whole model through. Nil as long as its faces tell it.
+    package let isTransparent: Bool?
+    /// How the transparent faces mix with what is behind them.
+    package let blendMode: BlendMode
+    /// How much of the light on the model is gone, from 0 to 1.
+    package let fade: Float
 }

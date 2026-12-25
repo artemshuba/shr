@@ -17,7 +17,7 @@ struct MapVisitTests {
 
     /// What only the end of a fight sets.
     private static let fightFlags = Set(
-        [StagedEnemy.floatstinger, .twinfeeler, .monsterCybil, .monsterIncubator].flatMap {
+        [StagedEnemy.floatstinger, .twinfeeler, .monsterCybil, .monsterIncubator, .incubus].flatMap {
             [$0.endFlag(isHalfway: true), $0.endFlag(isHalfway: false)]
         })
 

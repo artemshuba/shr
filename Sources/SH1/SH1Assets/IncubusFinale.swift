@@ -48,8 +48,6 @@ package struct IncubusFinale: Sendable {
     /// Their places in ``MapScene/media``.
     package static let death = IncubatorFinale.voiceCount, song = death + 1
 
-    /// HarryBone_RightHand
-    private static let hand = 10
     /// The names of the animations, which the scenes load instead of the usual ones.
     private static let womanMotion = "ANIM/BAR_LAST.ANM", kaufmannMotion = "ANIM/KAU_LAST.ANM"
 
@@ -73,10 +71,7 @@ package struct IncubusFinale: Sendable {
         womanTrack = try SceneTrack(library.file("ANIM/ENDBB.DMS"))
         woman = try library.model("BAR", motion: Self.womanMotion)
         kaufmann = try library.model("KAU", motion: Self.kaufmannMotion)
-        baby = try CharacterModel(
-            name: "BABY", geometry: library.file("ITEM/BABY.PLM"), texture: library.file("ITEM/BABY.TIM"),
-            motion: library.file("ANIM/HB_BASE.ANM"), texturePath: "ITEM/BABY.TIM", motionPath: "ANIM/HB_BASE.ANM",
-            attachment: Self.hand)
+        baby = try library.model(of: .baby)
         guard woman.frameCount > WomanKeys.lies.upperBound, kaufmann.frameCount > Self.kaufmannKeys.upperBound else {
             throw FormatError("Missing keys of the scene after the fight with the Incubus.")
         }

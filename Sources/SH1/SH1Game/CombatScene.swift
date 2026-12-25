@@ -401,6 +401,11 @@ package struct CombatScene: Sendable {
         }
     }
 
+    /// The same light at a place, in 1/128. Nil by day.
+    func lampLevel(at place: SIMD3<Float>, player: TownPlayer) -> Int? {
+        night.flatMap { lampLevel($0, player: player) }?.level(at: CombatSpace.native(place))
+    }
+
     /// The joint of Harry's chest, native Q8.
     private func chest(of player: TownPlayer) -> SIMD3<Int>? {
         pose(of: player).map { $0.torso(at: Self.origin(of: player), yaw: player.yaw) }

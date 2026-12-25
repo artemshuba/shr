@@ -131,9 +131,14 @@ package struct World: Sendable {
                 blend: cybil.figure.blend, hands: cybil.hands)
         ]
     }
+    /// Whether a scene hides Harry's weapon, or gives him something else to hold.
+    package var hidesWeapon: Bool { hidesHeldThings || visit?.heldItem != nil }
     /// What Harry holds in a scene.
     package var sceneItem: CharacterModel? {
         if lastFight?.scene?.stage.holdsBaby == true { return map.incubusEnding?.baby }
+        if let visit, let item = visit.heldItem, !hidesHeldThings {
+            return visit.heldModel ?? StoryItem(rawValue: item).weapon.flatMap { combatAssets?[$0].model }
+        }
 
         return talk?.showsPistol == true ? combatAssets?[.handgun].model : nil
     }
@@ -172,8 +177,8 @@ package struct World: Sendable {
     package internal(set) var voiceCommand: Int?
     /// Whether the voice that is on has to stop.
     package internal(set) var stopsVoice = false
-    /// Whether a function of the map has taken the weapon out of Harry's hand.
-    package internal(set) var hidesWeapon = false
+    /// Whether a function of the map does not show what Harry holds: func_8003D03C.
+    var hidesHeldThings = false
     /// Whether the scene of a function shows black bars, and whether it hides Harry.
     var framesProgram = false, hidesHarryInProgram = false
     /// Whether the camera has jumped since the functions of the map last looked.
@@ -519,7 +524,7 @@ package struct World: Sendable {
         isSilenced = false
         voiceCue = nil
         voiceCommand = nil
-        hidesWeapon = false
+        hidesHeldThings = false
         framesProgram = false
         hidesHarryInProgram = false
         stopsVoice = false

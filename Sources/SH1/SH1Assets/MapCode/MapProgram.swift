@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// The functions of a map at work while Harry is there. Unlike ``MapCode``, it keeps what they remember.
 ///
@@ -519,13 +520,16 @@ extension MapProgram {
             let last = actors.first { $0.slot == slot }
             guard let pose = decoder.pose ?? last?.pose else { return nil }
 
+            let blend = decoder.blends[Int(kind)]
             return ProgramActor(
                 slot: slot, character: Int(kind),
                 position: machine.memory.vector(at: character &+ Character.x) * [1, -1, -1],
                 yaw: machine.memory.signedHalf(character &+ Character.yaw),
                 health: machine.memory.signedWord(character &+ Character.health),
                 isVisible: machine.memory.isVisible(slot), pose: pose, scale: decoder.scale,
-                parts: decoder.meshes[Int(kind)]?.shown)
+                parts: decoder.meshes[Int(kind)]?.shown, isTransparent: blend?.isTransparent,
+                blendMode: blend?.mode ?? machine.memory.blendMode(of: Int(kind)),
+                fade: simd_clamp(Float(machine.memory.signedHalf(character &+ Character.fade)) / 4096, 0, 1))
         }
     }
 }

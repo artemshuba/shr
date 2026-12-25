@@ -3,6 +3,7 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
     // By `e_CharaId`.
     case floatstinger = 15
     case twinfeeler = 20
+    case incubus = 22
     case monsterCybil = 24
     /// The Incubator of the scenes. For the fight the map gives the same character the update of the monster.
     case monsterIncubator = 36
@@ -16,6 +17,8 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
 
     /// EventFlag_577 and 582: the scene before the fight is over, and the Incubator has no health left.
     private static let incubatorFlags = (begins: 577, ends: 582)
+    /// EventFlag_577 and 578: the same for the Incubus.
+    private static let incubusFlags = (begins: 577, ends: 578)
     /// EventFlag_M5S03_KaufmannHasMotorcycleVial: the Incubus fights in the place of the Incubator.
     private static let vialFlag = 391
 
@@ -25,7 +28,13 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
     private static let mothFallsState = 6, cybilHandsState = 1, cybilWaitsState = 3
 
     /// The place among the characters of the map that its functions ask for. Nil if any will do.
-    var slot: Int? { self == .monsterIncubator ? 4 : nil }
+    var slot: Int? {
+        switch self {
+        case .incubus: 2
+        case .monsterIncubator: 4
+        case .floatstinger, .twinfeeler, .monsterCybil: nil
+        }
+    }
 
     /// `stateStep`, with which it is in the state between the fight and the scene that follows.
     ///
@@ -35,6 +44,8 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
         case .floatstinger: isBeaten ? 4 : 3
         case .monsterCybil: 3
         case .twinfeeler: 1
+        // `IncubusControl_13`: it hovers until the scene goes on with it.
+        case .incubus: 13
         // It stays where it is: func_800DFB50.
         case .monsterIncubator: 4
         }
@@ -45,7 +56,7 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
         switch self {
         case .floatstinger: isBeaten ? Self.mothFallsState : nil
         case .monsterCybil: isBeaten ? Self.cybilHandsState : Self.cybilWaitsState
-        case .twinfeeler, .monsterIncubator: nil
+        case .twinfeeler, .incubus, .monsterIncubator: nil
         }
     }
 
@@ -59,6 +70,8 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
         case .monsterCybil:
             flags.contains(Self.cybilFlags.begins) && !flags.contains(Self.cybilFlags.ends)
                 && (!flags.contains(Self.cybilFlags.halfway) || flags.contains(Self.cybilFlags.goesOn))
+        case .incubus:
+            flags.contains(Self.incubusFlags.begins) && !flags.contains(Self.incubusFlags.ends)
         case .monsterIncubator:
             flags.contains(Self.incubatorFlags.begins) && !flags.contains(Self.incubatorFlags.ends)
                 && !flags.contains(Self.vialFlag)
@@ -73,6 +86,7 @@ package enum StagedEnemy: Int, CaseIterable, Sendable {
         case .floatstinger: Self.mothFlags.ends
         case .twinfeeler: Self.feelerFlags.ends
         case .monsterCybil: isHalfway ? Self.cybilFlags.halfway : Self.cybilFlags.ends
+        case .incubus: Self.incubusFlags.ends
         case .monsterIncubator: Self.incubatorFlags.ends
         }
     }

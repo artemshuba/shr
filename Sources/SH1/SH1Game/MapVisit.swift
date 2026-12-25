@@ -35,8 +35,9 @@ struct MapVisit: Sendable {
     var ending: Int?
     /// The distance to the picture that a scene has chosen. Nil for the usual one.
     var projection: Float?
-    /// What Harry holds instead of his weapon, by its number. The picture does not show it yet.
-    var heldItem: Int?
+    /// The number of what Harry holds in a scene instead of his weapon, and its model if it is no weapon.
+    private(set) var heldItem: Int?
+    private(set) var heldModel: CharacterModel?
     /// Whether the lamp does not shine into the camera. The picture does not have that flare yet.
     var hidesFlare = false
     /// The Q12 seconds of a picture of the original. Nil for a tick without a picture.
@@ -107,6 +108,12 @@ struct MapVisit: Sendable {
             lights = (last.off.blended(with: target.off, share: share), last.on.blended(with: target.on, share: share))
         }
         return lights
+    }
+
+    /// WorldGfx_PlayerHeldItemSet. Nil brings his weapon back.
+    mutating func hold(item: Int?) {
+        heldItem = item
+        heldModel = item.flatMap(HeldThing.init).flatMap(story.model)
     }
 
     /// Game_MapRoomIdxUpdate

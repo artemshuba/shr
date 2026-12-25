@@ -22,6 +22,8 @@ struct ProgramScene: Sendable {
         let isMusicFading: Bool
         /// The balance of a sound at a place.
         let balance: (SIMD3<Float>) -> Int
+        /// How much of the lamp gets to a place, in 1/128.
+        let lampLevel: (SIMD3<Float>) -> Int
     }
 
     /// The slot of the function among those of the map.
@@ -81,6 +83,7 @@ struct ProgramScene: Sendable {
             requests.append(request)
             return context.items[item, default: 0] > 0 ? 1 : 0
         case .balance(let place): return context.balance(place)
+        case .lampLevel(let place): return context.lampLevel(place)
         case .startCredits, .showCredits:
             requests.append(request)
             return 1

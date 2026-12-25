@@ -129,6 +129,8 @@ extension MapStory {
     /// - Parameter character: `e_CharaId`
     package func actor(_ character: Int) -> CharacterModel? { actors[character] }
 
+    package func model(of thing: HeldThing) -> CharacterModel? { try? library.model(of: thing) }
+
     package func staffRoll() -> StaffRoll? { try? library.staffRoll() }
 
     package func question(_ message: Int) -> StoryPrompt? { try? StoryPrompt(message, in: overlay) }

@@ -185,8 +185,8 @@ package final class Stage {
     private var pitEmbers: PitEmberMesh?
     /// The figures of a scene by their models and numbers.
     private var actors = [String: CharacterMesh]()
-    /// Those of ``actors`` that only add light.
-    private var glowingActors = Set<String>()
+    /// The faces of figures that only add light, by the same names.
+    private var actorGlows = [String: CharacterMesh]()
     /// The figures that mix with the picture behind them.
     private var veils = [String: VeiledBody]()
     /// Whether a scene has a haze in a map that has none.
@@ -238,9 +238,8 @@ package final class Stage {
 
     /// - Parameters:
     ///   - sample: A pose that the character shows.
-    ///   - isGlowing: Whether another mesh shows all faces that let light through.
     private func installActor(
-        _ model: CharacterModel, mesh character: CharacterMesh, posed sample: PoseSample, isGlowing: Bool
+        _ model: CharacterModel, mesh character: CharacterMesh, posed sample: PoseSample
     ) {
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
@@ -252,8 +251,7 @@ package final class Stage {
         }
         // Only the original light takes the wrong normals of the disc as they are.
         let isOriginal = lightingMode == .original
-        let whole = isOriginal ? model.skin : model.litSkin(posed: sample)
-        let skin = isGlowing ? model.solidSkin(posed: isOriginal ? nil : sample) ?? whole : whole
+        let skin = isOriginal ? model.skin : model.litSkin(posed: sample)
 
         // The other modes have no material for a body that lets the street through.
         if night != nil || isNight && hasNightShaders && model.translucent {
@@ -315,11 +313,11 @@ package final class Stage {
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
-        updateFigures([], view: nil)
+        keepFigures(covering: [], glowing: [], blending: [])
         isHazy = false
         item.clear()
         equipped = nil
-        (enemies + glows.values).forEach { $0.clear() }
+        enemies.indices.forEach(clearEnemy)
         enemyModels.removeAll()
         light = .street
         combatAssets = world.combatAssets
@@ -816,7 +814,11 @@ package final class Stage {
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
 
     /// Everybody who may be in the picture, with what they hold.
-    private var bodyMeshes: [CharacterMesh] { [harry, cherylActor, item] + enemies + glows.values + actors.values }
+    private var bodyMeshes: [CharacterMesh] { [cherylActor] + nightBodies }
+    /// The bodies that take the light of the night.
+    private var nightBodies: [CharacterMesh] {
+        [harry, item] + enemies + glows.values + actors.values + actorGlows.values
+    }
 
     private func clearLighting() {
         lights?.remove()
@@ -1257,7 +1259,7 @@ package final class Stage {
         let brightness = lightingMode == .enhanced ? 0 : NightStreet.brightness * light.brightness
         let haze = light.preset.map { SIMD3<Float>($0.fog) } ?? .zero
         night?.update(environment, lamp: lamp, fog: hasFog, brightness: brightness, haze: haze)
-        for body in [harry, item] + enemies + glows.values + actors.values {
+        for body in nightBodies {
             guard let material = body.material as? ShaderMaterial, NightStreet.draws(material) else { continue }
 
             // The fog does not lie over a body that keeps the mask bit.
@@ -1356,7 +1358,7 @@ package final class Stage {
 
     /// They come back with the material of the new light.
     private func clearBodies() {
-        for mesh in [harry, item] + enemies + glows.values + actors.values { mesh.clear() }
+        nightBodies.forEach { $0.clear() }
         equipped = nil
         enemyModels.removeAll()
     }
@@ -1364,9 +1366,9 @@ package final class Stage {
     private func updateActor(
         _ actor: CharacterMesh, model: CharacterModel, pose: CharacterPose?,
         at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0, fade: Float = 0,
-        sample: PoseSample = PoseSample(frame: 0), isGlowing: Bool = false
+        sample: PoseSample = PoseSample(frame: 0)
     ) {
-        if !actor.isInstalled { installActor(model, mesh: actor, posed: sample, isGlowing: isGlowing) }
+        if !actor.isInstalled { installActor(model, mesh: actor, posed: sample) }
         let place = position + [0, height, 0] - renderOrigin
         var anchor = SIMD3<Float>.zero
         if let pose {
@@ -1519,11 +1521,8 @@ package final class Stage {
     private func updateEnemies(_ combat: CombatScene?) {
         let figures = combat?.figures ?? []
         // A slot without a figure has nothing to show, such as a Stalker whose body is gone.
-        for slot in enemies.indices where enemies[slot].isInstalled || glows[slot]?.isInstalled == true {
-            guard slot >= figures.count || figures[slot] == nil else { continue }
-
-            enemies[slot].clear()
-            glows[slot]?.clear()
+        for slot in enemyModels.keys where slot >= figures.count || figures[slot] == nil {
+            clearEnemy(in: slot)
             enemyModels[slot] = nil
         }
 
@@ -1531,29 +1530,33 @@ package final class Stage {
             guard let figure else { continue }
 
             while enemies.count <= slot { enemies.append(CharacterMesh(parent: scene.root)) }
-            let mesh = enemies[slot], look = figure.model.name + (figure.isGlowing ? " in the light" : "")
+            let mesh = enemies[slot], look = "\(figure.model.name) \(figure.look)"
             if enemyModels[slot] != look {
-                mesh.clear()
-                glows[slot]?.clear()
+                clearEnemy(in: slot)
                 enemyModels[slot] = look
             }
-            if !figure.model.isGlow && (!figure.isGlowing || figure.model.hasSolidFaces) {
+            if figure.look == .solid && !figure.model.isGlow || !isNight || !hasNightShaders {
                 updateActor(
                     mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
-                    height: figure.height, fade: figure.fade, isGlowing: figure.isGlowing)
-                TranslucentBody.setFade(figure.fade, on: mesh.material, isGlowing: figure.isGlowing)
+                    height: figure.height, fade: figure.fade)
+                TranslucentBody.setFade(figure.fade, on: mesh.material)
             }
             updateGlow(of: figure, in: slot)
         }
     }
 
+    private func clearEnemy(in slot: Int) {
+        enemies[slot].clear()
+        glows[slot]?.clear()
+    }
+
     private func updateGlow(of figure: EnemyFigure, in slot: Int) {
-        guard isNight, hasNightShaders, figure.isGlowing || figure.model.hasGlow else { return }
+        guard isNight, hasNightShaders, figure.look == .glows || figure.model.hasGlow else { return }
 
         let mesh = glows[slot] ?? CharacterMesh(parent: scene.root)
         glows[slot] = mesh
         let place = figure.position + [0, figure.height, 0] - renderOrigin
-        if !mesh.isInstalled, let faces = figure.isGlowing ? figure.model.blendingSkin : figure.model.glow {
+        if !mesh.isInstalled, let faces = figure.look == .glows ? figure.model.blendingSkin : figure.model.glow {
             install(faces, of: figure.model, glowingOn: mesh)
         }
         showGlow(mesh, pose: figure.pose, at: place, yaw: figure.yaw, fade: figure.fade)
@@ -1581,42 +1584,67 @@ package final class Stage {
     private static func key(_ figure: StoryFigure) -> String { "\(figure.model.name) \(figure.id)" }
 
     /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
-    /// - Parameter view: In the renderer's space. Nil only without figures.
-    private func updateFigures(_ figures: [StoryFigure], view: CameraView?) {
-        let covering = Set(figures.filter { $0.look != .blends }.map(Self.key))
-        for (name, mesh) in actors where !covering.contains(name) {
-            mesh.clear()
-            actors[name] = nil
+    /// - Parameter view: In the renderer's space.
+    private func updateFigures(_ figures: [StoryFigure], view: CameraView) {
+        var covering = Set<String>(), glowing = Set<String>(), blending = Set<String>()
+        for figure in figures {
+            let name = Self.key(figure), look = hasNightShaders ? figure.look : .solid
+            if look == .blends {
+                blending.insert(name)
+                blend(figure, view: view)
+                continue
+            }
+
+            if look == .solid {
+                covering.insert(name)
+                cover(figure)
+            }
+            if hasNightShaders, look == .glows || figure.model.hasGlow && !figure.model.isGlow {
+                glowing.insert(name)
+                glow(figure)
+            }
         }
-        for name in Set(veils.keys).subtracting(figures.filter { $0.look == .blends }.map(Self.key)) {
-            veils.removeValue(forKey: name)?.remove()
-        }
-        for figure in figures { if let view { show(figure, view: view) } }
+        keepFigures(covering: covering, glowing: glowing, blending: blending)
     }
 
-    private func show(_ figure: StoryFigure, view: CameraView) {
-        let model = figure.model, name = Self.key(figure), pose = figure.pose
-        let place = figure.position + [0, model.rootHeight, 0] - renderOrigin
-        if figure.look == .blends, hasNightShaders {
-            let body = veils[name] ?? VeiledBody(parent: scene.root, model: model, opacityThreshold: Self.cutout)
-            veils[name] = body
-            body.update(pose, at: place, yaw: figure.yaw, view: view)
-            return
-        }
+    /// The figures that a scene no longer shows leave the picture, and those that mix with it in another way now.
+    private func keepFigures(covering: Set<String>, glowing: Set<String>, blending: Set<String>) {
+        for name in Set(actors.keys).subtracting(covering) { actors.removeValue(forKey: name)?.clear() }
+        for name in Set(actorGlows.keys).subtracting(glowing) { actorGlows.removeValue(forKey: name)?.clear() }
+        for name in Set(veils.keys).subtracting(blending) { veils.removeValue(forKey: name)?.remove() }
+    }
 
-        let mesh = actors[name] ?? CharacterMesh(parent: scene.root)
+    private func cover(_ figure: StoryFigure) {
+        let name = Self.key(figure), mesh = actors[name] ?? CharacterMesh(parent: scene.root)
         actors[name] = mesh
-        guard case .glows(let fade) = figure.look, hasNightShaders else {
-            if glowingActors.remove(name) != nil { mesh.clear() }
-            updateActor(
-                mesh, model: model, pose: pose, at: figure.position, yaw: figure.yaw, height: model.rootHeight,
-                sample: figure.sample)
-            return
-        }
+        updateActor(
+            mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
+            height: figure.model.rootHeight, sample: figure.sample)
+        TranslucentBody.setFade(figure.fade, on: mesh.material, darkensSolid: true)
+    }
 
-        if glowingActors.insert(name).inserted { mesh.clear() }
-        if !mesh.isInstalled { install(model.blendingSkin, of: model, glowingOn: mesh) }
-        showGlow(mesh, pose: pose, at: place, yaw: figure.yaw, fade: fade)
+    /// All faces of a figure that a scene has made transparent, or those of its model that always are.
+    private func glow(_ figure: StoryFigure) {
+        let name = Self.key(figure), mesh = actorGlows[name] ?? CharacterMesh(parent: scene.root)
+        actorGlows[name] = mesh
+        if !mesh.isInstalled, let faces = figure.look == .glows ? figure.model.blendingSkin : figure.model.glow {
+            install(faces, of: figure.model, glowingOn: mesh)
+        }
+        showGlow(mesh, pose: figure.pose, at: place(of: figure), yaw: figure.yaw, fade: figure.fade)
+    }
+
+    /// - Parameter view: In the renderer's space.
+    private func blend(_ figure: StoryFigure, view: CameraView) {
+        let name = Self.key(figure)
+        let body =
+            veils[name] ?? VeiledBody(parent: scene.root, model: figure.model, opacityThreshold: Self.cutout)
+        veils[name] = body
+        body.update(figure.pose, at: place(of: figure), yaw: figure.yaw, fade: figure.fade, view: view)
+    }
+
+    /// In the renderer's space.
+    private func place(of figure: StoryFigure) -> SIMD3<Float> {
+        figure.position + [0, figure.model.rootHeight, 0] - renderOrigin
     }
 
     package func render(

@@ -24,6 +24,15 @@ extension ConsoleMemory {
         kind > Character.lastEnemy || StagedEnemy(rawValue: Int(kind)) != nil
     }
 
+    /// `materialBlendMode` of CHARA_FILE_INFOS.
+    ///
+    /// - Parameter character: `e_CharaId`
+    func blendMode(of character: Int) -> BlendMode {
+        let row = UInt32(CharacterFiles.table + character * CharacterFiles.rowSize)
+        let mode = Int(half(row &+ UInt32(CharacterFiles.blendMode))) >> CharacterFiles.blendModeShift
+        return BlendMode(rawValue: mode) ?? .average
+    }
+
     static func character(in slot: Int) -> UInt32 {
         ConsoleLayout.Address.work &+ Work.enemies &+ UInt32(slot) * Character.size
     }

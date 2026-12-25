@@ -119,6 +119,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case lights(SIMD2<Int>)
     /// The light goes over to another one, as far as ``ProgramState/lightShare`` says.
     case lightChange(SIMD2<Int>)
+    /// The answer is how much of the lamp gets to a place, in 1/128: ``LampLevel``.
+    case lampLevel(at: SIMD3<Float>)
     case surfaces(on: Int, off: Int)
     /// An enemy that SHR moves comes.
     case spawn(EnemySpawn)

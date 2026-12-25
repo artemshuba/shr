@@ -3,7 +3,9 @@ import Foundation
 /// The files of a character in the game's own table, `CHARA_FILE_INFOS`.
 struct CharacterFiles {
     /// The place of the table in SLES-01514, and the size of a row.
-    private static let table = 0x800a_8cd8, rowSize = 16
+    static let table = 0x800a_8cd8, rowSize = 16
+    /// Where a row has its `materialBlendMode`, and the bits before that.
+    static let blendMode = 6, blendModeShift = 10
 
     /// By their numbers.
     let motion, geometry, texture: Int

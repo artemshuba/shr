@@ -39,6 +39,8 @@ struct IncubusDeathScene: LastScene {
     private var kaufmann = SceneFigure(SceneClip(keys: 0...0, rate: 0))
     /// Nil while she is not there.
     private var womanLook: BodyLook?
+    /// How much of her light is missing, from 0 to 1.
+    private var womanFade: Float = 0
     private var showsKaufmann = false, showsBaby = false
     /// How long the light of a body has been changing, Q12 seconds.
     private var fading = 0
@@ -134,11 +136,13 @@ struct IncubusDeathScene: LastScene {
         case 10:
             run(Pictures.appears, raw: raw)
             fading += raw
-            womanLook = .glows(fade: Float(max(0, Self.faint - (fading * Self.appearRate) >> 12)) / 4096)
+            womanLook = .glows
+            womanFade = Float(max(0, Self.faint - (fading * Self.appearRate) >> 12)) / 4096
         case 11:
             harry.play(.harryLooks)
             woman.play(.womanKneels)
             womanLook = .solid
+            womanFade = 0
             effects += [.burns(around: ashes), .sets(LastFight.Flag.womanKneels)]
             steps.increment()
             fallthrough
@@ -283,7 +287,9 @@ struct IncubusDeathScene: LastScene {
         stage.parts = showsBaby ? [MovingPart(.baby, at: place("BABY"))] : []
         stage.holdsBaby = holdsBaby
         stage.figures = []
-        if let womanLook { stage.figures.append(woman.shown(finale.woman, at: place("BAR"), look: womanLook)) }
+        if let womanLook {
+            stage.figures.append(woman.shown(finale.woman, at: place("BAR"), look: womanLook, fade: womanFade))
+        }
         if showsKaufmann { stage.figures.append(kaufmann.shown(finale.kaufmann, at: place("KAU"))) }
     }
 

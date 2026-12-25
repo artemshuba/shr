@@ -114,5 +114,6 @@ struct StoryWalker {
         world.encounter?.scene.direct(MonsterCybil.self) { $0.take(blow) }
         world.encounter?.scene.direct(SplitHead.self) { $0.take(blow) }
         world.encounter?.scene.direct(MonsterIncubator.self) { $0.take(blow) }
+        world.encounter?.scene.direct(Incubus.self) { $0.take(blow) }
     }
 }

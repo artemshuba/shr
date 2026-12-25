@@ -114,6 +114,8 @@ enum ConsoleLayout {
         /// `field_40`, the row in the table of the enemies.
         static let row: UInt32 = 0x40
         static let health: UInt32 = 0xb0
+        /// `timer_C6`, Q12: how much of the light on the model is gone.
+        static let fade: UInt32 = 0xc6
         /// `s_PropsMonsterCybil`: what she is up to, the clip of her legs with ``rideClip`` on a horse, and the horse.
         static let cybilState: UInt32 = 0xe8, cybilClip: UInt32 = 0xec, cybilHorse: UInt32 = 0xfe
         static let rideClip: UInt16 = 12

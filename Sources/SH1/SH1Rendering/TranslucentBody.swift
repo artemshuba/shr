@@ -76,10 +76,10 @@ enum TranslucentBody {
     }
 
     /// - Parameters:
-    ///   - fade: How much of the body is gone, from 0 to 1.
-    ///   - isGlowing: Whether the material is on the solid faces of a glowing body, which get dark with the others.
-    @MainActor static func setFade(_ fade: Float, on material: (any Material)?, isGlowing: Bool = false) {
-        let night: [NightStreet.Surface] = [.translucentBody, .glow] + (isGlowing ? [.body] : [])
+    ///   - fade: How much of the light on the body is gone, from 0 to 1.
+    ///   - darkensSolid: Whether a body that covers the picture gets dark as well.
+    @MainActor static func setFade(_ fade: Float, on material: (any Material)?, darkensSolid: Bool = false) {
+        let night: [NightStreet.Surface] = [.translucentBody, .glow, .veil] + (darkensSolid ? [.body] : [])
         guard let shader = material as? ShaderMaterial,
             shader.shaderID == id || night.map(\.rawValue).contains(shader.shaderID),
             shader.parameters.vector0.x != 1 - fade

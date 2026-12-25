@@ -20,7 +20,8 @@ extension Incubus: CombatEnemy {
     var musicBoss: MusicScene.Boss? { MusicScene.Boss(isHit: control.isGuarded) }
     var figure: EnemyFigure? {
         EnemyFigure(
-            model: assets.model, pose: shownPose.characterPose, fade: Float(fade) / 4096, isGlowing: isGlowing)
+            model: assets.model, pose: shownPose.characterPose, fade: Float(fade) / 4096,
+            look: isGlowing ? .glows : .solid)
     }
 
     func bloodSize(ofHit size: Int, from weapon: Weapon) -> Int {

@@ -22,7 +22,7 @@ final class VeiledBody {
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
         material = NightStreet.body(image: image, as: .veil, opacityThreshold: opacityThreshold)
-        parts = model.skin.parts
+        parts = model.blendingSkin.parts
         part.material = material
         part.castsShadows = false
         node.addComponent(part)
@@ -35,7 +35,9 @@ final class VeiledBody {
     ///   - pose: In the space of the character.
     ///   - place: The origin of the character in the renderer's space.
     ///   - view: In the renderer's space.
-    func update(_ pose: CharacterPose, at place: SIMD3<Float>, yaw: Float, view: CameraView) {
+    ///   - fade: How much of the light on the body is gone, from 0 to 1.
+    func update(_ pose: CharacterPose, at place: SIMD3<Float>, yaw: Float, fade: Float, view: CameraView) {
+        TranslucentBody.setFade(fade, on: material)
         var placement = simd_float4x4(simd_quatf(angle: -yaw, axis: [0, 1, 0]))
         placement.columns.3 = SIMD4(place, 1)
         let joints = pose.joints.map { placement * $0 }

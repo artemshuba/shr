@@ -56,6 +56,8 @@ struct CallDecoder: Sendable {
     var scale = SIMD3<Float>.one
     /// The parts of the characters, by their `e_CharaId`.
     private(set) var meshes = [Int: MeshChoice]()
+    /// How the characters let what is behind them through, by their `e_CharaId`.
+    private(set) var blends = [Int: BlendChoice]()
     /// Reads a file of the disc by its number.
     private let file: @Sendable (Int) -> Data?
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
@@ -86,7 +88,9 @@ struct CallDecoder: Sendable {
             .drawFrames:
             decodePicture(call, in: &memory)
         case .drawCursor: .request(.cursor(at: [Self.half(call, 0), Self.half(call, 1)]))
-        case .areFilesLoaded, .isFileLoaded, .loadCharacter, .loadCharacters: .done
+        case .areFilesLoaded, .isFileLoaded, .loadCharacters: .done
+        case .loadCharacter: reload(call.number(1))
+        case .readModel: reload(call.number(0))
         case .loadFile: load(call.number(0), at: call.arguments[1], in: &memory)
         case .turnItem: .request(.closeUp(item: call.number(0) & 0xff))
         case .addItem: .request(.give(item: call.number(0) & 0xff, count: call.number(1)))
@@ -112,6 +116,7 @@ struct CallDecoder: Sendable {
         case .lightPresets: change(call, to: nil)
         case .lightChange:
             change(call, to: Progress(address: call.arguments[3], start: call.number(4), end: call.number(5)))
+        case .lampShare: .request(.lampLevel(at: Self.place(call.arguments)))
         case .surfacesOn: .request(.surfaces(on: call.number(0) & 0xffff, off: 0))
         case .surfacesOff: .request(.surfaces(on: 0, off: call.number(0) & 0xffff))
         case .floorSurface:
@@ -126,6 +131,7 @@ struct CallDecoder: Sendable {
         case .attack: .answer(Self.noHit)
         case .shownParts: .answer(Self.spareMemory)
         case .swapMesh: swapMesh(call)
+        case .seeThrough, .mixModel: blend(call)
         case .boneMatrix: leaveBone(call, in: &memory)
         case .compareText: .answer(Self.compareText(call, in: memory))
         case .clearMemory: fill(call.arguments[0], with: 0, count: call.arguments[1], in: &memory)
@@ -374,6 +380,23 @@ struct CallDecoder: Sendable {
         return .nothing
     }
 
+    /// WorldGfx_CharaModelTransparentSet and WorldGfx_CharaModelMaterialSet
+    private mutating func blend(_ call: MapCall) -> Reply {
+        let character = call.number(0)
+        if call.function == .seeThrough {
+            blends[character, default: BlendChoice()].isTransparent = Self.flag(call, 1)
+        } else {
+            blends[character, default: BlendChoice()].mode = BlendMode(rawValue: call.number(1))
+        }
+        return .nothing
+    }
+
+    /// WorldGfx_CharaLoad: the model and its picture come as they are on the disc.
+    private mutating func reload(_ character: Int) -> Reply {
+        blends[character] = nil
+        return .done
+    }
+
     /// Vw_CoordHierarchyMatrixCompute
     private func leaveBone(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
         let bone = bones[Self.bone(at: call.arguments[0])]
@@ -415,6 +438,12 @@ struct CallDecoder: Sendable {
     /// On the axes of the renderer.
     private static func place(at pointer: UInt32, in memory: ConsoleMemory) -> SIMD3<Float> {
         memory.vector(at: pointer) * [1, -1, -1]
+    }
+
+    /// A place that a call names by its three coordinates, Q12.
+    private static func place(_ arguments: [UInt32]) -> SIMD3<Float> {
+        func metres(_ index: Int) -> Float { Float(Int32(bitPattern: arguments[index])) / 4096 }
+        return [metres(0), -metres(1), -metres(2)]
     }
 
     private static func flag(_ call: MapCall, _ index: Int) -> Bool { call.number(index) & 0xff != 0 }

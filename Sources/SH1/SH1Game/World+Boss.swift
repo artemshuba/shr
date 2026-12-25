@@ -54,7 +54,7 @@ extension World {
         if case .program = script {} else { beginFights() }
         endFights()
         followCarousel()
-        followIncubatorFight()
+        followLastFight()
     }
 
     private mutating func directSplitHead() {
@@ -90,6 +90,7 @@ extension World {
         case .floatstinger: Floatstinger(difficulty: Self.difficulty, assets: assets.floatstinger)
         case .twinfeeler: Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)
         case .monsterCybil: MonsterCybil(assets: assets.monsterCybil)
+        case .incubus: wakeIncubus(actor, assets: assets.incubus)
         case .monsterIncubator: wakeIncubator(actor, assets: assets.monsterIncubator)
         }
     }
@@ -118,7 +119,7 @@ extension World {
         visit?.brought[slot] = actor
     }
 
-    // MARK: - The Incubator
+    // MARK: - The last room
 
     /// The scene before the fight has let it go: func_800DFB74.
     private func wakeIncubator(_ actor: ProgramActor, assets: MonsterIncubatorAssets) -> MonsterIncubator {
@@ -127,15 +128,30 @@ extension World {
             harry: CombatSpace.native(player.position), assets: assets)
     }
 
-    /// Its light and the far view exist only during the fight. The scene afterwards belongs to the map.
-    private mutating func followIncubatorFight() {
-        guard encounter?.scene.enemies.contains(where: { $0 is MonsterIncubator }) == true else {
+    /// The same for the Incubus: func_800DD9D4. Its wings beat on.
+    private func wakeIncubus(_ actor: ProgramActor, assets: IncubusAssets) -> Incubus {
+        var incubus = Incubus(
+            at: CombatSpace.native(actor.position), yaw: actor.yaw, difficulty: Self.difficulty,
+            harry: CombatSpace.native(player.position), assets: assets)
+        incubus.fly(on: actor.pose)
+        return incubus
+    }
+
+    /// The light and the far view exist only during the fight. The scene afterwards belongs to the map.
+    private mutating func followLastFight() {
+        guard let boss = lastBoss else {
             if lastFight != nil { encounter?.scene.halo = [] }
             lastFight = nil
             return
         }
 
-        if lastFight == nil { lastFight = LastFight(.incubator) }
+        if lastFight == nil { lastFight = LastFight(boss) }
+    }
+
+    private var lastBoss: LastFight.Boss? {
+        let enemies = encounter?.scene.enemies ?? []
+        if enemies.contains(where: { $0 is MonsterIncubator }) { return .incubator }
+        return enemies.contains { $0 is Incubus } ? .incubus : nil
     }
 
     // MARK: - The merry-go-round

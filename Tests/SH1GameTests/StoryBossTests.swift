@@ -6,6 +6,10 @@ import Testing
 /// The bosses of the story from the scene that brings them to the one that follows the fight.
 @Suite(.needsDisc)
 struct StoryBossTests {
+    /// The flags that decide the ending: Kaufmann has the Aglaophotis, and Cybil lives.
+    private static let bottle = 391, cybil = 449
+    static let endings: [(flags: Set<Int>, ending: Int)] = [([bottle, cybil], 1), ([bottle], 2), ([cybil], 3)]
+
     @Test func splitHeadWaitsForItsSceneAndOpensTheWay() throws {
         var walker = try StoryWalker(.boilerRoom, at: [19.72, 23.1])
         #expect(walker.play(for: 120) { $0.flags.contains(130) && $0.world.script == nil })
@@ -59,4 +63,48 @@ struct StoryBossTests {
         #expect(walker.play(for: 120, fights: true) { $0.flags.contains(582) })
         #expect(walker.play(for: 240) { $0.flags.isSuperset(of: [586, 587]) })
     }
+    /// Kaufmann throws the bottle, the light brings the Incubus out of the woman, and the fight takes over from there.
+    @Test func incubusComesOutOfTheSceneAndDies() throws {
+        var walker = try StoryWalker(.nowhere, at: [139.7, 101.1], flags: [Self.bottle])
+        // She lets the light through and fades as he comes.
+        #expect(walker.play(for: 240) { $0.figure("BAR")?.look == .glows && $0.figure("BAR")?.fade ?? 0 > 0.25 })
+        #expect(walker.play(for: 60) { $0.figure("BOS")?.look == .solid })
+        #expect(walker.play(for: 60) { $0.flags.contains(577) && $0.boss is Incubus })
+        #expect(walker.figure("BOS") == nil)
+
+        #expect(walker.play(for: 120, fights: true) { $0.flags.contains(578) })
+        #expect(walker.boss == nil)
+        #expect(walker.play(for: 60) { $0.figure("BOS")?.look == .glows && $0.figure("BOS")?.fade ?? 0 > 0.25 })
+        #expect(walker.play(for: 60) { $0.figure("BAR")?.look == .solid })
+        #expect(walker.play(for: 60) { $0.world.sceneItem?.name == "BABY" })
+        #expect(walker.figure("BAR")?.look == .blends)
+        #expect(walker.play(for: 120) { $0.flags.isSuperset(of: [579, 580, 585, 587]) })
+    }
+
+    /// The card remembers an ending by its number in `e_GameEnding`.
+    @Test(arguments: endings) func fightLeadsToItsEnding(_ flags: Set<Int>, ending: Int) throws {
+        var walker = try StoryWalker(.nowhere, at: [139.7, 101.1], flags: flags)
+        #expect(walker.play(for: 1500, fights: true) { $0.world.nextLocation == .opening })
+        #expect((1...5).filter { walker.world.savedCard?.hasSeen(ending: $0) == true } == [ending])
+    }
+
+    /// A small larva of the mall is as bright as the light at its place, func_800D3694 and func_80055D78.
+    @Test func flashlightReachesALarva() throws {
+        /// The larva lies in this direction from Harry.
+        let ahead = Float.pi / 2
+        var walker = try StoryWalker(.mall, at: [130.8, 94])
+        func fade(facing yaw: Float) -> Float? {
+            walker.world.player.place(at: [130.8, 94], facing: yaw, collision: walker.world.collision)
+            walker.play(for: 1) { _ in false }
+            return walker.figure("WRM")?.fade
+        }
+
+        let lit = try #require(fade(facing: ahead)), dark = try #require(fade(facing: -ahead))
+        #expect(lit < 0.75 && dark > lit)
+    }
+}
+
+extension StoryWalker {
+    /// Somebody whom a scene moves, by the name of the model.
+    fileprivate func figure(_ name: String) -> StoryFigure? { world.figures.first { $0.model.name == name } }
 }

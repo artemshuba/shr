@@ -191,15 +191,13 @@ func skinKeepsTheNormalsOfTheDisc() throws {
 }
 
 /// The wings of the Incubus are sheets whose two sides share the normals of the disc, so nothing may turn them over.
-/// They are also the only faces that stay solid when a scene lets light through its body: 36 triangles of 547 without STP
-/// bits in their palette, counted with a separate Python script.
+/// A scene that lets light through its body has them among the other faces: WorldGfx_CharaModelTransparentSet of the PAL
+/// disc, 0x8003ceb0, sets the STP bit in all 16 rows of the palettes.
 @Test(.needsDisc)
 func incubusWingsAreSheets() throws {
     let model = try TestDisc.library().model("BOS"), wings = Set(11...16)
-    let solid = try #require(model.solidSkin(posed: nil)).parts.flatMap(\.corners)
     let blending = model.blendingSkin.parts.flatMap(\.corners)
-    #expect(solid.count == 36 * 3 && blending.count == (547 - 36) * 3)
-    #expect(Set(solid.map(\.joint)) == wings)
+    #expect(blending.count == 547 * 3 && Set(blending.map(\.joint)).isSuperset(of: wings))
 
     let authored = model.skin.parts.flatMap(\.corners), lit = model.litSkin().parts.flatMap(\.corners)
     let pairs = zip(authored, lit).filter { wings.contains($0.0.joint) }

@@ -166,11 +166,11 @@ package enum SharedFunction: UInt32, Sendable {
     case modelImage = 0x8003_ce04  // Chara_FsImageCalc
     case spawnFlags = 0x8008_8bd4  // Chara_SpawnFlagsSet
     case spawnPosition = 0x8008_8c14  // Chara_SpawnPositionSet
-
-    // What SHR does not show yet.
     /// A character lets what is behind it through.
     case seeThrough = 0x8003_ceb0  // WorldGfx_CharaModelTransparentSet
     case mixModel = 0x8003_cf98  // WorldGfx_CharaModelMaterialSet
+
+    // What SHR does not show yet.
     /// A place among the particles.
     case newParticle = 0x8005_e268  // Particle_FreeSlotGet
     case clearParticles = 0x8005_e194  // func_8005E70C
@@ -216,8 +216,8 @@ package enum SharedFunction: UInt32, Sendable {
     /// Whether the story goes on without what this one shows.
     var isMissing: Bool {
         switch self {
-        case .seeThrough, .mixModel, .newParticle, .spillBlood, .splashBlood, .lightColor, .fogColor, .fogDepth,
-            .lampShare, .shownParts, .drawGlow, .surfaceImage, .drawSpaceCredits:
+        case .newParticle, .spillBlood, .splashBlood, .lightColor, .fogColor, .fogDepth, .shownParts,
+            .drawGlow, .surfaceImage, .drawSpaceCredits:
             true
         default: false
         }

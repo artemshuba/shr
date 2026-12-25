@@ -96,7 +96,7 @@ extension World {
         embers = max(embers, world.encounter?.scene.fires?.embers?.livingCount ?? 0)
         stars = max(stars, world.encounter?.scene.fires?.stars.count ?? 0)
         halo = max(halo, world.combat?.halo.count ?? 0)
-        if let boss = world.combat?.figures.first ?? nil, boss.isGlowing {
+        if let boss = world.combat?.figures.first ?? nil, boss.look == .glows {
             hasGlown = true
             fades.append(boss.fade)
         }

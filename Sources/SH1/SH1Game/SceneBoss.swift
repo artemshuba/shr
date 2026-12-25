@@ -36,6 +36,12 @@ extension MonsterIncubator: SceneBoss {
     var awaitsScene: Bool { control.isBeaten }
 }
 
+extension Incubus: SceneBoss {
+    static let staged = StagedEnemy.incubus
+
+    var awaitsScene: Bool { control.phase == .hovers }
+}
+
 extension MonsterCybil: SceneBoss {
     static let staged = StagedEnemy.monsterCybil
 
