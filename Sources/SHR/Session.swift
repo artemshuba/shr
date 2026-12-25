@@ -12,7 +12,7 @@ import SHInput
 final class Session {
     /// Why the game is held. It runs only while no reason remains.
     private enum Suspension {
-        case inactive, panel, player
+        case inactive, panel, player, settings
     }
 
     private static let padLayoutKey = "gamepadLayout"
@@ -22,11 +22,22 @@ final class Session {
 
     private let defaults: UserDefaults
     private let isMuted: Bool
+    private let saveFile: SaveFile
+    /// The saved games of the player.
+    @ObservationIgnored private var saveCard = SaveCard()
+    /// Whether the card on the disk could be read. If not, nothing is written over it.
+    @ObservationIgnored private var isCardReadable = true
     private var library: Library?
     private(set) var game: LocationSession?
     private(set) var loading = false
     var error: String?
     var showFPS = false
+    /// Holds the game while the settings are open.
+    var showsSettings = false {
+        didSet {
+            if showsSettings { suspensions.insert(.settings) } else { suspensions.remove(.settings) }
+        }
+    }
     let gamepad = GamepadMonitor()
     /// The device that the player used last. The HUD names its buttons.
     private(set) var device = InputDevice.keyboard
@@ -72,14 +83,21 @@ final class Session {
         didSet { game?.isPaused = !suspensions.isEmpty }
     }
 
-    init(defaults: UserDefaults = .standard, isMuted: Bool = false) {
+    init(defaults: UserDefaults = .standard, isMuted: Bool = false, saveFile: SaveFile = .user) {
         self.defaults = defaults
         self.isMuted = isMuted
+        self.saveFile = saveFile
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
         soundStyle = defaults.string(forKey: Self.soundKey).flatMap(SoundStyle.init) ?? .original
         gamepad.onChange = { [weak self] in self?.gamepadChanged(from: $0, to: $1) }
+        do {
+            saveCard = try saveFile.read()
+        } catch {
+            isCardReadable = false
+            self.error = "The saved games cannot be read. New ones will not be kept. \(error.localizedDescription)"
+        }
     }
 
     /// Pauses the game while its window is not in front.
@@ -130,6 +148,12 @@ final class Session {
     private func gamepadChanged(from previous: GamepadState, to current: GamepadState) {
         // A press can depend on where the stick is now.
         game?.gamepad = current
+        if showsSettings {
+            // The controller has no other way out of the settings.
+            if current.pressed(since: previous).contains(where: closesSettings) { showsSettings = false }
+            return
+        }
+
         for button in current.released(since: previous) { release(button, in: padLayout) }
         for button in current.pressed(since: previous) {
             // Skipping a scene must not go on to pause the game behind it.
@@ -144,7 +168,19 @@ final class Session {
         if PlayerStick(tilt: current.leftStick).isEngaged && device != .gamepad { device = .gamepad }
     }
 
+    private func closesSettings(_ button: GamepadButton) -> Bool {
+        padLayout.actions(for: button).contains(.menu(.cancel))
+    }
+
     // MARK: - Commands
+
+    /// Shows the list of saves to go on from.
+    func openSavedGames() {
+        guard !loading else { return }
+
+        paused = false
+        game?.openSavedGames()
+    }
 
     func restart() {
         paused = false
@@ -225,7 +261,7 @@ final class Session {
         arrival: StorySave? = nil
     ) {
         guard let library, let hero, let stage, !loading,
-            location != game?.map.location || combat != (game?.combatStatus != nil)
+            arrival != nil || location != game?.map.location || combat != (game?.combatStatus != nil)
         else { return }
         game?.stopMoving()
         loading = true
@@ -246,11 +282,40 @@ final class Session {
         }
     }
 
-    private func play(_ world: World, hero: CharacterModel, stage: Stage) {
+    /// The game goes on from a save.
+    private func load(_ record: SaveRecord) {
+        guard let location = record.location else {
+            error = "This saved game is from a map that is not known."
+            restart()
+            return
+        }
+
+        select(location, fadesIn: true, arrival: record.story)
+    }
+
+    private func answer(_ request: LocationRequest) {
+        switch request {
+        case .leave(let location, let story): select(location, fadesIn: true, arrival: story)
+        case .save(let card): keep(card)
+        case .load(let record): load(record)
+        case .openSettings: showsSettings = true
+        }
+    }
+
+    private func keep(_ card: SaveCard) {
+        saveCard = card
+        guard isCardReadable else { return }
+
+        do { try saveFile.write(card) } catch { self.error = error.localizedDescription }
+    }
+
+    private func play(_ incoming: World, hero: CharacterModel, stage: Stage) {
+        var world = incoming
+        world.saveCard = saveCard
         game = LocationSession(
             world: world, hero: hero, stage: stage, after: game, soundStyle: soundStyle, isMuted: isMuted,
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
-            onLeaving: { [weak self] in self?.select($0, fadesIn: true, arrival: $1) })
+            onRequest: { [weak self] in self?.answer($0) })
         paused = false
         game?.padLayout = padLayout
         game?.movement = movement

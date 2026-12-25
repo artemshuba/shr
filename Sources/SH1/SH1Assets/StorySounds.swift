@@ -5,16 +5,20 @@ package struct StorySounds: Sendable {
     /// An SFX ID of `g_Vab_InfoTable`. The named ones belong to the story that SHR has written out.
     package struct Cue: RawRepresentable, Hashable, Sendable {
         // BASE.VAB, which every map has.
+        package static let error = Self(rawValue: 1304)
         /// Another answer of a question.
         package static let choice = Self(rawValue: 1305)
         package static let declines = Self(rawValue: 1306)
         package static let accepts = Self(rawValue: 1307)
+        /// The paper map opens.
+        package static let paper = Self(rawValue: 1308)
         /// The door of the café.
         package static let doorOpens = Self(rawValue: 1309)
         package static let doorCloses = Self(rawValue: 1310)
         /// The two loops of the radio, which stay the same on every map.
         package static let radioInterference = Self(rawValue: 1321)
         package static let radioStatic = Self(rawValue: 1322)
+        package static let medicine = Self(rawValue: 1325)
 
         // MAP000.VAB.
         /// Cheryl's step.
@@ -59,15 +63,19 @@ package struct StorySounds: Sendable {
 
         /// What a map without a story still plays.
         static let doors: [Self] = [.doorOpens, .doorCloses]
+        /// What the menus play.
+        static let menus: [Self] = [.error, .choice, .declines, .accepts, .paper, .medicine]
         static let boilerRoom: [Self] = [.pit]
         static let roof: [Self] = [.omen]
-        package static let crashSite: [Self] = [
-            .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain, .ambience,
-        ]
-        package static let cafe: [Self] = [
-            .choice, .declines, .accepts, .doorOpens, .doorCloses, .cafeDoor, .slam, .pistol, .seat,
-            .radioInterference, .radioStatic, .crack, .glass, .shards, .rise, .grip,
-        ]
+        package static let crashSite: [Self] =
+            [
+                .footstep, .alley, .lockedDoor, .lighter, .wheel, .darkness, .rain, .ambience,
+            ] + menus
+        package static let cafe: [Self] =
+            [
+                .doorOpens, .doorCloses, .cafeDoor, .slam, .pistol, .seat, .radioInterference, .radioStatic, .crack,
+                .glass, .shards, .rise, .grip,
+            ] + menus
 
         package let rawValue: Int
 
@@ -80,6 +88,7 @@ package struct StorySounds: Sendable {
             case .radioInterference: -100
             case .radioStatic: -80
             case .omen: -110
+            case .medicine: -60
             default: 0
             }
         }
@@ -89,12 +98,12 @@ package struct StorySounds: Sendable {
 
         package init(rawValue: Int) { self.rawValue = rawValue }
 
-        var isCommon: Bool { rawValue <= Self.radioStatic.rawValue }
+        var isCommon: Bool { rawValue <= Self.medicine.rawValue }
 
         /// The program of a named sound in its bank.
         var program: Int {
             switch self {
-            case .radioInterference, .radioStatic: 1
+            case .radioInterference, .radioStatic, .medicine: 1
             default: 0
             }
         }
@@ -102,9 +111,11 @@ package struct StorySounds: Sendable {
         /// The note of a named sound. Zero, which no sound has, for the others.
         var note: Int {
             switch self {
+            case .error: 48
             case .choice: 49
             case .declines: 50
             case .accepts: 51
+            case .paper: 52
             case .doorOpens: 53
             case .doorCloses: 54
             case .footstep: 5
@@ -121,6 +132,7 @@ package struct StorySounds: Sendable {
             case .seat: 50
             case .radioInterference: 51
             case .radioStatic: 52
+            case .medicine: 56
             case .crack: 56
             case .glass: 59
             case .shards: 62

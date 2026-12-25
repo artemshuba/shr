@@ -6,15 +6,16 @@ import Testing
 // DEFAULT_CONTROLLER_CONFIGS[0], settings_reset.c 43–58, PAL branch.
 @Test func padFollowsTheOriginalLayout() {
     let layout: [(GamepadButton, [PlayerAction])] = [
-        (.south, [.interact, .attack]), (.west, [.run]), (.rightTrigger, [.aim]), (.leftTrigger, [.move(.farView)]),
-        (.leftShoulder, [.move(.stepLeft)]), (.rightShoulder, [.move(.stepRight)]), (.menu, [.skip, .pause]),
+        (.south, [.menu(.action), .interact, .attack]), (.west, [.menu(.cancel), .run]),
+        (.east, [.menu(.cancel), .decline, .flashlight]), (.north, [.menu(.map)]),
+        (.rightTrigger, [.aim]), (.leftTrigger, [.move(.farView)]),
+        (.leftShoulder, [.menu(.leftShoulder), .move(.stepLeft)]),
+        (.rightShoulder, [.menu(.rightShoulder), .move(.stepRight)]),
+        (.menu, [.menu(.enter), .skip, .pause]), (.options, [.menu(.inventory), .nextWeapon]),
     ]
     let pad = PadLayout.original
     for (button, actions) in layout { #expect(pad.actions(for: button) == actions) }
 
-    #expect(pad.actions(for: .east) == [.decline, .flashlight])
-    // The map has no counterpart yet.
-    #expect(pad.actions(for: .north).isEmpty)
     #expect(pad.button(for: .aim) == .rightTrigger && pad.button(for: .select(.pipe)) == nil)
 }
 
@@ -34,7 +35,9 @@ import Testing
     let original = Set(GamepadButton.allCases.flatMap { PadLayout.original.actions(for: $0) })
     let modern = Set(GamepadButton.allCases.flatMap { pad.actions(for: $0) })
     #expect(original.subtracting(modern) == directions)
-    #expect(modern.subtracting(original) == [.toggleRun])
+    // It is also the pad of the menus there, which the original layout has as its directions.
+    let menus: Set<PlayerAction> = [.menu(.up), .menu(.down), .menu(.left), .menu(.right)]
+    #expect(modern.subtracting(original) == menus.union([.toggleRun]))
 }
 
 @Test func toggledRunEndsAtTheCenter() {

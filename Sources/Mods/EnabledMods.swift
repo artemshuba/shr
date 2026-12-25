@@ -5,6 +5,7 @@ package enum EnabledMods {
     package static let street: [any StreetMod] = [
         StreetAsphalt(),
         SurfaceImpacts(),
+        Gunfire(),
         OvercastSky(),
         StreetLitter(),
         StreetWind(),

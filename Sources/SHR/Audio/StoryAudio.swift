@@ -55,7 +55,7 @@ final class StoryAudio {
 
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
-        if world.wheelchair.isRemoved { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
+        if world.stopsWheel { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
         if let mix = world.pitMix { playLoop(.pit, mix: mix) }
         if world.stopsVoice { stopVoice() }
         if let cue = world.voiceCue { speak(cue) }

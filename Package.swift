@@ -37,7 +37,8 @@ let package = Package(
         ], resources: [
             .copy("StreetAsphalt/AsphaltDetail.metal"), .copy("StreetAsphalt/Materials"),
             .copy("OvercastSky/StreetAir.metal"), .copy("StreetLitter/StreetSilt.metal"),
-            .copy("Litter/Litter.metal"), .copy("SurfaceImpacts/Impact.metal")
+            .copy("Litter/Litter.metal"), .copy("SurfaceImpacts/Impact.metal"),
+            .copy("Gunfire/Gunfire.metal")
         ], swiftSettings: everyFrame),
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic, sound

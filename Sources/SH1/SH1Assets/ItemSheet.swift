@@ -15,9 +15,14 @@ struct ItemSheet {
     /// The palettes of the inventory start at this row.
     private static let firstRow = 480
     private static let rowShift = 6, rowMask = 15
+    /// TIM07.TIM fills the right half of its page: D_800A9074.
+    private static let extraColumn = 128
 
     private let page: Page
     private let palette: Int
+
+    /// What the texels of the faces count from, in the picture.
+    var origin: SIMD2<Int> { page == .extra ? [Self.extraColumn, 0] : .zero }
 
     init(palette: Int, page: Int) throws {
         guard let page = Page(rawValue: page & Self.pageMask) else { throw FormatError("Unknown picture of an item.") }
@@ -27,7 +32,8 @@ struct ItemSheet {
         self.palette = palette >> Self.rowShift & Self.rowMask
     }
 
-    func picture(for map: MapName, in library: Library) throws -> DiscPicture {
+    /// - Parameter mixes: Whether the thing mixes the colors that are marked for it.
+    func picture(for map: MapName, mixes: Bool, in library: Library) throws -> DiscPicture {
         let number =
             switch page {
             case .common: 0
@@ -35,7 +41,8 @@ struct ItemSheet {
             case .extra: 7
             }
         let size = page == .extra ? SIMD2(128, 256) : SIMD2(256, 256)
-        return try library.picture("ITEM/TIM0\(number).TIM", palette: palette, origin: .zero, size: size)
+        return try library.picture(
+            "ITEM/TIM0\(number).TIM", palette: palette, origin: .zero, size: size, mixes: mixes)
     }
 
     /// GameFs_ItemTextureLoad.

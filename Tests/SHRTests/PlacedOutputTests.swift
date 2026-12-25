@@ -191,9 +191,9 @@ func songGoesOnWithTheCommandsThatWait() throws {
 @MainActor
 @Test func soundStyleIsKeptApartFromTheGraphics() {
     let defaults = MemoryDefaults()
-    let session = Session(defaults: defaults, isMuted: true)
+    let session = Session(defaults: defaults, isMuted: true, saveFile: .temporary)
     #expect(session.soundStyle == .original)
     session.soundStyle = .enhanced
-    #expect(Session(defaults: defaults, isMuted: true).soundStyle == .enhanced)
+    #expect(Session(defaults: defaults, isMuted: true, saveFile: .temporary).soundStyle == .enhanced)
     #expect(defaults.string(forKey: "graphicsPreset") == nil)
 }

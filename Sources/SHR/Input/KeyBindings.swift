@@ -11,6 +11,13 @@ enum KeyBindings {
         (kVK_ANSI_0, "0", .chainsaw), (kVK_ANSI_Minus, "-", .drill),
     ]
 
+    /// These work only while a menu covers the world, except for the keys that open one.
+    private static let menus: [Int: PlayerAction] = [
+        kVK_ANSI_I: .menu(.inventory), kVK_Tab: .menu(.inventory), kVK_ANSI_M: .menu(.map),
+        kVK_UpArrow: .menu(.up), kVK_DownArrow: .menu(.down), kVK_LeftArrow: .menu(.left),
+        kVK_RightArrow: .menu(.right), kVK_ANSI_Q: .menu(.leftShoulder), kVK_ANSI_E: .menu(.rightShoulder),
+        kVK_Return: .menu(.action), kVK_Space: .menu(.action), kVK_Escape: .menu(.cancel),
+    ]
     private static let shared: [Int: PlayerAction] = [
         kVK_ANSI_W: .move(.forward), kVK_ANSI_A: .move(.left), kVK_ANSI_S: .move(.backward),
         kVK_ANSI_D: .move(.right), kVK_ANSI_Q: .move(.stepLeft), kVK_ANSI_E: .move(.stepRight),
@@ -30,7 +37,7 @@ enum KeyBindings {
 
     /// One key can serve several moments. The host performs the first action it accepts.
     static func actions(for keyCode: UInt16) -> [PlayerAction] {
-        [shared, story, combat].compactMap { $0[Int(keyCode)] }
+        [menus, shared, story, combat].compactMap { $0[Int(keyCode)] }
     }
 
     /// The key as the HUD prints it.

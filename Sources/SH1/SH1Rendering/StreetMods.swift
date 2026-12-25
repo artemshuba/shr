@@ -56,9 +56,15 @@ import SH1Game
         shaders = SurfaceShaders(detail: details.first?.1, layer: layers.first?.1)
     }
 
-    /// The switches of a location with or without combat.
-    func titles(combat: Bool) -> [String] {
-        mods.filter { $0.hasSwitch && (combat || !$0.needsCombat) }.map(\.title)
+    /// Whether a mod that is on draws the flash and the smoke of the weapons.
+    var replacesGunfire: Bool { shown.contains { additions[$0]?.replacesGunfire == true } }
+
+    /// The switches of a location.
+    /// - Parameters:
+    ///   - combat: Whether Harry can fight there.
+    ///   - indoors: Whether it is an interior.
+    func titles(combat: Bool, indoors: Bool) -> [String] {
+        mods.filter { $0.hasSwitch && (combat || !$0.needsCombat) && (!indoors || $0.worksIndoors) }.map(\.title)
     }
 
     func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] {

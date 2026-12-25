@@ -9,9 +9,12 @@ extension StorySave {
         belongings.take(.flashlight)
         belongings.take(.radio)
 
+        entry.paperMap.map { belongings.paperMap = $0 }
+
         var condition = StoryCondition()
         condition.weapons = [.knife, .handgun]
         condition.weaponInHand = .handgun
+        condition.isFlashlightOn = true
         condition.ammunition.add(Self.visitingRounds, for: .handgun)
 
         self.init(

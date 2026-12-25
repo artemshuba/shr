@@ -40,7 +40,9 @@ func cafeEvents() throws {
     let items: [MapEvent.Target] = [.cafe(.knife), .cafe(.flashlight), .cafe(.map), .cafe(.radio)]
     #expect(rows[10...13].map(\.target) == items)
     #expect(rows[10...13].map(\.completeFlag) == [35, 36, 38, 37])
-    #expect(rows[0].target == .cafe(.drink) && rows[1].target == .cafe(.drink) && rows[17].target == .save)
+    #expect(rows[0].target == .cafe(.drink) && rows[1].target == .cafe(.drink))
+    // SaveLocationId_Cafe
+    #expect(rows[17].target == .save(place: 1))
     guard case .near(let knife) = rows[10].trigger, case .facing = rows[6].trigger else {
         Issue.record("Unexpected triggers")
         return

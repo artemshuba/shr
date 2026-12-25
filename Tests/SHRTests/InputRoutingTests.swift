@@ -13,7 +13,7 @@ import Testing
     var game: LocationSession { get throws { try #require(session.game) } }
 
     init(combat: Bool, layout: PadLayout = .original) async throws {
-        session = Session(defaults: defaults, isMuted: true)
+        session = Session(defaults: defaults, isMuted: true, saveFile: .temporary)
         session.padLayout = layout
         session.open(try #require(TestDisc.url), combat: combat)
         while session.loading { try await Task.sleep(for: .milliseconds(10)) }
@@ -110,7 +110,7 @@ func modernTriggersAimAndFire() async throws {
     host.pad(GamepadState(buttons: [.leftTrigger, .rightTrigger]))
     try host.run(180)
     #expect(try #require(try host.game.combatStatus?.rounds) < rounds)
-    #expect(Session(defaults: host.defaults).padLayout == .modern)
+    #expect(Session(defaults: host.defaults, saveFile: .temporary).padLayout == .modern)
 }
 
 @MainActor @Test(.needsDisc, .enabled(if: hasMetal))
@@ -159,7 +159,7 @@ func movementStyleReachesTheGameAndIsKept() async throws {
     let host = try await Host(combat: true, layout: .modern)
     host.session.movement = .cameraRelative
     #expect(try host.game.movement == .cameraRelative)
-    #expect(Session(defaults: host.defaults).movement == .cameraRelative)
+    #expect(Session(defaults: host.defaults, saveFile: .temporary).movement == .cameraRelative)
 
     // Pulling back is an ordinary direction here, so the run goes on.
     let back = GamepadState(leftStick: [0, -1])
@@ -205,7 +205,7 @@ func mouseGlanceEndsWithTheDrag() async throws {
 
     host.session.lookStyle = .free
     #expect(game.lookStyle == .free)
-    #expect(Session(defaults: host.defaults).lookStyle == .free)
+    #expect(Session(defaults: host.defaults, saveFile: .temporary).lookStyle == .free)
 }
 
 @MainActor @Test(.needsDisc, .enabled(if: hasMetal))

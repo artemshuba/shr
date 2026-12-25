@@ -28,4 +28,8 @@ public struct HeldInputs<Device: Hashable & Sendable, Action: Hashable & Sendabl
     public mutating func removeAll() {
         holders.removeAll()
     }
+
+    public mutating func removeAll(where isDropped: (Action) -> Bool) {
+        holders = holders.filter { !isDropped($0.key) }
+    }
 }

@@ -58,7 +58,8 @@ extension World {
     /// The color of every character of ``subtitle``. Empty for text that is all white.
     package var subtitleColors: [TextColor] { question?.prompt.colors ?? page?.colors ?? [] }
     package var choice: StoryChoice? {
-        guard let question, let color = question.choiceColor, let answers = map.answers else { return nil }
+        guard !isWorldHidden, let question, let color = question.choiceColor, let answers = map.answers
+        else { return nil }
 
         return StoryChoice(answers: answers, selection: question.selection.rawValue, color: color)
     }
@@ -66,7 +67,7 @@ extension World {
     package var gameOverPicture: GameOverPicture? { gameOver?.picture }
     /// The two loops of the radio, and nothing while it is off.
     package var radio: [StorySound] {
-        guard gameOver?.hasSilenced != true else { return [] }
+        guard gameOver?.hasSilenced != true, !isWorldHidden else { return [] }
         if let visit { return visit.radio.sounds(heardFrom: camera) }
         guard let cafe, events.flags.contains(CafeFlag.radioNoise) else { return [] }
 
@@ -97,6 +98,8 @@ extension World {
         var save = StorySave(
             flags: events.flags, position: position, yaw: yaw, hasDoorCamera: hasDoorCamera,
             belongings: belongings, condition: encounter?.scene.condition ?? StoryCondition())
+        save.saveCount = saveCount
+        save.playTime = playTime
         save.livingEnemies = arrival?.livingEnemies ?? [:]
         if let visit { save.livingEnemies[map.location.name] = visit.livingEnemies }
         return save
@@ -105,6 +108,8 @@ extension World {
     /// What a map does as it loads with a save.
     mutating func resume(_ save: StorySave) {
         belongings = save.belongings
+        saveCount = save.saveCount
+        playTime = save.playTime
         screen = .black
         screen.start(.reveals)
         guard encounter == nil else { return }
@@ -146,9 +151,11 @@ extension World {
     }
 
     /// A sound of the interface has no place in the world.
-    mutating func playInterface(_ cue: StorySounds.Cue) {
-        sceneSounds.append(
-            StorySound(cue: cue, mix: CombatMix(attenuation: Self.interfaceAttenuation, trim: trim(of: cue))))
+    ///
+    /// - Parameter balance: From -64 on the left to 64 on the right.
+    mutating func playInterface(_ cue: StorySounds.Cue, balance: Int = 0) {
+        let mix = CombatMix(attenuation: Self.interfaceAttenuation, balance: balance, trim: trim(of: cue))
+        sceneSounds.append(StorySound(cue: cue, mix: mix))
     }
 
     /// Says no to a question.
@@ -180,6 +187,8 @@ extension World {
 
         if outcome == .taken {
             take(scene.item, count: scene.count)
+            // MapEvent_FlashlightItemTake: Harry has to switch it on.
+            if scene.item == .flashlight { encounter?.scene.isFlashlightOn = false }
         }
         completeEvent()
     }

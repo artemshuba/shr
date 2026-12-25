@@ -118,15 +118,22 @@ package final class Stage {
     package var wind: AirFlow? { mods.wind }
     /// The mods that the current location can use, by title.
     package var modTitles: [String] {
-        guard street == nil else { return supportsMods ? mods.titles(combat: isPractice) : [] }
-        return supportsEnhancedLighting ? draft.map { [$0.title] } ?? [] : []
+        guard map != nil, runtime.renderer is MetalRenderer else { return [] }
+
+        let ofRoom = supportsEnhancedLighting ? draft.map { [$0.title] } ?? [] : []
+        return ofRoom + mods.titles(combat: hasFights, indoors: street == nil)
     }
     package func modNeedsEnhancedLighting(_ title: String) -> Bool {
         title == draft?.title || mods.needsEnhancedLighting(title)
     }
     private var mods: StreetMods
-    /// They are made for the streets.
+    /// Whether the streets of the current map can have surfaces and fog from a mod.
     private var supportsMods: Bool { street != nil && supportsEnhancedLighting }
+    private var map: MapScene?
+    /// Whether Harry can use a weapon here: in the practice encounter, and in the maps where the story hands him one.
+    private var hasFights: Bool {
+        combatAssets != nil && (isPractice || map?.story != nil || map?.cafe != nil)
+    }
     /// The current map if it lies outdoors, `nil` otherwise. Everything that belongs to the streets asks for it.
     private var street: MapScene?
     /// The current map if a boss fights there. Such a hall is dark and has a roof.
@@ -256,6 +263,7 @@ package final class Stage {
         lampOcclusion = nil
         shadowStyle = .soft
         mods.clear()
+        self.map = map
         street = map.location.isOutdoors ? map : nil
         arena = map.isArena ? map : nil
         room = rooms.lazy.compactMap { $0.lighting(of: map.location) }.first
@@ -981,10 +989,10 @@ package final class Stage {
         leaveNightStreet()
         let addition: StreetAddition?
         if enabled {
-            guard modTitles.contains(title), let street, let mapNode, let metal = runtime.renderer as? MetalRenderer
+            guard modTitles.contains(title), let map, let mapNode, let metal = runtime.renderer as? MetalRenderer
             else { throw StreetMods.ModError.unavailable }
 
-            let scene = StreetScene(map: street, origin: renderOrigin, renderer: metal)
+            let scene = StreetScene(map: map, origin: renderOrigin, renderer: metal)
             let shown = try mods.show(title, in: scene, under: mapNode)
             shown.setFog(fogMode != .off)
             for material in shown.materials {
@@ -999,6 +1007,7 @@ package final class Stage {
         if let layer = addition?.layer {
             for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
         }
+        combatParticles?.hidesGunfire = mods.replacesGunfire
         if addition?.sky != nil, lightingMode == .enhanced {
             lights?.remove()
             clearSky()
@@ -1081,6 +1090,19 @@ package final class Stage {
         if fixedLamp == nil { lights?.updateFlashlight(lamp, share: Self.share(of: light)) }
         combatParticles?.setNight(environment, brightness: brightness)
         beamMesh?.brightness = brightness
+    }
+
+    /// - Parameter lamp: Harry's flashlight or the lamp of the map.
+    private func airLight(_ night: NightLight?, lamp: NightStreet.Lamp?) -> AirLight {
+        var air = AirLight(origin: renderOrigin)
+        if lightingMode == .enhanced, let roomLight {
+            air.base = .room(roomLight.probes)
+        } else {
+            air.base = .even(fixedLamp == nil ? AirLight.day * light.gain : PitLights.ambient)
+        }
+        air.lamp = fixedLamp.map(PitLights.air)
+        if fixedLamp == nil, let night, let lamp { air.beam = SnowBeam(lamp: lamp, share: Self.share(of: night)) }
+        return air
     }
 
     /// How far the flashlight has come on, from 0 to 1.
@@ -1409,7 +1431,9 @@ package final class Stage {
         updateFlame(
             lighter, pose: harryPose, placement: placement, time: sceneTime, view: view)
         let walkers = (player.map { [$0.position] } ?? []) + (combat?.standing ?? [])
-        mods.update(StreetFrame(view: view, strayShots: combat?.strayShots, time: sceneTime, walkers: walkers))
+        mods.update(
+            StreetFrame(
+                view: view, combat: combat, time: sceneTime, walkers: walkers, light: airLight(night, lamp: lamp)))
         beamMesh?.isDark = night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)

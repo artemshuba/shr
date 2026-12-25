@@ -1,5 +1,6 @@
 import SHCore
 import SH1Assets
+import simd
 
 /// MAP0_S00 +0x54 / +0x5C. A shared, rotating particle array and a
 /// separate ordered list of splats that can claim replacement slots.
@@ -22,6 +23,11 @@ package struct CombatEffects: Sendable {
         package var brightness: Float {
             let age = min(1, Float(elapsed) / Float(duration))
             return 1 - age * age
+        }
+
+        /// The way of a barrel, as a unit vector. The strips lie around it.
+        static func direction(yaw: Int, pitch: Int) -> SIMD3<Float> {
+            simd_normalize(CombatBone.rotation(pitch: pitch - 1024, yaw: yaw, roll: 0).point([0, 0, 4096]).rendered)
         }
 
         // func_80063A50. Rotate each strip in Q12, then truncate the
@@ -110,6 +116,8 @@ package struct CombatEffects: Sendable {
     }
 
     package private(set) var flash: Flash?
+    /// The shots and the exhaust behind the flash and the smoke, whether or not a slot was free for them.
+    package private(set) var discharges = Discharges()
     /// Whether the last update drew a new flash. The original lights the world with it on the next frame.
     private(set) var fired = false
     package private(set) var sprites: [Sprite] = []
@@ -175,12 +183,20 @@ package struct CombatEffects: Sendable {
         at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, weapon: Weapon,
         random: inout CombatRandom
     ) {
+        discharges.add(.shot(Flash.direction(yaw: yaw, pitch: pitch)), of: weapon, at: muzzle)
         guard let slot = freeSlot() else { return }
+
         let value = Flash(
             muzzle: muzzle, yaw: yaw, pitch: pitch, weapon: weapon,
             mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023)
         slots[slot] = .flash(value)
         smoke(at: muzzle, weapon: weapon, random: &random)
+    }
+
+    /// The smoke of a motor.
+    mutating func exhaust(at pipe: SIMD3<Float>, weapon: Weapon, random: inout CombatRandom) {
+        discharges.add(.exhaust, of: weapon, at: pipe)
+        smoke(at: pipe, weapon: weapon, random: &random)
     }
 
     mutating func smoke(at muzzle: SIMD3<Float>, weapon: Weapon, random: inout CombatRandom) {
@@ -349,6 +365,8 @@ package struct CombatEffects: Sendable {
         center: (Int) -> SIMD3<Float>
     ) {
         guard step.delta > 0 else { return }
+
+        discharges.advance(step)
         flash = nil
         fired = false
         sprites.removeAll(keepingCapacity: true)

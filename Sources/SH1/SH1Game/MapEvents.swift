@@ -204,6 +204,27 @@ struct EventDispatcher: Sendable {
         previousRow = nil
     }
 
+    /// The rows around Harry that wait for a thing, by the thing: `g_ItemTriggerItemIds` and `g_ItemEvents`.
+    func wantedItems(at position: SIMD2<Float>, yaw: Float, worldLit: Bool) -> [StoryItem: MapEvent] {
+        var wanted = [StoryItem: MapEvent]()
+        for row in entries where isActive(row, at: position, yaw: yaw, action: false, worldLit: worldLit) {
+            // Event_Update looks no further than the first row that it can run.
+            guard row.activation == .item, let item = row.requiredItem.map(StoryItem.init(rawValue:)) else { break }
+
+            wanted[item] = wanted[item] ?? row
+        }
+        return wanted
+    }
+
+    /// The row that waits for the thing that Harry has used: `lastUsedItem`.
+    mutating func select(_ row: MapEvent) {
+        guard case .gameplay = state else { return }
+
+        actionPending = false
+        previousRow = row.row
+        state = .selected(row)
+    }
+
     /// Keep the first unsupported row available for inspection while allowing
     /// exploration. Never acknowledge playback or scan past this boundary.
     mutating func suspendSelection() {
@@ -220,31 +241,38 @@ struct EventDispatcher: Sendable {
     }
 
     func next(at position: SIMD2<Float>, yaw: Float, action: Bool, worldLit: Bool = true) -> MapEvent? {
-        entries.first { event in
-            guard !(event.endsWithFlag && flags.contains(event.completeFlag)),
-                event.requiredFlag == 0 || flags.contains(event.requiredFlag)
-            else { return false }
-            switch event.trigger {
-            case .tick: return true
-            case _ where event.activation == .button && !(action && (worldLit || event.worksInDark)): return false
-            case let .box(center, radii):
-                let delta = position - center
-                return abs(delta.x) <= radii.x && abs(delta.y) <= radii.y
-            case let .near(center): return Self.reaches(center, from: position, yaw: yaw)
-            case let .strip(center, heading, halfWidth):
-                // Event_CollideObbCheck uses *unsigned* depth in [0,4 m].
-                // Transform renderer Z back to the original axis before rotation.
-                let dx = Int(((position.x - center.x) * 4096).rounded())
-                let dz = Int(((center.y - position.y) * 4096).rounded())
-                let width = halfWidth << 8
-                guard abs(dx) <= width * 2, abs(dz) <= width * 2 else { return false }
-                let angle = -Double(heading) * .pi / 128
-                let s = Int((sin(angle) * 4096).rounded()), c = Int((cos(angle) * 4096).rounded())
-                let depth = (-dx * s + dz * c) >> 12
-                return (0...16384).contains(depth) && abs((dx * c + dz * s) >> 12) <= width
-            case let .facing(center, heading, halfWidth):
-                return Self.crosses(center, heading: heading, halfWidth: halfWidth, from: position, yaw: yaw)
-            }
+        entries.first {
+            $0.activation != .item && isActive($0, at: position, yaw: yaw, action: action, worldLit: worldLit)
+        }
+    }
+
+    private func isActive(
+        _ event: MapEvent, at position: SIMD2<Float>, yaw: Float, action: Bool, worldLit: Bool
+    ) -> Bool {
+        guard !(event.endsWithFlag && flags.contains(event.completeFlag)),
+            event.requiredFlag == 0 || flags.contains(event.requiredFlag)
+        else { return false }
+
+        switch event.trigger {
+        case .tick: return true
+        case _ where event.activation == .button && !(action && (worldLit || event.worksInDark)): return false
+        case let .box(center, radii):
+            let delta = position - center
+            return abs(delta.x) <= radii.x && abs(delta.y) <= radii.y
+        case let .near(center): return Self.reaches(center, from: position, yaw: yaw)
+        case let .strip(center, heading, halfWidth):
+            // Event_CollideObbCheck uses *unsigned* depth in [0,4 m].
+            // Transform renderer Z back to the original axis before rotation.
+            let dx = Int(((position.x - center.x) * 4096).rounded())
+            let dz = Int(((center.y - position.y) * 4096).rounded())
+            let width = halfWidth << 8
+            guard abs(dx) <= width * 2, abs(dz) <= width * 2 else { return false }
+            let angle = -Double(heading) * .pi / 128
+            let s = Int((sin(angle) * 4096).rounded()), c = Int((cos(angle) * 4096).rounded())
+            let depth = (-dx * s + dz * c) >> 12
+            return (0...16384).contains(depth) && abs((dx * c + dz * s) >> 12) <= width
+        case let .facing(center, heading, halfWidth):
+            return Self.crosses(center, heading: heading, halfWidth: halfWidth, from: position, yaw: yaw)
         }
     }
 }
