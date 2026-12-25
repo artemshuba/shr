@@ -30,6 +30,32 @@ package struct CameraZone: Sendable {
         case chase
         case settle(from: Float, to: Float)
         case fixed(yaw: Float, pitch: Float)
+        /// Over Harry's shoulder. One road in the last chapter has it.
+        case shoulder
+    }
+
+    /// Where the even light of a room by day comes from, `e_LensFlareType`.
+    package enum Sun: Int, Sendable {
+        /// Only the light that is everywhere is left.
+        case none
+        /// The flashlight on Harry's chest.
+        case harry
+        /// High up, on the four sides of the world.
+        case first, second, third, fourth
+
+        /// The way of the light. Nil if it does not come from a side of the world.
+        package var direction: SIMD3<Float>? {
+            let yaw: Float
+            switch self {
+            case .none, .harry: return nil
+            case .first: yaw = 195
+            case .second: yaw = -75
+            case .third: yaw = 15
+            case .fourth: yaw = 105
+            }
+
+            return MapLamp.direction(pitch: -20 * .pi / 180, yaw: yaw * .pi / 180)
+        }
     }
 
     /// vcNullNearRoad. Follows Harry wherever the map has no road within 20 metres.
@@ -38,7 +64,7 @@ package struct CameraZone: Sendable {
         rail: Region(low: [-480, -480], high: [480, 480]),
         size: .wide, priority: .road, elevation: .bounded, lowest: -6, highest: 6, watchHeight: -0.5, view: .chase,
         cutOnEntry: false, cutOnExit: false, excludeFront: true, limitSky: false, merge: false, requiresEnemy: false,
-        excludesEnemy: false)
+        excludesEnemy: false, sun: .none)
 
     /// The place in the table of the map.
     package let id: Int
@@ -52,6 +78,7 @@ package struct CameraZone: Sendable {
     package let view: View
     package let cutOnEntry, cutOnExit, excludeFront, limitSky, merge: Bool
     package let requiresEnemy, excludesEnemy: Bool
+    package let sun: Sun
 
     /// Whether this is ``open``, not a road of the map.
     package var isOpen: Bool { id < 0 }
@@ -85,6 +112,7 @@ package struct CameraZone: Sendable {
             case 0: return .chase
             case 1: return .settle(from: first, to: last)
             case 2: return .fixed(yaw: last, pitch: -first)
+            case 3: return .shoulder
             default: throw FormatError("Unsupported camera movement at \(index).")
             }
         }
@@ -111,6 +139,9 @@ package struct CameraZone: Sendable {
             else {
                 throw FormatError("Unknown camera region type at \(index).")
             }
+            guard let sun = Sun(rawValue: data.u8(p + Road.movement) & 15) else {
+                throw FormatError("Unknown light of a camera road at \(index).")
+            }
             // Signed Q4 heights are positive down.
             func height(_ field: Int) -> Float { -Float(data.i8(p + field)) / 16 }
             zones.append(
@@ -122,7 +153,7 @@ package struct CameraZone: Sendable {
                     cutOnExit: flags.contains(.cutOnExit),
                     excludeFront: !flags.contains(.allowFront), limitSky: flags.contains(.limitSky),
                     merge: flags.contains(.merge), requiresEnemy: flags.contains(.requireEnemy),
-                    excludesEnemy: flags.contains(.excludeEnemy)))
+                    excludesEnemy: flags.contains(.excludeEnemy), sun: sun))
         }
         throw FormatError("Unterminated camera table.")
     }

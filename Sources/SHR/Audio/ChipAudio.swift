@@ -13,9 +13,10 @@ final class ChipAudio {
         private let songs: [MapMusic]
         private let chip: Mutex<SoundChip>
 
-        init(_ songs: [MapMusic]) {
+        /// - Parameter chip: Nil for a silent one.
+        init(_ songs: [MapMusic], chip: SoundChip?) {
             self.songs = songs
-            chip = Mutex(SoundChip(songs))
+            self.chip = Mutex(chip ?? SoundChip(songs))
         }
 
         func update<Value: Sendable>(_ command: (inout SoundChip) -> Value) -> Value {
@@ -61,11 +62,16 @@ final class ChipAudio {
     private var hasFailed = false
 
     /// Nil if the location has no sounds, or if the system cannot play them.
-    init?(map: MapScene, output: SoundOutput) {
+    ///
+    /// - Parameters:
+    ///   - mix: What the location begins with.
+    ///   - last: The sound of the location before this one. The same song plays on.
+    init?(map: MapScene, mix: MusicMix?, after last: ChipAudio?, output: SoundOutput) {
         guard map.sounds != nil else { return nil }
 
         self.output = output
-        let source = Source(map.songs.isEmpty ? [.silence(at: map.location)] : map.songs)
+        let songs = map.songs.isEmpty ? [.silence(at: map.location)] : map.songs
+        let source = Source(songs, chip: last?.source.update { $0.continued(with: songs, mix: mix) })
         self.source = source
         guard output.attempt(Self.name, { try Self.connect(source, to: engine) }) != nil else { return nil }
     }

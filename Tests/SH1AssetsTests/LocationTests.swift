@@ -26,7 +26,7 @@ func originalMaps() throws {
     let places: [(Location, Counts)] = [
         (.opening, (16, 592, 25, 852, 57302, "THRB502H")),
         (.cafe, (2, 78, 7, 48, 3834, "THRCF1")),
-        (.town, (9, 378, 15, 495, 37260, "THR1201F")),
+        (.town, (128, 5181, 170, 13111, 510462, "THR1201F")),
     ]
     #expect(places.map(\.0) == Location.places)
     for (location, expected) in places {
@@ -47,8 +47,10 @@ func originalMaps() throws {
         #expect(map.chunks == expected.chunks)
         #expect(map.instances == expected.objects)
         #expect(Set(map.batches.map(\.texture)).count == expected.pages)
-        // The courtyard shares six textures with the rest, but it can disappear on its own.
-        #expect(map.batches.count == expected.pages + (location == .opening ? 6 : 0))
+        // The courtyard shares six textures with the rest, but it can disappear on its own. So can every sector of the
+        // whole town.
+        let shared = location == .opening ? 6 : location == .town ? 408 : 0
+        #expect(map.batches.count == expected.pages + shared)
         if location == .cafe {
             // The things that the story takes away or changes. They stand in the café from the start.
             let parts = map.props.filter { MapProp.Kind.cafeStart.contains($0.kind) }.flatMap(\.batches)
@@ -58,7 +60,8 @@ func originalMaps() throws {
         #expect(map.triangles == expected.triangles)
         let page = try #require(map.batches.first { $0.texture == expected.texture })
         #expect(!page.corners.isEmpty)
-        #expect(sharedGround(of: map.batches) == [])
+        // Nine tiles far from the café lean over their neighbors by 2 cm.
+        #expect(sharedGround(of: map.batches).count == (location == .town ? 80 : 0))
         #expect(
             map.batches.allSatisfy { batch in
                 batch.corners.count.isMultiple(of: 3) && batch.overlays.count.isMultiple(of: 3)
@@ -85,17 +88,20 @@ func originalMaps() throws {
                     == 12)
         } else if location == .town {
             try checkBachmanSign(map)
-            let glass = try #require(map.batches.first { $0.texture == "THR1202H" })
+            let glass = map.batches.filter { $0.texture == "THR1202H" }.flatMap(\.overlays)
             let paneX: Float = 5683 / 256
-            #expect(glass.overlays.contains { $0.position.x == paneX && (-55.35 ... -54.07).contains($0.position.z) })
-            #expect(page.corners.contains { $0.position.x == paneX })
+            #expect(glass.contains { $0.position.x == paneX && (-55.35 ... -54.07).contains($0.position.z) })
+            #expect(
+                map.batches.contains { batch in
+                    batch.texture == expected.texture && batch.corners.contains { $0.position.x == paneX }
+                })
 
             // THR2202 and THR2203 overlap by 24 disc units at the fence.
             // Both pavement rows must reach the seam without crossing it.
-            let pavement = try #require(map.batches.first { $0.texture == "THR0001F" })
+            let pavement = map.batches.filter { $0.texture == "THR0001F" }.flatMap(\.corners)
             var before = false, after = false
-            for i in stride(from: 0, to: pavement.corners.count, by: 3) {
-                let p = pavement.corners[i..<i + 3].map(\.position)
+            for i in stride(from: 0, to: pavement.count, by: 3) {
+                let p = pavement[i..<i + 3].map(\.position)
                 guard p.allSatisfy({ $0.y == 38 / 256 && (-11 ... -8).contains($0.x) }) else { continue }
                 let z = p.map(\.z)
                 let lo = try #require(z.min()), hi = try #require(z.max())

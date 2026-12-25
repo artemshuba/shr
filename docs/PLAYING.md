@@ -18,7 +18,13 @@ Three alley rooms follow. **Return** opens doors, tries locked ones, looks at th
 
 After the nightmare Harry wakes up in the café. **Return** takes things and answers a question. The keys that walk forward and back choose the answer, and **Escape** says no. The number keys and the brackets draw a weapon that Harry carries. The same key puts it away. Take the knife and the map before you try the door. If Harry dies, the story goes on from the last autosave.
 
-Choose **Game → Location → Café 5to2** or launch with `--cafe` to start with the movie of Harry waking up and the talk with Cybil. **Space** skips each of them. Choose **Game → Location → Old Silent Hill** or launch with `--town` to explore nine 40 m sectors around the café exterior. The town has the fog and snow of the crash site, and the same graphics options.
+Choose **Game → Location → Café 5to2** or launch with `--cafe` to start with the movie of Harry waking up and the talk with Cybil. **Space** skips each of them. Choose **Game → Location → Old Silent Hill** or launch with `--town` to walk through the whole old town. The town has the fog and snow of the crash site, and the same graphics options.
+
+## All other maps
+
+**Game → Location** lists the maps of every chapter. `--map 1_01` starts at the first map of the school, by the numbers of its file on the disc. Harry comes in through the first entrance with a flashlight, the radio, the knife and the handgun.
+
+Doors lead to other rooms and maps, messages and pictures can be read, things can be taken, and the enemies of the map are there. Cutscenes, puzzles and save places are missing. What waits for them stays shut, so some doors do not open yet. The [list of what is missing](SH1_UNPORTED.md) names the gaps map by map.
 
 ## Controls and graphics
 

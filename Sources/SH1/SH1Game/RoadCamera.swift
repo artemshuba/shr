@@ -89,6 +89,8 @@ struct RoadCamera: Sendable {
     /// The place of the road in the table of the map, or nil away from all of them.
     var zoneID: Int? { roads.current.flatMap { $0.isOpen ? nil : $0.id } }
     var view: CameraZone.View? { roads.current?.view }
+    /// Vc_LensFlareTypeGet
+    var sun: CameraZone.Sun { roads.current?.sun ?? .none }
     /// Whether a script owns the camera.
     var isDirected: Bool { shot != nil }
 

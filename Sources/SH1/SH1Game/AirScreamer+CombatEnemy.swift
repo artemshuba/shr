@@ -30,6 +30,10 @@ extension AirScreamer: CombatEnemy {
         let contact = field.act(in: turn.slot, on: turn.collision) { random, spill in
             advance(view, delta: turn.step.delta, random: &random, spill: spill)
         }
+        if callsHelp {
+            pack.callHelp(for: turn.slot)
+            callsHelp = false
+        }
         guard let contact, let point = contact.hit.contacts.first?.point else { return nil }
 
         return EnemyStrike(attack: contact.kind.attack, point: point, sound: contact.kind == .scratch ? .bite : .beak)
@@ -55,6 +59,6 @@ extension AirField {
         self.init(
             player: p, yaw: GroanerMovement.units(player.yaw), heading: GroanerMovement.units(player.travelHeading),
             speed: GroanerMovement.q(player.speed), difficulty: difficulty, collision: collision,
-            ceilings: AirCeilings(assets.ceilings, around: p))
+            ceilings: AirCeilings(collision.ceilings, around: p))
     }
 }

@@ -38,9 +38,46 @@ package struct DiscPicture: Sendable {
         height = size.y
         rgba = pixels
     }
+
+    /// The size of a TIM in texels.
+    fileprivate static func size(of data: Data) throws -> SIMD2<Int> {
+        try data.check(0, 12)
+        let block = 8 + data.u32(8)
+        try data.check(block, 12)
+        return SIMD2(data.u16(block + 8) * (data.u32(4) == 9 ? 2 : 4), data.u16(block + 10))
+    }
+
+    private init(width: Int, height: Int, rgba: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.rgba = rgba
+    }
+
+    /// The same picture with one more row at the bottom.
+    func addingRow(gray: UInt8) -> Self {
+        let row = (0..<width).flatMap { _ -> [UInt8] in [gray, gray, gray, .max] }
+        return Self(width: width, height: height + 1, rgba: rgba + row)
+    }
 }
 
 extension Library {
+    /// The files TIPS_E01.TIM to TIPS_E15.TIM.
+    private static let tipCount = 15
+    private static let tipSize = SIMD2(320, 240)
+
+    /// The hints after Harry's death, in the order of the files.
+    func tips() throws -> [DiscPicture] {
+        try (1...Self.tipCount).map {
+            try picture("TIM/TIPS_E\($0 < 10 ? "0" : "")\($0).TIM", origin: .zero, size: Self.tipSize)
+        }
+    }
+
+    /// A whole picture.
+    func picture(_ path: String) throws -> DiscPicture {
+        let data = try file(path)
+        return try DiscPicture(data, palette: 0, origin: .zero, size: DiscPicture.size(of: data))
+    }
+
     /// - Parameters:
     ///   - path: The folder, name and type, such as `TIM/BG_ETC.TIM`.
     ///   - origin: The upper left corner of the wanted part in texels.

@@ -310,7 +310,6 @@ package final class CombatAssets: Sendable {
         }
     }
     package let airFrames: AirFrames
-    package let ceilings: [AirFrames.Ceiling]
     package let dogCollision: GroanerCollision
     package let effects: Atlas
     package let drool: DroolSprites
@@ -419,7 +418,6 @@ package final class CombatAssets: Sendable {
         // map.h. Verify both the status remap and the actual playback keys.
         let overlay = try library.file("VIN/MAP0_S00.BIN")
         var reactions = try library.file("ANIM/HB_M0S00.ANM")
-        ceilings = try AirFrames.ceilings(overlay)
         try Self.validateOpeningReactions(overlay, reactions: reactions)
         let enemy = try library.file("VIN/MAP2_S00.BIN")
         // The crash map lacks DamageHead (logical status 242).

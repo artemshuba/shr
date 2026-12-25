@@ -505,13 +505,13 @@ import Testing
         }
         dog.hit(damageQ12: 110 * 4096, heading: 0)
         step(0)
-        #expect(dog.phase == .fall && !dog.removedOnReentry && random.draws?.count == 0)
+        #expect(dog.phase == .fall && !dog.isCrossedOff && random.draws?.count == 0)
         step(625)
-        #expect(dog.hp == 100 && dog.removedOnReentry == removed)
+        #expect(dog.hp == 100 && dog.isCrossedOff == removed)
         #expect(random.draws?.first?.caller == .enemyState && random.draws?.first?.actor == 1)
         dog.hit(damageQ12: 100 * 4096, heading: 0)
         for _ in 1...120 { step(625) }
-        #expect(dog.hp == 0 && dog.removedOnReentry == removed)
+        #expect(dog.hp == 0 && dog.isCrossedOff == removed)
         #expect(random.draws?.filter { $0.caller == .enemyState }.count == 1)
     }
 }

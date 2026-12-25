@@ -41,9 +41,7 @@ package final class CafeTrack: Sendable {
     package static let shoutMessage = 44
     /// What Harry says as the radio starts, and over the dead Air Screamer.
     package static let attackMessages = 63...64, aftermathMessage = 69
-    private static let townMapSize = SIMD2(320, 480), glassSize = SIMD2(64, 64), tipSize = SIMD2(320, 240)
-    /// The files TIPS_E01.TIM to TIPS_E15.TIM.
-    private static let tipCount = 15
+    private static let townMapSize = SIMD2(320, 480), glassSize = SIMD2(64, 64)
     /// The last key of HB_M0S01 that a scene plays.
     private static let lastHeroKey = 1084
     private static let shoutCommand = 0x100c
@@ -76,12 +74,12 @@ package final class CafeTrack: Sendable {
             uniqueKeysWithValues: Prompt.allCases.map { ($0, try StoryPrompt($0.rawValue, in: overlay)) })
         answers = try StoryPrompt.answers(in: overlay)
         items = try Dictionary(
-            uniqueKeysWithValues: StoryItem.allCases.map { ($0, try ItemModel($0, in: library)) })
+            uniqueKeysWithValues: StoryItem.cafe.map {
+                ($0, try ItemModel($0, map: Location.cafe.name, in: library))
+            })
         townMap = try library.picture("TIM/MP_0TOWN.TIM", origin: .zero, size: Self.townMapSize)
         glass = try library.picture("TIM/GLASS.TIM", origin: .zero, size: Self.glassSize)
-        tips = try (1...Self.tipCount).map {
-            try library.picture("TIM/TIPS_E\($0 < 10 ? "0" : "")\($0).TIM", origin: .zero, size: Self.tipSize)
-        }
+        tips = try library.tips()
         let lines = Array(Self.attackMessages) + [Self.aftermathMessage]
         shouts = try Dictionary(
             uniqueKeysWithValues: lines.map { ($0, try StoryMessage.timed($0...$0, in: overlay)[0]) })

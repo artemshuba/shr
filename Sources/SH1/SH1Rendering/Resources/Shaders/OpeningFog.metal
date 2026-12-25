@@ -49,6 +49,11 @@ inline float body_level(uint bone, float3 normal, float4x4 model, constant Shade
     return 2.0f * (level - around) * max(0.0f, -dot(normal, ray) / distance) + around + params.vector2.w * 128.0f;
 }
 
+// func_80057A3C and func_8005A838: an even light from one side, on top of what is everywhere.
+inline float sun_level(float3 normal, constant ShaderMaterialParameters& params) {
+    return min(128.0f * (max(0.0f, -dot(normal, params.vector15.xyz)) + params.vector2.w), 255.0f);
+}
+
 // The level of the lighter goes to the fragment stage in the tangent, which the disc's meshes do not have.
 vertex ShaderMaterialVertex opening_vertex(OpeningVertexIn in [[stage_in]],
                                            constant ShaderMaterialFrame& frame [[buffer(1)]],
@@ -61,7 +66,7 @@ vertex ShaderMaterialVertex opening_vertex(OpeningVertexIn in [[stage_in]],
     out.position = frame.viewProj * position;
     out.worldPos = position.xyz;
     out.color = in.color;
-    out.normal = normalize(draw.normalMatrix * in.normal);
+    out.normal = unit_normal(draw.normalMatrix * in.normal);
     out.uv = in.uv;
     out.uv1 = in.uv1;
 
@@ -69,6 +74,8 @@ vertex ShaderMaterialVertex opening_vertex(OpeningVertexIn in [[stage_in]],
     if (params.vector15.w > 0.0f) {
         level = params.vector3.w > 0.5f ? body_level(uint(in.uv1.x), out.normal, draw.model, params)
                                         : street_level(out.worldPos, out.normal, params);
+    } else if (params.vector15.w < 0.0f) {
+        level = sun_level(out.normal, params);
     }
     out.tangent = float4(level / 128.0f, 0.0f, 0.0f, 0.0f);
     return out;

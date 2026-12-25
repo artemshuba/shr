@@ -19,7 +19,6 @@ struct CafeStory: Sendable {
     /// Where the radio lies, a little beside its model, and how far it reaches.
     private static let radioSource = SIMD3<Float>(2.3, 0.6, -273.9), radioRange: Float = 16
 
-    var belongings = Belongings()
     var shards = GlassShards()
     /// Q8, D_800E23A1.
     var radioVolume = 224

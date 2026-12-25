@@ -20,6 +20,17 @@ The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game
 
 Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
 
+## Maps
+
+The opening, the café and the boiler room of Combat Test have code of their own. Every other map runs on its tables:
+
+- `Location.all` is every map on the disc with content.
+- `Library.map(_:loadStory:after:)` reads its geometry and its [MapStory](../Sources/SH1/SH1Assets/MapStory.swift). `MapCode` recognises what the functions of the overlay do.
+- [World+Map](../Sources/SH1/SH1Game/World+Map.swift) plays the rows. [StorySave](../Sources/SH1/SH1Game/StorySave.swift) is what Harry carries to the next map.
+- [MapGaps](../Sources/SH1/SH1Game/MapGaps.swift) lists what is left, in [SH1_UNPORTED.md](SH1_UNPORTED.md).
+
+To port a scene, add it for its function and regenerate the list. The entry disappears.
+
 ## Street renderer
 
 `Location.isOutdoors` decides whether a location gets the look of the streets: Layered fog, their Enhanced lighting and their mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. All locations share the fog shader of the original. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow where the header names heavy snow. `Location.snowWall` keeps the flakes out of the café. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.

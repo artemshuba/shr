@@ -34,6 +34,15 @@ struct EnvironmentPreset: Equatable {
             brightness: 4096, spot: night.spot, levelMax: night.levelLimit, hasFog: night.hasFog)
     }
 
+    /// The light of a map by day.
+    init(_ preset: LightPreset) {
+        let light = preset.environment
+        self.init(
+            light: light.world, tint: light.tint, fog: preset.fog, distance: light.fogDistance, snow: preset.snow.x,
+            rain: preset.rain.x, brightness: preset.isAdjustable ? 4096 : 0, spot: light.spot,
+            levelMax: light.levelLimit, hasFog: light.hasFog)
+    }
+
     private init(
         light: Int, tint: SIMD3<Int>, fog: SIMD3<Int>, distance: Int, snow: Int, rain: Int, brightness: Int,
         spot: Int = 0, levelMax: Int = 255, hasFog: Bool = true

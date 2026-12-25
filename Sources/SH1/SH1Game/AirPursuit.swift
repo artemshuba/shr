@@ -180,7 +180,13 @@ extension AirScreamer {
                 change(kind.withdraw)
             }
         } else if incoming <= 1 {
-            if !sense.visible { change(kind.search) } else if turnAway { change(.glideWithdraw) }
+            if role.isTooFar(positionQ12) {
+                change(kind.evade)
+            } else if !sense.visible {
+                change(kind.search)
+            } else if turnAway {
+                change(.glideWithdraw)
+            }
         }
         return drive
     }
@@ -386,7 +392,9 @@ extension AirScreamer {
             }
         }
         if !switching {
-            if sense.visible {
+            if role.isTooFar(positionQ12) {
+                change(kind.evade)
+            } else if sense.visible {
                 change(kind.pursue)
             } else if let fallback {
                 change(fallback)

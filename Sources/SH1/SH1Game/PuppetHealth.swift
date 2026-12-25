@@ -18,6 +18,8 @@ struct PuppetHealth: Sendable {
     private(set) var phase = Phase.standing
     /// Harry has left the dead body and it bleeds. Nothing touches it any more.
     private(set) var gone = false
+    /// See ``CombatEnemy/isCrossedOff``.
+    private(set) var isCrossedOff = false
     /// Damage that waits for the next update.
     private var pending = 0
     private var push = SIMD3<Int>.zero
@@ -51,7 +53,7 @@ struct PuppetHealth: Sendable {
             if amount <= Self.fallLimit {
                 phase = .down
                 puppet.enter(Self.throwsOver(push, facing: puppet.yaw) ? .fall : .kneel)
-                if amount == 0 { _ = puppet.difficulty.removesEnemy(random: &random) }
+                if amount == 0 { isCrossedOff = puppet.difficulty.removesEnemy(random: &random) }
             } else if puppet.state != .stagger && (strain > puppet.traits.stagger || damage > Self.staggerHit) {
                 strain = 0
                 puppet.enter(.stagger)
@@ -62,7 +64,7 @@ struct PuppetHealth: Sendable {
 
             cry(.moan)
             amount = 0
-            _ = puppet.difficulty.removesEnemy(random: &random)
+            isCrossedOff = puppet.difficulty.removesEnemy(random: &random)
             if puppet.clock.motion == .lie && puppet.clock.active { puppet.clock.link(.jolt) }
         case .beaten: break
         }

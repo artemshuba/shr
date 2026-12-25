@@ -309,9 +309,10 @@ private func checkCenterRoute(_ world: inout World, track: OpeningTrack) throws 
     var heard = false, spoke = false, ran = false
     var frames = Set<Int>(), cues = [Int](), pages = [String]()
     var sawWarp = false
-    for i in 0..<3000 {
-        world.advance(seconds: 1 / 60, controls: [.backward, .left], running: false)
-        if i == 120 {
+    // Every tick counts: Cheryl runs off on the one after the last of the scene.
+    for i in 0..<6000 {
+        world.advance(seconds: 1 / 120, controls: [.backward, .left], running: false)
+        if i == 240 {
             let resting = try #require(world.visiblePlayer)
             #expect(resting.speed == 0)
             #expect(resting.position.z > pos.z && resting.position.z < pos.z + 0.6)

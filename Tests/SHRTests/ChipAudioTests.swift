@@ -9,7 +9,7 @@ import Testing
 func practiceHasAChip() throws {
     let map = try TestDisc.map(.opening, loadStory: false)
     #expect(map.songs.isEmpty)
-    #expect(ChipAudio(map: map, output: SoundOutput(isMuted: true) { _ in }) != nil)
+    #expect(ChipAudio(map: map, mix: nil, after: nil, output: SoundOutput(isMuted: true) { _ in }) != nil)
 }
 
 // The arena plays its fire on the chip, which needs the map's bank.
@@ -17,5 +17,5 @@ func practiceHasAChip() throws {
 @Test(.needsDisc)
 func arenaHasAChip() throws {
     let map = try TestDisc.map(.boilerRoom, loadStory: false)
-    #expect(ChipAudio(map: map, output: SoundOutput(isMuted: true) { _ in }) != nil)
+    #expect(ChipAudio(map: map, mix: nil, after: nil, output: SoundOutput(isMuted: true) { _ in }) != nil)
 }

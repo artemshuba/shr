@@ -184,7 +184,7 @@ struct PlayerMotor: Sendable {
         case .run:
             advanceRun(
                 stance, key: key, obstacle: obstacle, contacts: contacts, grounded: grounded,
-                accel: accel, brake: brake, dt: dt)
+                zone: collision.runZones.pace(at: [position.x, position.z]), accel: accel, brake: brake, dt: dt)
             turnRate = 4
 
         case .stepLeft, .stepRight:
@@ -361,12 +361,10 @@ struct PlayerMotor: Sendable {
 
     private mutating func advanceRun(
         _ stance: Stance, key: Int, obstacle: PlayerWall.Obstacle, contacts: Int, grounded: Bool,
-        accel: Int, brake: Int, dt: Int
+        zone: RunZones.Pace, accel: Int, brake: Int, dt: Int
     ) {
-        // Map_SpeedZoneTypeGet returns Normal before reading the THR
-        // zone table on MAP0_S00, even inside a Fast rectangle.
         pace.latch(forward: true)
-        approach(pace.runSpeed(key: key), by: speed < 14336 ? accel : dt >> 2, braking: brake)
+        approach(pace.runSpeed(zone, key: key), by: speed < 14336 ? accel : dt >> 2, braking: brake)
         pace.unlatch(forward: true, pressed: input.vertical > 0)
         if grounded && (key == 33 || key == 43) { lift = -5120 }
         if legs.status == Motion.run.activeStatus {

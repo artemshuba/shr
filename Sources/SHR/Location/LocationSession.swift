@@ -93,6 +93,8 @@ final class LocationSession {
     @ObservationIgnored private var choice: StoryChoice?
     /// What covers the room. Nil while it shows.
     private(set) var screen: StoryScreen?
+    /// The picture that ``screen`` shows.
+    @ObservationIgnored private var shownPicture: StoryPicture?
     @ObservationIgnored private var gameOverPicture: GameOverPicture?
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
@@ -169,7 +171,7 @@ final class LocationSession {
     }
 
     init(
-        world: World, hero: CharacterModel, stage: Stage, isMuted: Bool = false,
+        world: World, hero: CharacterModel, stage: Stage, after last: LocationSession? = nil, isMuted: Bool = false,
         onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location, StorySave?) -> Void
     ) {
         self.world = world
@@ -178,7 +180,7 @@ final class LocationSession {
         self.stage = stage
         map = world.map
         sound = SoundOutput(isMuted: isMuted, onFailure: onSoundFailure)
-        let chip = ChipAudio(map: world.map, output: sound)
+        let chip = ChipAudio(map: world.map, mix: world.musicMix, after: last?.chip, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
         combatAudio = CombatAudio(chip: chip, output: sound)
@@ -503,7 +505,8 @@ final class LocationSession {
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
             figures: world.figures, prop: world.sceneItem, parts: world.parts,
             lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown, shards: world.shards,
-            closeUp: world.closeUp, pit: world.pit,
+            closeUp: world.closeUp, pit: world.pit, objects: world.objects,
+            day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
             lostLevels: world.lostLevels)
     }
@@ -524,6 +527,18 @@ final class LocationSession {
 
     private func updateScreen() {
         let gameOver = world.gameOverPicture
+        if gameOver == nil, let picture = world.picture {
+            guard shownPicture != picture else { return }
+
+            // Only the light of a picture changes while it shows.
+            let isSame = shownPicture?.subject == picture.subject
+            let image = isSame ? screen?.picture : load(picture)?.image
+            shownPicture = picture
+            screen = StoryScreen(picture: image, shade: picture.shade)
+            return
+        }
+
+        shownPicture = nil
         if gameOver == nil && !world.showsPaperMap {
             if screen != nil { screen = nil }
             gameOverPicture = nil
@@ -534,8 +549,15 @@ final class LocationSession {
         gameOverPicture = gameOver
         switch gameOver {
         case .words: screen = StoryScreen(words: makeText(Self.gameOverText, isCentered: false))
-        case .tip(let index): screen = StoryScreen(picture: map.cafe?.tips[index].image)
+        case .tip(let index): screen = StoryScreen(picture: map.tips[index].image)
         case nil: screen = StoryScreen(picture: map.cafe?.townMap.image, shade: Self.mapShade)
+        }
+    }
+
+    private func load(_ picture: StoryPicture) -> DiscPicture? {
+        switch picture.subject {
+        case .paperMap(let map): self.map.story?.paperMap(map)
+        case .file(let file): map.story?.picture(file)
         }
     }
 

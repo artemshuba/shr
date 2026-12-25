@@ -34,3 +34,9 @@ inline float3 opening_linear(float3 surface, float3 haze, float lift = 0.0f) {
     // Atomic's linear output before its final sRGB conversion.
     return select(pow((rgb + 0.055f) / 1.055f, 2.4f), rgb / 12.92f, rgb <= 0.04045f);
 }
+
+// Some faces of the disc have no normal, and no lamp lights them.
+inline float3 unit_normal(float3 normal) {
+    float square = dot(normal, normal);
+    return square > 0.0f ? normal / sqrt(square) : normal;
+}

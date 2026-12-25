@@ -76,7 +76,7 @@ func openingSubtitleBitmaps() throws {
         stage.render(
             camera: pose, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
             combat: world.combat)
-        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.title })
         let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
         func image(_ visible: Bool) async throws -> [UInt8] {
             effects.isVisible = visible
@@ -232,7 +232,7 @@ func openingSubtitleBitmaps() throws {
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)
-        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.title })
         let sight = try #require(map.children.first { $0.name == "Hyper Blaster sight" })
         func image(_ visible: Bool) async throws -> [UInt8] {
             sight.isVisible = visible
@@ -297,7 +297,7 @@ func openingSubtitleBitmaps() throws {
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)
-        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.title })
         let cord = try #require(map.children.first { $0.name == "Starter cord" })
         let smoke = try #require(map.children.first { $0.name == "Weapon and contact particles" })
         func image(wire: Bool, exhaust: Bool) async throws -> [UInt8] {
@@ -970,7 +970,7 @@ func openingSubtitleBitmaps() throws {
         let stage = try Stage { _ in }
         stage.install(world)
         try #require(stage.hasCombatPalette == true)
-        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.rawValue })
+        let map = try #require(stage.output.scene.root.children.first { $0.name == world.map.location.title })
         let effects = try #require(map.children.first { $0.name == "Weapon and contact particles" })
         var pose = world.camera
         func render() {

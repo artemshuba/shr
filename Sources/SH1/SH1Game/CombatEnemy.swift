@@ -31,6 +31,11 @@ protocol CombatEnemy: Sendable {
     var yieldsCamera: Bool { get }
     /// An unaware enemy takes four times the melee damage.
     var hasDetectedPlayer: Bool { get }
+    /// Whether the game has crossed it off the enemies of its map, so that it never comes back:
+    /// Savegame_EnemyStateUpdate.
+    var isCrossedOff: Bool { get }
+    /// CharaFlag_NoRadioStatic, an enemy that the radio does not hear.
+    var isSilentOnRadio: Bool { get }
     /// charaGroupFlags[3]. One enemy at a time holds it during its attack.
     var leaping: Bool { get }
     /// Where the camera looks when this is the nearest enemy.
@@ -58,6 +63,8 @@ extension CombatEnemy {
     var isSolid: Bool { collidable }
     var yieldsCamera: Bool { lowAimPriority }
     var isAlive: Bool { healthQ12 > 0 }
+    var isCrossedOff: Bool { false }
+    var isSilentOnRadio: Bool { false }
     var hp: Int { (healthQ12 + 4095) >> 12 }
     var point: SIMD2<Float> { [position.x, position.z] }
 

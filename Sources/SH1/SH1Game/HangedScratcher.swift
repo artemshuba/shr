@@ -16,6 +16,7 @@ package struct HangedScratcher: Sendable {
     var targetHeading = 0
     private var frontRate: Int
     var airborne = false, drop = false, down = false, recorded = false
+    private(set) var isCrossedOff = false
     /// Set with the hull at the end of an update. The next one moves with it.
     private var priority = CollisionPriority.low
     var healthQ12: Int
@@ -39,6 +40,17 @@ package struct HangedScratcher: Sendable {
         overhead: Bool, at p: Vector, yaw: Int, difficulty: CombatDifficulty,
         assets: ScratcherAssets, random: inout CombatRandom
     ) {
+        self.init(
+            overhead ? .overheadIdle : .groundIdle, at: p, yaw: yaw, difficulty: difficulty, assets: assets,
+            random: &random)
+    }
+
+    /// HangedScratcher_Init with the first state of a row in a map.
+    init(
+        _ start: ScratcherState, at p: Vector, yaw: Int, difficulty: CombatDifficulty,
+        assets: ScratcherAssets, random: inout CombatRandom
+    ) {
+        let overhead = start == .overheadIdle || start == .overheadWait
         self.assets = assets
         self.difficulty = difficulty
         frontRate = assets.tracks[.fallingFront].rate
@@ -46,7 +58,7 @@ package struct HangedScratcher: Sendable {
         positionQ12 = [p.x, overhead ? -14745 : 0, p.z]
         roll = overhead ? 2048 : 0
         let idle = ScratcherPlayback(overhead ? .overheadIdle : .groundIdle, tracks: assets.tracks)
-        state = ScratcherControl(control: overhead ? .overheadIdle : .groundIdle, clock: idle, yaw: yaw)
+        state = ScratcherControl(control: start, clock: idle, yaw: yaw)
         hull = ScratcherHull(idle, assets: assets)
         pose = EnemyPose(model: assets.model, sample: idle.sample, position: positionQ12, yaw: yaw, roll: roll)
         let radii: (Int, Int)
@@ -315,7 +327,7 @@ extension HangedScratcher {
         }
         if recorded && !wasRecorded {
             spill(.scratcher, positionQ12, yaw, &random)
-            _ = difficulty.removesEnemy(random: &random)
+            isCrossedOff = difficulty.removesEnemy(random: &random)
         }
         let actors = healthQ12 < 0 ? [] : others + [target]
         let offset = travel(delta: delta, gravity: time.gravityQ12)

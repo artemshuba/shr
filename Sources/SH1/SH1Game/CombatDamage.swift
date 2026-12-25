@@ -170,9 +170,9 @@ struct PlayerInjury: Sendable {
 
     // Player_ReceiveDamage uses the difference of the two actors' Q12
     // rotations. The MAP0_S00 remap table selects rows 210 through 213.
-    // MAP1_S05 plays the same keys faster.
+    // The other maps have the same movements at their own speeds.
     static func reaction(_ heading: Int, at location: Location = .opening) -> CombatClip {
-        let (along, aside): (Float, Float) = location == .boilerRoom ? (25, 20) : (15, 15)
+        let (along, aside) = (location.hurtRates.x, location.hurtRates.y)
         return switch heading & 4095 {
         case 512..<1536: CombatClip(777...789, aside)
         case 1536..<2560: CombatClip(718...732, along)

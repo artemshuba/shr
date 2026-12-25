@@ -67,7 +67,7 @@ package struct Groaner: Sendable {
     private(set) var phase = Phase.idle
     private(set) var side = Side.front
     private var firstUpdate = true
-    private(set) var removedOnReentry = false
+    private(set) var isCrossedOff = false
     private(set) var navigation = GroanerNavigation()
     private(set) var hasDetectedPlayer = false
     private(set) var playback = GroanerPlayback()
@@ -283,7 +283,7 @@ package struct Groaner: Sendable {
         // The player can hit multiple slots in one update. Spend the save
         // draw in NPC order, after the floor check and before navigation.
         if firstUpdate && phase == .fall && difficulty.removesEnemy(random: &random) {
-            removedOnReentry = true
+            isCrossedOff = true
         }
     }
 

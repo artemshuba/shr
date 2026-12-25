@@ -44,8 +44,8 @@ struct LighterScene: Sendable {
     }
 
     init(_ track: OpeningTrack) {
-        remark = MessageReader(track.pages(from: OpeningTrack.darkerMessage))
-        comment = MessageReader(track.pages(from: OpeningTrack.lighterMessage))
+        remark = MessageReader(track.pages(from: OpeningTrack.darkerMessage).map { StoryPage($0) })
+        comment = MessageReader(track.pages(from: OpeningTrack.lighterMessage).map { StoryPage($0) })
     }
 
     /// Returns true when Harry can move again.

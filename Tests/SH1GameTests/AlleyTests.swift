@@ -77,7 +77,7 @@ func messagesAndLockedDoors() throws {
     let collision = TownCollision(map: try TestDisc.map(.opening))
     var player = TownPlayer(collision: collision)
 
-    var scene = MessageScene(["one", "two"])
+    var scene = MessageScene([StoryPage("one"), StoryPage("two")])
     var finished = false
     func subtitle(confirm: Bool = false) -> String? {
         finished = scene.tick(raw: 34, confirm: confirm, player: &player, collision: collision)
@@ -95,7 +95,7 @@ func messagesAndLockedDoors() throws {
     for _ in 0..<10 { _ = subtitle() }
     #expect(subtitle(confirm: true) == nil && finished)
 
-    scene = MessageScene(["end"], stopsFirst: true)
+    scene = MessageScene([StoryPage("end")], stopsFirst: true)
     #expect(subtitle() == nil)
     #expect(subtitle() == "end")
     #expect(subtitle(confirm: true) == "end")

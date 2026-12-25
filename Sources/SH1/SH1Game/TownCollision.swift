@@ -7,6 +7,13 @@ import SH1Assets
 struct TownCollision: Sendable {
     let location: Location
     let rayGrids: [IPDRayGrid]
+    /// The switchable surfaces that are there, one bit for each. See ``MapSurroundings/surfaces``.
+    var surfaces = Surfaces.map
+    /// How fast Harry runs.
+    private(set) var runZones = RunZones.normal
+    /// What stops the birds in the air.
+    private(set) var ceilings = [AirFrames.Ceiling]()
+    private(set) var area: MapArea?
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
 
@@ -20,6 +27,9 @@ struct TownCollision: Sendable {
         location = map.location
         barriers = change?.barriers ?? map.barriers
         rayGrids = change?.rayGrids ?? map.rayGrids
+        runZones = map.runZones
+        ceilings = map.ceilings
+        area = map.area
         // The café's chair outlines are only 92/256 m tall. Exclude the
         // doormat at floor level, but keep the chairs and the booth bases.
         let threshold: Float = location == .cafe ? 0.1 : 0.36
@@ -31,12 +41,13 @@ struct TownCollision: Sendable {
 
     // Keep the outside pavement out of the interior walkable surface.
     private mutating func buildFloor(_ batches: [MapScene.Batch]) {
-        for batch in batches {
-            switch location {
-            case .opening, .town: guard batch.texture == "THR0001F" || batch.texture == "THR2201F" else { continue }
-            case .cafe: guard batch.texture == "THRCF1" else { continue }
-            case .boilerRoom: continue
-            }
+        let floors: Set<String>
+        switch location {
+        case .opening, .town: floors = ["THR0001F", "THR2201F"]
+        case .cafe: floors = ["THRCF1"]
+        default: return
+        }
+        for batch in batches where floors.contains(batch.texture) {
             let corners = batch.corners
             for i in stride(from: 0, to: corners.count, by: 3) {
                 let p = corners[i].position, q = corners[i + 1].position, r = corners[i + 2].position
@@ -60,9 +71,13 @@ struct TownCollision: Sendable {
     }
 
     /// The rooms behind the gate have steps and no road texture to recognize the ground by.
-    /// They follow the authored collision surfaces instead, as Combat Test does. So do the arenas.
+    /// They follow the authored collision surfaces instead, as Combat Test does. So does every other map.
     private func followsSurfaces(_ point: SIMD2<Float>) -> Bool {
-        location.isArena || location == .opening && point.x < Self.alley.x && point.y < Self.alley.y
+        switch location {
+        case .opening: point.x < Self.alley.x && point.y < Self.alley.y
+        case .cafe: false
+        default: true
+        }
     }
 
     private func authoredGround(_ point: SIMD2<Float>) -> Float? {
@@ -126,7 +141,7 @@ struct TownCollision: Sendable {
 extension TownCollision {
     /// ray.c 279–522. Walk the longer axis in cell units, visiting the
     /// adjacent cell on the correct side of each minor-axis crossing.
-    func traceStreet(_ ray: inout CombatRay, triggers: Int = 1, ignoringFloors: Bool = false) {
+    func traceStreet(_ ray: inout CombatRay, ignoringFloors: Bool = false) {
         // Standalone simulation fixtures supply outlines without an IPD.
         if rayGrids.isEmpty {
             for (id, wall) in barriers.enumerated() {
@@ -171,7 +186,7 @@ extension TownCollision {
                 for i in grid.offsets[cell]..<grid.offsets[cell + 1] {
                     let id = grid.indices[i]
                     let shape = grid.shapes[id]
-                    guard triggers & (1 << shape.trigger) != 0 else { continue }
+                    guard surfaces & (1 << shape.trigger) != 0 else { continue }
                     guard ignoringFloors ? shape.surfaceSides != 3 : shape.solid else { continue }
                     ray.test(
                         start: shape.start, end: shape.end, radius: shape.radius,

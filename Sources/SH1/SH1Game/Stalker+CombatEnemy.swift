@@ -11,6 +11,7 @@ extension Stalker: HoldingEnemy {
     var lowAimPriority: Bool { state.helpless }
     var yieldsCamera: Bool { false }
     var hasDetectedPlayer: Bool { detected }
+    var isCrossedOff: Bool { health.isCrossedOff }
     var leaping: Bool { false }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: Self.cameraLift) }
     var figure: EnemyFigure? {

@@ -352,7 +352,7 @@ package struct TownPlayer: Sendable {
             return
         }
 
-        let gait = gait(input, stick: stick)
+        let gait = gait(input, stick: stick, zone: collision.runZones.pace(at: groundPosition))
         travelOffset = gait.heading
         yaw += input.turn * gait.steering * (.pi / 8) * dt
         if gait.speed == 0 && action != .stepLeft && action != .stepRight {
@@ -404,7 +404,7 @@ package struct TownPlayer: Sendable {
         return pace(stick).keyRate(motion, key: cursor.frame).map { Double($0) / 4096 }
     }
 
-    private func gait(_ input: Input, stick: PlayerStick) -> Gait {
+    private func gait(_ input: Input, stick: PlayerStick, zone: RunZones.Pace) -> Gait {
         let sideways = input.side * .pi / 2
         let pace = pace(stick)
         // Dividing Q12 by 4096 would turn the authored 1.4 into 1.3999.
@@ -415,8 +415,8 @@ package struct TownPlayer: Sendable {
         switch action {
         case .walk: return Gait(speed: speed(1.4, pace.speed(in: .walk), of: .walk), steering: 5)
         case .run:
-            let limit = pace.runSpeed(in: .streetRun, key: cursor.frame)
-            return Gait(speed: speed(5, limit, of: .streetRun), steering: 4)
+            let limit = pace.runSpeed(zone, key: cursor.frame)
+            return Gait(speed: GroanerMovement.metres(limit), steering: 4)
         case .back:
             return Gait(speed: speed(1.15, pace.speed(in: .back), of: .back), steering: -4, heading: .pi)
         case .stepLeft, .stepRight:

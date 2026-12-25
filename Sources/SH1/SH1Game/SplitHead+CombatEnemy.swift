@@ -22,6 +22,7 @@ extension SplitHead: CombatEnemy {
     var lowAimPriority: Bool { false }
     /// SplitHead_Init sets CharaFlag_Hit.
     var hasDetectedPlayer: Bool { true }
+    var isSilentOnRadio: Bool { true }
     var leaping: Bool { false }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: Self.cameraLift) }
     var figure: EnemyFigure? {

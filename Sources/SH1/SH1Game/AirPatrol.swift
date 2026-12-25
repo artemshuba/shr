@@ -151,11 +151,11 @@ extension AirScreamer {
             ? steer(kind, field, speed: 1, turn: 1)
             : facePoint(kind, field, still: kind == .standBite)
         hasDetectedPlayer = false
-        if !damaged(kind, field: field, multiplier: 4096, delta: delta) { change(kind.patrol) }
+        if !damaged(kind, field: field, multiplier: 4096, delta: delta) { change(rest(kind)) }
         return drive
     }
 
-    // Free-roaming patrols (field_E8_0 == 0). Controls 4 and 18
+    // Patrols of roaming birds and of guards. Controls 4 and 18
     // roll for a launch when starting a leg. Control 33 selects a
     // destination and checks the landing approach in the same step.
     mutating func patrol(
@@ -167,13 +167,24 @@ extension AirScreamer {
         // The landing approach still aims at the previous waypoint.
         let exit = glide ? glideExit(field) : 0
         let crossingStep = glide ? 2 : 3
-        if first { beginPatrol(kind, field: field, random: &random) }
+        let arrival = AirArrival(rawValue: step)
+        if first {
+            if let post = role.post {
+                beginGuarding(kind, post: post, field: field, random: &random)
+            } else {
+                beginPatrol(kind, field: field, random: &random)
+            }
+        }
 
         var destination: AirAttack?
-        if glide && step == 1 {
+        if let arrival {
+            arrive(arrival, kind, field: field, random: &random)
+        } else if glide && step == 1 {
             glideLeg(first: first, exit: exit, field: field, random: &random)
         } else if step >= crossingStep {
             destination = crossWhilePatrolling(kind, from: crossingStep)
+        } else if !first && role.post != nil {
+            guardLeg(kind, field: field, random: &random)
         } else if !first {
             patrolLeg(kind, field: field, random: &random)
         }
@@ -182,7 +193,7 @@ extension AirScreamer {
         guard !damaged(kind, field: field, multiplier: 4096, delta: delta) else { return drive }
 
         if let destination {
-            let next = sense.detected ? destination.watch : destination.patrol
+            let next = sense.detected ? destination.watch : rest(destination)
             finishCrossing(from: kind, to: destination, next: next, field: field)
         } else if sense.detected {
             change(kind.watch)
@@ -190,6 +201,9 @@ extension AirScreamer {
 
         return drive
     }
+
+    /// The control of a bird that has nothing to do.
+    private func rest(_ kind: AirAttack) -> AirControl { role.post == nil ? kind.patrol : kind.guarding }
 
     private mutating func beginPatrol(_ kind: AirAttack, field: AirField, random: inout CombatRandom) {
         let flying = kind != .standBite
@@ -215,7 +229,7 @@ extension AirScreamer {
             && random.randomQ12(.decision) < 2867
         {
             step = 2
-        } else if timer == 0 || remaining < 12288 {
+        } else if timer == 0 || remaining < (role.post == nil ? 12288 : 8192) {
             step = 0
         }
     }
@@ -254,7 +268,10 @@ extension AirScreamer {
     /// Even offsets wait for the pose that can start the height change.
     private mutating func crossWhilePatrolling(_ kind: AirAttack, from start: Int) -> AirAttack? {
         let offset = step - start
-        let (motion, destination) = kind.crossing(upper: offset >= 2)
+        var (motion, destination) = kind.crossing(upper: offset >= 2)
+        // Control 19 takes the motion that starts from the ground.
+        if kind == .hoverBite && role.post != nil && destination == .scratch { motion = .launch }
+
         if offset.isMultiple(of: 2) {
             guard ready(kind) else { return nil }
 

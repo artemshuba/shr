@@ -196,7 +196,7 @@ struct PursuitScene: Sendable {
 
     init(_ route: MapEvent.Callback, prompt: String) {
         self.route = route
-        self.prompt = MessageReader([prompt])
+        self.prompt = MessageReader([StoryPage(prompt)])
     }
 
     private mutating func stop(raw: Int, player: inout TownPlayer, collision: TownCollision) {

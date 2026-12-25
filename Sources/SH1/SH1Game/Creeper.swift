@@ -14,6 +14,8 @@ package struct Creeper: Sendable {
     var fallSpeed = 0
     var healthQ12 = 200 * 4096
     var down = false, falling = false, recorded = false
+    private(set) var isCrossedOff = false
+    var isSilentOnRadio = false
     private var sliding = false
     private var extra = SIMD2<Int>.zero
     private var impulse = Vector.zero
@@ -114,7 +116,7 @@ package struct Creeper: Sendable {
         if healthQ12 == 0 && !targeted { healthQ12 = -1 }
         guard state.speed == 0 && !falling && !recorded else { return }
         recorded = true
-        _ = difficulty.removesEnemy(random: &random)
+        isCrossedOff = difficulty.removesEnemy(random: &random)
         let layout: BloodLayout = clock.active && clock.motion == .deadFront ? .creeperFront : .creeperBack
         spill(layout, positionQ12, yaw, &random)
     }

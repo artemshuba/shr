@@ -127,10 +127,12 @@ public struct Atlas: Sendable {
         return rgba[(place.y * atlasWidth + place.x) * 4 + 3] != 0
     }
 
+    /// The middle of a texel. A few faces name the column behind the last one, which the console never reaches because
+    /// it leaves out the far edge of a face.
     func uv(_ x: Int, _ y: Int, _ palette: Int) throws -> SIMD2<Float> {
-        guard x < width, y < height, palette < palettes else {
-            throw FormatError("ILM texture coordinates outside TIM.")
-        }
+        guard palette < palettes else { throw FormatError("Unknown palette of a picture.") }
+
+        let x = min(x, width - 1), y = min(y, height - 1)
         return SIMD2(
             (Float(x + palette % columns * width) + 0.5) / Float(atlasWidth),
             (Float(y + palette / columns * height) + 0.5) / Float(atlasHeight))

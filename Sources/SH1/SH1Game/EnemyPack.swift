@@ -13,6 +13,8 @@ struct EnemyPack: Sendable {
     private var call: Call?
     /// Slots that set CharaGroupFlag_0. One keeps it after its hold was interrupted.
     private var grabbers = Set<Int>()
+    /// Slots whose bird wants a smaller one beside it.
+    private var callers = Set<Int>()
     /// Native Q12 positions of the puppets that can still fight, by slot.
     private var puppets: [Int: SIMD3<Int>] = [:]
 
@@ -43,6 +45,20 @@ struct EnemyPack: Sendable {
 
             return ((x * x) >> 12) + ((z * z) >> 12) <= (radius * radius) >> 12
         }
+    }
+
+    /// Forgets the enemy that had a slot.
+    mutating func leave(_ slot: Int) {
+        grabbers.remove(slot)
+        callers.remove(slot)
+        puppets[slot] = nil
+    }
+
+    mutating func callHelp(for slot: Int) { callers.insert(slot) }
+
+    mutating func takeCallers() -> [Int] {
+        defer { callers = [] }
+        return callers.sorted()
     }
 
     mutating func send(_ call: Call) {

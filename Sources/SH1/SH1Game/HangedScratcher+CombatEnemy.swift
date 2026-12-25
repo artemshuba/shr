@@ -5,6 +5,7 @@ extension HangedScratcher: CombatEnemy {
     var blood: BloodSource { .scratcher }
     var facing: Int { yaw }
     var hasDetectedPlayer: Bool { true }
+    var isSilentOnRadio: Bool { true }
     var leaping: Bool { state.locked }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: 153 * 16) }
     var figure: EnemyFigure? { EnemyFigure(model: assets.model, pose: pose.characterPose) }
