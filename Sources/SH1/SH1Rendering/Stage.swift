@@ -80,7 +80,7 @@ package final class Stage {
     }
 
     private var fogMode = FogMode.original
-    private var lightingMode = LightingMode.original
+    private var lightingMode = LightingMode.original { didSet { setColorPrecision() } }
     private var shadowStyle = ShadowStyle.soft
     /// The sky of a mod, while it is drawn.
     private var sky: StreetSky?
@@ -709,6 +709,15 @@ package final class Stage {
         lightingMode = .original
         scene.environment.ambientLight = .rendererDefault
         scene.renderSettings.shadow.isEnabled = false
+    }
+
+    /// The night fog of Enhanced spans about ten steps of an 8-bit display. Rounding after each translucent layer adds up
+    /// to blotches with hard edges, so the frame stays in floating point until one dithered step at the end. The other
+    /// modes keep the rounding of their shaders.
+    private func setColorPrecision() {
+        let isFine = lightingMode == .enhanced
+        runtime.renderer.hdrOrdering = isFine ? .always : .temporalOnly
+        runtime.renderer.outputDithering = isFine
     }
 
     private func clearSky() {
