@@ -16,6 +16,7 @@ struct GameMenu: Sendable {
         /// - Parameter inventory: Where the player comes from. Nil for the game.
         case map(PaperMapScreen, inventory: InventoryScreen?)
         case saves(SaveScreen)
+        case results(ResultsScreen)
     }
 
     /// Pictures in a second.
@@ -30,7 +31,7 @@ struct GameMenu: Sendable {
     var hidesWorld: Bool {
         switch page {
         case .notice, .opening: false
-        case .inventory, .map, .saves: true
+        case .inventory, .map, .saves, .results: true
         }
     }
 

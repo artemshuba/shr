@@ -59,6 +59,19 @@ struct StoryWalker {
         return isDone(self)
     }
 
+    /// Reads the results after the names, and does not save the next game.
+    mutating func leaveResults() {
+        // The fades between the steps take less than this.
+        let pause = Self.rate / 2
+        for button in [MenuButton.enter, .right, .enter] {
+            play(for: 1) { _ in false }
+            world.menuKey(button, down: true)
+            for _ in 0..<pause { world.advance(seconds: 1 / Double(Self.rate), controls: [], running: false) }
+            world.menuKey(button, down: false)
+        }
+        play(for: 1) { $0.world.nextLocation != nil }
+    }
+
     /// A picture of the way through the story, on which nobody but a boss may stop Harry.
     mutating func tick(_ controls: Set<Control> = []) {
         lightUp()

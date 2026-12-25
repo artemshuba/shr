@@ -101,7 +101,7 @@ extension StoryWalker {
     private mutating func settle() -> Bool {
         var quiet = 0, height = world.player.position.y
         for _ in 0..<Self.mostPictures {
-            if world.nextLocation != nil { return true }
+            if world.nextLocation != nil || world.resultsScreen != nil { return true }
             if world.gameOver != nil { return false }
 
             let isFighting = boss.map { $0.healthQ12 != 0 } ?? false, isRolling = world.staffRoll != nil

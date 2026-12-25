@@ -19,6 +19,8 @@ struct CombatField: Sendable {
 
     /// XA voice 4731, Harry in the jaws of the Split Head. It sounds until ``CombatScene/clearSounds()``.
     var harryScreams = false
+    /// What has happened since the world has last read it.
+    var count = FightCount()
 
     init(random: CombatRandom) {
         self.random = random

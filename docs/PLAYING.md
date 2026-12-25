@@ -34,6 +34,7 @@ The three screens of the original work in every map of the story. The world stop
 - **M** opens the paper map, once Harry has it and there is light. **Return** shows a part of it larger, and the arrow keys move it. In the whole view they change the floor of a building. **Q** and **E** hide Harry's arrow. He marks what he has found.
 - **Option** opens a window with the settings of SHR. The options of the original are about a television and a console.
 - A notebook, a bench or another save place opens the list of saves. The original writes to a memory card. SHR keeps one card in `~/Library/Application Support/SHR/MemoryCard.json`, so the second slot is always empty. If the file cannot be read, SHR leaves it alone and says so.
+- After the credits the results of the game show. **Return** leads to the question whether to save. The save, "Next fear", starts a new game in the café on the next difficulty, with things that the first game does not have.
 - **Game → Saved Games…** (⌘L) opens the same list to go on from a save. The original has it on its title screen, which SHR lacks.
 
 ## Controls and graphics

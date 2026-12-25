@@ -102,6 +102,8 @@ package struct World: Sendable {
     package internal(set) var loadedGame: SaveRecord?
     /// `savegameCount` and `gameplayTimer`, the latter in seconds.
     var saveCount = 0, playTime = 0.0
+    /// What the screen after the credits judges.
+    var playthrough = Playthrough()
     /// Presses for a question or the end of the game, until a tick takes them.
     var presses = [PromptReader.Key]()
     private var heldDirections = Set<Control>()
@@ -466,7 +468,9 @@ package struct World: Sendable {
 
     /// - Parameter save: What the map starts with. Nil for its beginning.
     mutating func restart(rules: CombatRules? = nil, from save: StorySave? = nil) {
-        if let save { player.place(at: save.position, facing: save.yaw, collision: collision) }
+        if let save, !beginsCafe(with: save) {
+            player.place(at: save.position, facing: save.yaw, collision: collision)
+        }
         previousStep = nil
         lens = EventLens()
         clock = SimulationClock(hz: World.hz)
@@ -511,6 +515,7 @@ package struct World: Sendable {
         if carousel != nil { belongings.take(.unknownLiquid) }
         saveCount = 0
         playTime = 0
+        playthrough = Playthrough()
         gameOver = nil
         staffRoll = nil
         mothFall = nil
@@ -1065,7 +1070,7 @@ package struct World: Sendable {
         encounter = Encounter(
             CombatScene(
                 enemies: children, rig: CombatRig(combatAssets),
-                light: isLit ? .lamp : .dark, random: random, difficulty: .normal, location: map.location))
+                light: isLit ? .lamp : .dark, random: random, difficulty: difficulty, location: map.location))
     }
 
     /// The rooms that the town of SHR covers have no rule of their own, so the scene leaves their number out.
@@ -1178,11 +1183,14 @@ package struct World: Sendable {
 
         nextLocation = Location(mapID: id)
         entry.paperMap.map { belongings.paperMap = $0 }
-        // The café begins with a movie, whatever Harry has done before.
-        guard map.location != .opening else { return }
 
+        let isAlley = map.location == .opening
         departure = saveStory(
-            at: entry.position(from: player.groundPosition), facing: entry.yaw, hasDoorCamera: entry.hasDoorCamera)
+            at: entry.position(from: player.groundPosition), facing: entry.yaw,
+            hasDoorCamera: !isAlley && entry.hasDoorCamera)
+        // The café begins with a movie.
+        guard !isAlley else { return }
+
         departure?.door = sound
         departure?.music = storyMusic
     }
@@ -1435,6 +1443,7 @@ package struct World: Sendable {
                     raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
                 updateCafe(raw: raw)
                 updateEnemies(raw: raw)
+                countFight()
                 updateVisit()
             }
             if !isStaged { camera = eye }

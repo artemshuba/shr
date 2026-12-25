@@ -19,9 +19,11 @@ struct StoryRouteTests {
 
         // Harry comes to the next leg with all that it begins with.
         guard let next = StoryRoute.names.firstIndex(of: name).map({ $0 + 1 }), next < StoryRoute.names.count else {
-            #expect(walker.world.nextLocation == .opening && walker.hasSeenNames)
+            #expect(walker.hasSeenNames && walker.world.resultsScreen?.result.ending == .bad)
             // The card knows the bad ending from now on.
-            #expect(walker.world.savedCard?.hasSeen(ending: Self.badEnding) == true)
+            #expect(walker.world.saveCard.hasSeen(ending: Self.badEnding))
+            walker.leaveResults()
+            #expect(walker.world.nextLocation == .opening && walker.world.departure == nil)
             return
         }
 

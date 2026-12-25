@@ -27,11 +27,11 @@ final class InventoryPainter {
     /// The picture that has been looked at last.
     private var look: (item: StoryItem, picture: ScreenCanvas.Texture)?
 
-    init(_ assets: MenuAssets, font: MenuFont) {
+    init(_ assets: MenuAssets, font: MenuFont, items: MenuItemPainter) {
         self.assets = assets
         self.font = font
         portrait = ScreenCanvas.Texture(assets.portrait)
-        items = MenuItemPainter { assets.model(of: $0) }
+        self.items = items
     }
 
     func paint(_ screen: InventoryScreen, on canvas: inout ScreenCanvas) {
@@ -56,7 +56,7 @@ final class InventoryPainter {
         if let glow = scan.glow {
             let color = SIMD3<Float>(glow.color)
             for end in [glow.top - Self.glowRise, glow.bottom] {
-                fade(from: glow.top, to: end, columns: (-136, -56), color, blend: .opaque, on: &canvas)
+                canvas.fade(from: glow.top, to: end, columns: (-136, -56), color)
             }
         }
 
@@ -68,23 +68,8 @@ final class InventoryPainter {
                 portrait, at: [place.x + 2, place.y + Float(row)], size: [size.x, 2], from: [0, Float(row)],
                 extent: [size.x, 2])
         }
-        fade(
-            from: scan.shade, to: scan.shade + 30, columns: (-136, -54), SIMD3(repeating: 255), blend: .subtract,
-            on: &canvas)
-    }
-
-    /// A color that gets black towards the second row.
-    private func fade(
-        from start: Int, to end: Int, columns: (Float, Float), _ color: SIMD3<Float>, blend: ScreenCanvas.Blend,
-        on canvas: inout ScreenCanvas
-    ) {
-        canvas.quad(
-            [
-                Corner(point: [columns.0, Float(start)], color: color),
-                Corner(point: [columns.0, Float(end)], color: .zero),
-                Corner(point: [columns.1, Float(start)], color: color),
-                Corner(point: [columns.1, Float(end)], color: .zero),
-            ], blend: blend)
+        canvas.fade(
+            from: scan.shade, to: scan.shade + 30, columns: (-136, -54), SIMD3(repeating: 255), blend: .subtract)
     }
 
     // MARK: - Frames
@@ -161,30 +146,12 @@ final class InventoryPainter {
         for row in 0..<2 {
             for column in 0..<3 {
                 let isSelected = screen.isSettled && selected == [column, row]
-                let color = Self.barColor(screen.difficulty, pulse: isSelected ? Self.pulse(screen.frame) : nil)
+                let color = ScreenCanvas.barColor(
+                    screen.difficulty, pulse: isSelected ? Self.pulse(screen.frame) : nil)
                 let left = Float(-140 + column * 96), top = row == 0 ? -208 : 208
-                paintBar(columns: (left, left + 88), top: top, color, on: &canvas)
+                canvas.bar(columns: (left, left + 88), top: top, color)
             }
         }
-    }
-
-    private static func barColor(_ difficulty: CombatDifficulty, pulse: Int?) -> SIMD3<Float> {
-        /// Bright in the middle of the bar, and what changes with the pulse.
-        let main: Float = 192, second: Float = 128
-        let rising = pulse.map { Float($0 * 3) } ?? 0, falling = pulse.map { Float($0) + second } ?? second
-        return switch difficulty {
-        case .easy: [falling, main, rising]
-        case .normal: [rising, falling, main]
-        case .hard: [falling, rising, main]
-        }
-    }
-
-    /// Two halves of six rows, black at the outer edges.
-    private func paintBar(
-        columns: (Float, Float), top: Int, _ color: SIMD3<Float>, on canvas: inout ScreenCanvas
-    ) {
-        fade(from: top + 6, to: top, columns: columns, color, blend: .opaque, on: &canvas)
-        fade(from: top + 6, to: top + 12, columns: columns, color, blend: .opaque, on: &canvas)
     }
 
     /// Gfx_Inventory_CmdOptionsDraw
@@ -206,7 +173,7 @@ final class InventoryPainter {
             }
         let shift = words.count == 2 ? -8 : 0
         if let line = box.line {
-            paintBar(columns: (56, 136), top: -162 + shift + line * 16, [0, 192, 64], on: &canvas)
+            canvas.bar(columns: (56, 136), top: -162 + shift + line * 16, [0, 192, 64])
         }
         for (index, word) in words.enumerated() {
             font.draw(

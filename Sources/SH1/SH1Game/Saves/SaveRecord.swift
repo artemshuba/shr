@@ -27,6 +27,8 @@ package struct SaveRecord: Codable, Equatable, Sendable {
     let isFlashlightOn, isRadioOn: Bool
     /// `mapEnemyStates` by the names of the maps.
     let enemies: [String: UInt32]
+    /// Older saves have none.
+    let playthrough: Playthrough?
 
     init(_ save: StorySave, in map: MapName, at place: Int) {
         self.map = map.id
@@ -46,10 +48,13 @@ package struct SaveRecord: Codable, Equatable, Sendable {
         isFlashlightOn = save.condition.isFlashlightOn
         isRadioOn = save.belongings.isRadioOn
         enemies = Dictionary(uniqueKeysWithValues: save.livingEnemies.map { ($0.key.id, $0.value) })
+        playthrough = save.playthrough
     }
 
-    /// Whether the game before this one is over.
-    package var isNextFear: Bool { place == Self.nextFear }
+    /// Whether this is where a new game begins after a finished one.
+    var isNextGame: Bool { place == Self.nextFear }
+    /// `isNextFearMode`: whether this belongs to a game after a finished one.
+    package var isNextFear: Bool { playthrough?.isNextFear ?? isNextGame }
 
     /// Nil for a map that this version does not know.
     package var location: Location? { MapName.all.first { $0.id == map }.map { Location($0) } }
@@ -76,6 +81,7 @@ package struct SaveRecord: Codable, Equatable, Sendable {
         for map in MapName.all { save.livingEnemies[map] = enemies[map.id] }
         save.saveCount = count
         save.playTime = seconds
+        save.playthrough = playthrough ?? Playthrough()
         return save
     }
 }

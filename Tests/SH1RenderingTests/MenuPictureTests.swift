@@ -133,7 +133,8 @@ struct MenuPictureTests {
             screen.tick(pad, screen: .clear, random: &random)
         }
 
-        let painter = InventoryPainter(assets, font: MenuFont(assets.font)), fine = SIMD2(4, 2)
+        let items = MenuItemPainter { assets.model(of: $0) }, fine = SIMD2(4, 2)
+        let painter = InventoryPainter(assets, font: MenuFont(assets.font), items: items)
         var canvases = [ScreenCanvas(rows: InventoryPainter.rows, scale: .one)]
         canvases.append(ScreenCanvas(rows: InventoryPainter.rows, scale: fine))
         for index in canvases.indices { painter.paint(screen, on: &canvases[index]) }
@@ -157,5 +158,46 @@ struct MenuPictureTests {
                 #expect(difference < 6, "\(left), \(top)")
             }
         }
+    }
+
+    /// Nobody has pixels of the original for these. The checkpoints are at the shapes that the program gives numbers.
+    @Test func resultsAndTheQuestion() throws {
+        let assets = try #require(try TestDisc.map(.cafe).menus)
+        var playthrough = Playthrough(
+            way: WalkedWay(walked: 12_045, ran: 31_007),
+            fights: FightCount(
+                shots: 100, close: 25, middle: 30, long: 15, shootingKills: 142, fightingKills: 63),
+            items: 121, specialItems: 1)
+        playthrough.finish(with: GameResult.Ending.good.rawValue)
+        let result = GameResult(
+            playthrough, ending: GameResult.Ending.good.rawValue, saves: 12, seconds: 14_707, seenEndings: 0b1111,
+            hasBlaster: true)
+        var screen = ResultsScreen(
+            result, nextGame: NextGame.save(after: playthrough, flags: [], endings: 0b1111, beam: result.beam))
+        let painter = ResultsPainter(
+            assets, font: MenuFont(assets.font), items: MenuItemPainter { assets.model(of: $0) })
+
+        var results = ScreenCanvas(rows: InventoryPainter.rows, scale: .one)
+        painter.paint(screen, on: &results)
+        func pixel(_ canvas: ScreenCanvas, _ x: Int, _ y: Int) -> SIMD4<UInt8> {
+            canvas.pixels[y * canvas.width + x]
+        }
+        // The bar behind the title is brightest in its middle.
+        #expect(pixel(results, 225, 49).z > 150 && pixel(results, 225, 44).z < 40 && pixel(results, 227, 49).z == 0)
+
+        for _ in 0..<2 {
+            var pad = MenuPad()
+            pad.update([.enter])
+            screen.tick(pad, screen: .clear)
+        }
+        #expect(screen.saves == true)
+        var question = ScreenCanvas(rows: InventoryPainter.rows, scale: .one)
+        painter.paint(screen, on: &question)
+        #expect(pixel(question, 56, 200) == [96, 96, 255, 255] && pixel(question, 60, 200) == [32, 32, 255, 255])
+        #expect(pixel(question, 84, 255) == [96, 96, 255, 255] && pixel(question, 186, 255) == [0, 0, 0, 255])
+        // The first letter of the question is tall. Its eleven rows begin 40 half lines above the middle.
+        let letterRows = (185..<245).filter { row in (91..<99).contains { pixel(question, $0, row).x > 120 } }
+        #expect(letterRows.first.map { (200...204).contains($0) } == true)
+        #expect(letterRows.last.map { (220...222).contains($0) } == true)
     }
 }

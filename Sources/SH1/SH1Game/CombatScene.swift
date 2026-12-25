@@ -171,14 +171,14 @@ package struct CombatScene: Sendable {
     init(
         enemies: [any CombatEnemy], rig: CombatRig, light: EnemyLight, random: CombatRandom,
         difficulty: CombatDifficulty, location: Location, condition: StoryCondition = StoryCondition(),
-        night: NightLight? = nil
+        night: NightLight? = nil, beam: BlasterColor = .red
     ) {
         self.rig = rig
         self.light = light
         self.night = night
         isStory = true
         carried = condition.weapons
-        arms = WeaponController(rules: CombatRules(difficulty: difficulty))
+        arms = WeaponController(rules: CombatRules(difficulty: difficulty, blasterColor: beam))
         arms.ammunition = condition.ammunition
         isArmed = condition.weaponInHand != nil
         if let weapon = condition.weaponInHand { arms.hold(weapon) }
@@ -241,6 +241,13 @@ package struct CombatScene: Sendable {
     }
 
     mutating func show() { isHidden = false }
+
+    /// What has happened since the last call.
+    mutating func takeCount() -> FightCount {
+        defer { field.count = FightCount() }
+
+        return field.count
+    }
 
     mutating func clearSounds() {
         field.sounds.removeAll(keepingCapacity: true)

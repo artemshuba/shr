@@ -22,6 +22,9 @@ package struct SaveCard: Codable, Equatable, Sendable {
     /// have none.
     private var endings: Int?
 
+    /// `e_GameEndingFlags`
+    var seenEndings: Int { endings ?? 0 }
+
     package init() {}
 
     /// The place of the last save.
@@ -44,10 +47,10 @@ package struct SaveCard: Codable, Equatable, Sendable {
     }
 
     /// - Parameter ending: `e_GameEnding`, which counts from 1.
-    func hasSeen(ending: Int) -> Bool { ending > 0 && (endings ?? 0) >> (ending - 1) & 1 != 0 }
+    func hasSeen(ending: Int) -> Bool { ending > 0 && seenEndings >> (ending - 1) & 1 != 0 }
 
     /// - Parameter bits: `e_GameEndingFlags`
-    mutating func keep(endings bits: Int) { endings = (endings ?? 0) | bits }
+    mutating func keep(endings bits: Int) { endings = seenEndings | bits }
 
     mutating func write(_ record: SaveRecord, to place: Place) {
         let order = (entries.map(\.order).max() ?? 0) + 1

@@ -77,6 +77,8 @@ package struct TownPlayer: Sendable {
     private var fallSpeedQ12 = 0
     /// How far the body of a boss moves him with his next step, native Q12.
     var shove = SIMD2<Int>.zero
+    /// How far he has gone on his own legs since the world has last read it.
+    var way = WalkedWay()
     /// The part of the last ``shove`` that a wall has taken, turned back.
     private(set) var recoil = SIMD2<Int>.zero
     private var lastFloorQ12: Int?
@@ -253,6 +255,7 @@ package struct TownPlayer: Sendable {
         let travel = GroanerMovement.offset((velocity * time.delta) >> 12, along: motion.heading)
         let offset = moveInCombat(time, travel: travel, actors: actors, collision: collision)
         motion.record(offset)
+        way.add(Double(simd_length(SIMD2(Float(offset.x), Float(offset.z)))) / 4096, as: action)
         motor = motion
     }
 
@@ -475,6 +478,7 @@ package struct TownPlayer: Sendable {
         let distance = simd_distance(start, next)
         position.x = next.x
         position.z = next.y
+        way.add(Double(distance), as: action)
 
         if distance < speed * dt * 0.15 {
             if action == .run && speed > 2 && !blocked { change(.wallStop) }

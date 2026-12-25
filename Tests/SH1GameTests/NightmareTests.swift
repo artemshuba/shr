@@ -116,6 +116,8 @@ private func checkDeath(_ world: inout World) throws {
         ticks += 1
     }
     #expect(world.nextLocation == .cafe && world.isSilenced && world.events.flags.contains(26))
+    // The café goes on with the same game.
+    #expect(world.departure?.flags.contains(26) == true && (world.departure?.playTime ?? 0) > 0)
     #expect(world.blackOpacity > 0.99 && levels == 24 && (110...130).contains(ticks))
 }
 
