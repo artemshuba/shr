@@ -9,6 +9,8 @@ enum ConsoleLayout {
         static let savegame: UInt32 = 0x800b_c024, game: UInt32 = 0x800b_bd18
         static let work: UInt32 = 0x800b_95b0
         static let eventData: UInt32 = 0x800b_c3c8
+        /// `g_MapEventLastUsedItem`, zero without one.
+        static let usedItem: UInt32 = 0x800a_9618
         /// `g_DeltaTime`, which a scene can stop, and `g_DeltaTimeRaw`, which it cannot.
         static let worldTime: UInt32 = 0x800b_52b0, realTime: UInt32 = 0x800a_8bc8
         /// `g_GravitySpeed`: what a picture adds to the speed of a thing that falls.
@@ -21,6 +23,21 @@ enum ConsoleLayout {
         /// `g_Player_DisableControl`
         static let isHarryDirected: UInt32 = 0x800a_e80d
         static let harryBaseClips: UInt32 = 0x800a_e820
+        /// `vcWork.watch_pos_y`: the height of the point that the camera looks at.
+        static let targetHeight: UInt32 = 0x800b_95a4
+        /// `GsOUT_PACKET_P`, and where the shapes that a function draws by itself go. Nothing reads them there: it is the
+        /// place of the menus outside the game, which SHR does not load.
+        static let packetPointer: UInt32 = 0x800c_6608, packets: UInt32 = 0x801e_2600
+    }
+
+    /// `g_Screen_FadeStatus`
+    enum Fade {
+        static let states: UInt32 = 7, white: UInt32 = 8
+        /// Both begin with the state that lets the fade start over.
+        static let hides: ClosedRange<UInt32> = 2...3, reveals: ClosedRange<UInt32> = 6...7
+        static let hidden: ClosedRange<UInt32> = 4...5
+        /// Q12: a fade that takes one second.
+        static let second: UInt32 = 1 << 12
     }
 
     /// `s_Savegame`
@@ -28,6 +45,8 @@ enum ConsoleLayout {
         static let items: UInt32 = 0, itemSize: UInt32 = 4, itemCount = 40
         static let map: UInt32 = 0xa4, room: UInt32 = 0xa5, itemSlots: UInt32 = 0xab
         static let enemies: UInt32 = 0xb0, flags: UInt32 = 0x168, flagWords = 52
+        /// `currentEndingFlags`: one bit for the ending that the player has just seen.
+        static let ending: UInt32 = 0x27a
         static let health: UInt32 = 0x240, difficulty: UInt32 = 0x260, difficultyShift: UInt32 = 28
         static let fullHealth: UInt32 = 100 << 12
         static let noItem: UInt8 = 0xff
@@ -39,6 +58,21 @@ enum ConsoleLayout {
         static let pad: UInt32 = 0x38
         /// `buttonFlags` of a pad.
         static let held: UInt32 = 0x0c, clicked: UInt32 = 0x10
+        /// `normalizedSticks`: the left one, to the right and down.
+        static let stick: UInt32 = 0x26
+    }
+
+    /// `vwViewPointInfo` and the matrices that follow from it.
+    enum View {
+        /// `worldpos` and `worldang` of `vwViewPointInfo`.
+        static let position: UInt32 = 0x800c_2e40, angles: UInt32 = 0x800c_2e4c
+        /// `VwCrdVwMat`, `VwCrdWsRotMat` and `GsWSMATRIX`
+        static let cameraToWorld: UInt32 = 0x800c_2e58, turnToScreen: UInt32 = 0x800c_2e78
+        static let worldToScreen: UInt32 = 0x800c_65b0
+        /// The offset in a `MATRIX`.
+        static let matrixOffset: UInt32 = 20
+        /// The height in `GsIDMATRIX2`, which only European discs have.
+        static let stretch: Float = 1.0625
     }
 
     /// `s_SysWork`
@@ -48,12 +82,17 @@ enum ConsoleLayout {
         static let bars: UInt32 = 0x30
         static let harry: UInt32 = 0x4c, harryExtra: UInt32 = 0x174
         static let enemies: UInt32 = 0x1a0, enemyCount = 6
-        static let harryBones: UInt32 = 0x890
+        /// `playerBoneCoords`, rows of `GsCOORDINATE2`.
+        static let harryBones: UInt32 = 0x890, boneSize: UInt32 = 0x50, harryBoneCount = 18
+        /// `npcBoneCoordBuffer`
+        static let characterBones: UInt32 = 0xfc0
         static let enemySlots: UInt32 = 0x2280, usualEnemySlots: UInt8 = 5
         /// `bgmStatusFlags`, whose lowest bit keeps the world out of the picture.
         static let pictureFlags: UInt32 = 0x22a0
         static let sceneFlags: UInt32 = 0x22a4
         static let answerFlags: UInt32 = 0x2350, silentAnswer: UInt32 = 0xf0
+        /// `lightBoneCoord`: the bone that carries the lamp. Zero for a lamp in the world.
+        static let lampBone: UInt32 = 0x235c
         static let lampPosition: UInt32 = 0x2360, lampPitch: UInt32 = 0x2370, lampYaw: UInt32 = 0x2372
         static let lampIntensity: UInt32 = 0x2378
     }
@@ -61,13 +100,23 @@ enum ConsoleLayout {
     /// `s_SubCharacter`
     enum Character {
         static let size: UInt32 = 0x128
-        static let kind: UInt32 = 0
+        /// `s_Model`
+        static let kind: UInt32 = 0, control: UInt32 = 0x02, start: UInt32 = 0x03
+        /// The last `e_CharaId` of an enemy.
+        static let lastEnemy: UInt8 = 24, anyEnemy: UInt8 = 2
         /// `s_ModelAnim`
         static let clip: UInt32 = 0x04, firstMapClip: UInt32 = 0x05, clipFlags: UInt32 = 0x06
         static let clipTime: UInt32 = 0x08, clipKey: UInt32 = 0x0c, clipShare: UInt32 = 0x0e
         static let baseClips: UInt32 = 0x10, mapClips: UInt32 = 0x14
+        /// `AnimFlag_Unlocked`
+        static let runs: UInt16 = 1
         static let x: UInt32 = 0x18, y: UInt32 = 0x1c, z: UInt32 = 0x20, yaw: UInt32 = 0x26
+        /// `field_40`, the row in the table of the enemies.
+        static let row: UInt32 = 0x40
         static let health: UInt32 = 0xb0
+        /// `s_PropsMonsterCybil`: what she is up to, the clip of her legs with ``rideClip`` on a horse, and the horse.
+        static let cybilState: UInt32 = 0xe8, cybilClip: UInt32 = 0xec, cybilHorse: UInt32 = 0xfe
+        static let rideClip: UInt16 = 12
         /// `s_PropsPlayer.moveSpeed`
         static let walkingSpeed: UInt32 = 0x126
     }
@@ -89,8 +138,16 @@ enum ConsoleLayout {
     enum Header {
         static let room = 0x08, music = 0x14, functions = 0x24, events = 0x28, eventSize = 12
         static let harryClips = 0x38
-        static let initObjects = 0x40, updateObjects = 0x44, spawnEvent = 0x4c
-        static let directHarry = 0xbc
+        /// `initWorldObjects`, `updateWorldObjects` and `func_44`, which is what some maps draw themselves.
+        static let initObjects = 0x40, updateObjects = 0x44, updateShapes = 0x48
+        /// `npcSpawnEvent`
+        static let spawnEvent = 0x4c
+        /// `func_B8` and `func_BC`
+        static let directHarry = 0xbc, moveHarry = 0xc0
+        /// `charaUpdateFuncs`, by `e_CharaId`.
+        static let characters = 0x198, characterCount = 45
+        /// `weatherParticleSystemUpdate`: the rain and the snow of the map.
+        static let weather = 0x16c
         static let hiddenTarget = 0x10c
         static let enemyGroups = 0x24c, enemies = 0x250
         static let end = 0x250 + EnemyRow.count * EnemyRow.size

@@ -15,6 +15,11 @@ struct ProgramScene: Sendable {
         let harry: (Int) -> PaperMapPlace?
         /// The marks on the paper map of a number: that of one flag, or all that Harry has made.
         let marks: (Int, Int?) -> [PaperMapTables.Mark]
+        /// Whether a voice is on.
+        let isSpeaking: Bool
+        /// The number of the song that is on, and whether it fades out.
+        let song: Int?
+        let isMusicFading: Bool
         /// The balance of a sound at a place.
         let balance: (SIMD3<Float>) -> Int
     }
@@ -27,6 +32,8 @@ struct ProgramScene: Sendable {
     private var showsItem = false
     /// What takes the place of the world in this picture.
     private(set) var picture: StoryPicture?
+    /// The middle of the cursor over ``picture``, in a picture of 320 by 240 with its origin in the middle.
+    private(set) var cursor: SIMD2<Int>?
     /// What the last picture has asked for and the world has to do, in this order.
     private(set) var requests = [ProgramRequest]()
     /// Whether the last picture has stopped the time of the world.
@@ -47,6 +54,7 @@ struct ProgramScene: Sendable {
     mutating func beginPicture() {
         text.beginPicture()
         picture = nil
+        cursor = nil
         requests = []
         if !showsItem { item = nil }
         showsItem = false
@@ -67,11 +75,18 @@ struct ProgramScene: Sendable {
         case .harryOnMap(let map, _): changeMap { $0.harry = context.harry(map) }
         case .frames(let progress, let from, let to):
             changeMap { $0.frames = SceneMap.Frames(progress: progress, from: from, to: to) }
+        case .cursor(let place): cursor = place
         case .closeUp(let item): return turn(item, raw: context.raw) ? 1 : 0
         case .use(let item):
             requests.append(request)
             return context.items[item, default: 0] > 0 ? 1 : 0
         case .balance(let place): return context.balance(place)
+        case .startCredits, .showCredits:
+            requests.append(request)
+            return 1
+        case .isSpeaking: return context.isSpeaking ? 1 : 0
+        case .isMusicFading: return context.isMusicFading ? 1 : 0
+        case .isOtherSong(let song): return SoundCatalog.songs.contains(song) && song != context.song ? 1 : 0
         default: requests.append(request)
         }
         return 0
@@ -102,7 +117,10 @@ struct ProgramScene: Sendable {
             figure = nil
             return
         }
-        guard motion.clip.id != self.motion?.clip.id || motion.restarts(self.motion) else { return }
+        guard motion.clip.id != self.motion?.clip.id || motion.restarts(self.motion) else {
+            figure?.pace(motion.clip.rate)
+            return
+        }
 
         let clip = motion.clip
         var next = figure ?? SceneFigure(holding: pose)

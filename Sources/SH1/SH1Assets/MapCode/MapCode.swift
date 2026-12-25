@@ -13,6 +13,8 @@ package struct MapCode: Sendable {
     private static let base = MapEvent.overlayBase
     /// The program of the console starts here, and its file has a header before it.
     private static let executableBase = 0x8001_0000, executableHeader = 0x800
+    /// `return 0;`
+    private static let doesNothing: [UInt32] = [0x03e0_0008, 0x0000_1021]
     /// Steps of an event at which a function that only shares an event function still does the same.
     private static let probes: [SIMD3<UInt32>] = [
         [1, 0, 0], [2, 0, 0], [3, 0, 0], [5, 0, 0], [0, 1, 0], [0, 3, 0],
@@ -29,8 +31,16 @@ package struct MapCode: Sendable {
         try memory.load(executable.dropFirst(Self.executableHeader), at: Self.executableBase)
         try memory.load(program.data, at: GameProgram.base)
         try memory.load(overlay, at: Self.base)
-        self.memory = memory
         range = UInt32(Self.base)..<UInt32(Self.base + overlay.count)
+
+        // SHR lets it rain and snow by itself. A scene that starts the weather would draw it.
+        let weather = memory.word(Header.address(Header.weather))
+        if range.contains(weather) {
+            for (index, instruction) in Self.doesNothing.enumerated() {
+                memory.write(instruction, at: weather &+ 4 * UInt32(index))
+            }
+        }
+        self.memory = memory
         mapNumber = MapName.all.firstIndex(of: map) ?? 0
     }
 
@@ -52,6 +62,49 @@ package struct MapCode: Sendable {
     func missingCalls(ofSlot slot: Int) -> Set<UInt32> {
         let functions = memory.word(Header.address(Header.functions))
         return MapProgram.unknownCalls(of: memory.word(functions &+ 4 * UInt32(slot)), in: self)
+    }
+
+    /// The function that moves a character, by its `e_CharaId`.
+    func mover(of character: Int) -> UInt32? {
+        let function = memory.word(Header.address(Header.characters + 4 * character))
+        return range.contains(function) ? function : nil
+    }
+
+    /// What the functions of the world call that SHR cannot answer.
+    package var missingWorldCalls: Set<UInt32> {
+        [Header.initObjects, Header.updateObjects, Header.updateShapes].reduce(into: []) { calls, header in
+            let function = memory.word(Header.address(header))
+            if range.contains(function) { calls.formUnion(MapProgram.unknownCalls(of: function, in: self)) }
+        }
+    }
+
+    /// The calls of a scene that SHR lets pass without showing what they draw.
+    package func hiddenCalls(ofSlot slot: Int) -> Set<UInt32> {
+        let functions = memory.word(Header.address(Header.functions))
+        return MapProgram.calls(of: memory.word(functions &+ 4 * UInt32(slot)), in: self)
+            .filter { SharedFunction(rawValue: $0)?.isMissing == true }
+    }
+
+    /// The songs that the functions of the map begin by their numbers.
+    var sceneSongs: [Int] {
+        /// Bgm_NewSongPlay and Bgm_CrossfadeToTrack.
+        let calls: Set<UInt32> = [0x0c02_1ea2, 0x0c02_1eaf]
+        /// `addiu a0, zero, number`, which stands right before or after the call.
+        let argument: UInt32 = 0x2404, reach = -3...1
+        var songs = [Int]()
+        let addresses = stride(from: range.lowerBound, to: range.upperBound, by: 4)
+        for address in addresses where calls.contains(memory.word(address)) {
+            let near = reach.reversed().map { memory.word(address &+ UInt32(bitPattern: Int32(4 * $0))) }
+            guard let number = near.first(where: { $0 >> 16 == argument }).map({ Int($0 & 0xffff) }) else { continue }
+
+            if SoundCatalog.songs.contains(number), !songs.contains(number) { songs.append(number) }
+        }
+        return songs
+    }
+
+    /// The characters that the functions of the map move and those that SHR leaves to them for a scene, by `e_CharaId`.
+    package var actors: [Int] {
+        (0..<Header.characterCount).filter { ConsoleMemory.isActor(UInt8($0)) && mover(of: $0) != nil }
     }
 
     /// What stands around Harry.

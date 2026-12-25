@@ -18,6 +18,10 @@ package struct SaveCard: Codable, Equatable, Sendable {
     /// In the order of their places.
     private(set) var entries = [Entry]()
 
+    /// `extraOptionsEnabled`: the endings that the player has seen, by their bits in `e_GameEndingFlags`. Older cards
+    /// have none.
+    private var endings: Int?
+
     package init() {}
 
     /// The place of the last save.
@@ -38,6 +42,12 @@ package struct SaveCard: Codable, Equatable, Sendable {
         let used = Set(entries.map(\.place.file))
         return (0..<Place.files).first { !used.contains($0) }.map { Place(file: $0, index: 0) }
     }
+
+    /// - Parameter ending: `e_GameEnding`, which counts from 1.
+    func hasSeen(ending: Int) -> Bool { ending > 0 && (endings ?? 0) >> (ending - 1) & 1 != 0 }
+
+    /// - Parameter bits: `e_GameEndingFlags`
+    mutating func keep(endings bits: Int) { endings = (endings ?? 0) | bits }
 
     mutating func write(_ record: SaveRecord, to place: Place) {
         let order = (entries.map(\.order).max() ?? 0) + 1

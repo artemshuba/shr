@@ -17,8 +17,9 @@ struct MapMachine {
     private static let stackTop: UInt32 = 0x801f_fe00
     /// Where the arguments after the fourth begin on the stack.
     private static let stackArguments: UInt32 = 16
-    /// Far more than any of them needs. Functions that wait for the hardware would never end.
-    private static let instructionLimit = 400_000
+    /// More than any of them needs. The longest one smooths the light of the lighthouse, a picture of 256 by 256 dots,
+    /// six times over with some four million each. Functions that wait for the hardware would never end.
+    private static let instructionLimit = 50_000_000
 
     var memory: ConsoleMemory
     /// The addresses of everything that runs here.
@@ -27,6 +28,8 @@ struct MapMachine {
     private var home: Range<UInt32>
     private var registers = [UInt32](repeating: 0, count: 32)
     private var high: UInt32 = 0, low: UInt32 = 0
+    /// The coprocessor for points and matrices. It keeps what one function leaves there for the next.
+    var geometry = GeometryEngine()
     private var next: UInt32 = 0
 
     /// - Parameter code: The addresses of the map and of those functions of the main program that run with it.
@@ -116,9 +119,26 @@ extension MapMachine {
         case 13: registers[target] = a | half
         case 14: registers[target] = a ^ half
         case 15: registers[target] = half << 16
-        // The coprocessors only work for the picture.
-        case 16, 18, 50, 58: break
+        // The coprocessor for the interrupts and the memory. Nothing here interrupts.
+        case 16: break
+        case 18: try coprocess(instruction, target)
+        case 50: geometry.write(memory.word(a &+ offset), toData: target)
+        case 58: memory.write(geometry.data(target), at: a &+ offset)
         default: try transfer(code, target, at: a &+ offset)
+        }
+    }
+
+    /// The instructions of the ``geometry``.
+    private mutating func coprocess(_ instruction: UInt32, _ target: Int) throws {
+        let index = Int(instruction >> 11 & 31)
+        guard instruction >> 25 & 1 == 0 else { return try geometry.run(instruction) }
+
+        switch instruction >> 21 & 31 {
+        case 0: registers[target] = geometry.data(index)
+        case 2: registers[target] = geometry.control(index)
+        case 4: geometry.write(registers[target], toData: index)
+        case 6: geometry.write(registers[target], toControl: index)
+        default: throw Failure()
         }
     }
 

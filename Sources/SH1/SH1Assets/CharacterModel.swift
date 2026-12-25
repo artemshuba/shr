@@ -21,12 +21,16 @@ public struct CharacterModel: Sendable {
     private static let sheets: [String: Set<Int>] = ["BOS": Set(11...16)]
     /// The place of `rootYOffset` in the header of the animations.
     private static let rootHeightOffset = 19
+    private static let unitsPerMetre: Float = 256
     /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, also in
-    /// her last fight, the closed and the open head of the Split Head, and Kaufmann's hands.
-    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34, "KAU": 0...6]
+    /// her last fight, and the closed and the open head of the Split Head. Dahlia and Kaufmann have hands with things
+    /// in them.
+    private static let handObjects = [
+        "HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34, "DARIA": 0...3, "KAU": 0...6,
+    ]
     /// What the models that never hold what Harry does show by default. The Split Head keeps its head closed.
     private static let emptyHands: [String: Set<Int>] = [
-        "SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25), "KAU": [0, 3],
+        "SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25), "DARIA": [0], "KAU": [0, 3],
     ]
 
     public let name, texturePath, motionPath: String
@@ -229,6 +233,24 @@ public struct CharacterModel: Sendable {
             stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
         }
         return pose
+    }
+
+    /// Where some of Harry's bones are in the world as he plays a pose there.
+    ///
+    /// - Parameter position: His feet, in metres on the axes of the renderer.
+    package func bones(
+        _ joints: [Int], sample: PoseSample, from previous: PoseSample?, blend: Float, story: HeroKeys?,
+        position: SIMD3<Float>, yaw: Float
+    ) -> [Int: BonePlace] {
+        let pose = skeleton(sample: sample, from: previous, blend: blend, stabilizeIdle: true, story: story)
+        let turn = simd_float3x3(simd_quatf(angle: yaw, axis: [0, 1, 0]))
+        let origin = (position + [0, HeroStance.originHeight, 0]) * [1, -1, -1]
+        return joints.reduce(into: [:]) { bones, joint in
+            guard pose.indices.contains(joint) else { return }
+
+            bones[joint] = BonePlace(
+                axes: turn * pose[joint].basis, position: origin + turn * pose[joint].offset / Self.unitsPerMetre)
+        }
     }
 
     func vertices(pose: [Transform], weapon: Weapon? = nil, running: Bool = false) -> [SIMD3<Float>] {

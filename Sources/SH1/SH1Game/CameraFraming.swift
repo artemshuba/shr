@@ -15,8 +15,8 @@ struct CameraFraming: Sendable {
     private static let baseRate = turn / 3, baseLimit = turn * 75 / 360
     /// The pitch of that base at every 22.5 degrees of the view, up to the vertical.
     private static let basePitches: [Float] = [0, 15, 60, 110, 110].map { $0 * .pi / 180 }
-    /// Turns per second to the side at most, unless a script sets another limit.
-    static let panLimit: Float = 0.7
+    /// Harry's speed quickens the turn to the side, up to this one.
+    private static let mostHaste: Float = 2
     /// The most that keeping Harry in the picture tilts the view.
     private static let guardLimit = turn / 12
 
@@ -51,22 +51,23 @@ struct CameraFraming: Sendable {
             }
         }
 
-        return turn(to: aim, eye: eye, cut: cut, speed: subject.speed, seconds: dt)
+        // vcGetUseWatchAndCamMvParam
+        var limits = CameraLimits()
+        limits.turn.pan.acceleration += min(Self.mostHaste, subject.speed)
+        return turn(to: aim, eye: eye, cut: cut, limits: limits, seconds: dt)
     }
 
     /// Looks at a point that a script has chosen. Harry may leave the picture, and his speed does not matter.
     mutating func frame(
-        _ point: SIMD3<Float>, from motion: CameraMotion, panLimit: Float = Self.panLimit, cut: Bool,
-        seconds dt: Float
+        _ point: SIMD3<Float>, from motion: CameraMotion, limits: CameraLimits, cut: Bool, seconds dt: Float
     ) -> CameraPose {
         let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
         rebase(to: .zero)
-        return turn(to: ViewAngles(toward: point - eye), eye: eye, cut: cut, speed: 0, panLimit: panLimit, seconds: dt)
+        return turn(to: ViewAngles(toward: point - eye), eye: eye, cut: cut, limits: limits, seconds: dt)
     }
 
     private mutating func turn(
-        to aim: ViewAngles, eye: SIMD3<Float>, cut: Bool, speed: Float, panLimit: Float = Self.panLimit,
-        seconds dt: Float
+        to aim: ViewAngles, eye: SIMD3<Float>, cut: Bool, limits: CameraLimits, seconds dt: Float
     ) -> CameraPose {
         if cut {
             offset = aim
@@ -74,20 +75,19 @@ struct CameraFraming: Sendable {
             tilt = CameraAxis()
             lean = CameraAxis()
         } else {
-            turnOffset(to: aim, speed: speed, panLimit: panLimit, seconds: dt)
+            turnOffset(to: aim, limits: limits, seconds: dt)
         }
         return CameraPose(position: eye, angles: ViewAngles(rotation: base.rotation * offset.rotation))
     }
 
     /// vcAdjCamOfsAngByOfsAngSpd. The game expresses angular speeds in turns per second.
-    private mutating func turnOffset(to aim: ViewAngles, speed: Float, panLimit: Float, seconds dt: Float) {
-        let acceleration = 2.2 + min(2, speed)
+    private mutating func turnOffset(to aim: ViewAngles, limits: CameraLimits, seconds dt: Float) {
         offset.yaw += pan.advance(
-            error: (aim.yaw - offset.yaw).wrapped, acceleration: acceleration * Self.turn,
-            maximum: panLimit * Self.turn, braking: acceleration * 3, seconds: dt)
+            error: (aim.yaw - offset.yaw).wrapped, acceleration: limits.turn.pan.acceleration * Self.turn,
+            maximum: limits.turn.pan.speed * Self.turn, braking: limits.turn.pan.acceleration * 3, seconds: dt)
         offset.pitch += tilt.advance(
-            error: (aim.pitch - offset.pitch).wrapped, acceleration: 1.2 * Self.turn,
-            maximum: 0.22 * Self.turn, braking: 9.6, seconds: dt)
+            error: (aim.pitch - offset.pitch).wrapped, acceleration: limits.turn.tilt.acceleration * Self.turn,
+            maximum: limits.turn.tilt.speed * Self.turn, braking: limits.turn.tilt.acceleration * 8, seconds: dt)
         offset.roll += lean.advance(
             error: (aim.roll - offset.roll).wrapped, acceleration: 0.4 * Self.turn,
             maximum: 0.4 * Self.turn, braking: 3, seconds: dt)

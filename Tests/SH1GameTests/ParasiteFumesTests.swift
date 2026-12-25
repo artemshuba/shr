@@ -13,8 +13,8 @@ struct ParasiteFumesTests {
         /// `sharedData_800DEE50_1_s01` and the fields of it that env_effects.c changes.
         static let state: UInt32 = 0x800e_f12c, thinning = state + 14, thinness = state + 16, thickTime = state + 28
         static let particles: UInt32 = 0x800e_d88c, particleSize: UInt32 = 20
-        /// Where the control finds the source once the geometry coprocessor has turned it, in Q8.
-        static let point: UInt32 = 0x1f80_0028
+        /// The place in the matrix of the joint, as Vw_CoordHierarchyMatrixCompute leaves it for the control, in Q8.
+        static let joint: UInt32 = 0x1f80_0014
         /// Rng_Rand32 has it next to the global pointer, which is zero here.
         static let seed: UInt32 = 268
         /// Memory that nothing else uses, for a pointer to a polygon.
@@ -43,9 +43,10 @@ struct ParasiteFumesTests {
             }
         }
 
+        /// - Parameter point: Where the source is. The joint has it, since its turns are empty here.
         mutating func control(_ command: UInt32, at point: SIMD3<Int>) throws {
             for axis in 0..<3 {
-                machine.memory.write(Int32(point[axis] >> 4), at: Address.point + 4 * UInt32(axis))
+                machine.memory.write(Int32(point[axis] >> 4), at: Address.joint + 4 * UInt32(axis))
             }
             try call(Address.control, command)
         }

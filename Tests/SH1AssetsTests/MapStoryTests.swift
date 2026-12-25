@@ -120,10 +120,10 @@ struct MapStoryTests {
         #expect(try Self.map("1_01").story?.code.surroundings(in: MapSituation()).lamp == nil)
     }
 
-    /// A movie at the beginning of a map. All others belong to scenes.
-    @Test func moviesOfTheMaps() throws {
-        let withMovie = try Self.maps.filter { MapStory.firstMovie(in: try TestDisc.map($0).events) != nil }
-        #expect(withMovie == ["1_06", "2_01", "7_00"].compactMap(Location.init(code:)))
+    /// The movies of all rows, which count back from the last one on the disc.
+    @Test(arguments: 0..<14) func movieOfARow(_ number: Int) throws {
+        let story = try #require(try TestDisc.map(.town).story), movie = try #require(story.movie(number))
+        #expect(movie.frames.count > StoryMedia.fps)
     }
 
     /// A question may bring its own answers. The school has one with three, and the last of them leaves.

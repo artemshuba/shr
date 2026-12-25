@@ -19,7 +19,7 @@ struct CybilRescueTests {
     }
 
     /// Puts Harry on a side of Cybil, so many metres away.
-    private static func approach(_ world: inout World, by distance: Float = 0.6) {
+    static func approach(_ world: inout World, by distance: Float = 0.6) {
         guard let boss = world.cybil?.position else { return }
 
         world.player.place(at: [boss.x + distance, boss.z], facing: 0, collision: world.collision)
@@ -33,7 +33,7 @@ struct CybilRescueTests {
     }
 
     /// Opens the inventory and uses the Aglaophotis.
-    private static func treat(_ world: inout World) throws {
+    static func treat(_ world: inout World) throws {
         press(&world, .inventory)
         let count = try #require(world.inventoryScreen).inventory.slotCount
         for _ in 0..<count where world.inventoryScreen.flatMap({ $0.item(at: $0.selected) }) != .unknownLiquid {
@@ -65,18 +65,15 @@ struct CybilRescueTests {
         }
     }
 
-    /// From the inventory to the empty tent.
-    @Test func aglaophotisSavesCybil() throws {
-        var world = try Self.rescue()
-        #expect(world.inCutscene && world.events.flags.contains(448) && world.cybil?.isAlive == false)
-        #expect(world.sceneItem?.name == "BOTL" && world.combat?.showsWeapon == false && world.borderOpacity == 1)
+    /// What a player sees and hears of the scene.
+    private struct Impression {
+        var ticks = 0, drops = 0, puffs = 0
+        var steps = Set<Int>(), voices = Set<Int>(), subtitles = Set<String>()
+        /// For how many ticks the parasite is there, and for how many its smoke is at the origin of the map.
+        var parasite = 0, away = 0
+        var tint = SIMD3<Int>.zero, turns = Set<SIMD4<Float>>()
 
-        var ticks = 0, drops = 0, puffs = 0, steps = Set<Int>(), voices = Set<Int>(), subtitles = Set<String>()
-        var parasite = 0, away = 0, tint = SIMD3<Int>.zero, turned = Set<SIMD4<Float>>()
-        while let scene = world.carousel?.rescue, ticks < 120 * 120 {
-            let step = scene.stepNumber
-            steps.insert(step)
-            Self.run(&world, 1)
+        mutating func note(_ world: World) {
             ticks += 1
             drops += world.combat?.effects.sprites.contains { $0.isLiquid } == true ? 1 : 0
             let fumes = world.combat?.effects.fumes ?? []
@@ -85,40 +82,82 @@ struct CybilRescueTests {
             parasite += world.combat?.enemies.contains { $0 is Parasite && $0.figure != nil } == true ? 1 : 0
             voices.formUnion(world.voiceCue.map { [$0] } ?? [])
             subtitles.formUnion(world.subtitle.map { [$0] } ?? [])
+        }
+
+        mutating func noteTent(_ world: World) {
+            tint = world.tint == .zero ? tint : world.tint
+            turns.formUnion(world.movingParts.first { $0.kind == .carouselWall }.map { [$0.rotation.vector] } ?? [])
+        }
+    }
+
+    /// From the inventory to the empty tent. Its parts are functions of their own, because every expectation keeps a
+    /// copy of the world on the stack.
+    @Test func aglaophotisSavesCybil() throws {
+        var world = try Self.rescue()
+        Self.checkBeginning(world)
+        Self.check(try Self.watch(&world))
+        Self.checkEnd(world)
+        Self.checkTent(&world)
+    }
+
+    private static func checkBeginning(_ world: World) {
+        #expect(world.inCutscene && world.events.flags.contains(448) && world.cybil?.isAlive == false)
+        #expect(world.sceneItem?.name == "BOTL" && world.combat?.showsWeapon == false && world.borderOpacity == 1)
+    }
+
+    private static func watch(_ world: inout World) throws -> Impression {
+        var impression = Impression()
+        while let scene = world.carousel?.rescue, impression.ticks < 120 * 120 {
+            impression.steps.insert(scene.stepNumber)
+            run(&world, 1)
+            impression.note(world)
             guard let scene = world.carousel?.rescue else { break }
 
-            #expect(world.camera.position == scene.shot.eye)
-            #expect(world.combat?.night?.lamp?.position == scene.lamp.position)
-            #expect(world.combat?.night?.hasFlare == !scene.isEmpty)
-            if scene.isEmpty {
-                tint = world.tint == .zero ? tint : world.tint
-                turned.formUnion(
-                    world.movingParts.first { $0.kind == .carouselWall }.map { [$0.rotation.vector] } ?? [])
-                #expect(world.hidesHarry && world.cybil == nil && world.parts.isEmpty)
-            } else if scene.stepNumber > 0 {
-                let boss = try #require(world.cybil?.position)
-                #expect(simd_distance(boss, scene.cybilPlace.position) < 0.01)
-            }
+            try check(world, in: scene)
+            if scene.isEmpty { impression.noteTent(world) }
         }
-        // 98 s of the original at the pace of its timer and its texts.
-        #expect((120 * 97...120 * 100).contains(ticks), "\(ticks)")
-        #expect(steps.isSuperset(of: 17...28) && voices == Set(0..<23) && subtitles.count == 21, "\(subtitles.count)")
-        #expect(drops > 20 && puffs > 10 && parasite > 120 * 5, "\(drops) \(puffs) \(parasite)")
-        #expect(tint == [0, 1, 6] && turned.count > 1000)
-        // For one frame of 25 Hz the smoke is at the origin of the map, about 100 m from the two.
-        #expect((4...5).contains(away), "\(away)")
+        return impression
+    }
 
+    /// One picture of the scene.
+    private static func check(_ world: World, in scene: CybilRescueScene) throws {
+        #expect(world.camera.position == scene.shot.eye)
+        #expect(world.combat?.night?.lamp?.position == scene.lamp.position)
+        #expect(world.combat?.night?.hasFlare == !scene.isEmpty)
+        if scene.isEmpty {
+            #expect(world.hidesHarry && world.cybil == nil && world.parts.isEmpty)
+        } else if scene.stepNumber > 0 {
+            let boss = try #require(world.cybil?.position)
+            #expect(simd_distance(boss, scene.cybilPlace.position) < 0.01)
+        }
+    }
+
+    private static func check(_ seen: Impression) {
+        // 98 s of the original at the pace of its timer and its texts.
+        #expect((120 * 97...120 * 100).contains(seen.ticks), "\(seen.ticks)")
+        #expect(seen.steps.isSuperset(of: 17...28) && seen.voices == Set(0..<23))
+        #expect(seen.subtitles.count == 21, "\(seen.subtitles.count)")
+        #expect(seen.drops > 20 && seen.puffs > 10 && seen.parasite > 120 * 5)
+        #expect(seen.tint == [0, 1, 6] && seen.turns.count > 1000)
+        // For one frame of 25 Hz the smoke is at the origin of the map, about 100 m from the two.
+        #expect((4...5).contains(seen.away), "\(seen.away)")
+    }
+
+    private static func checkEnd(_ world: World) {
         #expect(world.events.flags.isSuperset(of: [448, 449, 450, 462]) && !world.events.flags.contains(446))
         #expect(!world.inCutscene && world.cybil == nil && !world.hidesHarry && world.combatStatus?.isOver == true)
         #expect(world.combat?.effects.fumes.isEmpty == true && world.tint == .zero && world.sceneItem == nil)
         #expect(simd_distance(world.player.position, [16.03, 0, -101.86]) < 0.05)
-        Self.run(&world, 240)
+    }
+
+    private static func checkTent(_ world: inout World) {
+        run(&world, 240)
         #expect(world.blackOpacity == 0 && world.borderOpacity == 0 && world.combat?.showsWeapon == true)
         #expect(world.combat?.night?.lamp == nil && world.combat?.injury.dead == false)
 
         // The merry-go-round goes on without her, and the wheelchair does not come back.
         let turn = world.movingParts.first { $0.kind == .carouselWall }?.rotation
-        Self.run(&world, 60)
+        run(&world, 60)
         #expect(world.movingParts.first { $0.kind == .carouselWall }?.rotation != turn && world.parts.isEmpty)
     }
 

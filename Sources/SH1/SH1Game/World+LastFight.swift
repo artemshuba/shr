@@ -18,7 +18,7 @@ extension World {
     private static let fullHealth = 409_600
 
     /// The movie that is on, or the one that comes next.
-    package var movie: StoryMedia? { lastFight.map { media(of: $0.movie) } ?? map.media }
+    package var movie: StoryMedia? { visit?.movie ?? lastFight.map { media(of: $0.movie) } ?? map.media }
     /// Tells two movies of a map apart.
     package var movieNumber: Int { lastFight?.movie.rawValue ?? 0 }
 

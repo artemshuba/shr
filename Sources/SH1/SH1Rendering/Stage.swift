@@ -183,7 +183,7 @@ package final class Stage {
     private var storm: StormMesh?
     private var pitFlame: PitFlame?
     private var pitEmbers: PitEmberMesh?
-    /// The figures of a scene by the names of their models.
+    /// The figures of a scene by their models and numbers.
     private var actors = [String: CharacterMesh]()
     /// Those of ``actors`` that only add light.
     private var glowingActors = Set<String>()
@@ -375,11 +375,11 @@ package final class Stage {
         flameMotion = FlameMotion()
         shade = map.opening != nil || map.finale != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
-        drool = map.fire == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
-        let hasAcid = arena?.location == .mall || arena?.location == .roof
+        drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
+        let hasAcid = map.location == .mall || map.location == .roof
         twinfeeler = hasAcid ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
         storm =
-            map.location == .nowhere && arena != nil
+            map.location == .nowhere
             ? combatAssets.map { StormMesh(parent: root, assets: $0) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
@@ -988,7 +988,7 @@ package final class Stage {
         lights = StreetLights(
             parent: scene.root, sun: arena == nil ? sun : nil,
             flash: fixedLamp == nil ? StreetLights.flashIntensity : PitLights.flashIntensity, isEnhanced: enhanced)
-        if storm != nil {
+        if storm != nil && arena != nil {
             nowhereLights = NowhereLights(parent: scene.root)
         } else {
             pitLights = fixedLamp.map {
@@ -1579,25 +1579,26 @@ package final class Stage {
         mesh.place(at: place, yaw: yaw)
     }
 
+    /// Tells the figures of a scene apart, also two with the same model.
+    private static func key(_ figure: StoryFigure) -> String { "\(figure.model.name) \(figure.id)" }
+
     /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
     /// - Parameter view: In the renderer's space. Nil only without figures.
     private func updateFigures(_ figures: [StoryFigure], view: CameraView?) {
-        let covering = Set(figures.filter { $0.look != .blends }.map(\.model.name))
+        let covering = Set(figures.filter { $0.look != .blends }.map(Self.key))
         for (name, mesh) in actors where !covering.contains(name) {
             mesh.clear()
             actors[name] = nil
         }
-        for name in Set(veils.keys).subtracting(figures.filter { $0.look == .blends }.map(\.model.name)) {
+        for name in Set(veils.keys).subtracting(figures.filter { $0.look == .blends }.map(Self.key)) {
             veils.removeValue(forKey: name)?.remove()
         }
         for figure in figures { if let view { show(figure, view: view) } }
     }
 
     private func show(_ figure: StoryFigure, view: CameraView) {
-        let model = figure.model, name = model.name
+        let model = figure.model, name = Self.key(figure), pose = figure.pose
         let place = figure.position + [0, model.rootHeight, 0] - renderOrigin
-        let pose = model.pose(
-            sample: figure.sample, from: figure.blend.previous, blend: figure.blend.weight, hands: figure.hands)
         if figure.look == .blends, hasNightShaders {
             let body = veils[name] ?? VeiledBody(parent: scene.root, model: model, opacityThreshold: Self.cutout)
             veils[name] = body

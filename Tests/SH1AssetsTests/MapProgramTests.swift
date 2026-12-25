@@ -76,9 +76,9 @@ struct MapProgramTests {
         let story = try #require(try TestDisc.map(.town).story)
         let event = try #require(story.events.first { $0.row == sample.row }), slot = try #require(event.slot)
         var player = Player(flags: event.requiredFlag == 0 ? [] : [event.requiredFlag])
-        var program = MapProgram(story.code), state = player.state
-        program.enter(&state) { _ in 0 }
-        program.begin(row: event.row)
+        var program = story.program(), state = player.state
+        program.enter(&state, isNewMap: true) { _ in 0 }
+        program.begin(row: event.row, usedItem: nil)
 
         var pictures = 0, hasEnded = false
         while pictures < Self.patience, !hasEnded {

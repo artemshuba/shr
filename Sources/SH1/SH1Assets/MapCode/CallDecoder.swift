@@ -1,3 +1,6 @@
+import Foundation
+import simd
+
 /// Reads the calls of a running map. It remembers what earlier ones have prepared.
 struct CallDecoder: Sendable {
     private typealias Work = ConsoleLayout.Work
@@ -19,21 +22,47 @@ struct CallDecoder: Sendable {
 
     /// `SfxFlag_NoDistAtten` and `SfxFlag_UpdateAttribs`
     private static let staysLoud = 2, adjusts = 4
-    /// Q12 units of an angle that make a turn.
-    private static let turn: Float = 4096
     /// `s_CollisionSurface.floorType`
     private static let floorKind: UInt32 = 8
+    /// The surface in `s_CollisionResult`.
+    private static let wallSurface: UInt32 = 12
+    /// The last `e_InventoryItemId` that is none.
+    private static let noItem = 0xff
+    /// What a function hears if all particles are taken. SHR does not show those of the scenes yet.
+    private static let noParticle = UInt32.max
+    /// The number of the last bone that carries all others.
+    private static let rootBones = 1
+    /// NO_VALUE of Combat_AttackPerform
+    private static let noHit = UInt32.max
+    /// The first page belongs to the system of the console, and nothing reads what a function leaves there.
+    private static let spareMemory: UInt32 = 0x8000_0000
+    /// Everything that the console has.
+    private static let mostFilled: UInt32 = 0x20_0000
+
+    private typealias Fade = ConsoleLayout.Fade
 
     /// `silentYesSelection`, which holds for one question.
     private static let answerFlags = ConsoleLayout.Address.work &+ Work.answerFlags
 
     /// The models that the map has named, by the addresses of their records.
     var names = [UInt32: String]()
-    /// The floor under Harry's feet.
-    var floor = 0
+    /// The floor under Harry's feet, and its height in metres on the axis of the original.
+    var floor = 0, floorHeight: Float = 0
+    var bones = [Int: BonePlace]()
+    var isCameraSteady = true
+    /// The last pose that a character has got.
+    var pose: ProgramActor.Pose?
+    /// The scale of its root.
+    var scale = SIMD3<Float>.one
+    /// The parts of the characters, by their `e_CharaId`.
+    private(set) var meshes = [Int: MeshChoice]()
+    /// Reads a file of the disc by its number.
+    private let file: @Sendable (Int) -> Data?
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
-    private var files = [UInt32: Int]()
+    private var pictures = [UInt32: Int]()
     private var progress: Progress?
+
+    init(file: @escaping @Sendable (Int) -> Data?) { self.file = file }
 
     /// A question is over, and the next one sounds again.
     static func endQuestion(in memory: inout ConsoleMemory) {
@@ -56,25 +85,30 @@ struct CallDecoder: Sendable {
         case .readPicture, .drawPicture, .drawFlatPicture, .blendPictures, .drawPaperMap, .drawMarks, .drawHarryOnMap,
             .drawFrames:
             decodePicture(call, in: &memory)
-        case .areFilesLoaded: .done
+        case .drawCursor: .request(.cursor(at: [Self.half(call, 0), Self.half(call, 1)]))
+        case .areFilesLoaded, .isFileLoaded, .loadCharacter, .loadCharacters: .done
+        case .loadFile: load(call.number(0), at: call.arguments[1], in: &memory)
         case .turnItem: .request(.closeUp(item: call.number(0) & 0xff))
         case .addItem: .request(.give(item: call.number(0) & 0xff, count: call.number(1)))
         case .itemRemove: .request(.use(item: call.number(0) & 0xff))
         case .showWeapon: .request(.showWeapon(true))
         case .hideWeapon: .request(.showWeapon(false))
+        case .holdItem: .request(.hold(item: (0..<Self.noItem).contains(call.number(0)) ? call.number(0) : nil))
+        case .holdWeapon: .request(.hold(item: nil))
         case .keepAutosave: .request(.keepAutosave)
-        case .cameraEye: .request(.eye(Self.place(at: call.arguments[0], in: memory), cuts: Self.flag(call, 2)))
-        case .cameraTarget:
-            .request(
-                .target(
-                    Self.place(at: call.arguments[0], in: memory),
-                    limits: Self.limits(at: call.arguments[1], in: memory), cuts: Self.flag(call, 2)))
-        case .releaseCamera: .request(.releaseCamera(cuts: Self.flag(call, 0)))
+        case .cameraEye, .cameraTarget, .releaseCamera, .projection, .lookFromBone, .isCameraSteady:
+            decodeCamera(call, in: memory)
+        case .audioState: .request(.isSpeaking)
+        case .musicState: .request(.isMusicFading)
+        case .isOtherSong: .request(.isOtherSong(call.number(0)))
+        case .setSong: .request(.song(call.number(0)))
         case .soundCall, .plainSound, .adjustSound, .stopSound, .soundBalance, .placedSound, .stepSound,
             .adjustPlacedSound:
             decodeSound(call, in: memory)
         case .flashlightOn: .request(.flashlight(true))
         case .flashlightOff: .request(.flashlight(false))
+        case .showFlare: .request(.flare(true))
+        case .hideFlare: .request(.flare(false))
         case .lightPresets: change(call, to: nil)
         case .lightChange:
             change(call, to: Progress(address: call.arguments[3], start: call.number(4), end: call.number(5)))
@@ -82,9 +116,44 @@ struct CallDecoder: Sendable {
         case .surfacesOff: .request(.surfaces(on: 0, off: call.number(0) & 0xffff))
         case .floorSurface:
             leaveFloor(at: call.arguments[0], in: &memory)
-        case .spawnFlags, .spawnPosition:
-            leaveEnemy(call, in: &memory)
+        case .walls: letPass(call, in: &memory)
+        case .spawnFlags, .spawnPosition: leaveEnemy(call, in: &memory)
+        case .spawn: bring(call, in: &memory)
+        case .removeCharacter: remove(call.arguments[0], in: &memory)
+        case .moveBones: keepPose(call)
+        case .scaleBone: keepScale(call)
+        case .isBoxOnScreen: .done
+        case .attack: .answer(Self.noHit)
+        case .shownParts: .answer(Self.spareMemory)
+        case .swapMesh: swapMesh(call)
+        case .boneMatrix: leaveBone(call, in: &memory)
+        case .compareText: .answer(Self.compareText(call, in: memory))
+        case .clearMemory: fill(call.arguments[0], with: 0, count: call.arguments[1], in: &memory)
+        case .fillMemory:
+            fill(
+                call.arguments[0], with: UInt8(truncatingIfNeeded: call.arguments[1]), count: call.arguments[2],
+                in: &memory)
+        case .newParticle: .answer(Self.noParticle)
+        case .beginCredits: .request(.prepareCredits(ending: call.number(0)))
+        case .playCredits: .request(.startCredits)
+        case .endCredits: endCredits(in: &memory)
+        case .drawSpaceCredits: .done
         default: .answer(MapCode.answer(to: call))
+        }
+    }
+
+    // MARK: - The end of the game
+
+    /// func_801E2FC0 hides the picture behind white, unless the scene has already hidden it.
+    private func endCredits(in memory: inout ConsoleMemory) -> Reply {
+        let fade = memory.word(ConsoleLayout.Address.fade), isWhite = fade & Fade.white != 0
+        switch fade & Fade.states {
+        case Fade.hidden: return .request(.showCredits(isWhite: isWhite))
+        case Fade.hides: return .answer(0)
+        default:
+            memory.write(Fade.hides.lowerBound | Fade.white, at: ConsoleLayout.Address.fade)
+            memory.write(Fade.second, at: ConsoleLayout.Address.fadeSpeed)
+            return .answer(0)
         }
     }
 
@@ -93,21 +162,23 @@ struct CallDecoder: Sendable {
     private mutating func decodePicture(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
         switch call.function {
         case .readPicture:
-            files[call.arguments[2]] = call.number(0)
+            pictures[call.arguments[2]] = call.number(0)
             return .nothing
         case .drawPicture, .drawFlatPicture:
-            guard let file = files[call.arguments[0]] else { return .nothing }
+            guard let file = pictures[call.arguments[0]] else { return .nothing }
 
             let light = Int(memory.byte(ConsoleLayout.Address.pictureLight))
             // The next picture is as bright as its file, unless the function dims that one too.
             memory.write(UInt8(128), at: ConsoleLayout.Address.pictureLight)
             return .request(.picture(file: file, light: light))
         case .blendPictures:
-            guard let next = files[call.arguments[0]], let last = files[call.arguments[1]] else { return .nothing }
+            guard let next = pictures[call.arguments[0]], let last = pictures[call.arguments[1]] else {
+                return .nothing
+            }
 
             return .request(.blend(file: next, over: last, share: Self.half(call, 2)))
         case .drawPaperMap:
-            guard let file = files[Self.paperMap] else { return .nothing }
+            guard let file = pictures[Self.paperMap] else { return .nothing }
 
             return .request(.paperMap(file: file, Self.view(call, from: 0)))
         case .drawMarks:
@@ -138,6 +209,37 @@ struct CallDecoder: Sendable {
     private static func view(_ call: MapCall, from index: Int) -> ProgramRequest.MapView {
         ProgramRequest.MapView(
             scroll: [half(call, index), half(call, index + 1)], scale: call.number(index + 2) & 0xffff)
+    }
+
+    // MARK: - Camera
+
+    private func decodeCamera(_ call: MapCall, in memory: ConsoleMemory) -> Reply {
+        switch call.function {
+        case .cameraEye:
+            return .request(
+                .eye(
+                    Self.place(at: call.arguments[0], in: memory),
+                    limits: Self.moveLimits(at: call.arguments[1], in: memory), cuts: Self.flag(call, 2)))
+        case .cameraTarget:
+            return .request(
+                .target(
+                    Self.place(at: call.arguments[0], in: memory),
+                    limits: Self.turnLimits(at: call.arguments[1], in: memory), cuts: Self.flag(call, 2)))
+        case .releaseCamera: return .request(.releaseCamera(cuts: Self.flag(call, 0)))
+        case .projection: return .request(.projection(Self.half(call, 0)))
+        case .isCameraSteady: return .answer(isCameraSteady ? 1 : 0)
+        default:
+            guard let bone = bones[Self.bone(at: call.arguments[0])] else { return .nothing }
+
+            // Vc_SetLookAtMatFromBoneCoord
+            let turn = (0..<3).map { Int32(memory.signedHalf(call.arguments[1] &+ 2 * UInt32($0))) }
+            let object = PlacedObject(model: "", position: .zero, turn: SIMD3(turn))
+            let flip = simd_float3x3(diagonal: [1, -1, -1])
+            return .request(
+                .lookFromBone(
+                    Self.place(at: call.arguments[2], in: memory),
+                    axes: flip * bone.axes * object.transform.basis * flip))
+        }
     }
 
     // MARK: - Sounds
@@ -179,8 +281,41 @@ struct CallDecoder: Sendable {
     }
 
     private func leaveFloor(at surface: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        memory.write(ConsoleMemory.fixed(floorHeight), at: surface)
+        memory.write(UInt32(0), at: surface &+ 4)
         memory.write(UInt8(truncatingIfNeeded: floor), at: surface &+ Self.floorKind)
         return .nothing
+    }
+
+    /// Collision_WallDetect. The ways of the scenes lead past the walls.
+    private func letPass(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        for axis in 0..<3 as Range<UInt32> {
+            memory.write(memory.word(call.arguments[1] &+ 4 * axis), at: call.arguments[0] &+ 4 * axis)
+        }
+        return leaveFloor(at: call.arguments[0] &+ Self.wallSurface, in: &memory)
+    }
+
+    /// Fs_QueueStartRead, which SHR does not keep anybody waiting for.
+    private func load(_ number: Int, at address: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        if let data = file(number) { try? memory.load(data, at: Int(address)) }
+        return .nothing
+    }
+
+    private func fill(
+        _ address: UInt32, with byte: UInt8, count: UInt32, in memory: inout ConsoleMemory
+    ) -> Reply {
+        for offset in 0..<min(count, Self.mostFilled) { memory.write(byte, at: address &+ offset) }
+        return .answer(address)
+    }
+
+    /// strncmp
+    private static func compareText(_ call: MapCall, in memory: ConsoleMemory) -> UInt32 {
+        for index in 0..<call.arguments[2] {
+            let left = memory.byte(call.arguments[0] &+ index), right = memory.byte(call.arguments[1] &+ index)
+            if left != right { return UInt32(bitPattern: Int32(left) - Int32(right)) }
+            if left == 0 { break }
+        }
+        return 0
     }
 
     private func leaveEnemy(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
@@ -188,9 +323,93 @@ struct CallDecoder: Sendable {
         return .nothing
     }
 
-    /// `max_ang_spd_x` and `max_ang_spd_y` of `VC_WATCH_MV_PARAM`.
-    private static func limits(at pointer: UInt32, in memory: ConsoleMemory) -> SIMD2<Float> {
-        SIMD2(Float(memory.signedHalf(pointer &+ 8)), Float(memory.signedHalf(pointer &+ 10))) / turn
+    // MARK: - Characters
+
+    /// Chara_Spawn. SHR brings an enemy that it moves itself.
+    private func bring(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        guard let kind = UInt8(exactly: call.arguments[0]), ConsoleMemory.isActor(kind) else {
+            let place = SIMD2(Float(call.number(2)), -Float(call.number(3))) / 4096
+            return .request(
+                .spawn(
+                    EnemySpawn(
+                        row: call.number(1), character: call.number(0), position: place,
+                        yaw: Float(call.number(4)) * .pi / 2048, start: call.number(5), difficulty: 0)))
+        }
+        guard let slot = memory.freeSlot else { return .answer(UInt32(Work.enemyCount)) }
+
+        memory.bring(
+            kind, to: slot, at: [call.arguments[2], call.arguments[3]], floor: ConsoleMemory.fixed(floorHeight),
+            yaw: UInt16(truncatingIfNeeded: call.arguments[4]), start: UInt8(truncatingIfNeeded: call.arguments[5]))
+        return .answer(UInt32(slot))
+    }
+
+    /// Chara_ModelCharaIdClear
+    private func remove(_ character: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        if character != 0 { memory.write(UInt8(0), at: character &+ ConsoleLayout.Character.kind) }
+        return .nothing
+    }
+
+    /// Anim_BonesUpdate
+    private mutating func keepPose(_ call: MapCall) -> Reply {
+        pose = ProgramActor.Pose(
+            from: call.number(2), to: call.number(3), share: simd_clamp(Float(call.number(4)) / 4096, 0, 1))
+        return .nothing
+    }
+
+    /// Chara_ModelBoneScaleSet, which only the small larvae of MAP4_S03 have for their first bones.
+    private mutating func keepScale(_ call: MapCall) -> Reply {
+        if call.number(1) <= Self.rootBones {
+            scale = SIMD3(Float(call.number(2)), Float(call.number(3)), Float(call.number(4))) / 4096
+        }
+        return .nothing
+    }
+
+    /// WorldGfx_CharaMeshSwap. SHR closes Harry's hands itself.
+    private mutating func swapMesh(_ call: MapCall) -> Reply {
+        let character = call.number(0)
+        guard var mesh = meshes[character] ?? MeshChoice(character: character) else { return .nothing }
+
+        mesh.change(call.number(1))
+        meshes[character] = mesh
+        return .nothing
+    }
+
+    /// Vw_CoordHierarchyMatrixCompute
+    private func leaveBone(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        let bone = bones[Self.bone(at: call.arguments[0])]
+        memory.write(
+            matrix: bone?.axes ?? matrix_identity_float3x3, offset: bone?.position ?? .zero, at: call.arguments[1])
+        return .nothing
+    }
+
+    /// Which bone of Harry a `GsCOORDINATE2` is.
+    private static func bone(at address: UInt32) -> Int {
+        let first = ConsoleLayout.Address.work &+ Work.harryBones
+        return address < first ? -1 : Int((address - first) / Work.boneSize)
+    }
+
+    // MARK: - Arguments
+
+    /// `VC_CAM_MV_PARAM`: two accelerations and two speeds.
+    private static func moveLimits(at pointer: UInt32, in memory: ConsoleMemory) -> CameraLimits.Move {
+        guard pointer != 0 else { return CameraLimits.Move() }
+
+        func number(_ index: UInt32) -> Float { Float(memory.signedWord(pointer &+ 4 * index)) / 4096 }
+        return CameraLimits.Move(
+            ground: CameraLimits.Axis(acceleration: number(0), speed: number(2)),
+            rise: CameraLimits.Axis(acceleration: number(1), speed: number(3)))
+    }
+
+    /// `VC_WATCH_MV_PARAM`: two accelerations, and two speeds of half their size.
+    private static func turnLimits(at pointer: UInt32, in memory: ConsoleMemory) -> CameraLimits.Turn {
+        guard pointer != 0 else { return CameraLimits.Turn() }
+
+        func axis(_ index: UInt32) -> CameraLimits.Axis {
+            CameraLimits.Axis(
+                acceleration: Float(memory.signedWord(pointer &+ 4 * index)) / 4096,
+                speed: Float(memory.signedHalf(pointer &+ 8 &+ 2 * index)) / 4096)
+        }
+        return CameraLimits.Turn(tilt: axis(0), pan: axis(1))
     }
 
     /// On the axes of the renderer.

@@ -41,6 +41,9 @@ struct SceneFigure: Sendable {
         played = []
     }
 
+    /// Goes on with the same clip at another speed.
+    mutating func pace(_ rate: Double) { clip.rate = rate }
+
     /// The figure as the picture shows it.
     func shown(_ model: CharacterModel, at place: SceneTrack.Place, look: BodyLook = .solid) -> StoryFigure {
         StoryFigure(

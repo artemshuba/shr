@@ -12,4 +12,25 @@ package struct StoryFigure: Sendable {
     /// The interchangeable parts of the model that show. Nil for the usual ones.
     package var hands: Set<Int>?
     package var look = BodyLook.solid
+    /// Tells figures of the same model apart.
+    package var id = 0
+    /// How large the model is along the axes of its root.
+    package var scale = SIMD3<Float>.one
+}
+
+extension StoryFigure {
+    package var pose: CharacterPose {
+        let pose = model.pose(sample: sample, from: blend.previous, blend: blend.weight, hands: hands)
+        return scale == .one ? pose : pose.scaled(by: scale)
+    }
+}
+
+extension StoryFigure {
+    /// Somebody whom the functions of a map move. Their poses name the keys themselves.
+    init(_ actor: ProgramActor, model: CharacterModel) {
+        self.init(
+            model: model, position: actor.position, yaw: Float(actor.yaw) * .pi / 2048,
+            sample: PoseSample(frame: actor.pose.from, next: actor.pose.to, fraction: actor.pose.share),
+            blend: PoseBlend(), hands: actor.parts ?? [], id: actor.slot, scale: actor.scale)
+    }
 }
