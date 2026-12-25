@@ -1670,3 +1670,9 @@ package struct World: Sendable {
         camera.position += SIMD3(x * cos(yaw) + z * sin(yaw), y, x * sin(yaw) - z * cos(yaw)) * step
     }
 }
+
+/// A test that fails shows each value of its expectation with all of its parts. The map and the combat assets of a world
+/// have so many that the test would run for minutes and take gigabytes.
+extension World: CustomReflectable {
+    package var customMirror: Mirror { Mirror(self, children: []) }
+}

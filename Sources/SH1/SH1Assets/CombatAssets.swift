@@ -609,3 +609,9 @@ package final class CombatAssets: Sendable {
         }
     }
 }
+
+/// A test that fails shows each value of its expectation with all of its parts. The models and samples are far too
+/// many. See `World`.
+extension CombatAssets: CustomReflectable {
+    package var customMirror: Mirror { Mirror(self, children: []) }
+}
