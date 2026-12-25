@@ -32,6 +32,9 @@ import Testing
         return SkyPicture(pixels: image.rgba8Pixels)
     }
 
+    // The first frame of a stage may round a pixel differently.
+    for stage in [stage, bare] { _ = try await livePicture(.original, of: stage) }
+
     // Enhanced alone has the same fog everywhere, with or without the mod in the build. The sky rises above it.
     let original = try await livePicture(.original, of: stage)
     let flat = try await livePicture(.enhanced, of: stage)

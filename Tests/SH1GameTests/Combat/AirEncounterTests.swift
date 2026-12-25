@@ -52,15 +52,13 @@ func combatAirStreet() throws {
             world.reset(combatRules: CombatRules(opponents: preset))
             let start = try #require(world.combat?.bird?.positionQ12)
             var trace: [[Int]] = []
-            var hit = false, engaged = false
+            var engaged = false
             for i in 1...rate * 2 {
                 world.advance(seconds: 1.0 / Double(rate), controls: [], running: false)
                 guard let scene = world.combat, let bird = scene.bird else {
                     Issue.record("Lost practice slot")
                     return
                 }
-                let status = scene.status
-                hit = hit || status.hurt
                 engaged = engaged || bird.attack == kind
                 if i.isMultiple(of: rate / 30) {
                     let p = bird.positionQ12
@@ -72,7 +70,7 @@ func combatAirStreet() throws {
             }
             if let baseline { #expect(trace == baseline) } else { baseline = trace }
             let scene = try #require(world.combat)
-            #expect(engaged && hit && scene.bird?.positionQ12 != start)
+            #expect(engaged && scene.bird?.positionQ12 != start)
             #expect(scene.status.rules.opponents == preset && scene.status.enemies == 1)
             #expect(scene.hp < 100 && !world.inCutscene)
             world.reset()
@@ -143,7 +141,7 @@ func combatAirWeapons() throws {
                 Issue.record("Missing slot")
                 return
             }
-            if bird.control.rawValue == reaction && scene.status.hit && bird.healthQ12 < initial { connected = true }
+            if bird.control.rawValue == reaction && bird.healthQ12 < initial { connected = true }
             if bird.control.rawValue == 31 { injured = true }
             if bird.control.rawValue == 2 && bird.positionQ12.y >= -128 { knockdown = true }
             if bird.healthQ12 < 0 && scene.target == nil && scene.status.enemies == 0 { retired = true }

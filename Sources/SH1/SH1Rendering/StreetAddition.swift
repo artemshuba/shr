@@ -1,4 +1,5 @@
 import AtomicBase
+import SH1Assets
 import SH1Game
 
 /// What a ``StreetMod`` adds to one location. ``Stage`` shows and hides it.
@@ -9,6 +10,7 @@ import SH1Game
     let sky: StreetSky?
     let wind: ((StreetFrame) -> AirFlow)?
     let update: ((StreetFrame) -> Void)?
+    let playerStyle: ((CharacterModel) -> (any PoseStyle)?)?
     let replacesGunfire: Bool
     let replacesSpray: Bool
     let startsAnew: Bool
@@ -22,6 +24,8 @@ import SH1Game
     ///   - wind: Advances the wind before each frame, for the updates of all mods. With several, the mod that is listed
     ///     first wins.
     ///   - update: Runs before each frame while the option is on.
+    ///   - playerStyle: Makes another way to draw Harry's clips, for his model. `nil` keeps those of the disc. With
+    ///     several, the mod that is listed first wins.
     ///   - replacesGunfire: Whether the game leaves out its own muzzle flash and the smoke of its weapons meanwhile.
     ///   - replacesSpray: Whether the game leaves out its own spray of blood meanwhile. Stains and pools stay.
     ///   - startsAnew: Whether an addition with an update is made again each time the option is turned on. Otherwise it
@@ -30,6 +34,7 @@ import SH1Game
         node: Node? = nil, materials: [ShaderMaterial] = [], fogMaterials: [ShaderMaterial] = [],
         layer: SurfaceLayer.Content? = nil, sky: StreetSky? = nil,
         wind: ((StreetFrame) -> AirFlow)? = nil, update: ((StreetFrame) -> Void)? = nil,
+        playerStyle: ((CharacterModel) -> (any PoseStyle)?)? = nil,
         replacesGunfire: Bool = false, replacesSpray: Bool = false, startsAnew: Bool = true
     ) {
         self.node = node
@@ -39,6 +44,7 @@ import SH1Game
         self.sky = sky
         self.wind = wind
         self.update = update
+        self.playerStyle = playerStyle
         self.replacesGunfire = replacesGunfire
         self.replacesSpray = replacesSpray
         self.startsAnew = startsAnew

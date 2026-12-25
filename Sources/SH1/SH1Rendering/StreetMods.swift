@@ -34,6 +34,8 @@ import SH1Game
     private var additions = [String: StreetAddition]()
     private var shown = Set<String>()
     private var withShaders = Set<String>()
+    /// What ``playerStyle(for:)`` has made. The outer `nil` asks for it again.
+    private var madeStyle: (any PoseStyle)??
     /// The wind of the last frame.
     private(set) var wind: AirFlow?
 
@@ -56,21 +58,22 @@ import SH1Game
         shaders = SurfaceShaders(detail: details.first?.1, layer: layers.first?.1)
     }
 
+    private var makePlayerStyle: ((CharacterModel) -> (any PoseStyle)?)? {
+        titles.lazy.filter(shown.contains).compactMap { additions[$0]?.playerStyle }.first
+    }
     /// Whether a mod that is on draws the flash and the smoke of the weapons.
     var replacesGunfire: Bool { shown.contains { additions[$0]?.replacesGunfire == true } }
     /// Whether a mod that is on draws the spray of a hit.
     var replacesSpray: Bool { shown.contains { additions[$0]?.replacesSpray == true } }
 
     /// The switches of a location.
-    /// - Parameters:
-    ///   - combat: Whether Harry can fight there.
-    ///   - indoors: Whether it is an interior.
-    func titles(combat: Bool, indoors: Bool) -> [String] {
-        mods.filter { $0.hasSwitch && (combat || !$0.needsCombat) && (!indoors || $0.worksIndoors) }.map(\.title)
+    /// - Parameter combat: Whether Harry can fight there.
+    func titles(in location: Location, combat: Bool) -> [String] {
+        mods.filter { $0.hasSwitch && (combat || !$0.needsCombat) && $0.locations.contains(location) }.map(\.title)
     }
 
     func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] {
-        mods.flatMap { $0.surfaces(of: map, pictures: directory) }
+        mods.filter { $0.locations.contains(map.location) }.flatMap { $0.surfaces(of: map, pictures: directory) }
     }
 
     func needsEnhancedLighting(_ title: String) -> Bool {
@@ -94,6 +97,15 @@ import SH1Game
         for title in titles where shown.contains(title) { additions[title]?.update?(frame) }
     }
 
+    /// How the mods that are on draw Harry's clips. It is made once, until another mod is shown or hidden.
+    mutating func playerStyle(for hero: CharacterModel) -> (any PoseStyle)? {
+        if let madeStyle { return madeStyle }
+
+        let style = makePlayerStyle?(hero)
+        madeStyle = .some(style)
+        return style
+    }
+
     /// Adds the objects of a mod to the scene.
     mutating func show(_ title: String, in street: StreetScene, under parent: Node) throws -> StreetAddition {
         guard let mod = mods.first(where: { $0.title == title }) else { throw ModError.unavailable }
@@ -106,6 +118,7 @@ import SH1Game
         additions[title] = addition
         if let node = addition.node { parent.addChild(node) }
         shown.insert(title)
+        madeStyle = nil
         return addition
     }
 
@@ -113,6 +126,7 @@ import SH1Game
         let addition = additions[title]
         addition?.node?.removeFromParent()
         shown.remove(title)
+        madeStyle = nil
         if let addition, addition.update != nil, addition.startsAnew { additions[title] = nil }
         return addition
     }
@@ -121,6 +135,7 @@ import SH1Game
     mutating func clear() {
         additions.removeAll()
         shown.removeAll()
+        madeStyle = nil
         wind = nil
     }
 }

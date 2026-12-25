@@ -2,17 +2,17 @@ import SHCore
 import SH1Assets
 import simd
 
-/// Contacts of shots, swings and cuts. Each method returns whether it hit an enemy.
+/// Contacts of shots, swings and cuts.
 extension WeaponController {
     /// Aims, moves the attack origin to the current hand and resolves the attack
     /// of this update. `raiseTrace` is the trace that ``advanceRaise(_:_:trace:enemies:)`` used.
     mutating func attack(
         _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, collision: TownCollision,
         raiseTrace: CombatTrace?, rig: CombatRig, enemies: inout CombatEnemyGroup, field: inout CombatField
-    ) -> Bool {
+    ) {
         guard tracking else {
             rest(step, player, rig: rig)
-            return false
+            return
         }
 
         let trace = raiseTrace ?? CombatTrace(enemies: enemies.enemies, collision: collision)
@@ -37,25 +37,24 @@ extension WeaponController {
                 pitch: aim.pitch, color: rules.blasterColor, trace: trace)
         }
         if let slashAttack {
-            return cut(
+            cut(
                 step, slashAttack, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
+            return
         }
+
         field.effects.follow(grip.tip)
-        guard !action.hasFired else { return false }
+        guard !action.hasFired else { return }
 
         if phase == .firing {
             let shot = Shot(origin: origin, hand: hand, muzzle: grip.tip, beamYaw: beamYaw)
-            return shoot(shot, player: player, trace: trace, enemies: &enemies, field: &field)
-        }
-        if let strike, action.hasSwung, let track, !track.linking,
+            shoot(shot, player: player, trace: trace, enemies: &enemies, field: &field)
+        } else if let strike, action.hasSwung, let track, !track.linking,
             let hit = action.sweep.advance(
                 strike, offset: track.key - track.start, player: player.position, hand: grip.hand, tip: grip.tip,
                 trace: trace)
         {
             land(hit, of: strike, heading: player.yaw, trace: trace, enemies: &enemies, field: &field)
-            return true
         }
-        return false
     }
 
     /// Applies the contacts of a swing, a kick or a stomp.
@@ -120,12 +119,12 @@ extension WeaponController {
     private mutating func shoot(
         _ shot: Shot, player: TownPlayer, trace: CombatTrace,
         enemies: inout CombatEnemyGroup, field: inout CombatField
-    ) -> Bool {
+    ) {
         action.hasFired = true
         guard let gun = weapon.gun, ammunition.fire(weapon) else {
             field.play(.empty(weapon), volume: 128)
             field.noise = 32
-            return false
+            return
         }
 
         field.play(.attack(weapon), volume: weapon == .blaster ? 48 : 128)
@@ -172,7 +171,6 @@ extension WeaponController {
         for slot in totals.amounts.indices where totals.amounts[slot] > 0 {
             enemies.take(totals.damage(to: slot, attack: weapon.shotID, heading: player.yaw), in: slot)
         }
-        return !hits.isEmpty
     }
 
     // MARK: - Slashes
@@ -181,21 +179,21 @@ extension WeaponController {
     private mutating func cut(
         _ step: CombatStep, _ attack: MeleeSweep.Attack, grip: CombatRig.Grip, player: TownPlayer,
         trace: CombatTrace, enemies: inout CombatEnemyGroup, field: inout CombatField
-    ) -> Bool {
+    ) {
         guard let track, !track.linking, phase != .raising else {
             if phase == .followThrough && slash.isActive && !weapon.isGasPowered {
                 slash.carry()
             } else {
                 slash = WeaponSlash()
             }
-            return false
+            return
         }
 
         // A running motor asks for the next attack as soon as one ends.
         if gas.powered && !slash.isActive { slash.request() }
         guard slash.isActive else {
             slash = WeaponSlash()
-            return false
+            return
         }
 
         if step.control > 0 { slash.bled = 0 }
@@ -205,7 +203,7 @@ extension WeaponController {
                 attack, powered: gas.cutting, time: track.time - track.start * 4096, isPoll: step.control > 0,
                 player: player.position, hand: grip.hand, tip: grip.tip, trace: trace),
             !result.hits.isEmpty
-        else { return false }
+        else { return }
 
         // Dispatch in substep then NPC slot order. Effect allocation
         // consumes random draws between hits.
@@ -236,12 +234,9 @@ extension WeaponController {
             }
         }
 
-        var lands = false
         for slot in totals.amounts.indices where totals.amounts[slot] != 0 || totals.impulses[slot] != .zero {
             enemies.cut(totals.damage(to: slot, attack: attack.rawValue, heading: player.yaw), in: slot)
-            lands = true
         }
-        return lands
     }
 }
 

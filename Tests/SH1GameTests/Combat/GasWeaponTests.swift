@@ -491,7 +491,6 @@ func combatStreetGas() throws {
             var frames: [[Int]] = []
             var channels: Set<GasVoice.Channel> = []
             var attacks: Set<Int> = []
-            var hit = false
             var hasSmoke = false
             var hasBlood = false
             let health = try #require(world.combat).dogs.map(\.healthQ12)
@@ -504,7 +503,6 @@ func combatStreetGas() throws {
                 guard let scene = world.combat else { break }
                 if let attack = scene.gasAttack { attacks.insert(attack.rawValue) }
                 channels.formUnion(scene.gasVoices.map(\.channel))
-                hit = hit || scene.status.hit
                 hasSmoke = hasSmoke || scene.effects.sprites.contains { $0.smoke }
                 hasBlood = hasBlood || scene.effects.sprites.contains { !$0.smoke }
                 #expect(scene.effects.flash == nil)
@@ -526,10 +524,10 @@ func combatStreetGas() throws {
             #expect(remaining.count == 2)
             if direction.contains(.backward) {
                 #expect(health == remaining)
-                #expect(!hit && !channels.contains(.contact))
+                #expect(!channels.contains(.contact))
                 #expect((world.combat?.hp ?? 100) < 100)
             } else {
-                #expect(hit && channels.contains(.contact) && hasBlood, "\(weapon) \(hz) \(direction)")
+                #expect(channels.contains(.contact) && hasBlood, "\(weapon) \(hz) \(direction)")
                 #expect(zip(health, remaining).allSatisfy { $0 > $1 })
             }
             if let prior { #expect(prior == frames) }
@@ -734,7 +732,7 @@ private struct GasBloodRun {
             if let cut = arms.gasAttack { arms.gas.advance(step.delta, weapon: weapon, attackID: cut.rawValue) }
             arms.input.trigger.sample(poll: poll, aimedGun: false)
             arms.update(step, player: &player, field: &field)
-            _ = arms.attack(
+            arms.attack(
                 step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
                 enemies: &enemies, field: &field)
             enemies.deliverCuts()

@@ -2,16 +2,17 @@ import SHCore
 import Foundation
 import simd
 
-struct Transform: Sendable {
-    var basis = matrix_identity_float3x3
-    var offset = SIMD3<Float>.zero
+/// In the axes and units of the disc: Y points down, 1/256 m.
+package struct Transform: Sendable {
+    package var basis: simd_float3x3
+    package var offset: SIMD3<Float>
 
-    func point(_ v: SIMD3<Float>) -> SIMD3<Float> { basis * v + offset }
-
-    fileprivate mutating func add(_ value: Transform, weight: Float) {
-        basis += value.basis * weight
-        offset += value.offset * weight
+    package init(basis: simd_float3x3 = matrix_identity_float3x3, offset: SIMD3<Float> = .zero) {
+        self.basis = basis
+        self.offset = offset
     }
+
+    package func point(_ v: SIMD3<Float>) -> SIMD3<Float> { basis * v + offset }
 }
 
 /// HERO keys use one numbering scheme across the base, weapon and map banks.
@@ -90,66 +91,26 @@ struct Motion: Sendable {
         return Transform(basis: basis, offset: t * scale)
     }
 
-    /// A periodic low-pass fit for small movements around a resting pose.
-    /// Work on joint-local deltas so constant bind offsets stay exact. Sampling
-    /// the fit directly keeps velocity continuous at keys and the loop seam.
-    struct RestLoop: Sendable {
-        private let frames: ClosedRange<Int>
-        private let mean: [Transform]
-        private let harmonics: [(cosine: [Transform], sine: [Transform])]
+    /// The joints of a key, each in the space of its parent.
+    func joints(at frame: Int) -> [Transform] {
+        joints.map { local($0, at: start + frame * stride) }
+    }
 
-        init(motion: Motion, frames: ClosedRange<Int>, harmonics count: Int) {
-            self.frames = frames
-            let n = Float(frames.count)
-            let first = motion.joints.map { motion.local($0, at: motion.start + frames.lowerBound * motion.stride) }
-            let deltas = frames.map { frame in
-                first.indices.map { j in
-                    let value = motion.local(motion.joints[j], at: motion.start + frame * motion.stride)
-                    return Transform(basis: value.basis - first[j].basis, offset: value.offset - first[j].offset)
-                }
-            }
-            func sum(_ initial: [Transform], weight: (Float) -> Float) -> [Transform] {
-                var result = initial
-                for (i, key) in deltas.enumerated() {
-                    let w = weight(2 * .pi * Float(i) / n)
-                    for j in key.indices { result[j].add(key[j], weight: w) }
-                }
-                return result
-            }
-            mean = sum(first) { _ in 1 / n }
-            let blank = Array(repeating: Transform(basis: matrix_identity_float3x3 * 0), count: first.count)
-            harmonics = (1...count).map { k in
-                (
-                    sum(blank) { 2 / n * cos(Float(k) * $0) },
-                    sum(blank) { 2 / n * sin(Float(k) * $0) }
-                )
-            }
+    /// Composes joints that are in the space of their parents.
+    func skeleton(of locals: [Transform]) -> [Transform] {
+        var world = Array(repeating: Transform(), count: joints.count)
+        for i in order {
+            let parent = joints[i].parent < 0 ? Transform() : world[joints[i].parent]
+            world[i] = Transform(
+                basis: parent.basis * locals[i].basis,
+                offset: parent.point(locals[i].offset))
         }
-
-        func locals(_ sample: PoseSample) -> [Transform]? {
-            guard frames.contains(sample.frame), frames.contains(sample.next) else { return nil }
-            let from = sample.frame - frames.lowerBound
-            let to =
-                sample.frame == frames.upperBound && sample.next == frames.lowerBound
-                ? frames.count : sample.next - frames.lowerBound
-            let phase = Float(from) + Float(to - from) * sample.fraction
-            let angle = 2 * Float.pi * phase / Float(frames.count)
-            var pose = mean
-            for (i, pair) in harmonics.enumerated() {
-                let t = Float(i + 1) * angle
-                let c = cos(t), s = sin(t)
-                for j in pose.indices {
-                    pose[j].add(pair.cosine[j], weight: c)
-                    pose[j].add(pair.sine[j], weight: s)
-                }
-            }
-            return pose
-        }
+        return world
     }
 
     func pose(
         _ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        rest: RestLoop? = nil, story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
+        style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
         mapBank: Data? = nil, groanerFlex: Float = 0, raisesLighter: Bool = false
     ) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
@@ -178,16 +139,13 @@ struct Motion: Sendable {
             if pose.fraction == 0 || pose.frame == pose.next { return first }
             return mix(first, key(pose.next), pose.fraction)
         }
-        let currentRest = rest?.locals(sample)
-        let previousRest = previous.flatMap { rest?.locals($0) }
-        var world = Array(repeating: Transform(), count: joints.count)
-        for i in order {
-            let j = joints[i]
-            let parent = j.parent < 0 ? Transform() : world[j.parent]
+        let styled = style?.joints(at: sample)
+        let previousStyled = previous.flatMap { style?.joints(at: $0) }
+        let locals = joints.enumerated().map { i, j in
             // Blend in joint-local space before composing the skeleton.
-            var transform = currentRest?[i] ?? sampleJoint(j, sample)
+            var transform = styled?[i] ?? sampleJoint(j, sample)
             if let previous, blend < 1 {
-                transform = mix(previousRest?[i] ?? sampleJoint(j, previous), transform, max(0, blend))
+                transform = mix(previousStyled?[i] ?? sampleJoint(j, previous), transform, max(0, blend))
             }
             // ANM 0 is the animated root here. Its translation comes
             // from the lower track even when a link crosses banks.
@@ -215,11 +173,12 @@ struct Motion: Sendable {
                 transform.basis = transform.basis * simd_float3x3(simd_quatf(angle: headYaw, axis: [0, 1, 0]))
             }
             if raisesLighter, let turn = LighterArm.turns[i] { transform.basis = transform.basis * turn }
-            world[i] = Transform(
-                basis: parent.basis * transform.basis,
-                offset: parent.point(transform.offset))
+            return transform
         }
-        return world
+
+        var pose = skeleton(of: locals)
+        style?.adjust(&pose, at: sample, from: previous, blend: blend)
+        return pose
     }
 }
 

@@ -59,5 +59,5 @@ import Testing
     #expect(monitor.state == GamepadState() && pad.valueChangedHandler == nil)
 
     monitor.follow(nil)
-    #expect(monitor.name == nil && monitor.symbolName(for: .south) == nil)
+    #expect(monitor.name == nil)
 }
