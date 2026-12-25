@@ -17,6 +17,7 @@ import Testing
     let streets = [OvercastSky().title, StreetLitter().title, StreetWind().title]
     let isTown = ["0_0", "2_0", "2_2", "5_1"].contains("\(location.name.chapter)_\(location.name.section)")
     for title in streets { #expect(stage.modTitles.contains(title) == isTown) }
+    #expect(stage.modTitles.contains(SteadyStance().title))
     // The story of the first map gives Harry no weapon.
     for title in [SurfaceImpacts().title, Gunfire().title, Blood().title] {
         #expect(stage.modTitles.contains(title) == (location != .opening))

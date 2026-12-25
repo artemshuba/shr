@@ -28,7 +28,7 @@ import simd
     let stage = try Stage(mods: EnabledMods.street, rooms: EnabledMods.rooms) { _ in }
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
     // The mods of the town's streets stay outside.
-    #expect(stage.modTitles == [title] && stage.modNeedsEnhancedLighting(title))
+    #expect(stage.modTitles == [title, SteadyStance().title] && stage.modNeedsEnhancedLighting(title))
     #expect(stage.supportsEnhancedLighting && !stage.supportsDynamicLighting && stage.supportsLayeredFog)
 
     let enhanced = stage.settings(for: .enhanced), original = stage.settings(for: .original)
