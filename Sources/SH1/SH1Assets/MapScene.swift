@@ -100,8 +100,8 @@ public struct MapScene: Sendable {
     package var fire: FireSprites?
     /// The end of the fight on the merry-go-round. Only its arena has it.
     package var finale: CarouselFinale?
-    /// The end of the fight with the Incubator. Only its arena has it.
-    package var ending: IncubatorFinale?
+    /// The ends of the fights with the Incubator and with the Incubus. Only their arena has them.
+    package var ending: IncubatorFinale?, incubusEnding: IncubusFinale?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -170,6 +170,15 @@ extension Library {
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
         guard !builder.batches.isEmpty else { throw FormatError("No map geometry.") }
+
+        if !loadStory && location == .nowhere {
+            // The scenes after the last fight show parts of a sector that the arena leaves out.
+            for kind in MapProp.Kind.allCases where kind.location == location && !kind.isPlaced {
+                guard let sector = kind.sector, files?.contains(sector) == false else { continue }
+
+                props.append(try prop(kind, in: MapChunk(file("BG/\(sector).IPD")).local))
+            }
+        }
         builder.layerGround()
 
         let items = try ModelBank(file("BG/BG_ITEM.PLM"), base: 0)
@@ -202,7 +211,10 @@ extension Library {
             scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
         }
         if !loadStory && location == .carousel { scene.finale = try CarouselFinale(self, overlay: overlay) }
-        if !loadStory && location == .nowhere { scene.ending = try IncubatorFinale(self, overlay: overlay) }
+        if !loadStory && location == .nowhere {
+            scene.ending = try IncubatorFinale(self, overlay: overlay)
+            scene.incubusEnding = try IncubusFinale(self, overlay: overlay)
+        }
         if loadStory { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
         return scene
     }
@@ -233,7 +245,7 @@ extension Library {
     /// The songs that a map can ask for, all with the reverb of its ambience.
     private func songs(of location: Location, overlay: Data) throws -> [MapMusic] {
         let header = try SoundCatalog.MapHeader(overlay: overlay)
-        var numbers = header.song.map { [$0] } ?? location.name.chosenSongs
+        var numbers = [header.song].compactMap { $0 } + location.name.chosenSongs
         // The doors of some rooms ask for another one.
         let events = location.hasOwnStory ? [] : try MapEvent.decode(overlay)
         for song in events.map(\.song) where SoundCatalog.songs.contains(song) && !numbers.contains(song) {

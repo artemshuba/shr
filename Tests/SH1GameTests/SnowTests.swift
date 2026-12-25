@@ -86,6 +86,28 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     }
 }
 
+/// Particle_Spawn has a reach of 8 m in MAP7_S03. The snow falls on all sides of the middle, moves with the ground, and
+/// hides whatever is behind it after 7 seconds, `D_800F23D4`.
+@Test func snowOfTheEscapeCoversItsWholeArea() {
+    var field = SnowField(stream: .escape)
+    let middle = WeatherView(still).center, seconds = 1.0 / 60
+    func advance() {
+        field.advance(seconds: seconds, weather: StreetWeather(), camera: still) { _ in 0 }
+    }
+    advance()
+    let offsets = field.flakes.map { SIMD2($0.point.x, $0.point.z) - middle }
+    #expect(offsets.count > 1100 && offsets.allSatisfy { abs($0.x) + abs($0.y) <= 16.2 })
+    for side in [SIMD2<Float>(1, 0), [-1, 0], [0, 1], [0, -1]] {
+        // The remainder of a 15-bit draw favors small numbers, so the original's halves are not quite the same either.
+        let share = Float(offsets.filter { simd_dot($0, side) > 0 }.count) / Float(offsets.count)
+        #expect(share > 0.25, "\(side) \(share)")
+    }
+
+    #expect(field.cover == nil)
+    for _ in 0..<421 { advance() }
+    #expect(field.cover == 2)
+}
+
 // sharedFunc_800CFFF8_0_s00 and the color of Particle_SnowDraw: steps 2 to 30 of 32.
 @Test func snowflakesRestOnTheGroundAndFade() {
     // A curb of 15 cm beside the road.

@@ -22,6 +22,11 @@ package struct MapProp: Sendable {
         case carouselWall, carouselStripes, carouselGate, carouselFence, carouselColumn
         /// Cybil's wheelchair next to the merry-go-round.
         case carouselChair
+        /// What Harry runs through after the last fight, one piece of each: the way out of the other world, what is
+        /// under it, and the way out of the real one.
+        case otherWay, otherDepths, realWay
+        /// The baby that the woman holds out to him.
+        case baby
 
         /// What stands in a map before anything has happened.
         static let start: [Kind] = [
@@ -35,7 +40,7 @@ package struct MapProp: Sendable {
         package var isPlaced: Bool {
             switch self {
             case .wheel, .pitWheel, .pitSphere, .outerHorse, .innerHorse, .carouselWall, .carouselStripes,
-                .carouselGate, .carouselFence, .carouselColumn:
+                .carouselGate, .carouselFence, .carouselColumn, .otherWay, .otherDepths, .realWay, .baby:
                 false
             default: true
             }
@@ -65,6 +70,10 @@ package struct MapProp: Sendable {
             case .carouselFence: ["SAK_POL_"]
             case .carouselColumn: ["MGR_DRL_", "DRL2_ILI"]
             case .carouselChair: ["CHAIR_HI"]
+            case .otherWay: ["URA_HIDE"]
+            case .otherDepths: ["UNDER_HI"]
+            case .realWay: ["REAL_HID"]
+            case .baby: ["BABY_HID"]
             }
         }
 
@@ -82,6 +91,8 @@ package struct MapProp: Sendable {
             case .outerHorse, .innerHorse, .carouselWall, .carouselStripes, .carouselGate, .carouselFence,
                 .carouselColumn, .carouselChair:
                 "APU0002"
+            case .otherWay, .otherDepths, .realWay: "ER02FC"
+            case .baby: "ER03FD"
             }
         }
 
@@ -95,6 +106,7 @@ package struct MapProp: Sendable {
             case .outerHorse, .innerHorse, .carouselWall, .carouselStripes, .carouselGate, .carouselFence,
                 .carouselColumn, .carouselChair:
                 .carousel
+            case .otherWay, .otherDepths, .realWay, .baby: .nowhere
             default: .cafe
             }
         }

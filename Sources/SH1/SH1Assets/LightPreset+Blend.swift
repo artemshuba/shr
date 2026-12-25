@@ -27,7 +27,8 @@ extension LightPreset {
                 fogDistance: LightEnvironment.average(old.fogDistance, new.fogDistance, fog.distance),
                 flare: LightEnvironment.average(old.flare, new.flare, old.flare == 0 ? late : early)),
             allowsFlashlight: isLater ? next.allowsFlashlight : allowsFlashlight,
-            isAdjustable: isLater ? next.isAdjustable : isAdjustable, isDirectional: beam.isDirectional,
+            brightness: LightEnvironment.average(brightness, next.brightness, weight),
+            isDirectional: beam.isDirectional,
             fog: Self.average(self.fog, next.fog, fog.color), snow: Self.average(snow, next.snow, weight),
             rain: Self.average(rain, next.rain, weight))
     }

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The pictures of the lightning, its sparks and its flashes, and of the fire that falls when the boss dies, one above
-/// the other in one image.
+/// The pictures of the lightning, its sparks and its flashes, and of the fire that falls when a boss dies, one above the
+/// other in one image. The lightning is there in the colors of both bosses.
 package struct LightningSheets: Sendable {
     package enum Sheet: Int, CaseIterable, Sendable {
         /// A piece of lightning, BOSEF00.TIM.
@@ -15,11 +15,11 @@ package struct LightningSheets: Sendable {
         /// Fire that falls and what comes off it, ELAST2.TIM.
         case streaks
 
-        /// The palette of its packets. `field_E` of the sparks of lightning picks the second one, and so do the bolts.
-        fileprivate var palette: Int {
+        /// Whether each boss has a palette of its own for it. The fire has only one.
+        fileprivate var variesByBoss: Bool {
             switch self {
-            case .bolt, .sparks, .flash: 1
-            case .flames, .streaks: 0
+            case .bolt, .sparks, .flash: true
+            case .flames, .streaks: false
             }
         }
 
@@ -47,24 +47,35 @@ package struct LightningSheets: Sendable {
     }
 
     package static let side = 256
-    package static let height = side * Sheet.allCases.count
+    package static let height = side * places.count
+    /// What the image holds from the top. The pictures that vary come once for each palette.
+    private static let places: [(sheet: Sheet, palette: Int)] = Sheet.allCases.flatMap { sheet in
+        (0..<(sheet.variesByBoss ? LightningAssets.palettes : 1)).map { (sheet, $0) }
+    }
+
     /// RGBA
     package let rgba: [UInt8]
 
     init(_ library: Library) throws {
         var image = [UInt8]()
-        for sheet in Sheet.allCases {
+        for (sheet, palette) in Self.places {
             let atlas = try Atlas(library.file(sheet.file))
-            guard atlas.width == Self.side, atlas.height == Self.side, atlas.palettes > sheet.palette else {
+            guard atlas.width == Self.side, atlas.height == Self.side, atlas.palettes > palette else {
                 throw FormatError("Unexpected picture of lightning.")
             }
 
-            let x = sheet.palette % atlas.columns * atlas.width, y = sheet.palette / atlas.columns * atlas.height
+            let x = palette % atlas.columns * atlas.width, y = palette / atlas.columns * atlas.height
             for row in 0..<Self.side {
                 let start = ((y + row) * atlas.atlasWidth + x) * 4
                 image += atlas.rgba[start..<start + Self.side * 4]
             }
         }
         rgba = image
+    }
+
+    /// The first line of a picture.
+    package static func line(of sheet: Sheet, palette: Int) -> Int {
+        let place = places.firstIndex { $0.sheet == sheet && (!sheet.variesByBoss || $0.palette == palette) }
+        return (place ?? 0) * side
     }
 }

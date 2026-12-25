@@ -41,6 +41,8 @@ final class StormMesh {
         let fov: Float
         /// Whether the pictures and the halo are smooth, for Enhanced.
         let isSmooth: Bool
+        /// Whether a scene has the camera, and not the player.
+        let isStaged: Bool
         /// What the brightness screen has added to every pixel, 0 to 1.
         let brightness: Float
 
@@ -55,6 +57,9 @@ final class StormMesh {
     private static let pieceSize = SIMD2<Float>(64, 127)
     /// Colors of a texture keep its brightness at this value.
     private static let neutral: Float = 128
+    /// The first row of the embers is this far behind their middle, and each one a step closer. Metres: 410 and 10 places
+    /// of the ordering table, 32 to a metre.
+    private static let farthestEmbers: Float = 410 / 32, emberStep: Float = 10 / 32
     /// The halo is in front of everything, this far from the eye. Metres
     private static let front: Float = 0.06
     /// What the divider of the GTE yields for a point too close to it, and where the edges of its screen are.
@@ -65,16 +70,19 @@ final class StormMesh {
     private let node = Node(name: "Storm")
     private let part: MeshComponent
     private let material: ShaderMaterial
-    private let ringColors: [SIMD3<Float>]
+    private let ringColors, emberColors: [SIMD3<Float>]
+    private let star: StarShape
     private let profile: [Int]
 
-    init(parent: Node, assets: MonsterIncubatorAssets) {
-        ringColors = assets.ringColors.map { SIMD3<Float>($0) / 255 }
-        profile = assets.haloProfile
+    init(parent: Node, assets: CombatAssets) {
+        ringColors = assets.monsterIncubator.ringColors.map { SIMD3<Float>($0) / 255 }
+        emberColors = assets.embers.colors.map { SIMD3<Float>($0) / 255 }
+        star = StarShape(colors: assets.embers.starColors)
+        profile = assets.halo.profile
         part = MeshComponent(mesh: Mesh(vertices: []))
         part.castsShadows = false
         let image = TextureAsset(
-            width: LightningSheets.side, height: LightningSheets.height, bytes: assets.sheets.rgba)
+            width: LightningSheets.side, height: LightningSheets.height, bytes: assets.lightningSheets.rgba)
         material = ShaderMaterial(
             shaderID: Self.id, textures: [.generated(image, colorEncoding: .linear)],
             fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
@@ -98,9 +106,11 @@ final class StormMesh {
     func update(_ lightning: LightningPicture?, halo: [HaloCone], shot: Shot) {
         var layers = [Layer]()
         if let lightning {
-            layers += lightning.pieces.compactMap { layer(of: $0, shot: shot) }
-            layers += lightning.sparks.compactMap { layer(of: $0, shot: shot) }
-            if let wave = lightning.wave.flatMap({ layer(of: $0, shot: shot) }) { layers.append(wave) }
+            let palette = lightning.palette
+            layers += lightning.pieces.compactMap { layer(of: $0, palette: palette, shot: shot) }
+            layers += lightning.sparks.compactMap { layer(of: $0, palette: palette, shot: shot) }
+            if let wave = lightning.wave { layers += self.layers(of: wave, shot: shot) }
+            layers += lightning.stars.compactMap { layer(of: $0, shot: shot) }
         }
         var vertices = layers.sorted { $0.depth > $1.depth }.flatMap(\.vertices)
         for cone in halo { append(cone, shot: shot, to: &vertices) }
@@ -113,7 +123,7 @@ final class StormMesh {
 
     // MARK: - Lightning
 
-    private func layer(of piece: LightningPicture.Piece, shot: Shot) -> Layer? {
+    private func layer(of piece: LightningPicture.Piece, palette: Int, shot: Shot) -> Layer? {
         let corners = piece.corners.map { $0 - shot.origin }
         let depth = simd_dot(corners.reduce(.zero, +) / Float(corners.count) - shot.view.eye, shot.view.forward)
         guard depth > 0 else { return nil }
@@ -123,11 +133,13 @@ final class StormMesh {
         return Layer(
             depth: depth,
             vertices: Self.quad(
-                corners, texels: Self.corners(from: first, size: Self.pieceSize, sheet: .bolt), light: light,
-                kind: .adds))
+                corners,
+                texels: Self.corners(
+                    from: first, size: Self.pieceSize, line: LightningSheets.line(of: .bolt, palette: palette)),
+                light: light, kind: .adds))
     }
 
-    private func layer(of spark: LightningPicture.Spark, shot: Shot) -> Layer? {
+    private func layer(of spark: LightningPicture.Spark, palette: Int, shot: Shot) -> Layer? {
         let view = shot.view, center = spark.position - shot.origin
         let depth = simd_dot(center - view.eye, view.forward)
         guard depth > 0, spark.light > 0 else { return nil }
@@ -139,7 +151,10 @@ final class StormMesh {
         return Layer(
             depth: depth,
             vertices: Self.quad(
-                corners, texels: Self.corners(from: SIMD2<Float>(frame.origin), size: size, sheet: frame.sheet),
+                corners,
+                texels: Self.corners(
+                    from: SIMD2<Float>(frame.origin), size: size,
+                    line: LightningSheets.line(of: frame.sheet, palette: palette)),
                 light: SIMD3(repeating: Float(spark.light) / Self.neutral), kind: kind))
     }
 
@@ -165,14 +180,23 @@ final class StormMesh {
         }
     }
 
-    /// func_800DF418. The grid lies on the screen, as far away as the middle of the wave.
-    private func layer(of wave: LightningPicture.Wave, shot: Shot) -> Layer? {
-        let depth = simd_dot(wave.place - shot.origin - shot.view.eye, shot.view.forward)
-        guard depth > 0 else { return nil }
+    /// func_800DF418 and func_800D77E4. The grid lies on the screen, as far away as the middle of the wave. The rows of
+    /// the embers come closer from the top to the bottom.
+    private func layers(of wave: LightningPicture.Wave, shot: Shot) -> [Layer] {
+        let middle = simd_dot(wave.place - shot.origin - shot.view.eye, shot.view.forward)
+        let palette: [SIMD3<Float>]
+        switch wave.look {
+        case .ring:
+            guard middle > 0 else { return [] }
 
-        let colors = wave.grid.map { ringColors[Int($0)] }
-        var vertices = [Vertex]()
-        for row in 0..<wave.rows - 1 {
+            palette = ringColors
+        case .embers: palette = emberColors
+        }
+
+        let colors = wave.grid.map { palette[Int($0)] }
+        return (0..<wave.rows - 1).compactMap { row in
+            let depth = wave.look == .ring ? middle : max(middle, 0) + Self.farthestEmbers - Float(row) * Self.emberStep
+            var vertices = [Vertex]()
             for column in 0..<wave.columns - 1 {
                 let first = row * wave.columns + column
                 let indices = [first, first + 1, first + wave.columns, first + wave.columns + 1]
@@ -185,8 +209,21 @@ final class StormMesh {
                         Self.vertex(point(at: pixel, depth: depth, shot: shot), color: colors[indices[corner]]))
                 }
             }
+            return vertices.isEmpty ? nil : Layer(depth: depth, vertices: vertices)
         }
-        return Layer(depth: depth, vertices: vertices)
+    }
+
+    /// func_800D87D4
+    private func layer(of star: LightningPicture.Star, shot: Shot) -> Layer? {
+        let middle = project(star.position - shot.origin, shot: shot)
+        let size = shot.projection * StarShape.scale / (max(middle.depth, 0) * StarShape.tableDepth + 1)
+        guard size <= StarShape.largest else { return nil }
+
+        let vertices = self.star.corners(size: size, angle: star.angle).map { corner in
+            Self.vertex(
+                point(at: middle.pixel + corner.place, depth: StarShape.depth, shot: shot), color: corner.color)
+        }
+        return Layer(depth: StarShape.depth, vertices: vertices)
     }
 
     // MARK: - Halo
@@ -194,8 +231,8 @@ final class StormMesh {
     /// func_800E24A0 with func_800E2968 and func_800E2C28
     private func append(_ cone: HaloCone, shot: Shot, to vertices: inout [Vertex]) {
         let near = project(cone.near - shot.origin, shot: shot), far = project(cone.far - shot.origin, shot: shot)
-        // The GTE turns a light behind the eye over and spreads it across the screen.
-        guard near.depth > 0 || !shot.isSmooth else { return }
+        // The GTE turns a light behind the eye over and spreads it across the screen. The scenes use it to light Harry.
+        guard near.depth > 0 || shot.isStaged || !shot.isSmooth else { return }
 
         let scale =
             cone.shrinks ? Self.haloScale / max(Int(max(near.depth, 0) * 256), Self.nearestHalo) : Self.evenScale
@@ -235,10 +272,9 @@ final class StormMesh {
 
     // MARK: - Packets
 
-    private static func corners(
-        from first: SIMD2<Float>, size: SIMD2<Float>, sheet: LightningSheets.Sheet
-    ) -> [SIMD2<Float>] {
-        let start = first + [0, Float(sheet.rawValue * LightningSheets.side)]
+    /// - Parameter line: The first line of the picture that it is a part of.
+    private static func corners(from first: SIMD2<Float>, size: SIMD2<Float>, line: Int) -> [SIMD2<Float>] {
+        let start = first + [0, Float(line)]
         return (0..<4).map { start + SIMD2(Float($0 % 2), Float($0 / 2)) * size }
     }
 

@@ -9,8 +9,8 @@ package struct LightPreset: Sendable, Equatable {
     package let environment: LightEnvironment
     /// `WorldEnvFlag_FlashlightAllowed`
     package let allowsFlashlight: Bool
-    /// Whether the brightness of the options counts: `WorldEnvFlag_EnableBrightness`.
-    package let isAdjustable: Bool
+    /// How much of the brightness of the options counts, Q12: all of it with `WorldEnvFlag_EnableBrightness`.
+    package let brightness: Int
     /// Whether Harry's flashlight or a lamp of the map gives the light.
     package var hasLamp: Bool { !isDirectional && environment.spot > 0 }
     /// Whether the light comes from one side of the world, and evenly. See ``CameraZone/Sun``.
@@ -33,7 +33,7 @@ extension LightPreset {
 
     private static let table = 0x800a_8fa8
     private static let count = 20
-    private static let fullFlare = 4096
+    private static let fullFlare = 4096, fullBrightness = 4096
 
     init(_ number: Int, in program: GameProgram) throws {
         guard (0..<Self.count).contains(number) else { throw FormatError("Unknown light \(number).") }
@@ -52,7 +52,7 @@ extension LightPreset {
             levelLimit: data.u8(row + Row.levelLimit), hasFog: data.u8(row + Row.fogMode) != 0,
             fogDistance: data.i32(row + Row.fogDistance), flare: flags & Flag.flare == 0 ? 0 : Self.fullFlare)
         allowsFlashlight = flags & Flag.flashlight != 0
-        isAdjustable = flags & Flag.brightness != 0
+        brightness = flags & Flag.brightness == 0 ? 0 : Self.fullBrightness
         isDirectional = data.u8(row + Row.mode) == Row.directional
         fog = color(Row.fog)
         snow = color(Row.snow)

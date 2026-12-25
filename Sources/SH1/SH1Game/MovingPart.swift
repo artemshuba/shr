@@ -5,10 +5,7 @@ import simd
 package struct MovingPart: Sendable {
     package let kind: MapProp.Kind
     package let position: SIMD3<Float>
-    /// Counterclockwise around the vertical, in radians.
-    package let turn: Float
-
-    package var rotation: simd_quatf { simd_quatf(angle: turn, axis: [0, 1, 0]) }
+    package let rotation: simd_quatf
 
     /// - Parameters:
     ///   - point: Native Q12.
@@ -16,6 +13,15 @@ package struct MovingPart: Sendable {
     init(_ kind: MapProp.Kind, at point: SIMD3<Int>, yaw: Int) {
         self.kind = kind
         position = CombatSpace.world(point)
-        turn = -Float(yaw & 4095) * .pi / 2048
+        rotation = simd_quatf(angle: -Float(yaw & 4095) * .pi / 2048, axis: [0, 1, 0])
+    }
+
+    /// Where the track of a scene puts it. The original turns by the roll first, then by the pitch and the yaw.
+    init(_ kind: MapProp.Kind, at place: SceneTrack.Place) {
+        self.kind = kind
+        position = place.position
+        rotation =
+            simd_quatf(angle: -place.yaw, axis: [0, 1, 0]) * simd_quatf(angle: place.pitch, axis: [1, 0, 0])
+            * simd_quatf(angle: -place.roll, axis: [0, 0, 1])
     }
 }

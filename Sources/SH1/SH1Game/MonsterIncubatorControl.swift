@@ -174,7 +174,7 @@ struct MonsterIncubatorControl: Sendable {
     ///   - chest: Harry's, native Q8.
     mutating func attack(
         _ delta: Int, bearing: Int, hands: [SIMD3<Int>], chest: SIMD3<Int>, lightning: inout Lightning,
-        assets: MonsterIncubatorAssets, random: inout CombatRandom
+        assets: LightningAssets, random: inout CombatRandom
     ) {
         guard phase == .attacks, (1...4).contains(step) else { return }
 

@@ -130,12 +130,12 @@ extension World {
     /// Its light and the far view exist only during the fight. The scene afterwards belongs to the map.
     private mutating func followIncubatorFight() {
         guard encounter?.scene.enemies.contains(where: { $0 is MonsterIncubator }) == true else {
-            if incubator != nil { encounter?.scene.halo = [] }
-            incubator = nil
+            if lastFight != nil { encounter?.scene.halo = [] }
+            lastFight = nil
             return
         }
 
-        if incubator == nil { incubator = IncubatorFight() }
+        if lastFight == nil { lastFight = LastFight(.incubator) }
     }
 
     // MARK: - The merry-go-round

@@ -24,7 +24,8 @@ package final class Stage {
 
     let harry: CharacterMesh
     let item: CharacterMesh
-    private var equipped: Weapon?
+    /// The name of the model that Harry holds.
+    private var equipped: String?
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
     /// The faces of an enemy that only add light, by slot.
@@ -47,6 +48,8 @@ package final class Stage {
     private var props = [MapProp.Kind: Node]()
     /// The other copies of the parts that a map has many of.
     private var copies = [MapProp.Kind: [Node]]()
+    /// The parts that the game moved in the last frame.
+    private var moved = Set<MapProp.Kind>()
     /// Whether the parts that the game moves hide the light.
     private var partsCastShadows = true
 
@@ -182,6 +185,12 @@ package final class Stage {
     private var pitEmbers: PitEmberMesh?
     /// The figures of a scene by their models and numbers.
     private var actors = [String: CharacterMesh]()
+    /// Those of ``actors`` that only add light.
+    private var glowingActors = Set<String>()
+    /// The figures that mix with the picture behind them.
+    private var veils = [String: VeiledBody]()
+    /// Whether a scene has a haze in a map that has none.
+    private var isHazy = false
     /// Harry's keys that only this map has.
     private var heroKeys: HeroKeys?
     /// Those of the scenes. In an arena Harry's other keys have the numbers of the opening.
@@ -227,7 +236,12 @@ package final class Stage {
         }
     }
 
-    private func installActor(_ model: CharacterModel, mesh character: CharacterMesh) {
+    /// - Parameters:
+    ///   - sample: A pose that the character shows.
+    ///   - isGlowing: Whether another mesh shows all faces that let light through.
+    private func installActor(
+        _ model: CharacterModel, mesh character: CharacterMesh, posed sample: PoseSample, isGlowing: Bool
+    ) {
         let atlas = model.atlas
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
         character.castsShadows = !model.translucent
@@ -237,7 +251,9 @@ package final class Stage {
             maskedBodies.remove(ObjectIdentifier(character))
         }
         // Only the original light takes the wrong normals of the disc as they are.
-        let skin = lightingMode == .original ? model.skin : model.litSkin
+        let isOriginal = lightingMode == .original
+        let whole = isOriginal ? model.skin : model.litSkin(posed: sample)
+        let skin = isGlowing ? model.solidSkin(posed: isOriginal ? nil : sample) ?? whole : whole
 
         // The other modes have no material for a body that lets the street through.
         if night != nil || isNight && hasNightShaders && model.translucent {
@@ -290,6 +306,7 @@ package final class Stage {
         surfaces.removeAll()
         props.removeAll()
         copies.removeAll()
+        moved.removeAll()
         partsCastShadows = true
         objects.removeAll()
         objectModels = map.objects
@@ -298,7 +315,8 @@ package final class Stage {
         mapNode?.removeFromParent()
         harry.clear()
         cherylActor.clear()
-        updateFigures([])
+        updateFigures([], view: nil)
+        isHazy = false
         item.clear()
         equipped = nil
         (enemies + glows.values).forEach { $0.clear() }
@@ -331,7 +349,8 @@ package final class Stage {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
         }
         camera.getComponent(CameraComponent.self)?.near = map.sectors.isEmpty ? 0.05 : 0.01
-        if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
+        let hasSnow = world.hasSnow || map.incubusEnding != nil
+        if combatAssets != nil || hasSnow, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
             hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
         }
@@ -344,7 +363,8 @@ package final class Stage {
         combatParticles = combatAssets.map {
             CombatParticles(parent: root, atlas: $0.effects, programmable: hasCombatPalette == true)
         }
-        snow = world.hasSnow ? Snowfall(parent: root) : nil
+        // The last scene of the last room is out in the snow.
+        snow = hasSnow ? Snowfall(parent: root, programmable: hasCombatPalette == true) : nil
         draftSnow = draft.map { DraftSnow($0, map: map, parent: root) }
         rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
@@ -360,7 +380,7 @@ package final class Stage {
         twinfeeler = hasAcid ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
         storm =
             map.location == .nowhere
-            ? combatAssets.map { StormMesh(parent: root, assets: $0.monsterIncubator) } : nil
+            ? combatAssets.map { StormMesh(parent: root, assets: $0) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
@@ -669,9 +689,14 @@ package final class Stage {
         place(node, at: point, turn: turn)
     }
 
-    /// Shows every copy of the parts that a map has many of.
+    /// Shows every copy of the parts that a map has many of, and hides those that have gone.
     private func place(_ parts: [MovingPart]) {
-        for (kind, places) in Dictionary(grouping: parts, by: \.kind) {
+        let groups = Dictionary(grouping: parts, by: \.kind)
+        for kind in moved.subtracting(groups.keys) {
+            for node in [props[kind]].compactMap(\.self) + copies[kind, default: []] { node.isVisible = false }
+        }
+        moved = Set(groups.keys)
+        for (kind, places) in groups {
             guard let node = props[kind] else { continue }
 
             while copies[kind, default: []].count < places.count - 1 {
@@ -996,7 +1021,10 @@ package final class Stage {
     ) {
         let isOriginal = lightingMode == .original
         var next =
-            night.map { OpeningLight(night: isOriginal ? $0.environment : $0.steady) }
+            night.map { night in
+                let environment = isOriginal ? night.environment : night.steady
+                return night.preset.map { OpeningLight(night: environment, of: $0) } ?? OpeningLight(night: environment)
+            }
             ?? day.map { dayLight($0, pose: pose, placement: placement) }
             ?? OpeningLight(darkness: darkness, lighter: lighter.light)
         // The other modes have a light for the flashlight, and their materials do not ask where it is.
@@ -1057,6 +1085,32 @@ package final class Stage {
 
         scene.environment.background = .color(haze, colorEncoding: .linear)
         setAmbientLight()
+    }
+
+    /// The fog of a scene in a map that has none, and the light that comes with it.
+    private func setHaze(_ preset: LightPreset?) {
+        guard arena != nil, preset != nil || isHazy else { return }
+
+        let isEnhanced = lightingMode == .enhanced
+        isHazy = preset != nil
+        guard let preset else {
+            scene.renderSettings.fog = MapEnvironment.openingFog(enabled: false)
+            if let mapBackground { scene.environment.background = isEnhanced ? .color(.zero) : mapBackground }
+            if isEnhanced { setAmbientLight() }
+            return
+        }
+        guard isEnhanced else {
+            let color = light.background
+            scene.environment.background = .color(Vector3(color.x, color.y, color.z))
+            return
+        }
+
+        let fog = MapEnvironment.openingFog(
+            enabled: preset.environment.hasFog && fogMode != .off, under: light, haste: light.haste)
+        let ambient = Self.ambientLight * light.gain
+        scene.renderSettings.fog = fog
+        scene.environment.background = .color(fog.color, colorEncoding: .linear)
+        scene.environment.ambientLight = .color(Vector3(ambient.x, ambient.y, ambient.z))
     }
 
     /// The looks of a surface beside the original.
@@ -1200,11 +1254,19 @@ package final class Stage {
         let environment = light.environment
         let hasFog = fogMode != .off
         // Enhanced is darker than what the brightness screen leaves.
-        let brightness = lightingMode == .enhanced ? 0 : NightStreet.brightness
-        night?.update(environment, lamp: lamp, fog: hasFog)
-        for body in [harry, item] + enemies + glows.values {
+        let brightness = lightingMode == .enhanced ? 0 : NightStreet.brightness * light.brightness
+        let haze = light.preset.map { SIMD3<Float>($0.fog) } ?? .zero
+        night?.update(environment, lamp: lamp, fog: hasFog, brightness: brightness, haze: haze)
+        for body in [harry, item] + enemies + glows.values + actors.values {
             guard let material = body.material as? ShaderMaterial, NightStreet.draws(material) else { continue }
-            NightStreet.light(material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
+
+            // The fog does not lie over a body that keeps the mask bit.
+            let isMasked = maskedBodies.contains(ObjectIdentifier(body))
+            NightStreet.light(
+                material, environment, lamp: lamp, fog: hasFog, brightness: brightness, haze: isMasked ? .zero : haze)
+        }
+        for veil in veils.values {
+            NightStreet.light(veil.material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
         }
 
         if fixedLamp == nil { lights?.updateFlashlight(lamp, share: Self.share(of: light)) }
@@ -1241,19 +1303,20 @@ package final class Stage {
         for mesh in [harry, item] { mesh.castsShadows = !holdsLight }
     }
 
+    /// - Parameter cover: See ``World/snowCover``.
     private func updateSnow(
-        _ flakes: [SnowFlake], night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float
+        _ flakes: [SnowFlake], cover: Float?, night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float
     ) {
         // Preset 1 has a grey for the snow, the others a color.
         var color = night.map { SIMD3<Float>($0.snow) } ?? SIMD3(repeating: light.snow)
         var beam: SnowBeam?
-        if lightingMode != .original, let night, let lamp {
+        if lightingMode != .original, let night, night.preset == nil, let lamp {
             color = SnowBeam.sky
             beam = SnowBeam(lamp: lamp, share: Self.share(of: night))
         }
 
         snow?.update(
-            flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam,
+            flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam, cover: cover,
             isRound: lightingMode != .original)
     }
 
@@ -1293,16 +1356,17 @@ package final class Stage {
 
     /// They come back with the material of the new light.
     private func clearBodies() {
-        for mesh in [harry, item] + enemies + glows.values { mesh.clear() }
+        for mesh in [harry, item] + enemies + glows.values + actors.values { mesh.clear() }
         equipped = nil
         enemyModels.removeAll()
     }
 
     private func updateActor(
         _ actor: CharacterMesh, model: CharacterModel, pose: CharacterPose?,
-        at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0, fade: Float = 0
+        at position: SIMD3<Float> = .zero, yaw: Float = 0, height: Float = 0, fade: Float = 0,
+        sample: PoseSample = PoseSample(frame: 0), isGlowing: Bool = false
     ) {
-        if !actor.isInstalled { installActor(model, mesh: actor) }
+        if !actor.isInstalled { installActor(model, mesh: actor, posed: sample, isGlowing: isGlowing) }
         let place = position + [0, height, 0] - renderOrigin
         var anchor = SIMD3<Float>.zero
         if let pose {
@@ -1332,7 +1396,7 @@ package final class Stage {
 
     /// Returns the pose that Harry shows.
     private func updateHarry(
-        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, prop: Weapon?, hero: CharacterModel
+        _ player: TownPlayer?, combat: CombatScene?, weapon: Weapon?, prop: CharacterModel?, hero: CharacterModel
     ) -> CharacterPose? {
         guard let player, mapNode != nil else {
             if harry.isInstalled { harry.clear() }
@@ -1365,11 +1429,12 @@ package final class Stage {
         } else {
             pose = hero.pose(
                 sample: player.sample, from: player.previous, blend: player.blend,
-                stabilizeIdle: true, story: heroKeys, headYaw: player.headYaw, running: running,
+                stabilizeIdle: true, story: player.isStaged || player.leavesScene ? sceneKeys : heroKeys,
+                headYaw: player.headYaw, running: running,
                 raisesLighter: player.carriesLighter)
-            if let prop, let model = combatAssets?[prop].model {
+            if let prop {
                 updateActor(
-                    item, model: model, pose: pose, at: player.position, yaw: player.yaw,
+                    item, model: prop, pose: pose, at: player.position, yaw: player.yaw,
                     height: HeroStance.originHeight)
             }
         }
@@ -1434,7 +1499,8 @@ package final class Stage {
 
     /// - Parameter view: In the renderer's space.
     private func updateStorm(
-        _ combat: CombatScene?, night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float
+        _ combat: CombatScene?, night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float,
+        isStaged: Bool
     ) {
         guard let storm else { return }
 
@@ -1442,7 +1508,7 @@ package final class Stage {
         storm.update(
             lightning, halo: halo,
             shot: StormMesh.Shot(
-                view: view, origin: renderOrigin, fov: fov, isSmooth: isEnhanced,
+                view: view, origin: renderOrigin, fov: fov, isSmooth: isEnhanced, isStaged: isStaged,
                 brightness: isEnhanced ? 0 : NightStreet.brightness / 255))
         if let lamp, let night {
             nowhereLights?.update(
@@ -1465,65 +1531,100 @@ package final class Stage {
             guard let figure else { continue }
 
             while enemies.count <= slot { enemies.append(CharacterMesh(parent: scene.root)) }
-            let mesh = enemies[slot]
-            if enemyModels[slot] != figure.model.name {
+            let mesh = enemies[slot], look = figure.model.name + (figure.isGlowing ? " in the light" : "")
+            if enemyModels[slot] != look {
                 mesh.clear()
                 glows[slot]?.clear()
-                enemyModels[slot] = figure.model.name
+                enemyModels[slot] = look
             }
-            if !figure.model.isGlow {
+            if !figure.model.isGlow && (!figure.isGlowing || figure.model.hasSolidFaces) {
                 updateActor(
                     mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
-                    height: figure.height, fade: figure.fade)
-                TranslucentBody.setFade(figure.fade, on: mesh.material)
+                    height: figure.height, fade: figure.fade, isGlowing: figure.isGlowing)
+                TranslucentBody.setFade(figure.fade, on: mesh.material, isGlowing: figure.isGlowing)
             }
             updateGlow(of: figure, in: slot)
         }
     }
 
-    /// Every lighting mode takes the light of the original, as for a body that covers nothing.
     private func updateGlow(of figure: EnemyFigure, in slot: Int) {
-        guard isNight, hasNightShaders, figure.model.hasGlow else { return }
+        guard isNight, hasNightShaders, figure.isGlowing || figure.model.hasGlow else { return }
 
         let mesh = glows[slot] ?? CharacterMesh(parent: scene.root)
         glows[slot] = mesh
-        if !mesh.isInstalled, let glow = figure.model.glow {
-            let atlas = figure.model.atlas
-            let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
-            mesh.castsShadows = false
-            mesh.install(
-                glow, material: NightStreet.body(image: image, as: .glow, opacityThreshold: Self.cutout),
-                jointOrigins: true)
+        let place = figure.position + [0, figure.height, 0] - renderOrigin
+        if !mesh.isInstalled, let faces = figure.isGlowing ? figure.model.blendingSkin : figure.model.glow {
+            install(faces, of: figure.model, glowingOn: mesh)
         }
-        TranslucentBody.setFade(figure.fade, on: mesh.material)
-        mesh.pose(figure.pose.joints)
-        mesh.place(at: figure.position + [0, figure.height, 0] - renderOrigin, yaw: figure.yaw)
+        showGlow(mesh, pose: figure.pose, at: place, yaw: figure.yaw, fade: figure.fade)
     }
 
-    /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
-    private func updateFigures(_ figures: [StoryFigure]) {
-        func key(_ figure: StoryFigure) -> String { "\(figure.model.name) \(figure.id)" }
+    private func install(_ faces: CharacterSkin, of model: CharacterModel, glowingOn mesh: CharacterMesh) {
+        let atlas = model.atlas
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        mesh.castsShadows = false
+        mesh.install(
+            faces, material: NightStreet.body(image: image, as: .glow, opacityThreshold: Self.cutout),
+            jointOrigins: true)
+    }
 
-        let keys = Set(figures.map(key))
-        for (name, mesh) in actors where !keys.contains(name) {
+    /// Every lighting mode takes the light of the original, as for a body that covers nothing.
+    private func showGlow(
+        _ mesh: CharacterMesh, pose: CharacterPose, at place: SIMD3<Float>, yaw: Float, fade: Float
+    ) {
+        TranslucentBody.setFade(fade, on: mesh.material)
+        mesh.pose(pose.joints, variants: pose.variants)
+        mesh.place(at: place, yaw: yaw)
+    }
+
+    /// Tells the figures of a scene apart, also two with the same model.
+    private static func key(_ figure: StoryFigure) -> String { "\(figure.model.name) \(figure.id)" }
+
+    /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
+    /// - Parameter view: In the renderer's space. Nil only without figures.
+    private func updateFigures(_ figures: [StoryFigure], view: CameraView?) {
+        let covering = Set(figures.filter { $0.look != .blends }.map(Self.key))
+        for (name, mesh) in actors where !covering.contains(name) {
             mesh.clear()
             actors[name] = nil
         }
-        for figure in figures {
-            let mesh = actors[key(figure)] ?? CharacterMesh(parent: scene.root)
-            actors[key(figure)] = mesh
-            let pose = figure.pose
-            updateActor(
-                mesh, model: figure.model, pose: pose, at: figure.position, yaw: figure.yaw,
-                height: figure.model.rootHeight)
+        for name in Set(veils.keys).subtracting(figures.filter { $0.look == .blends }.map(Self.key)) {
+            veils.removeValue(forKey: name)?.remove()
         }
+        for figure in figures { if let view { show(figure, view: view) } }
+    }
+
+    private func show(_ figure: StoryFigure, view: CameraView) {
+        let model = figure.model, name = Self.key(figure), pose = figure.pose
+        let place = figure.position + [0, model.rootHeight, 0] - renderOrigin
+        if figure.look == .blends, hasNightShaders {
+            let body = veils[name] ?? VeiledBody(parent: scene.root, model: model, opacityThreshold: Self.cutout)
+            veils[name] = body
+            body.update(pose, at: place, yaw: figure.yaw, view: view)
+            return
+        }
+
+        let mesh = actors[name] ?? CharacterMesh(parent: scene.root)
+        actors[name] = mesh
+        guard case .glows(let fade) = figure.look, hasNightShaders else {
+            if glowingActors.remove(name) != nil { mesh.clear() }
+            updateActor(
+                mesh, model: model, pose: pose, at: figure.position, yaw: figure.yaw, height: model.rootHeight,
+                sample: figure.sample)
+            return
+        }
+
+        if glowingActors.insert(name).inserted { mesh.clear() }
+        if !mesh.isInstalled { install(model.blendingSkin, of: model, glowingOn: mesh) }
+        showGlow(mesh, pose: pose, at: place, yaw: figure.yaw, fade: fade)
     }
 
     package func render(
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
-        figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
+        snowCover: Float? = nil, figures: [StoryFigure] = [], prop: CharacterModel? = nil,
+        parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
         shards: [GlassShard] = [], closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [],
         day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
@@ -1541,17 +1642,21 @@ package final class Stage {
         updateEnemies(combat)
         let showsWeapon = player != nil && combat?.showsWeapon == true && !hidesWeapon
         let weapon = showsWeapon ? combat?.weapon : nil
-        if equipped != weapon ?? prop {
+        let held = weapon.flatMap { combatAssets?[$0].model.name } ?? prop?.name
+        if equipped != held {
             item.clear()
-            equipped = weapon ?? prop
+            equipped = held
         }
-        updateFigures(figures)
+        let view = CameraView(pose, origin: renderOrigin)
+        updateFigures(figures, view: view)
         let harryPose = updateHarry(player, combat: combat, weapon: weapon, prop: prop, hero: hero)
         shadeHarry(night: night)
         harry.isVisible = !hidesHarry
+        item.isVisible = !hidesHarry
         let placement = player.map { harryPlacement($0) } ?? matrix_identity_float4x4
         setLight(
             day: day, darkness: darkness, lighter: lighter, night: night, pose: harryPose, placement: placement)
+        setHaze(night?.preset)
         if let cheryl, let model = cherylModel, mapNode != nil {
             let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
@@ -1564,7 +1669,6 @@ package final class Stage {
         place(moving)
         shadeParts(night: night)
         shadeRoom()
-        let view = CameraView(pose, origin: renderOrigin)
         if let combat {
             combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
         }
@@ -1590,7 +1694,7 @@ package final class Stage {
         beamMesh?.isDark = night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
-        updateSnow(flakes, night: night, lamp: lamp, view: view, fov: fov)
+        updateSnow(flakes, cover: snowCover, night: night, lamp: lamp, view: view, fov: fov)
         draftSnow?.update(
             parts: showsDraft && lightingMode == .enhanced ? parts : [], time: sceneTime, view: view,
             origin: renderOrigin, fov: fov, color: SIMD3(repeating: light.snow))
@@ -1619,7 +1723,8 @@ package final class Stage {
             combat?.effects,
             light: night.flatMap { night in night.lamp.map { LampLevel($0, environment: night.environment) } },
             shot: DroolMesh.Shot(view: view, origin: renderOrigin, fov: fov))
-        updateStorm(combat, night: night, lamp: lamp, view: view, fov: fov)
+        updateStorm(
+            combat, night: night, lamp: lamp, view: view, fov: fov, isStaged: player?.isStaged == true)
         twinfeeler?.update(
             combat?.effects,
             shot: lamp.flatMap { lamp in
