@@ -9,9 +9,19 @@ struct MapBuilder {
         static let batches = 4096, models = 65536, corners = 4_000_000, sprites = 65536
     }
 
+    /// func_80057090 draws a model in one of these ways, by the top bits of its flags.
+    enum Way: Int {
+        /// With the light of the place.
+        case lit = 0
+        /// It adds the plain colors of its texture to the picture, without light and fog: func_80059E34, case 2.
+        case shining = 2
+    }
+
     let library: Library
     /// The folder of the textures.
     var folder: String
+    /// The models that it takes. The others go to ``effects``.
+    let way: Way
     var batches = [MapScene.Batch]()
     /// Which placed model each base triangle came from, by batch.
     private var models = [[Int]]()
@@ -114,7 +124,7 @@ struct MapBuilder {
     mutating func add(_ name: String, in bank: ModelBank, transform: Transform) throws {
         guard let h = bank.headers[name] else { throw FormatError("Unknown map model \(name).") }
         // The low four bits tell how it is sorted.
-        guard bank.data.u8(h + 11) >> 4 == 0 else {
+        guard bank.data.u8(h + 11) >> 4 == way.rawValue else {
             effects.insert(name)
             return
         }
@@ -181,9 +191,10 @@ struct MapBuilder {
         }
     }
 
-    init(library: Library, folder: String = "BG") {
+    init(library: Library, folder: String = "BG", way: Way = .lit) {
         self.library = library
         self.folder = folder
+        self.way = way
     }
 
     private static let cafePosters: Set<String> = [

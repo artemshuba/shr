@@ -19,7 +19,7 @@ extension World {
 /// Every opponent has a place, and every place that has opponents starts with one of its own.
 @Test func opponentsHaveTheirPlace() {
     let bosses: [CombatOpponents: Location] = [
-        .splitHead: .boilerRoom, .twinfeeler: .mall, .floatstinger: .roof,
+        .splitHead: .boilerRoom, .twinfeeler: .mall, .floatstinger: .roof, .monsterCybil: .carousel,
     ]
     for opponents in CombatOpponents.allCases { #expect(opponents.location == bosses[opponents] ?? .opening) }
     for (boss, location) in bosses {

@@ -572,9 +572,9 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            figures: world.figures, prop: world.sceneItem, parts: world.parts,
-            lighter: world.lighter, wheelchair: world.wheelchair, insects: world.insects.shown, shards: world.shards,
-            closeUp: world.closeUp, pit: world.pit, objects: world.objects,
+            figures: world.figures, prop: world.sceneItem, parts: world.parts, lighter: world.lighter,
+            moving: world.movingParts, wheelchair: world.wheelchair, insects: world.insects.shown,
+            shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hasChangedSector: world.hasChangedSector,
             lostLevels: world.lostLevels)

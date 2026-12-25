@@ -143,9 +143,9 @@ final class CombatParticles {
     }
 
     func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool) {
-        let flash = hidesGunfire ? nil : effects.flash
+        let flashes = hidesGunfire ? [] : effects.flashes
         let sprites = hidesGunfire ? effects.sprites.filter { !$0.smoke } : effects.sprites
-        let visible = flash != nil || !sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
+        let visible = !flashes.isEmpty || !sprites.isEmpty || !effects.stains.isEmpty || !effects.pools.isEmpty
         guard visible || active else { return }
 
         active = visible
@@ -158,9 +158,10 @@ final class CombatParticles {
         func add(_ tile: CombatTile, top: V, bottom: V, across: V) {
             add(tile, [top - across, top + across, bottom - across, bottom + across])
         }
-        if let f = flash {
-            for i in 0..<6 { add(f.tile, f.strip(i).map { $0 - origin }) }
+        for flash in flashes {
+            for i in 0..<6 { add(flash.tile, flash.strip(i).map { $0 - origin }) }
         }
+
         // The PS1 packet carries a +12 depth bias. Keep the floor
         // geometry above coplanar pavement and bias its ordering bucket.
         let lift = V(0, 0.003, 0)

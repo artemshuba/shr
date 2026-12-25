@@ -180,6 +180,11 @@ func combatCameraAnchors() throws {
         (-1500, [7908, 7908, 7908, 7908, 7908, 7908]),
     ]
 
+    let cybil: [(Float, [Float])] = [
+        (0, [5520, 5520, 5520, 5520, 5520, 5520]), (9000, [14520, 14520, 14520, 14520, 14520, 14520]),
+        (-1500, [4020, 4020, 4020, 4020, 4020, 4020]),
+    ]
+
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =
@@ -191,6 +196,7 @@ func combatCameraAnchors() throws {
             case .stalkers, .mumblers: stalker
             case .nurses, .doctor: puppet
             case .floatstinger: moth
+            case .monsterCybil: cybil
             default: hanging
             }
         let world = World(

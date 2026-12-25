@@ -3,7 +3,10 @@ import SHCore
 /// The amusement park, MAP6_S04 and MAP6_S05.
 struct AmusementParkMusic: MusicRule {
     /// Z, Z3 and Z2.
-    private static let cybilSong = 36, carouselSong = 39, parkSong = 37
+    private static let cybilSong = 36, parkSong = 37
+    static let carouselSong = 39
+    /// The event flags of the merry-go-round: Harry is there, and Cybil has come at him.
+    static let carouselOpen = 440, cybilAwake = 443
     /// Q12 on the axes of the disc.
     private static let entrance = SIMD3(MusicCue.fade(-16), 0, MusicCue.fade(-64)), entranceRadius = MusicCue.fade(10)
     private static let cybilLimits = [128, 128, 0, 0, 128, 128, 0, 0]
@@ -11,7 +14,7 @@ struct AmusementParkMusic: MusicRule {
     private var carouselLimits = [128, 128, 128, 128, 128, 0, 0, 0]
     private var parkLimits = [128, 128, 128, 0, 0, 0, 0, 0]
 
-    func song(in scene: inout MusicScene) -> Int? { scene.has(440) ? Self.carouselSong : Self.parkSong }
+    func song(in scene: inout MusicScene) -> Int? { scene.has(Self.carouselOpen) ? Self.carouselSong : Self.parkSong }
 
     mutating func cue(in scene: inout MusicScene) -> MusicCue {
         switch scene.song {
@@ -37,7 +40,9 @@ struct AmusementParkMusic: MusicRule {
 
     private mutating func approachLayers(in scene: MusicScene) -> (MusicFlags, Int) {
         carouselLimits[1] = 96
-        guard scene.has(443) else { return (scene.has(461) ? .layers(2) : [.silence, .ends], MusicCue.noFade) }
+        guard scene.has(Self.cybilAwake) else {
+            return (scene.has(461) ? .layers(2) : [.silence, .ends], MusicCue.noFade)
+        }
 
         return (scene.has(444) || scene.has(455) ? .layers(1, 3) : .layers(3), MusicCue.fade(0.2))
     }

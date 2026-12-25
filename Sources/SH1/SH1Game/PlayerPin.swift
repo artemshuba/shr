@@ -3,19 +3,21 @@ import SH1Assets
 
 /// Harry held by an enemy: on the ground under a Romper, player states
 /// 37...44, by the legs in a Stalker's arms, states 14, 15, 21 and 22, or
-/// around the torso by a puppet, states 10, 13, 16 and 20.
+/// around the torso by a puppet, states 10, 13, 16 and 20, or by the neck in
+/// Cybil's hands, states 32 and 33.
 /// The Romper owns the point where he lies and drives his landing. Harry owns
 /// the struggle, and the enemy lets go once `holding` drops.
 struct PlayerPin: Sendable {
     enum Hold: Sendable {
-        case ground, legs, torso
+        case ground, legs, torso, neck
 
-        /// Only attacks 54, 49 and 56 hold Harry.
+        /// Only attacks 54, 49, 56 and 66 hold Harry.
         init?(attack: Int) {
             switch attack {
             case RomperGrab.attack.rawValue: self = .ground
             case StalkerGrab.attack.rawValue: self = .legs
             case PuppetGrab.attack.rawValue: self = .torso
+            case MonsterCybilControl.grab.rawValue: self = .neck
             default: return nil
             }
         }
@@ -25,6 +27,7 @@ struct PlayerPin: Sendable {
             case .ground: RomperGrab.attack
             case .legs: StalkerGrab.attack
             case .torso: PuppetGrab.attack
+            case .neck: MonsterCybilControl.grab
             }
         }
 
@@ -36,15 +39,17 @@ struct PlayerPin: Sendable {
             case .ground: .pinned
             case .legs: .legs
             case .torso: .embraced
+            case .neck: .strangled
             }
         }
 
-        /// The farthest distance between the two origins, Q12(0.65), Q12(0.8) and Q12(1).
+        /// The farthest distance between the two origins, Q12(0.65), Q12(0.8), Q12(1) and Q12(1.5).
         fileprivate var reach: Int {
             switch self {
             case .ground: 2662
             case .legs: 3276
             case .torso: 4096
+            case .neck: 6144
             }
         }
     }
@@ -146,6 +151,7 @@ struct PlayerPin: Sendable {
             case .ground: front ? 800 : 1200
             case .legs: front ? 700 : 800
             case .torso: front ? 800 : 1000
+            case .neck: 3600
             }
         return switch difficulty {
         case .easy: easy
@@ -154,7 +160,8 @@ struct PlayerPin: Sendable {
         }
     }
 
-    /// MAP2_S02 rows 7–14, MAP7_S02 rows 6–9 and MAP3_S03 rows 6–9 of Harry's table.
+    /// MAP2_S02 rows 7–14, MAP7_S02 rows 6–9, MAP3_S03 rows 6–9 and MAP6_S04 row 13 of Harry's table. That map has
+    /// nothing for the end of the hold.
     private static func playback(_ hold: Hold, _ stage: Stage, _ side: Side) -> CombatPlayback {
         let front = side == .front
         switch hold {
@@ -175,6 +182,8 @@ struct PlayerPin: Sendable {
             return stage == .held
                 ? CombatPlayback(CombatClip(front ? 790...824 : 825...858, 18), linkRate: 8, loops: true)
                 : CombatPlayback(CombatClip(front ? 859...892 : 893...926, 24), linkRate: 30, loops: false)
+        case .neck:
+            return CombatPlayback(CombatClip(923...933, 10), linkRate: 5, loops: true)
         }
     }
 
@@ -188,8 +197,8 @@ struct PlayerPin: Sendable {
         guard step.delta > 0, !expired(health: health) else { return Outcome() }
         if entered {
             // An unfinished link goes on from the pose it started with.
-            if playback.active { origin = playback.pose }
-            playback.link(to: Self.playback(hold, stage, side))
+            if playback.active && hold != .neck { origin = playback.pose }
+            if hold != .neck { playback.link(to: Self.playback(hold, stage, side)) }
             entered = false
         }
 

@@ -6,6 +6,8 @@ import Metal
 /// the destination already in tile memory. The host still owns depth.
 enum CombatPalette {
     static let id = "shr.map0_s00.combat"
+    /// The color of a texel times that of its corner. The right half of the picture adds it to what is behind, and with 1
+    /// in the first number of the material the left half does too.
     static let beamID = "shr.combat.beam"
     static let cordID = "shr.combat.cord"
 
@@ -144,11 +146,14 @@ enum CombatPalette {
 
         fragment float4 blaster_surface(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
                                         constant ShaderMaterialFrame& frame [[buffer(1)]],
+                                        constant ShaderMaterialParameters& params [[buffer(5)]],
                                         texture2d<float> atlas [[texture(18)]]) {
-            uint2 uv = uint2(clamp(floor(in.uv * float2(16,8)), float2(0), float2(15,7)));
+            float2 size = float2(atlas.get_width(), atlas.get_height());
+            uint2 uv = uint2(clamp(floor(in.uv * size), float2(0), size - 1.0f));
             float4 texel = atlas.read(uv);
             if (texel.a == 0.0f) discard_fragment();
-            float3 rgb = beam_composite(texel, in.color.rgb, uv.x >= 8, combat_display(previous.rgb, frame));
+            bool additive = uv.x >= 8 || params.vector0.x > 0.0f;
+            float3 rgb = beam_composite(texel, in.color.rgb, additive, combat_display(previous.rgb, frame));
             return float4(atomic_invert_view_transform(rgb, frame), 1.0f);
         }
 

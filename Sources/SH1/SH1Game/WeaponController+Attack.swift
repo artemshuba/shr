@@ -40,7 +40,7 @@ extension WeaponController {
             return cut(
                 step, slashAttack, grip: grip, player: player, trace: trace, enemies: &enemies, field: &field)
         }
-        if field.effects.flash != nil { field.effects.follow(grip.tip) }
+        field.effects.follow(grip.tip)
         guard !action.hasFired else { return false }
 
         if phase == .firing {

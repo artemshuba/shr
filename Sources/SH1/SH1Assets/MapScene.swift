@@ -87,6 +87,8 @@ public struct MapScene: Sendable {
     package var lamp: MapLamp?
     /// Only the boiler room has it.
     package var fire: FireSprites?
+    /// The end of the fight on the merry-go-round. Only its arena has it.
+    package var finale: CarouselFinale?
     /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
@@ -164,7 +166,7 @@ extension Library {
 
         var scene = MapScene(
             opening: location == .opening ? try openingTrack(overlay: overlay) : nil,
-            media: loadStory ? try storyMedia(of: location, overlay: overlay) : nil,
+            media: try media(of: location, overlay: overlay, loadStory: loadStory),
             cheryl: loadStory && location == .opening ? try cheryl() : nil,
             cameraZones: try CameraZone.decode(overlay), barriers: grids.flatMap(\.barriers), rayGrids: grids,
             props: props, nightmare: nightmare,
@@ -184,6 +186,7 @@ extension Library {
             scene.story = try MapStory(location.name, overlay: overlay, library: self)
             scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
         }
+        if !loadStory && location == .carousel { scene.finale = try CarouselFinale(self, overlay: overlay) }
         if loadStory { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
         return scene
     }
@@ -242,9 +245,19 @@ extension Library {
 
     private func prop(_ kind: MapProp.Kind, in bank: ModelBank) throws -> MapProp {
         // The models of every map borrow the textures of the inventory.
-        var parts = MapBuilder(library: self, folder: kind.sector == nil ? "ITEM" : "BG")
+        let folder = kind.sector == nil ? "ITEM" : "BG"
+        var parts = MapBuilder(library: self, folder: folder)
+        var glows = MapBuilder(library: self, folder: folder, way: .shining)
         try parts.add(kind, in: bank)
-        return MapProp(kind: kind, batches: parts.batches)
+        try glows.add(kind, in: bank)
+        return MapProp(kind: kind, batches: parts.batches, glows: glows.batches)
+    }
+
+    /// Combat Test shows no movie but the one that ends the fight on the merry-go-round.
+    private func media(of location: Location, overlay: Data, loadStory: Bool) throws -> StoryMedia? {
+        if loadStory { return try storyMedia(of: location, overlay: overlay) }
+
+        return location == .carousel ? try CarouselFinale.media(self, overlay: overlay) : nil
     }
 
     /// Nil for a map without a movie of its own.

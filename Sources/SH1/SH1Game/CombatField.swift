@@ -33,16 +33,19 @@ struct CombatField: Sendable {
         play(sample, at: listener.player, volume: volume)
     }
 
-    /// Starts a lasting sound or sets its volumes. It fades evenly with the distance from Harry.
-    mutating func loop(_ cue: CombatCue, at point: SIMD3<Float>, volume: Int, player: SIMD3<Float>) {
+    /// Starts a lasting sound or sets its volumes and its pitch. It fades evenly with the distance from Harry.
+    ///
+    /// - Parameter pitch: Added to its own one, in units of 1/2048 of 44.1 kHz.
+    mutating func loop(_ cue: CombatCue, at point: SIMD3<Float>, volume: Int, pitch: Int = 0, player: SIMD3<Float>) {
         let mix = CombatMix(
             loopAt: point, volume: volume, range: Self.loopRange, trim: CombatSound.Sample.cue(cue).trim,
             player: player,
             camera: listener.camera)
         if let index = loops.firstIndex(where: { $0.cue == cue }) {
             loops[index].mix = mix
+            loops[index].pitchChange = pitch * 2
         } else {
-            loops.append(CombatLoop(cue: cue, mix: mix))
+            loops.append(CombatLoop(cue: cue, mix: mix, pitchChange: pitch * 2))
         }
     }
 

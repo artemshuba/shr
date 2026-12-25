@@ -13,6 +13,8 @@ package struct NightLight: Sendable {
 
     /// The lamp of the map. Nil where Harry carries the light.
     package let lamp: MapLamp?
+    /// Whether ``lamp`` is his flashlight at the place of a scene.
+    private(set) var isMoved = false
     /// The light without and with his flashlight.
     private let off, on: LightEnvironment
     private var flicker = LampFlicker()
@@ -49,7 +51,10 @@ package struct NightLight: Sendable {
     package var withoutFade: NightLight {
         var light = self
         light.ramp = isOn ? Self.full : 0
-        return light
+        // The lamp of a scene has the light of this moment.
+        guard isMoved, let lamp else { return light }
+
+        return light.moved(to: (lamp.position, lamp.direction, lamp.intensity ?? Self.full))
     }
 
     /// The snow changes with the switch, without the fade.
@@ -78,6 +83,20 @@ package struct NightLight: Sendable {
         light.ramp = ramp
         light.isLitByShot = isLitByShot
         light.shotEnds = shotEnds
+        return light
+    }
+
+    /// The same light from another place, where a scene puts it. Nil gives it back to Harry.
+    ///
+    /// - Parameter place: Where it is, where it shines and how strong it is.
+    func moved(to place: (position: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int)?) -> Self {
+        let source = off.mixed(with: on, weight: ramp)
+        var light = changed(
+            to: off, on,
+            lamp: place.map {
+                MapLamp(position: $0.position, direction: $0.direction, environment: source, intensity: $0.intensity)
+            })
+        light.isMoved = place != nil
         return light
     }
 

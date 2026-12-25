@@ -12,6 +12,8 @@ package struct CombatEffects: Sendable {
         var duration: Int { weapon == .rifle ? 0xa3 : 0xcc }
         package let mirrored: Bool
         let roll: Int
+        /// The slot of the enemy that has shot, or nil for Harry.
+        var owner: Int?
         var elapsed = 0
 
         /// The middle of the drawn strips, where the light comes from.
@@ -115,7 +117,9 @@ package struct CombatEffects: Sendable {
         return speed >= 13000 || oddMotorPoll
     }
 
-    package private(set) var flash: Flash?
+    /// The flashes of the last update, the oldest slot first.
+    package private(set) var flashes: [Flash] = []
+    package var flash: Flash? { flashes.last }
     /// The shots and the exhaust behind the flash and the smoke, whether or not a slot was free for them.
     package private(set) var discharges = Discharges()
     /// Whether the last update drew a new flash. The original lights the world with it on the next frame.
@@ -170,17 +174,21 @@ package struct CombatEffects: Sendable {
         activeCount -= 1
     }
 
-    mutating func follow(_ point: SIMD3<Float>) {
-        guard flash != nil else { return }
+    /// Keeps a flash at the muzzle of Harry, or of the enemy in a slot.
+    mutating func follow(_ point: SIMD3<Float>, owner: Int? = nil) {
+        guard flashes.contains(where: { $0.owner == owner }) else { return }
+
         for i in slots.indices {
-            guard case .flash(var value) = slots[i] else { continue }
+            guard case .flash(var value) = slots[i], value.owner == owner else { continue }
+
             value.muzzle = point
             slots[i] = .flash(value)
         }
     }
 
+    /// - Parameter owner: The slot of the enemy that shoots, or nil for Harry.
     mutating func shoot(
-        at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, weapon: Weapon,
+        at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, weapon: Weapon, owner: Int? = nil,
         random: inout CombatRandom
     ) {
         discharges.add(.shot(Flash.direction(yaw: yaw, pitch: pitch)), of: weapon, at: muzzle)
@@ -188,7 +196,7 @@ package struct CombatEffects: Sendable {
 
         let value = Flash(
             muzzle: muzzle, yaw: yaw, pitch: pitch, weapon: weapon,
-            mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023)
+            mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023, owner: owner)
         slots[slot] = .flash(value)
         smoke(at: muzzle, weapon: weapon, random: &random)
     }
@@ -367,7 +375,7 @@ package struct CombatEffects: Sendable {
         guard step.delta > 0 else { return }
 
         discharges.advance(step)
-        flash = nil
+        flashes.removeAll(keepingCapacity: true)
         fired = false
         sprites.removeAll(keepingCapacity: true)
         stains.removeAll(keepingCapacity: true)
@@ -539,7 +547,7 @@ package struct CombatEffects: Sendable {
         var value = incoming
         fired = fired || value.elapsed == 0
         value.elapsed += step.delta
-        flash = value
+        flashes.append(value)
         slots[slot] = .flash(value)
     }
 

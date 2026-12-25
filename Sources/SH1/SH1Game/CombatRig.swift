@@ -16,6 +16,13 @@ struct BodyVolume: Sendable {
         self.radius = radius
     }
 
+    static func harry(_ position: SIMD3<Float>, thrown body: PlayerThrow.Body) -> Self {
+        Self(
+            center: position + [0, -GroanerMovement.metres(body.middle), 0], bottom: position.y,
+            top: position.y - GroanerMovement.metres(body.top), radius: GroanerMovement.metres(body.inner),
+            baseY: position.y)
+    }
+
     static func harry(_ position: SIMD3<Float>, box: SIMD2<Int> = .zero, radius: Int = 942) -> Self {
         Self(
             center: position + [Float(box.x) / 4096, 4505.0 / 4096, -Float(box.y) / 4096], bottom: position.y,
@@ -82,6 +89,12 @@ struct ActorCylinder: Sendable {
         Self(
             point: [position.x, position.z], bottom: position.y, top: position.y + 6553.0 / 4096,
             radius: 1228.0 / 4096, inner: .harry(position, box: box))
+    }
+
+    static func harry(_ position: SIMD3<Float>, thrown body: PlayerThrow.Body) -> Self {
+        let inner = BodyVolume.harry(position, thrown: body)
+        return Self(
+            point: [position.x, position.z], bottom: inner.bottom, top: inner.top, radius: 1228.0 / 4096, inner: inner)
     }
 
     static func harry(_ position: SIMD3<Float>, pinned body: PlayerPin.Body) -> Self {

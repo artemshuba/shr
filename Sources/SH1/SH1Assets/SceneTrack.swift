@@ -98,7 +98,8 @@ package struct SceneTrack: Sendable {
         var characters = [String: Track<Place>]()
         for index in 0..<characterCount {
             let entry = entries + index * Size.entry
-            let name = String(decoding: data[entry + 4..<entry + 4 + Self.nameLength], as: UTF8.self)
+            // Zeros fill up a shorter name.
+            let name = String(decoding: data[entry + 4..<entry + 4 + Self.nameLength].filter { $0 != 0 }, as: UTF8.self)
             characters[name] = try Self.track(data, at: entry, keySize: Size.character) { key in
                 Place(
                     position: Self.point(data, at: key, origin: origin),

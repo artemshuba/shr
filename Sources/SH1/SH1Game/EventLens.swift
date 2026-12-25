@@ -3,14 +3,43 @@ import SH1Assets
 import Foundation
 import simd
 
-/// PAL uses 255 progressive lines with a 240-unit projection distance.
+/// PAL uses 320 pixels and 255 progressive lines with a 240-unit projection distance.
 /// The framing guard uses half the angle to a full screen, unlike the lens.
 enum PALCamera {
     static let projection: Float = 240
+    static let width: Float = 320
     static let height: Float = 255
+
+    /// What is closer than 4 units of Q8 has no place on the screen.
+    private static let nearest: Float = 4.0 / 256
+    /// The check looks two pixels beyond each side.
+    private static let margin: Float = 2
 
     static func fov(projection: Float = projection) -> Float {
         2 * atan(0.5 * height / projection) * 180 / .pi
+    }
+
+    /// Vw_AabbVisibleInScreenCheck. Whether the corners of a box in front of the camera span any of the screen.
+    ///
+    /// - Parameters:
+    ///   - low: One corner of the box, native Q12.
+    ///   - high: The opposite one.
+    static func shows(_ low: SIMD3<Int>, _ high: SIMD3<Int>, from camera: CameraPose) -> Bool {
+        let view = CameraView(camera)
+        var least = SIMD2<Float>(repeating: .infinity), most = -least
+        for corner in 0..<8 {
+            let point = SIMD3(
+                corner & 1 == 0 ? low.x : high.x, corner & 2 == 0 ? low.y : high.y, corner & 4 == 0 ? low.z : high.z)
+            let way = CombatSpace.world(point) - view.eye, depth = simd_dot(way, view.forward)
+            guard depth >= nearest else { continue }
+
+            let place = SIMD2(simd_dot(way, view.right), simd_dot(way, view.up)) * projection / depth
+            least = simd_min(least, place)
+            most = simd_max(most, place)
+        }
+
+        let edge = SIMD2(width / 2, (height / 2).rounded(.down)) + margin
+        return all(most .>= -edge) && all(least .<= edge)
     }
 }
 

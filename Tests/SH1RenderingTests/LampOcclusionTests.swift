@@ -44,6 +44,29 @@ import simd
     #expect(buried)
 }
 
+/// A horse of the merry-go-round covers the lamp from where it is, and only from there.
+@Test(.needsDisc)
+@MainActor func lampOcclusionByMovingParts() throws {
+    let origin = SIMD3<Float>(20, 0, -100)
+    let occlusion = LampOcclusion(street: try TestDisc.map(.carousel, loadStory: false), origin: origin)
+    // Off to the side of the wall in the middle, on its floor.
+    let lamp = SIMD3<Float>(4, 1.2, 3.5)
+    func hides(_ parts: [MovingPart]) -> Bool {
+        occlusion.hides(
+            .init(position: lamp, direction: [0, 0, 1]), light: .on,
+            view: looking(at: lamp, from: lamp + [0, 0, 2]), bodies: [], moving: parts, effects: .init())
+    }
+    func horse(at point: SIMD3<Float>) -> MovingPart {
+        let place = point + origin
+        return MovingPart(
+            .outerHorse, at: SIMD3(Int(place.x * 4096), Int(-place.y * 4096), Int(-place.z * 4096)), yaw: 0)
+    }
+
+    #expect(!hides([]))
+    #expect(hides([horse(at: [4, 1.2, 4.5])]))
+    #expect(!hides([horse(at: [4, 1.2, 2.5])]) && !hides([horse(at: [7, 1.2, 4.5])]))
+}
+
 /// The crowns cover the lamp with their leaves and not with the holes between them.
 @Test(.needsDisc)
 @MainActor func lampOcclusionByCrowns() throws {

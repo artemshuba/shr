@@ -1,4 +1,5 @@
 import SH1Assets
+import SH1Game
 import SHCore
 import simd
 
@@ -108,6 +109,28 @@ struct LampOcclusion {
         }
     }
 
+    /// A part of the map that the game moves, with its corners around its own origin.
+    private struct Solid {
+        let shape: StreetRay
+        /// No corner is further from the origin, in metres.
+        let reach: Float
+
+        init(_ prop: MapProp) {
+            shape = StreetRay(prop.batches)
+            reach = prop.batches.flatMap(\.corners).map { simd_length($0.position) }.max() ?? 0
+        }
+
+        /// - Parameter origin: Where the space of the ray begins on the street.
+        func covers(_ ray: Ray, at part: MovingPart, origin: SIMD3<Float>) -> Bool {
+            let start = ray.eye + origin - part.position
+            let nearest = simd_clamp(-simd_dot(start, ray.way) / simd_length_squared(ray.way), 0, 1)
+            guard simd_length(start + ray.way * nearest) < reach else { return false }
+
+            let back = part.rotation.inverse
+            return shape.first(from: back.act(start), along: back.act(ray.way)) != nil
+        }
+    }
+
     /// The effects as they are in the picture.
     struct Effects {
         var particles: CombatParticles?
@@ -116,23 +139,28 @@ struct LampOcclusion {
     }
 
     private let street: StreetRay
+    private let solids: [MapProp.Kind: Solid]
     private let crowns: MapScene.Foliage?
     private let origin: SIMD3<Float>
 
     /// - Parameter origin: Where the renderer's space begins on the street.
     init(street: MapScene, origin: SIMD3<Float>) {
         self.street = StreetRay(street.batches)
+        solids = Dictionary(
+            uniqueKeysWithValues: street.props.filter { !$0.kind.isPlaced }.map { ($0.kind, Solid($0)) })
         crowns = street.foliage
         self.origin = origin
     }
 
     @MainActor func hides(
-        _ lamp: NightStreet.Lamp, light: LightEnvironment, view: CameraView, bodies: [Body], effects: Effects
+        _ lamp: NightStreet.Lamp, light: LightEnvironment, view: CameraView, bodies: [Body],
+        moving parts: [MovingPart] = [], effects: Effects
     ) -> Bool {
         guard let ray = Ray(to: lamp.position, view: view) else { return false }
 
         // No light of the night makes these white on the side that looks away from the lamp.
         if bodies.contains(where: { $0.covers(ray) }) || street.first(from: ray.eye + origin, along: ray.way) != nil
+            || parts.contains(where: { solids[$0.kind]?.covers(ray, at: $0, origin: origin) == true })
             || crownCovers(ray, view: view)
         {
             return true

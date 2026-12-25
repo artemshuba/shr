@@ -70,4 +70,9 @@ struct MusicScene: Sendable {
         position = harry
         flags.insert(OtherShoppingMusic.mothAwake)
     }
+
+    /// The same for the merry-go-round of MAP6_S04, where Cybil has come at Harry.
+    mutating func enterCarouselFight() {
+        flags.formUnion([AmusementParkMusic.carouselOpen, AmusementParkMusic.cybilAwake])
+    }
 }

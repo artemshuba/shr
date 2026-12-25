@@ -34,10 +34,12 @@ enum BloodSource: Int, Sendable {
     case twinfeeler = 10, puppet, bloodsucker
     /// Combat_HitApply gives the Floatstinger the blood of the Twinfeeler, but its particles lie closer to the camera.
     case floatstinger
+    /// Cybil bleeds as Harry does.
+    case monsterCybil
 
     var palette: Int {
         switch self {
-        case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet: 0
+        case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet, .monsterCybil: 0
         case .creeper, .scratcher, .bloodsucker: 6
         case .twinfeeler, .floatstinger: 7
         case .stalker: 9

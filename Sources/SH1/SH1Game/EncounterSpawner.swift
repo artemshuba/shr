@@ -61,6 +61,7 @@ struct EncounterSpawner {
         case .splitHead: splitHead(before: player, assets: assets.splitHead)
         case .twinfeeler: [Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)]
         case .floatstinger: [Floatstinger(difficulty: rules.difficulty, assets: assets.floatstinger)]
+        case .monsterCybil: [MonsterCybil(assets: assets.monsterCybil)]
         }
     }
 

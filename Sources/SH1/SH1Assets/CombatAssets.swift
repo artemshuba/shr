@@ -35,6 +35,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case mothCry = 1569, mothHurt = 1570, mothSting = 1571, mothSpit = 1572, mothDeath = 1573
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
+    case carousel = 1617, cybilRide = 1618, pistolCock = 1620, pistolDrop = 1621, cybilShot = 1622, cybilStrike = 1630
 
     /// Harry's steps on the floors of MAP0_S00. All of them come from the standard bank.
     static let footsteps: [CombatCue] = [.concrete, .grass, .floor4, .metal, .floor8, .floor9]
@@ -53,6 +54,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case boiler = "SND/MAP105.VAB"
         case mall = "SND/MAP403.VAB"
         case roof = "SND/MAP405.VAB"
+        case carousel = "SND/MAP604.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
@@ -73,6 +75,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1424...1427, 1578...1584: .sewer
         case 1557...1567: .mall
         case 1569...1573: .roof
+        case 1617...1630: .carousel
         default: .outdoor
         }
     }
@@ -81,7 +84,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .gasp, .floor9, .stumbleMetal: 0
         case .collapse, .ground, .breath, .wound, .bite, .burn, .beak, .floor8, .metal: 1
-        case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath: 1
+        case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath, .cybilStrike: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .nightCry, .nightPain, .nightCall, .nightAttack: 2
         case .nightDeath, .nightHoverWing, .nightGlideWing, .nightTransition: 2
@@ -95,6 +98,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
         case .splitCall, .splitGrunt, .splitHeadbutt, .splitStep, .splitKill, .splitBite, .droolDrop: 0
         case .splitRoar, .splitDeath: 0
+        case .carousel, .cybilRide, .pistolCock, .pistolDrop, .cybilShot: 0
         case .hallStep, .feelerCry, .feelerBurrow, .feelerAcid, .feelerRise, .feelerCrawl: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
         }
@@ -162,6 +166,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath: rawValue - 1520
         case .wormHum: 52
         case .wormGurgle: 53
+        case .carousel, .cybilRide, .pistolCock, .pistolDrop: rawValue - 1565
+        case .cybilShot, .cybilStrike: 48
         case .clawStep: 35
         case .clawGround: 48
         case .clawHurt: 49
@@ -291,6 +297,8 @@ package struct Armament: Sendable {
 /// the same key numbers.
 package enum HarryReaction: Sendable {
     case torso, feet, pinned, legs, embraced
+    /// By the neck in the hands of Cybil, and thrown down by her shots.
+    case strangled
 }
 
 /// Immutable disc resources shared by World snapshots, the rig and the renderer.
@@ -306,6 +314,7 @@ package final class CombatAssets: Sendable {
     package let splitHead: SplitHeadAssets
     package let twinfeeler: TwinfeelerAssets
     package let floatstinger: FloatstingerAssets
+    package let monsterCybil: MonsterCybilAssets
     package let angle: AngleTable
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
@@ -318,7 +327,7 @@ package final class CombatAssets: Sendable {
     private let footBank: Data
 
     // MAP2_S00 uses 801...815 for a head injury, MAP5_S00 for
-    // DamageFeetBack, MAP2_S02, MAP7_S02 and MAP3_S03 for the three holds. Keep the banks intact
+    // DamageFeetBack, MAP2_S02, MAP7_S02, MAP3_S03 and MAP6_S04 for the holds. Keep the banks intact
     // through death blends.
     /// - Parameter story: Harry's keys on a map of the story, which has his usual reactions as well.
     package func bank(_ reaction: HarryReaction, story: HeroKeys? = nil) -> Data {
@@ -328,6 +337,7 @@ package final class CombatAssets: Sendable {
         case .pinned: romper.harryBank
         case .legs: stalker.harryBank
         case .embraced: nurse.harryBank
+        case .strangled: monsterCybil.harryBank
         }
     }
     package let airFrames: AirFrames
@@ -418,6 +428,7 @@ package final class CombatAssets: Sendable {
         splitHead = try SplitHeadAssets(library)
         twinfeeler = try TwinfeelerAssets(library)
         floatstinger = try FloatstingerAssets(library)
+        monsterCybil = try MonsterCybilAssets(library)
         angle = try AngleTable(library)
         child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)

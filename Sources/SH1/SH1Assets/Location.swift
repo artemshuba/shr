@@ -16,6 +16,9 @@ extension Location {
     public static let mall = Self(MapName(4, 3))
     /// The roof over the shopping center, the arena of the Floatstinger. Its story leads there as well.
     public static let roof = Self(MapName(4, 5))
+    /// The merry-go-round of the amusement park, where Cybil waits under the parasite. The arena of Combat Test is the
+    /// tent around it.
+    public static let carousel = Self(MapName(6, 4))
 
     /// Every map that the game goes to, in the order of the story.
     public static let all = MapName.all.filter { !$0.isBlank }.map(Self.init)
@@ -47,20 +50,21 @@ extension Location {
         case .boilerRoom: "Boiler room"
         case .mall: "Shopping center"
         case .roof: "Roof of the shopping center"
+        case .carousel: "Merry-go-round"
         default: "Map \(name.chapter)-\(name.section)"
         }
     }
 
     /// Whether Combat Test has a fight here, in a place with no sky and no fog. See ``MapScene/isArena``.
-    package var isArena: Bool { self == .boilerRoom || self == .mall || self == .roof }
+    package var isArena: Bool { self == .boilerRoom || isDark }
     /// Whether nothing but Harry's flashlight lights the arena: presets 6 and 3 of WORLD_ENV_PRESETS.
-    package var isDark: Bool { self == .mall || self == .roof }
+    package var isDark: Bool { self == .mall || self == .roof || self == .carousel }
     /// `g_ActiveCollisionTriggers` during the fight, the parts of the collision that are there. Bit 0 is the map
     /// itself. Bit 1 in the mall is the wall that breaks after the fight. Bit 2 on the roof is the stairs that have
-    /// fallen down when the fight begins.
+    /// fallen down when the fight begins. Bit 1 at the merry-go-round is the entrance, which has closed behind Harry.
     package var arenaSurfaces: Int {
         switch self {
-        case .mall: 0b011
+        case .mall, .carousel: 0b011
         case .roof: 0b101
         default: 0b001
         }
@@ -104,6 +108,7 @@ extension Location {
         case .mall: withStory ? nil : ["SPU0203", "SPU0303"]
         // The two halves of the roof.
         case .roof: withStory ? nil : ["SPUFC02", "SPUFD02"]
+        case .carousel: withStory ? nil : ["APU0002"]
         default: nil
         }
     }

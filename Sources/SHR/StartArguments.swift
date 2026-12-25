@@ -3,14 +3,14 @@ import SH1Assets
 /// Where the game starts, as the command line asks for it.
 struct StartArguments {
     private static let arenas: KeyValuePairs<String, Location> = [
-        "--boiler-room": .boilerRoom, "--mall": .mall, "--roof": .roof,
+        "--boiler-room": .boilerRoom, "--mall": .mall, "--roof": .roof, "--carousel": .carousel,
     ]
 
     let location: Location
     let isCombat: Bool
 
-    /// `--cafe`, `--town` or `--map 1_02` names a place. `--boiler-room`, `--mall`, `--roof` and `--combat` start
-    /// a practice fight.
+    /// `--cafe`, `--town` or `--map 1_02` names a place. `--boiler-room`, `--mall`, `--roof`, `--carousel`
+    /// and `--combat` start a practice fight.
     init(_ arguments: [String]) {
         let arena = Self.arenas.first { arguments.contains($0.key) }?.value
         let code = arguments.firstIndex(of: "--map").flatMap { arguments.dropFirst($0 + 1).first }

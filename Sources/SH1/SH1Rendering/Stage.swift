@@ -15,6 +15,8 @@ package final class Stage {
 
     /// Characters have no soft edges, only holes.
     private static let cutout: Float = 0.4
+    /// The corner color of a packet that leaves its texture as it is, 0x80 of 255.
+    private static let plainColor: Float = 128.0 / 255
     /// By day the crowns keep the light that is painted on them.
     private static let crownNormal = Vertex(position: .zero, color: .zero, uv: .zero).normal
     /// The plain Enhanced look, in linear light.
@@ -42,6 +44,10 @@ package final class Stage {
     private var detailed = [ShaderMaterial]()
     /// The moving parts of the map. Their corners are around their own origin.
     private var props = [MapProp.Kind: Node]()
+    /// The other copies of the parts that a map has many of.
+    private var copies = [MapProp.Kind: [Node]]()
+    /// Whether the parts that the game moves hide the light.
+    private var partsCastShadows = true
     package var hasEnhancedTextures: Bool { !detailed.isEmpty }
 
     private struct SurfaceChoice {
@@ -173,6 +179,8 @@ package final class Stage {
     private var actors = [String: CharacterMesh]()
     /// Harry's keys that only this map has.
     private var heroKeys: HeroKeys?
+    /// Those of the scenes. In an arena Harry's other keys have the numbers of the opening.
+    private var sceneKeys: HeroKeys?
     private var mapNode: Node?
     /// Nil for a map that is one piece.
     private var sectors: SectorNodes?
@@ -274,6 +282,8 @@ package final class Stage {
         detailed.removeAll()
         surfaces.removeAll()
         props.removeAll()
+        copies.removeAll()
+        partsCastShadows = true
         objects.removeAll()
         objectModels = map.objects
         hasPresets = map.story != nil && !world.isPractice
@@ -293,6 +303,7 @@ package final class Stage {
         // Anchor once at the idle sole, preserving vertical motion thereafter.
         cherylHeight = -(cherylModel?.positions(frame: 0).map { $0.y }.min() ?? 0) / 256
         heroKeys = map.heroKeys
+        sceneKeys = map.heroKeys ?? map.finale?.heroKeys
         hasFog = arena == nil
         supportsLayeredFog = supportsMods
         streetBarriers = supportsLayeredFog ? map.barriers : nil
@@ -305,18 +316,19 @@ package final class Stage {
             case .boilerRoom: FirePit.center
             case .mall where arena != nil: [122, 0, -140]
             case .roof where arena != nil: [-120, 0, -104]
+            case .carousel where arena != nil: [20, 0, -100]
             default: Self.middle(of: map)
             }
         fixedLamp = map.lamp.map {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
         }
         camera.getComponent(CameraComponent.self)?.near = map.sectors.isEmpty ? 0.05 : 0.01
-        installGeometry(map, under: root, materialDirectory: materialDirectory)
-        installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
             hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
         }
+        installGeometry(map, under: root, materialDirectory: materialDirectory)
+        installFoliage(map.foliage, under: root)
         if combatAssets != nil, hasTranslucentBody { ShaderWarmup.add([TranslucentBody.id], to: root) }
         beamMesh = combatAssets.map {
             BeamMesh(parent: root, atlas: $0.beamAtlas, programmable: hasCombatPalette == true)
@@ -387,6 +399,23 @@ package final class Stage {
             opacityThreshold: hasHoles ? original.opacityThreshold : 0, cullMode: original.cullMode)
     }
 
+    /// Another node with the same meshes and materials.
+    private static func copy(of node: Node) -> Node {
+        let copy = Node(name: node.name)
+        for child in node.children {
+            guard let part = child.getComponent(MeshComponent.self) else { continue }
+
+            let twin = MeshComponent(mesh: part.mesh)
+            twin.material = part.material
+            twin.depthBias = part.depthBias
+            twin.castsShadows = part.castsShadows
+            let shape = Node(name: child.name)
+            shape.addComponent(twin)
+            copy.addChild(shape)
+        }
+        return copy
+    }
+
     /// The middle of the sectors of a map, on the ground.
     private static func middle(of map: MapScene) -> SIMD3<Float> {
         guard !map.sectors.isEmpty else { return .zero }
@@ -398,9 +427,13 @@ package final class Stage {
 
     /// Without a reflection. The disc smooths normals around hems and cuffs until they face away from the camera, and
     /// the sky would shine there as a gray rim.
+    ///
+    /// Gfx_MeshDraw leaves out what faces away. A triangle in the fold of an elbow turns inside out, and the engine would
+    /// light its back as black.
     private static func litActor(_ original: TextureMaterial) -> TextureMaterial {
         let material = litTexture(original)
         material.specularStrength = 0
+        material.cullMode = .back
         return material
     }
 
@@ -464,9 +497,35 @@ package final class Stage {
                     return SurfaceGroup.groups(PitLights.split($0, atlas: batch.atlas, isMoving: true))
                 }
             }
+            for batch in prop.glows { installGlow(batch, under: node) }
             root.addChild(node)
             props[prop.kind] = node
         }
+    }
+
+    /// In every ``LightingMode`` it adds its colors to the picture, without light and fog.
+    private func installGlow(_ batch: MapScene.Batch, under root: Node) {
+        let atlas = batch.atlas, color = Self.plainColor
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let vertices = batch.corners.map {
+            Vertex(
+                position: Vector3($0.position.x, $0.position.y, $0.position.z), color: Vector3(color, color, color),
+                uv: Vector2($0.uv.x, $0.uv.y))
+        }
+        let part = MeshComponent(mesh: Mesh(vertices: vertices))
+        if hasCombatPalette == true {
+            part.material = ShaderMaterial(
+                shaderID: CombatPalette.beamID, parameters: ShaderMaterialParameters([SIMD4(1, 0, 0, 0)]),
+                textures: [.generated(image, colorEncoding: .linear)],
+                fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .back)
+        } else {
+            part.material = TextureMaterial(
+                diffuse: .generated(image), lightingEnabled: false, blendMode: .additive, cullMode: .back)
+        }
+        part.castsShadows = false
+        let node = Node(name: "\(batch.texture) glow")
+        node.addComponent(part)
+        root.addChild(node)
     }
 
     /// - Parameters:
@@ -603,6 +662,38 @@ package final class Stage {
     private func place(_ kind: MapProp.Kind, at point: SIMD3<Float>, turn: simd_quatf) {
         guard let node = props[kind] else { return }
 
+        place(node, at: point, turn: turn)
+    }
+
+    /// Shows every copy of the parts that a map has many of.
+    private func place(_ parts: [MovingPart]) {
+        for (kind, places) in Dictionary(grouping: parts, by: \.kind) {
+            guard let node = props[kind] else { continue }
+
+            while copies[kind, default: []].count < places.count - 1 {
+                let copy = Self.copy(of: node)
+                node.parent?.addChild(copy)
+                copies[kind, default: []].append(copy)
+            }
+            for (copy, part) in zip([node] + copies[kind, default: []], places) {
+                place(copy, at: part.position, turn: part.rotation)
+            }
+        }
+    }
+
+    /// A scene lights its picture from behind the horses, which throw no shadows in the original.
+    private func shadeParts(night: NightLight?) {
+        let castsShadows = night?.lamp == nil
+        guard partsCastShadows != castsShadows, !copies.isEmpty else { return }
+
+        partsCastShadows = castsShadows
+        let nodes = copies.keys.compactMap { props[$0] } + copies.values.joined()
+        for node in nodes.flatMap(\.children) {
+            node.getComponent(MeshComponent.self)?.castsShadows = castsShadows
+        }
+    }
+
+    private func place(_ node: Node, at point: SIMD3<Float>, turn: simd_quatf) {
         node.isVisible = true
         let position = point - renderOrigin
         node.position = Vector3(position.x, position.y, position.z)
@@ -1113,7 +1204,9 @@ package final class Stage {
     /// The lamp hangs on Harry's chest, so his arms and weapon would throw shadows across the whole picture whenever
     /// he aims.
     private func shadeHarry(night: NightLight?) {
-        let holdsLight = fixedLamp == nil && lightingMode != .original && night.map { Self.share(of: $0) > 0 } == true
+        let holdsLight =
+            fixedLamp == nil && night?.lamp == nil && lightingMode != .original
+            && night.map { Self.share(of: $0) > 0 } == true
         for mesh in [harry, item] { mesh.castsShadows = !holdsLight }
     }
 
@@ -1227,8 +1320,8 @@ package final class Stage {
                 pitch: combat.pitch, yaw: combat.twist,
                 running: running && combat.overlay == nil && action == nil,
                 mapBank: combat.reacting
-                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? heroKeys?.bank : nil,
-                story: player.leavesScene ? heroKeys : nil)
+                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? sceneKeys?.bank : nil,
+                story: player.leavesScene ? sceneKeys : nil)
             updateActor(
                 item, model: arm.model, pose: pose, at: player.position,
                 yaw: player.yaw, height: HeroStance.originHeight)
@@ -1375,8 +1468,9 @@ package final class Stage {
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
         figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
-        wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [], shards: [GlassShard] = [],
-        closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [], day: DayLight? = nil,
+        moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
+        shards: [GlassShard] = [], closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [],
+        day: DayLight? = nil,
         hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
@@ -1389,7 +1483,7 @@ package final class Stage {
         roomShades.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
         updateEnemies(combat)
-        let weapon = player != nil && combat?.isArmed == true && combat?.fall == nil ? combat?.weapon : nil
+        let weapon = player != nil && combat?.showsWeapon == true ? combat?.weapon : nil
         if equipped != weapon ?? prop {
             item.clear()
             equipped = weapon ?? prop
@@ -1410,6 +1504,8 @@ package final class Stage {
             cherylActor.clear()
         }
         updateProps(parts, wheelchair: wheelchair, pit: pit)
+        place(moving)
+        shadeParts(night: night)
         shadeRoom()
         let view = CameraView(pose, origin: renderOrigin)
         if let combat {
@@ -1449,7 +1545,8 @@ package final class Stage {
                 lamp: lamp, intensity: placedLamp == nil ? Float(light.flare) / 4096 : 0, camera: pose, view: view,
                 fov: fov, time: sceneTime
             ) {
-                lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, effects: effects) ?? false
+                lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, moving: moving, effects: effects)
+                    ?? false
             }
         }
         rain?.update(

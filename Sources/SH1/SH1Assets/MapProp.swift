@@ -16,16 +16,27 @@ package struct MapProp: Sendable {
         case mallWall, huntingRifle
         /// The stairs of the roof after they have fallen down.
         case fallenStairs
+        /// The horses of the merry-go-round, which rise and fall: of the outer ring and of the inner one.
+        case outerHorse, innerHorse
+        /// What turns around them: the wall with the stripes on it, the gate, a piece of the fence and a column.
+        case carouselWall, carouselStripes, carouselGate, carouselFence, carouselColumn
+        /// Cybil's wheelchair next to the merry-go-round.
+        case carouselChair
 
         /// What stands in a map before anything has happened.
         static let start: [Kind] = [
-            .window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle, .fallenStairs,
+            .window, .knife, .flashlight, .map, .radio, .mallWall, .huntingRifle, .fallenStairs, .carouselChair,
         ]
+
+        /// 0xFE1F, 4096 units a turn.
+        private static let chairYaw = -481
 
         /// The place in the world. Nil for a part that the game moves: its corners are around the origin, unturned.
         package var isPlaced: Bool {
             switch self {
-            case .wheel, .pitWheel, .pitSphere: false
+            case .wheel, .pitWheel, .pitSphere, .outerHorse, .innerHorse, .carouselWall, .carouselStripes,
+                .carouselGate, .carouselFence, .carouselColumn:
+                false
             default: true
             }
         }
@@ -46,6 +57,14 @@ package struct MapProp: Sendable {
             case .mallWall: ["MAL6_27_"]
             case .huntingRifle: ["MAL5_21_"]
             case .fallenStairs: ["KIDN05_H"]
+            case .outerHorse: ["UMA2_HID"]
+            case .innerHorse: ["UMA1_HID"]
+            case .carouselWall: ["MGR_KOYA"]
+            case .carouselStripes: ["MGR_STR_"]
+            case .carouselGate: ["SAKU2_BA"]
+            case .carouselFence: ["SAK_POL_"]
+            case .carouselColumn: ["MGR_DRL_", "DRL2_ILI"]
+            case .carouselChair: ["CHAIR_HI"]
             }
         }
 
@@ -60,6 +79,9 @@ package struct MapProp: Sendable {
             case .mallWall: "SPU0303"
             case .huntingRifle: "SPU0203"
             case .fallenStairs: "SPUFD02"
+            case .outerHorse, .innerHorse, .carouselWall, .carouselStripes, .carouselGate, .carouselFence,
+                .carouselColumn, .carouselChair:
+                "APU0002"
             }
         }
 
@@ -70,15 +92,18 @@ package struct MapProp: Sendable {
             case .pitWheel, .pitSphere: .boilerRoom
             case .mallWall, .huntingRifle: .mall
             case .fallenStairs: .roof
+            case .outerHorse, .innerHorse, .carouselWall, .carouselStripes, .carouselGate, .carouselFence,
+                .carouselColumn, .carouselChair:
+                .carousel
             default: .cafe
             }
         }
 
-        /// MAP0_S01, MAP4_S03 and MAP4_S05 supply these separately from the static buffers of their sectors. In metres
-        /// with Y down.
+        /// MAP0_S01, MAP4_S03, MAP4_S05 and MAP6_S04 supply these separately from the static buffers of their sectors.
+        /// In metres with Y down.
         var transform: Transform {
             switch self {
-            case .wheel, .pitWheel, .pitSphere: Transform()
+            case _ where !isPlaced: Transform()
             case .window, .windowOutside, .brokenWindow: Transform(offset: [0, 0, 280])
             case .knife: Self.stands([5.09, -1.01, 274.12], yaw: 32)
             case .flashlight: Self.stands([5.18, -1, 267.28], yaw: 111, pitch: -3)
@@ -89,6 +114,8 @@ package struct MapProp: Sendable {
             case .mallWall: Self.stands([132, -0.75, 140], yaw: 90, pitch: 90)
             case .huntingRifle: Self.stands([117.2464, -0.685, 145.896], yaw: 243, pitch: -36, roll: 60.21)
             case .fallenStairs: Self.stands([-114.89, 5, 108.36], yaw: 0)
+            case .carouselChair: Self.stands([22.8, 0, 96.6], yaw: Float(Self.chairYaw) * 360 / 4096)
+            default: Transform()
             }
         }
 
@@ -104,4 +131,6 @@ package struct MapProp: Sendable {
 
     package let kind: Kind
     package let batches: [MapScene.Batch]
+    /// What shines by itself: the band around the columns of the merry-go-round.
+    package let glows: [MapScene.Batch]
 }

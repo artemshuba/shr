@@ -5,7 +5,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
     case groaners, ground, hover, glide, scratcherCeiling, scratcherGround, creepers, rompers, stalkers, mumblers
     case wormheads, nightFlutter, nurses, doctor, larvalStalkers
     case bloodsuckers, bloodPack, fedBloodsuckers
-    case splitHead, twinfeeler, floatstinger
+    case splitHead, twinfeeler, floatstinger, monsterCybil
 
     /// Where they fight. Every boss has a room of its own, and the others come to the street.
     package var location: Location {
@@ -13,6 +13,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .splitHead: .boilerRoom
         case .twinfeeler: .mall
         case .floatstinger: .roof
+        case .monsterCybil: .carousel
         default: .opening
         }
     }
@@ -46,6 +47,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .splitHead: "Split Head"
         case .twinfeeler: "Twinfeeler"
         case .floatstinger: "Floatstinger"
+        case .monsterCybil: "Monster Cybil"
         }
     }
 
@@ -57,7 +59,7 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .scratcherCeiling, .scratcherGround: "Hanged Scratcher"
         case .bloodsuckers, .bloodPack, .fedBloodsuckers: "Bloodsuckers"
         case .creepers, .rompers, .stalkers, .mumblers, .wormheads, .nightFlutter, .nurses, .doctor,
-            .larvalStalkers, .splitHead, .twinfeeler, .floatstinger:
+            .larvalStalkers, .splitHead, .twinfeeler, .floatstinger, .monsterCybil:
             title
         }
     }

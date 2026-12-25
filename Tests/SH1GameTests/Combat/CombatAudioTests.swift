@@ -233,6 +233,9 @@ func combatPCM() throws {
         // PAL SND/MAP405.VAB program 1.
         (.mothCry, 13860, -6_837_278, 13264), (.mothHurt, 9324, -293211, 9938), (.mothSting, 7700, -386345, 13264),
         (.mothSpit, 9940, -89496, 11154), (.mothDeath, 30828, -258000, 8850),
+        // PAL SND/MAP604.VAB programs 0 and 1. The motor repeats from block 348 on.
+        (.carousel, 29120, -262441, 10680), (.cybilRide, 13944, 196578, 7063), (.pistolCock, 6048, 27476, 13910),
+        (.pistolDrop, 15036, 69203, 19671), (.cybilShot, 9436, 102002, 11025), (.cybilStrike, 6916, -24127, 14384),
     ]
     for (cue, count, sum, rate) in cues {
         try check(assets.cues[cue], count, sum, rate)

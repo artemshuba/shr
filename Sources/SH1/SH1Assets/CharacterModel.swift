@@ -17,11 +17,11 @@ public struct CharacterModel: Sendable {
     private static let additive: Set<String> = ["MTH"]
     /// The place of `rootYOffset` in the header of the animations.
     private static let rootHeightOffset = 19
-    /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, and the
-    /// closed and the open head of the Split Head.
-    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21, "FAT": 17...34]
+    /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, also in
+    /// her last fight, and the closed and the open head of the Split Head.
+    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34]
     /// What the models that never hold what Harry does show by default. The Split Head keeps its head closed.
-    private static let emptyHands: [String: Set<Int>] = ["SIBYL": [18, 20], "FAT": Set(17...25)]
+    private static let emptyHands: [String: Set<Int>] = ["SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25)]
 
     public let name, texturePath, motionPath: String
     public let atlas: Atlas

@@ -699,3 +699,21 @@ func combatHeadBank() throws {
         #expect(run.struck == 0 && run.reacting > 10, "Attack \(attack)")
     }
 }
+
+/// The turning horses trip Harry. He stumbles once, without a loss of health, and a dead Harry does not.
+@Test func combatStumbleCostsNothing() {
+    var injury = PlayerInjury()
+    injury.stumble()
+    #expect(!injury.reacting)
+
+    injury.trip()
+    injury.stumble()
+    #expect(injury.reacting && injury.isUnhurt && injury.bank == .feet && injury.health == 409_600)
+    #expect(!injury.isTripping)
+
+    var dead = PlayerInjury()
+    dead.contact(200 * 4096, from: 0)
+    _ = dead.receive(heading: 0, changingGait: false)
+    dead.trip()
+    #expect(dead.dead && !dead.isTripping)
+}

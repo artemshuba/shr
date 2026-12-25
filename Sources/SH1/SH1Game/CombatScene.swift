@@ -79,6 +79,8 @@ package struct CombatScene: Sendable {
     package var fullBody: PoseSample? {
         injury.pin?.playback.pose ?? (reacting ? injury.animation?.pose : finisher?.playback.pose)
     }
+    /// Whether the weapon is in the picture.
+    package var showsWeapon: Bool { isArmed && fall == nil && !isWeaponHidden }
     package var fall: PoseSample? { injury.dead ? injury.animation?.pose : nil }
     package var reacting: Bool { injury.reacting || injury.pin != nil }
     package var reaction: HarryReaction { injury.bank }
@@ -102,6 +104,8 @@ package struct CombatScene: Sendable {
             night?.isOn = newValue
         }
     }
+    /// func_8003D03C. A scene shows Harry without the weapon in his hand.
+    var isWeaponHidden = false
     var arms: WeaponController
     var injury: PlayerInjury
     private(set) var field: CombatField
@@ -266,8 +270,12 @@ package struct CombatScene: Sendable {
             field.play(.cue(cue), at: player.position, volume: 128)
             field.noise = 64
         }
+        injury.tumble(step, pressed: pressed)
         if actionBlend >= 1 {
             actionFrom = nil
+            actionUpper = nil
+        } else if let origin = injury.thrown?.origin {
+            actionFrom = origin
             actionUpper = nil
         }
 
@@ -285,7 +293,9 @@ package struct CombatScene: Sendable {
                 player.faceInCombat(injury.shove.turned(GroanerMovement.units(player.yaw), forward: forward))
             }
             player.moveDuringInjury(
-                step, momentum: injury.momentum, jolt: jolt(step), actors: group.obstacles, collision: collision)
+                step, momentum: injury.momentum, jolt: jolt(step),
+                body: injury.thrown.map { .harry(player.position, thrown: $0.body) }, actors: group.obstacles,
+                collision: collision)
             if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
             motorEffects(step, player)
         } else {
@@ -609,11 +619,13 @@ package struct CombatScene: Sendable {
     /// hold only the catch interrupts Harry, the drain leaves his pose alone.
     private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
         receiveBlow(player: &player, collision: collision)
+        stumble(player: &player, collision: collision)
         // An enemy that has caught him by the attack of another one drains him with no attack of its own.
         let slot = injury.attacker ?? captor
-        guard slot != nil || injury.pending != 0 else { return false }
+        guard slot != nil || injury.pending != 0 || injury.thrown != nil else { return false }
 
-        let linking = injury.pin?.playback.active == false
+        let wasThrown = injury.thrown != nil, wasStumbling = injury.isUnhurt
+        let linking = (injury.pin?.playback ?? (wasThrown ? injury.animation : nil))?.active == false
         let from = linking ? nil : fullBody ?? player.sample
         let heading = slot.map { group[$0].facing - GroanerMovement.units(player.yaw) } ?? 0
         let free = injury.pin == nil || injury.pin?.stage == .rising
@@ -621,7 +633,9 @@ package struct CombatScene: Sendable {
         let caught = free && injury.pin.map { $0.stage != .rising } == true
         captor = injury.pin == nil ? nil : caught ? slot : captor ?? slot
 
-        if caught || (injury.pin == nil && (first || injury.dead)) {
+        // Once he is thrown down, only death takes him out of that. A blow while he stumbles makes him cry, no more.
+        let isMoved = wasThrown ? injury.thrown == nil : first && !wasStumbling || injury.dead
+        if caught || (injury.pin == nil && isMoved) {
             if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
             beginAction(from: from)
             player.startInjury(momentum: injury.momentum, collision: collision)
@@ -651,6 +665,18 @@ package struct CombatScene: Sendable {
         player.startInjury(momentum: injury.momentum, collision: collision)
         markers.markHurt()
         if injury.isSwallowed { field.harryScreams = true }
+    }
+
+    /// The floor has jerked under him.
+    private mutating func stumble(player: inout TownPlayer, collision: TownCollision) {
+        guard injury.isTripping else { return }
+
+        let from = fullBody ?? player.sample
+        injury.stumble()
+        captor = nil
+        arms.gas.interrupt()
+        beginAction(from: from)
+        player.startInjury(momentum: injury.momentum, collision: collision)
     }
 
     /// Takes the whole body from the weapon and any finishing move. Without
@@ -775,10 +801,26 @@ package struct CombatScene: Sendable {
 
     /// A scene cuts to another place. Harry stands, and func_8005E70C clears the blood and the smoke.
     mutating func clearForScene() {
-        injury.stand()
-        standDown()
+        raiseHarry()
         field.effects.clearBlood()
     }
+
+    /// Player_ControlFreeze and func_8007FD4C. Whatever Harry goes through ends.
+    mutating func raiseHarry() {
+        injury.stand()
+        standDown()
+    }
+
+    /// Game_GasWeaponSfxUpdate with the command to reset. The motor stops at once.
+    mutating func muteMotor() { arms.gas = GasWeapon() }
+
+    /// A scene takes the flashlight from Harry's chest.
+    mutating func moveLight(to point: SIMD3<Float>, direction: SIMD3<Float>, intensity: Int) {
+        night = night?.moved(to: (point, direction, intensity))
+    }
+
+    /// Game_FlashlightAttribsSet
+    mutating func returnLight() { night = night?.moved(to: nil) }
 
     /// The enemies and what they have done go on while a scene has Harry.
     mutating func tickEnemies(_ step: CombatStep, player: TownPlayer, collision: TownCollision, camera: CameraPose) {

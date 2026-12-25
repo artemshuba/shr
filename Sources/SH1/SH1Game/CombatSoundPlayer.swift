@@ -54,7 +54,7 @@ package struct CombatSoundPlayer: Sendable {
             if lasting.insert(loop.cue).inserted, let effect = assets.cues[loop.cue] {
                 start(effect, id: id, mix: CombatMix(attenuation: 0), on: &chip)
             }
-            chip.update(id, mix: loop.mix)
+            chip.update(id, mix: loop.mix, pitchChange: loop.pitchChange)
         }
     }
 

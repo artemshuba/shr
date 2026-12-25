@@ -69,7 +69,7 @@ package struct World: Sendable {
         return nil
     }
     /// The picture of a scene that has its own track for the camera.
-    private var trackShot: SceneTrack.Shot? { talk?.shot ?? attack?.shot }
+    private var trackShot: SceneTrack.Shot? { talk?.shot ?? attack?.shot ?? carousel?.finale?.shot }
     /// What Harry carries besides his weapons.
     var belongings = Belongings()
     /// What the story of the café keeps. Nil elsewhere.
@@ -80,6 +80,8 @@ package struct World: Sendable {
     var gameOver: GameOverScene?
     /// The end of the fight on the roof. Combat Test runs it without an event.
     var mothFall: MothFallScene?
+    /// The fight on the merry-go-round and its scenes. Nil elsewhere.
+    var carousel: CarouselFight?
     /// The hints that the player has seen. They outlive a restart.
     var seenTips = Set<Int>()
     /// The last autosave.
@@ -198,7 +200,7 @@ package struct World: Sendable {
     /// The loop of the wheel, while Harry is close to it.
     package var wheelMix: CombatMix? { wheelchair.mix(player: player.position, camera: camera) }
     package private(set) var cheryl: OpeningCheryl?
-    package var borderOpacity: Double { isWorldHidden ? 0 : isStaged ? 1 : lens.shade }
+    package var borderOpacity: Double { isWorldHidden ? 0 : isStaged && carousel == nil ? 1 : lens.shade }
     /// Text moves up while the black bars of a scene cover the lower edge.
     package var isFramed: Bool { isStaged || lens.isFramed }
     /// Whether a scene has the whole picture to itself.
@@ -209,7 +211,9 @@ package struct World: Sendable {
             ?? lens.fov(gameplay: gameplay)
     }
 
-    package var inCutscene: Bool { activeEvent != nil || gameOver != nil || mothFall != nil || menu != nil }
+    package var inCutscene: Bool {
+        activeEvent != nil || gameOver != nil || mothFall != nil || carousel?.isInScene == true || menu != nil
+    }
     package var subtitle: String? {
         if let notice { return notice.subtitle }
         guard !isWorldHidden else { return nil }
@@ -450,6 +454,7 @@ package struct World: Sendable {
         playTime = 0
         gameOver = nil
         mothFall = nil
+        carousel = isPractice && map.location == .carousel ? CarouselFight() : nil
         whiteScreen = .clear
         presses = []
         departure = nil
@@ -459,7 +464,10 @@ package struct World: Sendable {
         openingAmbience = isPractice && map.opening != nil
         storyMusic =
             map.songs.isEmpty || isPractice && !map.location.isArena
-            ? nil : StoryMusic(map.location.name, songs: map.songs.map(\.number))
+            ? nil
+            : StoryMusic(
+                map.location.name, songs: map.songs.map(\.number),
+                first: carousel == nil ? nil : AmusementParkMusic.carouselSong)
         nextLocation = nil
         isSilenced = false
         voiceCue = nil
@@ -666,7 +674,15 @@ package struct World: Sendable {
     }
 
     package mutating func skipCutscene() {
-        // The original has no way to skip it.
+        // The original has no way to skip these.
+        switch carousel?.stage {
+        case .disarms, .ends: return
+        case .dies:
+            // It takes the press only while the last picture stays.
+            skipRequested = true
+            return
+        default: break
+        }
         guard mothFall == nil else { return }
 
         if takesPresses {
@@ -704,6 +720,11 @@ package struct World: Sendable {
         guard inCutscene, gameOver == nil else { return }
         guard mothFall == nil else {
             finishMothFall()
+            return
+        }
+        guard carousel?.isInScene != true else {
+            screen = .clear
+            finishCarousel()
             return
         }
 
@@ -834,6 +855,7 @@ package struct World: Sendable {
         trail = CameraTrail()
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         pursuit.command.map { roadCamera.apply($0) }
+        aimCarousel(looksAhead: false, isNew: true, seconds: 0)
         roadCamera.update(subject, seconds: 0, lens: lens)
         camera = roadCamera.pose
     }
@@ -960,6 +982,7 @@ package struct World: Sendable {
             switch map.location {
             case .mall: scene.enterWormFight()
             case .roof: scene.enterMothFight(harry: CombatSpace.native(player.position))
+            case .carousel: scene.enterCarouselFight()
             default: break
             }
         }
@@ -1146,18 +1169,21 @@ package struct World: Sendable {
     private mutating func advanceCombat(
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
     ) {
-        if advanceMothFall(raw: raw, dt: dt) { return }
+        if advanceMothFall(raw: raw, dt: dt) || advanceCarousel(raw: raw, dt: dt) { return }
 
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
         guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
         let farView = controls.contains(.farView)
+        aimCarousel(looksAhead: farView, isNew: false, seconds: dt)
         let pace = trailPace(brisk: farView || encounter?.scene.hasTarget == true)
         let cut = roadCamera.update(
             trail.follow(subject, pace: pace, seconds: dt), seconds: dt, farView: farView, lens: lens)
-        previousStep = (player, cut ? roadCamera.pose : oldView)
+        // The camera of the merry-go-round gets a new place on every update, but never leaps.
+        previousStep = (player, cut && carousel == nil ? roadCamera.pose : oldView)
+        if lens.shade > 0 { lens.advance(active: false, seconds: Double(dt)) }
         let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
-        let ear = manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
+        let ear = eye
         encounter?.scene.tick(
             combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)
@@ -1443,7 +1469,7 @@ package struct World: Sendable {
                 pitch: random.rand16(.footsteps) % 32 - 16, player: player.position, camera: eye))
     }
 
-    private mutating func advanceMovie(_ ticks: Int) {
+    mutating func advanceMovie(_ ticks: Int) {
         if (ticks + 1) * StoryMedia.fps >= (map.media?.frames.count ?? 0) * Self.hz {
             completeEvent()
             if visit != nil { screen.start(.reveals) }

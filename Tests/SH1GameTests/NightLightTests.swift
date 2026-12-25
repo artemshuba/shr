@@ -201,3 +201,18 @@ private func lightTrace(updates: Int, delta: Int) -> [[Int]] {
 
     return rows
 }
+
+/// A scene takes the lamp from Harry and gives it back. The light around it stays the same.
+@Test func combatNightLightMoves() throws {
+    var light = NightLight(), clock = NativeSteps()
+    for _ in 0..<60 { light.advance(clock.next(), flash: false) }
+    let own = light.environment
+
+    let moved = light.moved(to: (position: [1, 2, 3], direction: [0, 0, -1], intensity: 2048))
+    let lamp = try #require(moved.lamp)
+    #expect(lamp.position == [1, 2, 3] && lamp.direction == [0, 0, -1])
+    #expect(moved.environment.world == own.world && moved.environment.tint == own.tint)
+
+    let back = moved.moved(to: nil)
+    #expect(back.lamp == nil && back.environment.spot == own.spot && back.environment.world == own.world)
+}

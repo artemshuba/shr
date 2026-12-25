@@ -156,6 +156,8 @@ Choose **Twinfeeler** to fight the giant larva in the hall under the mall, or la
 
 Choose **Floatstinger** to fight the giant moth on the roof over the mall, or launch with `--roof`. It circles above Harry, spits acid and comes down to sting him with its tail. It turns slowly, so keep moving and shoot from the side or from behind. The end of the fight has its scene. The one before it is not there. The roof is always dark, so **Time** has no effect, but the flashlight does. **Enhanced** lighting works here too, Dynamic lighting, fog modes and mods do not.
 
+Choose **Monster Cybil** to fight Cybil under the parasite on the merry-go-round, or launch with `--carousel`. She shoots from afar, hits with the pistol up close, and rides a horse when Harry does not see her, while the floor turns under him. After ten shots or half of her health she throws the pistol away. From then on the merry-go-round turns fast and she goes for his neck. Tap the buttons to get out of her hands, or to get up after a shot. Her end has its movie and its scene. **Space** skips each of them. The scenes before the fight are not there, and neither is the way to save her. The tent is always dark, so **Time** has no effect, but the flashlight does. **Enhanced** lighting works here too, Dynamic lighting, fog modes and mods do not.
+
 Choose **Creepers** to face a pair three metres ahead. Watch them take turns attacking Harry’s feet, or try a handgun and finish a downed enemy from within 0.65 m.
 
 - **1 / 2 / 3 / 4** equip the handgun, shotgun, steel pipe or hunting rifle. The rifle braces Harry in place while aiming. Release **Z** to walk or sidestep. Each of these guns keeps its magazine when holstered.

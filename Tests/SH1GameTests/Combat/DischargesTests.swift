@@ -46,3 +46,26 @@ func dischargesDrawNoRandomNumbers() {
     #expect(first.rand16(.flash) == second.rand16(.flash))
     #expect(plain.discharges.latest.isEmpty)
 }
+
+/// The flash of Cybil's pistol keeps to her hand while Harry's own follows his.
+@Test
+func flashesFollowTheirOwners() throws {
+    var effects = CombatEffects(), random = CombatRandom()
+    effects.shoot(at: [1, 1, 0], yaw: 0, pitch: 1024, weapon: .handgun, random: &random)
+    effects.shoot(at: [5, 1, 0], yaw: 0, pitch: 1024, weapon: .handgun, owner: 0, random: &random)
+    let step = CombatStep(delta: 34, control: 0), camera = CameraPose(position: .zero, yaw: 0, pitch: 0)
+    func advance() {
+        effects.advance(
+            step, camera: camera, surface: { _ in BloodSurface(height: 0, material: 0) }, random: &random
+        ) { _ in .zero }
+    }
+
+    advance()
+    #expect(effects.flashes.count == 2)
+
+    effects.follow([6, 1, 0], owner: 0)
+    advance()
+    let own = try #require(effects.flashes.first { $0.owner == nil })
+    let other = try #require(effects.flashes.first { $0.owner == 0 })
+    #expect(own.muzzle.x == 1 && other.muzzle.x == 6)
+}

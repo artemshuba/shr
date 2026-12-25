@@ -131,6 +131,30 @@ func skinNormalsPointOutward() throws {
     #expect(before > 20 && after * 4 < before, "\(before) → \(after)")
 }
 
+/// Under a light for every pixel, a corner that turns away from its own triangle shows as a black wedge. The disc has
+/// many of them on the sleeves, the belly and the belt of Cybil.
+@Test(.needsDisc)
+func litNormalsFitTheirTriangles() throws {
+    let assets = try TestDisc.combatAssets()
+    for model in [assets.monsterCybil.model, assets.hero] {
+        let pose = model.motion.pose(PoseSample(frame: 0))
+        let normals = OutwardNormals(model.points, pose: pose).normals
+        var authored = 0, corrected = 0
+        for start in stride(from: 0, to: model.points.count, by: 3) {
+            let points = model.points[start..<start + 3].map { pose[$0.joint].point($0.local) }
+            let side = simd_cross(points[1] - points[0], points[2] - points[0])
+            guard simd_length(side) > 0 else { continue }
+
+            for i in start..<start + 3 {
+                let basis = pose[model.points[i].joint].basis
+                if simd_dot(basis * model.points[i].normal, side) <= 0 { authored += 1 }
+                if simd_dot(basis * normals[i], side) <= 0 { corrected += 1 }
+            }
+        }
+        #expect(authored > 100 && corrected == 0, "\(model.name): \(authored) → \(corrected)")
+    }
+}
+
 /// The disc has one normal between Harry's back pockets that points to his side.
 @Test(.needsDisc)
 func litSkinHasNoNormalsAlongItsSurface() throws {

@@ -43,29 +43,52 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
         active = false
     }
 
+    /// Starts a motion at one of its keys without a blend. The pose follows with the next step.
+    mutating func start(_ next: Motion, time: Int) {
+        motion = next
+        active = true
+        seek(time)
+    }
+
+    mutating func seek(_ time: Int) {
+        self.time = time
+        key = time >> 12
+    }
+
+    /// Takes the time of another playback and the key that it reports, which can lag behind during a blend.
+    mutating func follow(_ other: Self) {
+        time = other.time
+        key = other.key
+    }
+
     // Anim_BlendLinear / Anim_PlayOnce / Anim_PlayLoop. A link can
     // be interrupted before its alpha is reset by a completed blend.
-    mutating func tick(delta: Int, rate: Int, keys: ClosedRange<Int>, following: Motion?) {
-        let start = keys.lowerBound, end = keys.upperBound
+    /// - Parameters:
+    ///   - entry: The key that the blend leads to, or nil for the first one.
+    ///   - loops: Whether a motion that nothing follows starts again. Otherwise it stays on its last pose.
+    mutating func tick(
+        delta: Int, rate: Int, keys: ClosedRange<Int>, entry: Int? = nil, following: Motion?, loops: Bool = true
+    ) {
+        let start = keys.lowerBound, end = keys.upperBound, entry = entry ?? start
         let step = (rate * delta) >> 12
         if !active {
             alpha += step
-            time = (alpha >= 2048 ? start : key) << 12
+            time = (alpha >= 2048 ? entry : key) << 12
             if alpha >= 4096 {
-                key = start
+                key = entry
                 active = true
                 alpha = 0
             }
-            sample = PoseSample(frame: key, next: start, fraction: Float(alpha) / 4096)
+            sample = PoseSample(frame: key, next: entry, fraction: Float(alpha) / 4096)
             return
         }
 
         time += step
         let next: Int
-        if let following {
+        if following != nil || !loops {
             if step != 0 && (time >= end << 12 || time <= start << 12) {
                 time = min(end << 12, max(start << 12, time))
-                link(following)
+                if let following { link(following) }
             }
             key = time >> 12
             next = key + 1
@@ -84,11 +107,14 @@ struct EnemyPlayback<Motion: Sendable>: Sendable {
 extension EnemyPlayback where Motion: RawRepresentable & CaseIterable, Motion.RawValue == Int {
     init(_ motion: Motion, tracks: EnemyTracks<Motion>, key: Int? = nil, fraction: Int = 0) {
         let track = tracks[motion]
-        self.init(starting: motion, keys: track.keys, loops: track.next == nil, key: key, fraction: fraction)
+        self.init(starting: motion, keys: track.keys, loops: track.loops, key: key, fraction: fraction)
     }
 
-    mutating func advance(delta: Int, tracks: EnemyTracks<Motion>) {
+    /// - Parameter rate: What an active motion plays at instead of its own rate, Q12 keys a second.
+    mutating func advance(delta: Int, tracks: EnemyTracks<Motion>, rate: Int? = nil) {
         let row = tracks[motion]
-        tick(delta: delta, rate: active ? row.rate : row.link, keys: row.keys, following: row.next)
+        tick(
+            delta: delta, rate: active ? rate ?? row.rate : row.link, keys: row.keys, entry: row.entry,
+            following: row.next, loops: row.loops)
     }
 }

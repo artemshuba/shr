@@ -69,7 +69,14 @@ struct PlayerInjury: Sendable {
     private static let fallClip = CombatClip(418...456, 20), fallLinkRate = 30
     /// Rows 61 and 62, a boss pushes him backward or from behind.
     private static let pushBackClip = CombatClip(390...412, 20), pushFrontClip = CombatClip(423...451, 20)
+    /// PlayerState_DamageFeetFront, something takes the ground from under his feet.
+    private static let tripClip = CombatClip(816...830, 18)
     private static let deathKeys = 678...713
+    /// The same fall where the clips of the fight with Cybil are, and what happens to him in her hands.
+    private static let strangledDeathKeys = 693...728
+    private static let chokeClip = CombatClip(934...973, 5)
+    /// The keys of a fall that are heard: when he collapses, and when he hits the ground.
+    private static let collapseKey = 12, groundKey = 32, chokedGroundKey = 30
     /// Row 50, PlayerState_InstantDeath. The fall is the same, but far slower.
     private static let swallowedClip = CombatClip(deathKeys, 3), swallowedLinkRate = 1
     /// How many keys before the end of that fall the game is over.
@@ -94,6 +101,10 @@ struct PlayerInjury: Sendable {
     private(set) var protection: Int?
     private(set) var animation: CombatPlayback?
     private(set) var pin: PlayerPin?
+    /// A shot of Cybil's has thrown him down.
+    private(set) var thrown: PlayerThrow?
+    /// Where that throws him, a turn from the way he faces.
+    private var throwTurn = 0
     private var cueActive = false
     private var pendingAttack = 43
     /// A reaction of the torso or the feet to an attack leaves attackReceived set until it ends.
@@ -110,6 +121,10 @@ struct PlayerInjury: Sendable {
     private var gathersJolt = false
     /// g_Player_DisableDamage. Nothing can hurt him any more, because the boss is dying.
     var isImmune = false
+    /// The floor has jerked under him, and he is about to stumble.
+    private(set) var isTripping = false
+    /// He stumbles, and nothing has hurt him since.
+    private(set) var isUnhurt = false
     /// How the body of a boss pushes him about.
     var shove = PlayerShove()
     /// Whether he staggers from such a push, and which way.
@@ -126,12 +141,14 @@ struct PlayerInjury: Sendable {
     private var isFalling = false, hasGasped = false
     /// Harry lies still, or the jaws are done with him.
     var fallIsOver: Bool {
-        guard dead, let key = animation?.key else { return false }
+        if let thrown { return thrown.isOver(health: health) }
+        guard dead, let animation else { return false }
 
-        return key >= Self.deathKeys.upperBound - (isSwallowed ? Self.swallowedRest : 0)
+        return animation.key >= animation.clip.keys.upperBound - (isSwallowed ? Self.swallowedRest : 0)
     }
     /// What keeps Harry going while he has no control.
     var momentum: InjuryMomentum {
+        if let thrown { return thrown.stage == .flies ? .knockdown(turn: throwTurn) : .none }
         if isFalling && !dead { return .fall }
         if headReaction { return .stumble }
 
@@ -142,7 +159,9 @@ struct PlayerInjury: Sendable {
     var held: Bool { pin?.holding == true || (attacker != nil && PlayerPin.Hold(attack: pendingAttack) != nil) }
     /// attackReceived is set. Harry has not answered an attack yet, whatever it was, or he still reels from one. Any
     /// grab catches him then, and a hold lasts as long as this.
-    var struck: Bool { attacker != nil || pin?.holding == true || (reelsFromAttack && reacting) }
+    var struck: Bool {
+        attacker != nil || pin?.holding == true || thrown?.holding == true || (reelsFromAttack && reacting)
+    }
 
     /// The medicine of the inventory.
     mutating func recover(to health: Int, healing: Int) {
@@ -165,9 +184,26 @@ struct PlayerInjury: Sendable {
 
     mutating func fall() {
         reelsFromAttack = false
+        thrown = nil
         isFalling = true
         hasGasped = false
         animation = CombatPlayback(Self.fallClip, linkRate: Self.fallLinkRate)
+    }
+
+    /// Player_DamageFeetFront. The floor has jerked under him.
+    mutating func trip() { isTripping = !dead }
+
+    /// Harry begins to stumble, whatever he does. It costs him no health.
+    mutating func stumble() {
+        guard isTripping, !dead else { return }
+
+        isTripping = false
+        pin = nil
+        forgetReaction()
+        isUnhurt = true
+        cueActive = false
+        bank = .feet
+        animation = CombatPlayback(Self.tripClip, linkRate: 10)
     }
 
     /// Whether Harry hits the ground with this update.
@@ -191,15 +227,18 @@ struct PlayerInjury: Sendable {
     /// stays that of the last attack.
     mutating func drain(_ damage: Int) {
         // Harry's death in a hold does not stop the drain.
-        guard damage > 0 && (!dead || pin != nil) else { return }
+        guard damage > 0 && (!dead || pin != nil || thrown != nil) else { return }
 
         pending += damage
     }
 
+    /// Cybil shoves him with every blow, however it has hit him: damage.position.vz.
+    mutating func jar() { impact.z = 4096 }
+
     mutating func contact(
         _ damage: Int, from slot: Int, sound: CombatCue = .bite, attack: Int = 43, push: SIMD3<Int> = .zero
     ) {
-        guard damage > 0 && (!dead || pin != nil) else { return }
+        guard damage > 0 && (!dead || pin != nil || thrown != nil) else { return }
         pending += damage
         impact &+= push
         if gathersJolt { jolt &+= push }
@@ -286,6 +325,7 @@ struct PlayerInjury: Sendable {
         headReaction = false
         push = nil
         isFalling = false
+        thrown = nil
         cueActive = false
         bank = .torso
         switch blow {
@@ -317,11 +357,13 @@ struct PlayerInjury: Sendable {
             return false
         }
         if let pin, pin.stage != .rising { return receivePinned() }
+        if thrown != nil { return receiveThrown() }
 
         burn(changingGait: changingGait)
         let grab = attacker == nil ? nil : PlayerPin.Hold(attack: pendingAttack)
         guard pending != 0 || grab != nil, !dead, !changingGait || reacting else { return false }
-        let first = !reacting
+        let first = !reacting, cries = first || isUnhurt
+        isUnhurt = false
         if !first {
             meetAnotherHit()
             if attacker != nil { reelsFromAttack = !headReaction && !isFalling }
@@ -344,7 +386,9 @@ struct PlayerInjury: Sendable {
                 !dead && ([41, 42].contains(pendingAttack) || AcidStream.Kind(rawValue: pendingAttack) != nil)
             let clip: CombatClip
             if dead {
-                clip = CombatClip(Self.deathKeys, 10)
+                clip = lastFall()
+            } else if pendingAttack == PlayerThrow.attack.rawValue {
+                return beThrown(heading: heading, hurt: hurt)
             } else {
                 bank = pendingAttack == 53 ? .feet : .torso
                 if bank == .feet {
@@ -352,7 +396,7 @@ struct PlayerInjury: Sendable {
                     // is Q12_ANGLE(179.95), one unit short of half a turn.
                     clip = CombatClip((heading & 4095) < 2047 ? 816...830 : 801...815, 18)
                 } else {
-                    clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(heading, at: location)
+                    clip = headReaction ? CombatClip(801...815, 15) : Self.reaction(blowTurn(heading), at: location)
                 }
             }
             jolt = dead ? .zero : impact
@@ -362,7 +406,7 @@ struct PlayerInjury: Sendable {
             animation = CombatPlayback(clip, linkRate: 10)
             cueActive = false
         }
-        return first
+        return cries
     }
 
     /// Player_ReceiveDamage lets acid cost ten points, whatever else has hit him. It does nothing while he reacts.
@@ -399,10 +443,73 @@ struct PlayerInjury: Sendable {
         if dead && !pin.outlivesHarry {
             self.pin = nil
             cueActive = false
+            let fall = CombatPlayback(lastFall(), linkRate: 10)
             animation = pin.playback
-            animation?.link(to: CombatPlayback(CombatClip(Self.deathKeys, 10), linkRate: 10))
+            animation?.link(to: fall)
         }
         return cue
+    }
+
+    /// Cybil hits with the side of her arm. The original turns her by a quarter to tell where the blow comes from.
+    private func blowTurn(_ heading: Int) -> Int {
+        let blows = [MonsterCybilControl.pistolBlow.rawValue, MonsterCybilControl.handBlow.rawValue]
+        return blows.contains(pendingAttack) ? heading - 1024 : heading
+    }
+
+    /// How he dies. In Cybil's hands he chokes: PlayerState_Unk36.
+    private mutating func lastFall() -> CombatClip {
+        guard pendingAttack == MonsterCybilControl.grab.rawValue else {
+            return CombatClip(bank == .strangled ? Self.strangledDeathKeys : Self.deathKeys, 10)
+        }
+
+        bank = .strangled
+        return Self.chokeClip
+    }
+
+    // MARK: - A shot of Cybil's
+
+    private mutating func beThrown(heading: Int, hurt: Bool) -> Bool {
+        let thrown = PlayerThrow(heading: heading)
+        self.thrown = thrown
+        throwTurn = GroanerMovement.signed(heading)
+        animation = PlayerThrow.playback(.flies, thrown.side)
+        bank = .strangled
+        push = nil
+        reelsFromAttack = false
+        cueActive = hurt
+        return true
+    }
+
+    /// Hits do no more than hurt him, with one cry for all until he lies. There he does not even die of them at once.
+    private mutating func receiveThrown() -> Bool {
+        let lies = thrown?.stage == .lies, hurt = pending != 0, cue = hurt && !cueActive
+        if hurt { cueActive = true } else if lies { cueActive = false }
+        spend()
+        if dead && !lies {
+            thrown = nil
+            cueActive = false
+            let fall = CombatPlayback(lastFall(), linkRate: 10)
+            animation?.link(to: fall)
+        }
+        return cue
+    }
+
+    /// One update of him thrown, after `advance(delta:)`.
+    mutating func tumble(_ step: CombatStep, pressed: Bool) {
+        guard var thrown, var animation else { return }
+
+        let stage = thrown.stage
+        let outcome = thrown.advance(
+            step, playback: &animation, pressed: pressed, health: health, difficulty: difficulty)
+        if outcome.protects && protection == nil { protection = 0 }
+        if thrown.stage == .rises && stage != .rises { cueActive = false }
+        self.thrown = thrown
+        self.animation = animation
+        if outcome.finished {
+            self.animation = nil
+            cueActive = false
+            forgetReaction()
+        }
     }
 
     /// Player_ReceiveDamage takes no damage while he has no control, and the attack is gone when he gets it back.
@@ -424,9 +531,11 @@ struct PlayerInjury: Sendable {
 
     private mutating func forgetReaction() {
         reelsFromAttack = false
+        isUnhurt = false
         headReaction = false
         push = nil
         isFalling = false
+        thrown = nil
         staggersForward = nil
         shove.hasCried = false
         bank = .torso
@@ -471,15 +580,16 @@ struct PlayerInjury: Sendable {
             let elapsed = protection + delta
             self.protection = elapsed > difficulty.protection ? nil : elapsed
         }
-        guard let current = animation else { return nil }
+        guard thrown == nil, let current = animation else { return nil }
         var cue: CombatCue?
         if isSwallowed {
             // Nothing of the fall is heard in there.
         } else if dead {
             // func_80071620 uses one latch shared by the two sound keys.
             let offset = current.key - current.clip.keys.lowerBound
-            let hit = offset == 12 || offset >= 32
-            if hit && !cueActive { cue = offset == 12 ? .collapse : .ground }
+            let ground = current.clip.keys == Self.chokeClip.keys ? Self.chokedGroundKey : Self.groundKey
+            let hit = offset == Self.collapseKey || offset >= ground
+            if hit && !cueActive { cue = offset == Self.collapseKey ? .collapse : .ground }
             cueActive = hit
         } else {
             if protection == nil { protection = 0 }
