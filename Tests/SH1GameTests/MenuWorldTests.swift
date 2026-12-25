@@ -218,4 +218,86 @@ struct MenuWorldTests {
         tick([], 3)
         #expect(screen.below == page)
     }
+
+    // MARK: - After the game
+
+    @Test func resultsLeadToTheNextGame() throws {
+        var world = try Self.cafe()
+        world.playthrough = Playthrough(items: 9)
+        world.finishGame(GameResult.Ending.bad.rawValue)
+        Self.run(&world)
+        let time = world.playTime
+        #expect(world.resultsScreen?.result.items == 9 && world.isWorldHidden && world.blackOpacity == 0)
+
+        Self.press(&world, .enter, .enter)
+        #expect(world.saveScreen != nil && world.playTime == time)
+        Self.press(&world, .enter)
+        Self.run(&world, 240)
+        let record = try #require(world.saveCard.entries.last?.record)
+        #expect(record.isNextGame && record.location == .cafe && world.nextLocation == nil)
+        Self.press(&world, .cancel)
+        #expect(world.nextLocation == .opening && world.departure == nil && world.blackOpacity == 1)
+
+        // Harry wakes up in the café once more.
+        var next = World(
+            map: world.map, combatAssets: world.combatAssets, isPractice: false, arrival: record.story)
+        next.fadeIn()
+        Self.run(&next, 4)
+        #expect(next.movieFrame != nil && next.encounter == nil && next.events.flags.contains(62))
+        next.finishForExploration()
+        Self.run(&next, 240)
+        #expect(next.difficulty == .hard && next.playthrough.isNextFear && next.playthrough.items == 1)
+        #expect(next.encounter?.scene.carried == [.handgun] && !next.isMenuOpen)
+    }
+
+    @Test func nextGameNeedsNoSave() throws {
+        var world = try Self.cafe()
+        world.finishGame(GameResult.Ending.good.rawValue)
+        Self.run(&world)
+        Self.press(&world, .enter, .right, .enter)
+        #expect(world.nextLocation == .opening && world.saveCard.entries.isEmpty)
+        #expect(world.saveCard.hasSeen(ending: 2))
+    }
+
+    /// The alley hands over everything but Harry's place.
+    @Test func cafeBeginsWithItsMovieAfterTheAlley() throws {
+        var save = StorySave(
+            flags: [26], position: [-270, -257], yaw: 1, belongings: Belongings(), condition: StoryCondition())
+        save.playTime = 300
+        save.playthrough = Playthrough(way: WalkedWay(ran: 400))
+        let anew = World(map: try TestDisc.map(.cafe), combatAssets: try TestDisc.combatAssets(), isPractice: false)
+        var world = World(map: anew.map, combatAssets: anew.combatAssets, isPractice: false, arrival: save)
+        #expect(world.player.position == anew.player.position && world.encounter == nil)
+        world.fadeIn()
+        Self.run(&world, 4)
+        #expect(world.movieFrame != nil && world.playTime >= 300 && world.playthrough.way.ran == 400)
+    }
+
+    @Test func hyperBlasterComesWithTheInventory() throws {
+        var world = try Self.cafe()
+        world.playthrough.finish(with: GameResult.Ending.ufo.rawValue)
+        Self.press(&world, .inventory)
+        #expect(world.inventoryScreen?.inventory.counts[.hyperBlaster] != nil)
+        Self.press(&world, .inventory)
+        #expect(world.encounter?.scene.carried.contains(.blaster) == true && world.playthrough.specialItems == 1)
+        Self.press(&world, .inventory, .inventory)
+        #expect(world.playthrough.specialItems == 1)
+    }
+
+    /// Each return to the autosave counts, and the highest difficulty has no hints.
+    @Test(arguments: [CombatDifficulty.normal, .hard]) func deathCounts(_ difficulty: CombatDifficulty) throws {
+        var world = try Self.cafe()
+        world.playthrough.difficulty = difficulty
+        world.autosave = world.saveStory(at: world.player.groundPosition, facing: 0)
+        var hasTip = false
+        for continues in 1...2 {
+            world.beginGameOver()
+            for _ in 0..<(30 * 120) where world.gameOver != nil {
+                world.advance(seconds: 1 / 120, controls: [], running: false)
+                if case .tip = world.gameOverPicture { hasTip = true }
+            }
+            #expect(world.gameOver == nil && world.playthrough.continues == continues)
+        }
+        #expect(hasTip == (difficulty != .hard) && world.seenTips.isEmpty == !hasTip)
+    }
 }

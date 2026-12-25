@@ -4,6 +4,9 @@ import simd
 
 /// Contacts of shots, swings and cuts.
 extension WeaponController {
+    /// Metres. A shot at an enemy no farther than this is one at short range.
+    private static let closeRange: Float = 2
+
     /// Aims, moves the attack origin to the current hand and resolves the attack
     /// of this update. `raiseTrace` is the trace that ``advanceRaise(_:_:trace:enemies:)`` used.
     mutating func attack(
@@ -43,7 +46,10 @@ extension WeaponController {
         }
 
         field.effects.follow(grip.tip)
-        guard !action.hasFired else { return }
+        guard !action.hasFired else {
+            closeShot(player: player, enemies: enemies, field: &field)
+            return
+        }
 
         if phase == .firing {
             let shot = Shot(origin: origin, hand: hand, muzzle: grip.tip, beamYaw: beamYaw)
@@ -127,6 +133,7 @@ extension WeaponController {
             return
         }
 
+        action.isShotOpen = true
         field.play(.attack(weapon), volume: weapon == .blaster ? 48 : 128)
         field.noise = 200
         let ray = ray(of: shot, yaw: player.yaw, trace: trace, field: field)
@@ -173,6 +180,30 @@ extension WeaponController {
         }
     }
 
+    /// The end of Combat_AttackUpdate, where a shot counts for the results of the game. One that something has cut short
+    /// does not.
+    private mutating func closeShot(player: TownPlayer, enemies: CombatEnemyGroup, field: inout CombatField) {
+        guard action.isShotOpen, let gun = weapon.gun, let track, !track.linking,
+            track.finished || track.key - weapon.shotKey >= gun.window
+        else { return }
+
+        action.isShotOpen = false
+        field.count.add(kind(of: gun, player: player, enemies: enemies))
+    }
+
+    private func kind(of gun: GunAttack, player: TownPlayer, enemies: CombatEnemyGroup) -> FightCount.Attack {
+        switch weapon {
+        case .blaster: return .blaster
+        case .handgun, .rifle: break
+        default: return .blindShot
+        }
+        guard let target = aim.target else { return .blindShot }
+        guard !rules.aim.dark else { return .darkShot }
+
+        let distance = simd_distance(player.position, enemies[target].position)
+        return distance > Float(gun.range) / 3 ? .longShot : distance > Self.closeRange ? .middleShot : .closeShot
+    }
+
     // MARK: - Slashes
 
     /// The knife, the axe, the katana and the gas tools.
@@ -198,12 +229,12 @@ extension WeaponController {
 
         if step.control > 0 { slash.bled = 0 }
         var struck = slash.flags
-        guard
-            let result = slash.advance(
-                attack, powered: gas.cutting, time: track.time - track.start * 4096, isPoll: step.control > 0,
-                player: player.position, hand: grip.hand, tip: grip.tip, trace: trace),
-            !result.hits.isEmpty
-        else { return }
+        let result = slash.advance(
+            attack, powered: gas.cutting, time: track.time - track.start * 4096, isPoll: step.control > 0,
+            player: player.position, hand: grip.hand, tip: grip.tip, trace: trace)
+        // The end of Combat_AttackUpdate. The knife and the axe do not count for the results of the game.
+        if !slash.isActive, weapon.isGasPowered || weapon == .katana { field.count.add(.specialBlade) }
+        guard let result, !result.hits.isEmpty else { return }
 
         // Dispatch in substep then NPC slot order. Effect allocation
         // consumes random draws between hits.

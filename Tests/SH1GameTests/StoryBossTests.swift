@@ -99,8 +99,16 @@ struct StoryBossTests {
     /// The card remembers an ending by its number in `e_GameEnding`.
     @Test(arguments: endings) func fightLeadsToItsEnding(_ flags: Set<Int>, ending: Int) throws {
         var walker = try StoryWalker(.nowhere, at: [139.7, 101.1], flags: flags)
-        #expect(walker.play(for: 1500, fights: true) { $0.world.nextLocation == .opening })
-        #expect((1...5).filter { walker.world.savedCard?.hasSeen(ending: $0) == true } == [ending])
+        #expect(walker.play(for: 1500, fights: true) { $0.world.resultsScreen != nil })
+        #expect((1...5).filter { walker.world.saveCard.hasSeen(ending: $0) } == [ending])
+        #expect(walker.world.resultsScreen?.result.ending?.rawValue == 1 << (ending - 1))
+
+        // The results have the song of the menus, until the player begins anew.
+        walker.play(for: 1) { _ in false }
+        #expect(walker.world.storyMusic?.song == MenuMusic.song)
+        #expect(walker.world.musicMix?.layers.dropFirst().allSatisfy { $0 > 0 } == true)
+        walker.leaveResults()
+        #expect(walker.world.nextLocation == .opening)
     }
 
     /// A small larva of the mall is as bright as the light at its place, func_800D3694 and func_80055D78.

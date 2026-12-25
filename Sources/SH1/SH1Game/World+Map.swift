@@ -4,14 +4,15 @@ import simd
 
 /// The maps whose tables and functions tell their story: ``MapStory``.
 extension World {
-    /// The difficulty of the story, which SHR does not let the player choose yet.
-    static let difficulty = CombatDifficulty.normal
     /// EventFlag_134 and EventFlag_250. See ``StoryEnemyFactory``.
     private static let laterTownFlag = 134, fedWormsFlag = 250
     /// EventFlag_129: the fire of the boiler room burns.
     private static let pitFireFlag = 129
     /// EventFlag_130: the scene before the fight there is over.
     private static let pitFightFlag = 130
+
+    /// The first game is a normal one, because SHR does not let the player choose yet. The next ones get harder.
+    var difficulty: CombatDifficulty { playthrough.difficulty }
 
     // MARK: - For the picture
 
@@ -114,8 +115,9 @@ extension World {
     private mutating func spawnEnemies(isArriving: Bool) {
         guard encounter != nil, let visit, !visit.bansEnemies else { return }
 
+        let difficulty = difficulty.rawValue
         let arrivals = self.visit?.spawner.fill(
-            around: player.groundPosition, living: visit.livingEnemies, difficulty: Self.difficulty.rawValue,
+            around: player.groundPosition, living: visit.livingEnemies, difficulty: difficulty,
             isArriving: isArriving,
             canBePlaced: { StoryEnemyFactory.canMake($0) || visit.program.moves($0.character) })
         arrivals?.forEach { place($0) }
@@ -134,7 +136,7 @@ extension World {
         let flags = events.flags
         let factory = StoryEnemyFactory(
             assets: combatAssets, map: map.location.name, collision: collision, player: player,
-            difficulty: Self.difficulty, isLaterTown: flags.contains(Self.laterTownFlag),
+            difficulty: difficulty, isLaterTown: flags.contains(Self.laterTownFlag),
             hasMetSplitHead: flags.contains(Self.pitFightFlag),
             hasFedWorms: flags.contains(Self.fedWormsFlag))
         if let enemy = factory.make(arrival.spawn, random: &random) { encounter?.scene.put(enemy, in: arrival.slot) }
@@ -206,7 +208,7 @@ extension World {
     var situation: MapSituation {
         MapSituation(
             flags: events.flags, items: belongings.inventory(with: encounter?.scene.condition ?? StoryCondition()),
-            position: player.groundPosition, difficulty: Self.difficulty.rawValue,
+            position: player.groundPosition, difficulty: difficulty.rawValue,
             enemies: visit?.livingEnemies ?? .max)
     }
 
@@ -277,7 +279,7 @@ extension World {
         case let .item(item, count, flag, message):
             ask(message, for: StoryItem(rawValue: item), count: count, flag: flag, of: story)
         case let .supply(supply, flag):
-            let count = supply.count * (supply.isAmmunition && Self.difficulty == .easy ? 2 : 1)
+            let count = supply.count * (supply.isAmmunition && difficulty == .easy ? 2 : 1)
             ask(supply.message, for: supply.item, count: count, flag: flag, of: story)
         case let .paperMap(map, flag, message):
             script = story.question(message).map { .foundMap(PaperMapScene(map, prompt: $0, flag: flag)) }
@@ -340,6 +342,7 @@ extension World {
 
     /// What Harry has taken goes to his pockets, or to his weapons.
     mutating func take(_ item: StoryItem, count: Int) {
+        self.count(item)
         if let weapon = item.weapon {
             encounter?.scene.carry(weapon, rounds: count)
         } else if let weapon = item.ammunition {
@@ -347,6 +350,12 @@ extension World {
         } else {
             belongings.take(item, count: count)
         }
+    }
+
+    /// Notes a thing for the results of the game.
+    mutating func count(_ item: StoryItem) {
+        playthrough.count(item)
+        encounter?.scene.arms.rules.blasterColor = playthrough.beam
     }
 
     // MARK: - Sounds

@@ -1,7 +1,7 @@
 import SH1Assets
 
 /// Savegame values in bodyprog/game.h. Durations use the player's Q12 clock.
-package enum CombatDifficulty: Int, CaseIterable, Sendable {
+package enum CombatDifficulty: Int, CaseIterable, Codable, Sendable {
     case easy = -1, normal, hard
 
     var protection: Int {

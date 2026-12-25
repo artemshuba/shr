@@ -80,13 +80,14 @@ extension World {
     }
 
     private mutating func openInventory(_ menus: MenuAssets) {
+        bringBlaster()
         let condition = encounter?.scene.condition ?? StoryCondition()
         var wanted = Set(events.wantedItems(at: player.groundPosition, yaw: player.yaw, worldLit: isLit).keys)
         if canTreatCybil { wanted.insert(.unknownLiquid) }
         let context = InventoryContext(
             isLit: isLit, ignoresFlashlight: encounter?.scene.night?.flashlight == nil,
             hasPaperMap: belongings.hasPaperMap, hasTownMap: belongings.hasTownMap, wantedItems: wanted,
-            letters: menus.letters, difficulty: Self.difficulty)
+            letters: menus.letters, difficulty: difficulty)
         let counts = Dictionary(
             uniqueKeysWithValues: belongings.inventory(with: condition).map { (StoryItem(rawValue: $0), $1) })
         let inventory = Inventory(
@@ -98,6 +99,15 @@ extension World {
                     healing: condition.healing, isFlashlightOn: condition.isFlashlightOn,
                     isRadioOn: belongings.isRadioOn, context: context)))
         reveal()
+    }
+
+    /// GameState_ItemScreens_Update: the Hyper Blaster is there with the first look into the inventory.
+    private mutating func bringBlaster() {
+        guard map.location != .opening, playthrough.bringsBlaster,
+            encounter?.scene.carried.contains(.blaster) == false
+        else { return }
+
+        take(.hyperBlaster, count: 1)
     }
 
     private mutating func openPaperMap(_ menus: MenuAssets) {
@@ -112,7 +122,7 @@ extension World {
         screen.start(.covers)
     }
 
-    private mutating func show(_ page: GameMenu.Page) {
+    mutating func show(_ page: GameMenu.Page) {
         menu = GameMenu(page, holding: menuInput.buttons)
         menuInput.clearPresses()
     }
@@ -150,6 +160,7 @@ extension World {
         case .inventory(let page): advance(page, pad: menu.pad)
         case .map(let page, let inventory): advance(page, over: inventory, pad: menu.pad)
         case .saves(let page): advance(page, pad: menu.pad)
+        case .results(let page): advance(page, pad: menu.pad)
         }
     }
 
@@ -240,6 +251,10 @@ extension World {
         case nil: break
         }
         guard apply(page.effects) else { return }
+        if case .save(let record) = page.mode, record.isNextGame {
+            beginAnew()
+            return
+        }
 
         leaveMenu()
         if case .saving = script { finishSaving() }
@@ -247,7 +262,7 @@ extension World {
     }
 
     /// - Returns: Whether the screen is over.
-    private mutating func apply(_ effects: [MenuEffect]) -> Bool {
+    mutating func apply(_ effects: [MenuEffect]) -> Bool {
         var isOver = false
         for effect in effects {
             switch effect {
@@ -360,13 +375,15 @@ extension World {
     private mutating func keep(_ card: SaveCard, with record: SaveRecord) {
         saveCard = card
         savedCard = card
-        if !record.isNextFear { saveCount = record.count }
+        guard !record.isNextGame else { return }
+
+        saveCount = record.count
         autosave = record.story
     }
 
     /// Game_TimerUpdate. The clock stands still in movies, and while another place loads or the player saves.
     mutating func countTime(raw: Int) {
-        guard !holdsFrames, saveScreen == nil, gameOver == nil else { return }
+        guard !holdsFrames, saveScreen == nil, resultsScreen == nil, gameOver == nil else { return }
 
         playTime = min(playTime + Double(raw) / Self.second, Self.longestTime)
     }
@@ -383,6 +400,7 @@ extension World {
         case .inventory(let page): scene.screen = .inventory(isClosing: page.exit != nil)
         case .map: break
         case .saves(let page): scene.screen = .save(isFadingOut: page.isFadingOut)
+        case .results(let page): scene.screen = .inventory(isClosing: page.isStartingAnew)
         }
     }
 }

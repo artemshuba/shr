@@ -16,6 +16,7 @@ package struct StorySave: Sendable {
     var saveCount = 0
     /// Seconds.
     var playTime = 0.0
+    var playthrough = Playthrough()
     /// The sounds of the door that Harry comes through.
     var door = MapEvent.MapSound.silent
     /// The music of the map that Harry leaves. It goes on if the next one has the same song.

@@ -94,6 +94,15 @@ extension World {
     /// Whether Harry has something to fight with.
     package var canFight: Bool { encounter?.scene.carried.isEmpty == false }
 
+    // MARK: - Results
+
+    /// What Harry has done with this tick counts for the results of the game.
+    mutating func countFight() {
+        playthrough.way.add(player.way)
+        player.way = WalkedWay()
+        if let count = encounter?.scene.takeCount() { playthrough.fights.add(count) }
+    }
+
     // MARK: - Saves
 
     func saveStory(at position: SIMD2<Float>, facing yaw: Float, hasDoorCamera: Bool = false) -> StorySave {
@@ -102,9 +111,15 @@ extension World {
             belongings: belongings, condition: encounter?.scene.condition ?? StoryCondition())
         save.saveCount = saveCount
         save.playTime = playTime
+        save.playthrough = playthrough
         save.livingEnemies = arrival?.livingEnemies ?? [:]
         if let visit { save.livingEnemies = Dictionary(uniqueKeysWithValues: zip(MapName.all, visit.enemies)) }
         return save
+    }
+
+    /// Whether Harry has not woken up in the café yet. Where he comes from makes no difference to the movie before.
+    func beginsCafe(with save: StorySave) -> Bool {
+        map.cafe != nil && !save.flags.contains(CafeFlag.moviePlayed)
     }
 
     /// What a map does as it loads with a save.
@@ -112,6 +127,9 @@ extension World {
         belongings = save.belongings
         saveCount = save.saveCount
         playTime = save.playTime
+        playthrough = save.playthrough
+        guard !beginsCafe(with: save) else { return }
+
         screen = .black
         screen.start(.reveals)
         guard encounter == nil else { return }
@@ -132,8 +150,8 @@ extension World {
 
         encounter = Encounter(
             CombatScene(
-                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: .normal,
-                location: map.location, condition: condition))
+                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: difficulty,
+                location: map.location, condition: condition, beam: playthrough.beam))
     }
 
     /// Cybil's pistol. He has it in his pocket, with nothing but what is in it.
@@ -144,6 +162,7 @@ extension World {
             unlimited: false, inventory: [.handgun: CombatAmmunition.Count(loaded: Belongings.pistolRounds, reserve: 0)]
         )
         meetEnemies(in: condition)
+        count(.handgun)
     }
 
     // MARK: - Things
@@ -231,7 +250,7 @@ extension World {
     private mutating func addBird(at point: SIMD3<Int>, yaw: Int) {
         guard let combatAssets else { return }
 
-        let field = AirField(player, collision: collision, assets: combatAssets, difficulty: .normal)
+        let field = AirField(player, collision: collision, assets: combatAssets, difficulty: difficulty)
         encounter?.scene.add(
             AirScreamer(cafeAt: point, yaw: yaw, field: field, assets: combatAssets, random: &random))
     }
@@ -368,8 +387,17 @@ extension World {
     }
 
     mutating func beginGameOver() {
-        gameOver = GameOverScene(seen: &seenTips, usesFlashlight: usesFlashlight, random: &random)
+        gameOver = GameOverScene(
+            seen: &seenTips, usesFlashlight: usesFlashlight, hasTip: difficulty != .hard, random: &random)
         presses = []
+    }
+
+    /// SysState_GameOver_Update: the autosave counts how often Harry has come back to it.
+    private mutating func comeBack() {
+        var save = autosave ?? arrival
+        save?.playthrough.goOn()
+        autosave = save
+        restart(from: save)
     }
 
     mutating func advance(_ incoming: GameOverScene, raw: Int) {
@@ -387,7 +415,7 @@ extension World {
             switch effect {
             case .fade(let fade, let speed): screen.start(fade, speed: speed)
             case .restarts:
-                restart(from: autosave ?? arrival)
+                comeBack()
                 hasRestored = true
             }
         }

@@ -68,7 +68,7 @@ struct LastRoomEffectsTests {
         #expect(
             walker.play(for: 1200, fights: true) {
                 after.add($0.world)
-                return $0.world.nextLocation != nil
+                return $0.world.resultsScreen != nil
             })
 
         let hasBottle = flags.contains(Self.bottle), hasCybil = flags.contains(Self.cybil)

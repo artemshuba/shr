@@ -90,7 +90,7 @@ extension World {
 
     private func makeBoss(_ kind: StagedEnemy, from actor: ProgramActor, assets: CombatAssets) -> any SceneBoss {
         switch kind {
-        case .floatstinger: Floatstinger(difficulty: Self.difficulty, assets: assets.floatstinger)
+        case .floatstinger: Floatstinger(difficulty: difficulty, assets: assets.floatstinger)
         case .twinfeeler: Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)
         case .monsterCybil: MonsterCybil(assets: assets.monsterCybil)
         case .incubus: wakeIncubus(actor, assets: assets.incubus)
@@ -129,14 +129,14 @@ extension World {
     /// The scene before the fight has let it go: func_800DFB74.
     private func wakeIncubator(_ actor: ProgramActor, assets: MonsterIncubatorAssets) -> MonsterIncubator {
         MonsterIncubator(
-            at: CombatSpace.native(actor.position), yaw: actor.yaw, difficulty: Self.difficulty,
+            at: CombatSpace.native(actor.position), yaw: actor.yaw, difficulty: difficulty,
             harry: CombatSpace.native(player.position), assets: assets)
     }
 
     /// The same for the Incubus: func_800DD9D4. Its wings beat on.
     private func wakeIncubus(_ actor: ProgramActor, assets: IncubusAssets) -> Incubus {
         var incubus = Incubus(
-            at: CombatSpace.native(actor.position), yaw: actor.yaw, difficulty: Self.difficulty,
+            at: CombatSpace.native(actor.position), yaw: actor.yaw, difficulty: difficulty,
             harry: CombatSpace.native(player.position), assets: assets)
         incubus.fly(on: actor.pose)
         return incubus

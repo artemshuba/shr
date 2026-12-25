@@ -6,6 +6,19 @@ import simd
 /// drawn over each other, as on the console.
 @MainActor
 final class MenuItemPainter {
+    /// Where a thing is, and how it has turned.
+    private struct Pose {
+        /// Q8, on the axes of the disc.
+        let position: SIMD3<Float>
+        /// Around the upright axis, 4096 for a whole turn.
+        let turn: Int
+        var scale: Float = 1
+        /// Radians around the other two axes. Nil for the usual ones of the thing.
+        var tilt: SIMD2<Float>?
+        /// What reaches the thing of the two lights, from 0 to 1.
+        let light: Float
+    }
+
     private struct Model {
         let corners: [ItemModel.Corner]
         let picture: ScreenCanvas.Texture
@@ -30,6 +43,13 @@ final class MenuItemPainter {
     private static let brightDepth: Float = 1024, dimming: Float = 4
     /// A whole turn of the original.
     private static let turn: Float = 4096
+    /// Q8 for the places of the things after the game.
+    private static let unit: Float = 256
+    private static let prizePlaces: [(StoryItem, SIMD3<Float>)] = [
+        (.gasoline, [0, -3.25, 20]), (.chainsaw, [-3.03125, -1.5, 20]), (.drill, [3.03125, -1.5, 20]),
+        (.katana, [-3.03125, 2, 20]), (.channelingStone, [3.03125, 2, 20]), (.hyperBlaster, [0, 3.75, 20]),
+    ]
+    private static let prizeTilt = SIMD2<Float>(repeating: .pi / 4)
 
     private let load: (StoryItem) -> ItemModel?
     private var models = [StoryItem: Model]()
@@ -43,30 +63,50 @@ final class MenuItemPainter {
             guard let item = place.slot.flatMap(screen.item(at:)) else { continue }
 
             let angle = (Float(place.position.z) + Self.brightDepth) / Self.dimming / Self.turn * 2 * .pi
-            add(item, at: place, light: 1 - sin(angle), to: &faces)
+            add(item, in: Self.pose(place, light: 1 - sin(angle)), to: &faces)
         }
         if let item = screen.ring.hand.slot.flatMap(screen.item(at:)) {
-            add(item, at: screen.ring.hand, light: 1, to: &faces)
+            add(item, in: Self.pose(screen.ring.hand, light: 1), to: &faces)
         }
+        draw(faces, on: &canvas)
+    }
 
+    /// Gfx_Results_ItemsPosition and Gfx_Results_ItemsDisplay: what the next game offers, without the light getting
+    /// less with the distance.
+    func paint(_ screen: ResultsScreen, on canvas: inout ScreenCanvas) {
+        var faces = [Face]()
+        for (item, place) in Self.prizePlaces where screen.result.prizes.contains(item) {
+            let position = place * Self.unit
+            add(
+                item, in: Pose(position: position, turn: screen.turn, tilt: Self.prizeTilt, light: 1), to: &faces)
+        }
+        draw(faces, on: &canvas)
+    }
+
+    private static func pose(_ place: ItemRing.Place, light: Float) -> Pose {
+        Pose(
+            position: SIMD3<Float>(place.position), turn: place.turn, scale: Float(place.scale) / 4096, light: light)
+    }
+
+    private func draw(_ faces: [Face], on canvas: inout ScreenCanvas) {
         for face in faces.sorted(by: { $0.depth > $1.depth }) {
             canvas.triangle(face.corners[0], face.corners[1], face.corners[2], texture: face.picture)
         }
     }
 
-    private func add(_ item: StoryItem, at place: ItemRing.Place, light: Float, to faces: inout [Face]) {
-        guard place.scale > 0, let model = model(of: item) else { return }
+    private func add(_ item: StoryItem, in pose: Pose, to faces: inout [Face]) {
+        guard pose.scale > 0, let model = model(of: item) else { return }
 
-        let position = SIMD3<Float>(place.position)
+        let position = pose.position, tilt = pose.tilt ?? model.tilt
         let turn =
-            simd_quatf(angle: Float(place.turn) / Self.turn * 2 * .pi, axis: [0, 1, 0])
-            * simd_quatf(angle: model.tilt.x, axis: [1, 0, 0]) * simd_quatf(angle: model.tilt.y, axis: [0, 0, 1])
+            simd_quatf(angle: Float(pose.turn) / Self.turn * 2 * .pi, axis: [0, 1, 0])
+            * simd_quatf(angle: tilt.x, axis: [1, 0, 0]) * simd_quatf(angle: tilt.y, axis: [0, 0, 1])
         let away = simd_normalize(SIMD3(position.x, position.y, position.z + Self.lightDepth))
         let size = SIMD2(Float(model.picture.width), Float(model.picture.height))
 
         for start in stride(from: 0, to: model.corners.count, by: 3) {
             let points = (0..<3).map {
-                turn.act(model.corners[start + $0].position * Float(place.scale) / 4096) + position
+                turn.act(model.corners[start + $0].position * pose.scale) + position
                     + [0, 0, Self.distance]
             }
             guard points.allSatisfy({ $0.z > 0 }) else { continue }
@@ -78,7 +118,7 @@ final class MenuItemPainter {
             let corners = (0..<3).map { index -> ScreenCanvas.Corner in
                 let corner = model.corners[start + index], normal = turn.act(corner.normal)
                 let lit = max(0, -simd_dot(normal, away)) + max(0, -simd_dot(normal, Self.sideLight))
-                let shade = min(255, (Self.ambient + lit * light) * ScreenCanvas.Corner.neutral.x)
+                let shade = min(255, (Self.ambient + lit * pose.light) * ScreenCanvas.Corner.neutral.x)
                 return ScreenCanvas.Corner(
                     point: flat[index], color: SIMD3(repeating: shade), texel: corner.uv * size)
             }

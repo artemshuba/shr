@@ -19,6 +19,8 @@ struct CombatField: Sendable {
 
     /// The voice that the fight has begun since the last ``CombatScene/clearSounds()``, by its number for SD_Call.
     var voiceCommand: Int?
+    /// What has happened since the world has last read it.
+    var count = FightCount()
 
     init(random: CombatRandom) {
         self.random = random
