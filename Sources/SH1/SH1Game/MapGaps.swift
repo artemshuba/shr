@@ -5,9 +5,6 @@ package struct MapGaps: Sendable {
     /// Rows of the event table by the slot of the function that they call. Its scene belongs to the map alone.
     package private(set) var scenes = [Int: [Int]]()
     package private(set) var movies = [Int]()
-    package private(set) var saveRows = [Int]()
-    /// Rows that wait for Harry to use a thing.
-    package private(set) var itemRows = [Int]()
     /// `e_CharaId` and the first step of enemies that SHR cannot make.
     package private(set) var enemies = Set<SIMD2<Int>>()
     /// Roads that look over Harry's shoulder.
@@ -25,10 +22,8 @@ package struct MapGaps: Sendable {
         for event in story.events where !playable.contains(event.row) {
             switch event.target {
             case .movie: movies.append(event.row)
-            case .save: saveRows.append(event.row)
-            case .function(let slot) where story.unportedRows.contains(event.row):
-                scenes[slot, default: []].append(event.row)
-            default: itemRows.append(event.row)
+            case .function(let slot): scenes[slot, default: []].append(event.row)
+            default: break
             }
         }
 
@@ -48,8 +43,6 @@ extension MapGaps {
 
         var lines = scenes.sorted { $0.key < $1.key }.map { "Scene of function \($0.key): rows \(list($0.value))" }
         if !movies.isEmpty { lines.append("Movies: rows \(list(movies))") }
-        if !itemRows.isEmpty { lines.append("Things to use: rows \(list(itemRows))") }
-        if !saveRows.isEmpty { lines.append("Places to save: rows \(list(saveRows))") }
         for enemy in enemies.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }) {
             lines.append("Enemy: character \(enemy.x), first step \(enemy.y)")
         }

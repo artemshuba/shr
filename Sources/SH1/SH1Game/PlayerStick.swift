@@ -37,6 +37,13 @@ package struct PlayerStick: Equatable, Sendable {
         return Self.deadZone
     }
 
+    /// How far each axis is past the zone, from -64 to 64 with Y toward the player: `normalizedSticks`.
+    var travel: SIMD2<Int> { [Self.travel(x), Self.travel(y)] }
+
+    private static func travel(_ value: Int) -> Int {
+        value < -deadZone ? value + deadZone : value >= deadZone ? value - (deadZone - 1) : 0
+    }
+
     /// Axes of -1...1 with +Y away from the player.
     var tilt: SIMD2<Float> { SIMD2(Float(x), -Float(y)) / 127 }
 

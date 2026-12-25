@@ -1,0 +1,65 @@
+import SH1Assets
+
+/// The letters of the original on a ``ScreenCanvas``: Gfx_StringDraw.
+struct MenuFont {
+    /// The middle of the picture in the numbers that the original gives to its texts.
+    static let middle = SIMD2(160, 112)
+    /// A space that is as wide as a digit, and one step back.
+    private static let wideSpace: (code: UInt8, width: Int) = (11, 10), backspace: UInt8 = 1
+
+    private let cells: [ScreenCanvas.Texture]
+
+    init(_ font: Atlas) {
+        let picture = ScreenCanvas.Texture(width: font.width, height: font.height, rgba: font.rgba)
+        let size = SIMD2(GlyphMetrics.width, GlyphMetrics.height)
+        cells = (0..<font.height / size.y * GlyphMetrics.columns).map {
+            picture[SIMD2($0 % GlyphMetrics.columns, $0 / GlyphMetrics.columns) &* size, size]
+        }
+    }
+
+    /// - Parameters:
+    ///   - place: As the original counts it, with ``middle`` in the middle of the picture.
+    ///   - length: How many letters show.
+    /// - Returns: Where the next letter would stand.
+    @discardableResult
+    func draw(
+        _ text: String, at place: SIMD2<Int>, length: Int = .max, color: TextColor = .white,
+        on canvas: inout ScreenCanvas
+    ) -> SIMD2<Int> {
+        var place = place, left = length
+        let start = place.x
+        for byte in text.utf8 where left > 0 {
+            switch byte {
+            case 10: place = [start, place.y + GlyphMetrics.height]
+            case 32, 95: place.x += GlyphMetrics.space
+            case Self.wideSpace.code: place.x += Self.wideSpace.width
+            case Self.backspace: place.x -= 1
+            default:
+                guard let cell = GlyphMetrics.cell(of: byte) else { continue }
+
+                draw(cell, at: place, color: color, on: &canvas)
+                place.x += GlyphMetrics.advance(of: cell)
+                left -= 1
+            }
+        }
+        return place
+    }
+
+    /// Gfx_StringDrawInt, which has no use for its least number of digits.
+    @discardableResult
+    func draw(_ number: Int, at place: SIMD2<Int>, on canvas: inout ScreenCanvas) -> SIMD2<Int> {
+        draw(String(number), at: place, on: &canvas)
+    }
+
+    /// The sign between a thing and how many of it there are.
+    func drawTimes(at place: SIMD2<Int>, on canvas: inout ScreenCanvas) {
+        draw(GlyphMetrics.times, at: place, color: .white, on: &canvas)
+    }
+
+    private func draw(_ cell: Int, at place: SIMD2<Int>, color: TextColor, on canvas: inout ScreenCanvas) {
+        let size = SIMD2<Float>(Float(GlyphMetrics.width), Float(GlyphMetrics.height))
+        canvas.draw(
+            cells[cell], at: SIMD2<Float>(place &- Self.middle), size: size, from: .zero, extent: size,
+            shade: color.factors)
+    }
+}

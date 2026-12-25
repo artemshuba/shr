@@ -73,7 +73,7 @@ struct StoryMusic: Sendable {
 
         phase -= Self.ticksPerSecond
         scene.raw = frames.tick()
-        scene.elapsed = scene.raw
+        scene.elapsed = scene.holdsTime ? 0 : scene.raw
         scene.song = song
         scene.isSounding = layers.isSounding
         scene.volumes = layers.volumes

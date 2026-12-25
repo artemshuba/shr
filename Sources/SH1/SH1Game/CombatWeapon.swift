@@ -165,6 +165,22 @@ struct CombatAmmunition: Sendable {
         slots[weapon.rawValue].loaded = min(weapon.capacity, rounds)
     }
 
+    /// What the inventory leaves.
+    mutating func set(_ count: Count, for weapon: Weapon) {
+        slots[weapon.rawValue] = Count(
+            loaded: min(weapon.capacity, max(0, count.loaded)), reserve: max(0, count.reserve))
+    }
+
+    /// The guns and the rounds among the things of an inventory.
+    mutating func keep(_ counts: [StoryItem: Int]) {
+        for weapon in Weapon.allCases where weapon.hasMagazine {
+            guard let gun = StoryItem(weapon) else { continue }
+
+            let reserve = StoryItem(roundsFor: weapon).flatMap { counts[$0] } ?? 0
+            set(Count(loaded: counts[gun] ?? 0, reserve: reserve), for: weapon)
+        }
+    }
+
     mutating func fire(_ weapon: Weapon) -> Bool {
         guard self[weapon].loaded > 0 else { return false }
         if weapon.hasMagazine { slots[weapon.rawValue].loaded -= 1 }

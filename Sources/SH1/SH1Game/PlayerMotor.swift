@@ -118,6 +118,15 @@ struct PlayerMotor: Sendable {
         }
     }
 
+    /// Inventory_ExitAnimEquippedItemUpdate, which spares a turn around and a jump back.
+    mutating func standStill() {
+        let standing = PlayerLocomotion(exhaustion: legs.exhaustion, standing: true)
+        self = PlayerMotor(standing: standing)
+    }
+
+    /// Whether Harry turns around or jumps back.
+    var isCommitted: Bool { [.quickLeft, .quickRight, .jumpBack].contains(state) }
+
     var canReady: Bool {
         guard !legs.changingGait else { return false }
         switch state {

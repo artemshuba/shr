@@ -194,6 +194,26 @@ package struct TownPlayer: Sendable {
         motor?.releaseWeapon()
     }
 
+    /// Inventory_ExitAnimEquippedItemUpdate: Harry stands still at once, unless he turns around or jumps back.
+    mutating func standStill() {
+        guard motor?.isCommitted != true, action != .aboutFace else { return }
+
+        speed = 0
+        headYaw = 0
+        if motor != nil {
+            motor?.standStill()
+            action = .idle
+            return
+        }
+
+        action = .idle
+        elapsed = 0
+        strideRate = nil
+        cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
+        transition = PoseBlend()
+        scripted = nil
+    }
+
     mutating func updateCombat(
         _ time: CombatStep, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool,
         stance: PlayerMotor.Stance, health: Int, contacts: Int, actors: [ActorCylinder], collision: TownCollision

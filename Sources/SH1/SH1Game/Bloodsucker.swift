@@ -78,6 +78,8 @@ struct Bloodsucker: Sendable {
             eye: CombatSpace.world([positionQ12.x, top, positionQ12.z]), target: harry, collision: collision)
     }
 
+    mutating func interruptVoice() { voice.interrupt() }
+
     /// The volume of the hum and what happens to the second sound, which the first worm makes while it sways or feeds.
     mutating func sing(delta: Int) -> (hum: Int, gurgle: BloodsuckerVoice.Request?) {
         let hum = voice.hum(toward: control.loudness, delta: delta)

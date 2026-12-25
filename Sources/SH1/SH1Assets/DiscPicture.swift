@@ -2,14 +2,22 @@ import Foundation
 
 /// A rectangle cut from a picture on the disc, in the colors of one palette.
 package struct DiscPicture: Sendable {
+    /// The alpha of a color that is mixed with what is behind it.
+    package static let seeThrough: UInt8 = 128
+    /// The bit that marks such a color.
+    private static let mixedBit = 0x8000
+
     package let width, height: Int
-    /// RGBA. Clear where the original draws nothing.
+    /// RGBA. Clear where the original draws nothing, and ``seeThrough`` where it lets half of what is behind through.
     package let rgba: [UInt8]
 
     /// - Parameters:
     ///   - data: A TIM with 16 or 256 colors.
     ///   - origin: The upper left corner in texels.
-    fileprivate init(_ data: Data, palette: Int, origin: SIMD2<Int>, size: SIMD2<Int>) throws {
+    ///   - mixes: Whether the shapes with this picture mix the colors that are marked for it.
+    fileprivate init(
+        _ data: Data, palette: Int, origin: SIMD2<Int>, size: SIMD2<Int>, mixes: Bool = false
+    ) throws {
         try data.check(0, 20)
         let mode = data.u32(4), colors = mode == 9 ? 256 : 16
         let block = 8 + data.u32(8)
@@ -31,7 +39,7 @@ package struct DiscPicture: Sendable {
                 let index = colors == 256 ? byte : (byte >> (x % 2 * 4)) & 15
                 let color = data.u16(20 + (palette * colors + index) * 2)
                 for shift in [0, 5, 10] { pixels.append(UInt8(((color >> shift) & 31) * 255 / 31)) }
-                pixels.append(color == 0 ? 0 : 255)
+                pixels.append(color == 0 ? 0 : mixes && color & Self.mixedBit != 0 ? Self.seeThrough : 255)
             }
         }
         width = size.x
@@ -81,9 +89,10 @@ extension Library {
     /// - Parameters:
     ///   - path: The folder, name and type, such as `TIM/BG_ETC.TIM`.
     ///   - origin: The upper left corner of the wanted part in texels.
+    ///   - mixes: Whether the shapes with this picture mix the colors that are marked for it.
     package func picture(
-        _ path: String, palette: Int = 0, origin: SIMD2<Int>, size: SIMD2<Int>
+        _ path: String, palette: Int = 0, origin: SIMD2<Int>, size: SIMD2<Int>, mixes: Bool = false
     ) throws -> DiscPicture {
-        try DiscPicture(file(path), palette: palette, origin: origin, size: size)
+        try DiscPicture(file(path), palette: palette, origin: origin, size: size, mixes: mixes)
     }
 }

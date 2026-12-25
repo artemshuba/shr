@@ -40,9 +40,10 @@ final class LocationSession {
     /// The paper map keeps 11 of 16 parts of its light under the question.
     private static let mapShade = 5.0 / 16
 
-    /// Called once when the story goes on in another location, with what Harry takes there. The picture is black by then.
-    private let onLeaving: (Location, StorySave?) -> Void
-    @ObservationIgnored private var nextLocation: Location?
+    /// Called for everything that only the host can do.
+    private let onRequest: (LocationRequest) -> Void
+    /// Whether the host has been asked to go on in another world.
+    @ObservationIgnored private var isLeaving = false
 
     // Only publish changes needed by the menus, input and subtitles.
     @ObservationIgnored private var world: World
@@ -96,6 +97,12 @@ final class LocationSession {
     /// The picture that ``screen`` shows.
     @ObservationIgnored private var shownPicture: StoryPicture?
     @ObservationIgnored private var gameOverPicture: GameOverPicture?
+    @ObservationIgnored private let menuPainter: MenuPainter?
+    /// Whether a menu has stopped the game.
+    @ObservationIgnored private var inMenu = false
+    /// Whether a menu has the picture to itself.
+    private(set) var showsMenu = false
+    private(set) var canOpenSavedGames = false
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {
@@ -118,6 +125,14 @@ final class LocationSession {
     var preset: GraphicsPreset? { GraphicsPreset.allCases.first { stage.settings(for: $0) == graphics } }
     /// Some locations have no enhancements to choose.
     var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
+
+    /// Whether the menus are drawn with more pixels than the original has. They follow the choice of the player also
+    /// where nothing else can change.
+    private var hasFineMenus: Bool {
+        if hasPresets { return preset != .original }
+
+        return UserDefaults.standard.string(forKey: Self.presetKey) != GraphicsPreset.original.rawValue
+    }
 
     /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
     func setGraphics(_ settings: GraphicsSettings) throws {
@@ -176,10 +191,11 @@ final class LocationSession {
     init(
         world: World, hero: CharacterModel, stage: Stage, after last: LocationSession? = nil,
         soundStyle: SoundStyle = .original, isMuted: Bool = false,
-        onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location, StorySave?) -> Void
+        onSoundFailure: @escaping (SoundFailure) -> Void, onRequest: @escaping (LocationRequest) -> Void
     ) {
         self.world = world
-        self.onLeaving = onLeaving
+        self.onRequest = onRequest
+        menuPainter = world.map.menus.map(MenuPainter.init)
         self.hero = hero
         self.stage = stage
         map = world.map
@@ -311,6 +327,15 @@ final class LocationSession {
         render()
     }
 
+    /// Shows the saved games over the game, if nothing else goes on.
+    func openSavedGames() {
+        guard world.canOpenSavedGames else { return }
+
+        storyAudio.stopVoice()
+        world.openSavedGames()
+        render()
+    }
+
     func look(horizontal: Float, vertical: Float) {
         dragTilt = simd_clamp(dragTilt - SIMD2(horizontal, vertical), SIMD2(repeating: -1), SIMD2(repeating: 1))
         world.look(horizontal: horizontal, vertical: vertical)
@@ -325,7 +350,16 @@ final class LocationSession {
 
     /// Whether the action has a use right now, so that one button can serve several.
     func accepts(_ action: PlayerAction) -> Bool {
-        switch action {
+        if inMenu {
+            return switch action {
+            case .menu, .move: true
+            default: false
+            }
+        }
+
+        return switch action {
+        case .menu(.inventory), .menu(.map): !inCutscene && world.hasMenus
+        case .menu: false
         case .skip: inCutscene
         case .decline: world.takesPresses
         case .move(.farView): controlling
@@ -339,8 +373,8 @@ final class LocationSession {
         }
     }
 
-    /// Whether a scene ignores what is held. A question takes the directions.
-    private var isLocked: Bool { inCutscene && !world.takesPresses }
+    /// Whether a scene ignores what is held. A question and the menus take the directions.
+    private var isLocked: Bool { inCutscene && !inMenu && !world.takesPresses }
 
     /// Both devices meet here. An action held on one survives a release on the other.
     func input(_ action: PlayerAction, down: Bool, from device: InputDevice) {
@@ -368,6 +402,7 @@ final class LocationSession {
         case .flashlight: if down { world.toggleFlashlight() }
         case .skip: if down { skipCutscene() }
         case .decline: if down { world.decline() }
+        case .menu(let button): world.menuKey(button, down: down)
         }
     }
 
@@ -418,6 +453,9 @@ final class LocationSession {
         }
 
         let side = flick.update(gamepad.rightStick)
+        // Nobody looks around behind a menu.
+        guard !inMenu else { return }
+
         if isTargetLocked {
             if let side { world.switchTarget(toward: side) }
             world.glance = dragTilt
@@ -441,12 +479,26 @@ final class LocationSession {
         combatStatus = world.combatStatus
     }
 
+    /// The game stops for a menu, or goes on after it. What Harry walks with also moves through the menu.
+    private func stopActing() {
+        held.removeAll { action in
+            switch action {
+            case .move, .menu: false
+            default: true
+            }
+        }
+        runningOn = false
+        dragTilt = .zero
+        world.stopCombatInput()
+    }
+
     func stopMoving() {
         held.removeAll()
         keys.removeAll()
         runningOn = false
         dragTilt = .zero
         world.stopCombatInput()
+        world.releaseMenuKeys()
     }
 
     /// Called once per display update, also while ``isPaused``. Hold the simulation until
@@ -475,9 +527,20 @@ final class LocationSession {
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
         render()
-        if let next = world.nextLocation, nextLocation == nil {
-            nextLocation = next
-            onLeaving(next, world.departure)
+        askHost()
+    }
+
+    private func askHost() {
+        if let card = world.savedCard { onRequest(.save(card)) }
+        if world.opensSettings { onRequest(.openSettings) }
+        guard !isLeaving else { return }
+
+        if let next = world.nextLocation {
+            isLeaving = true
+            onRequest(.leave(next, world.departure))
+        } else if let record = world.loadedGame {
+            isLeaving = true
+            onRequest(.load(record))
         }
     }
 
@@ -490,11 +553,8 @@ final class LocationSession {
         if blackOpacity != world.blackOpacity { blackOpacity = world.blackOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
         if isFramed != world.isFramed { isFramed = world.isFramed }
-        let playing = world.inCutscene
-        if playing != inCutscene {
-            stopMoving()
-            inCutscene = playing
-        }
+        if canOpenSavedGames != world.canOpenSavedGames { canOpenSavedGames = world.canOpenSavedGames }
+        updateControls()
         let line = world.subtitle
         // Beyond the end of the page the length no longer matters.
         let length = min(world.subtitleLength, line?.utf8.count ?? 0)
@@ -518,6 +578,16 @@ final class LocationSession {
             lostLevels: world.lostLevels)
     }
 
+    /// A scene takes the controls away, and a menu only some of them.
+    private func updateControls() {
+        let isPlaying = world.inCutscene, isInMenu = world.isMenuOpen
+        guard isPlaying != inCutscene || isInMenu != inMenu else { return }
+
+        if isInMenu != inMenu { stopActing() } else { stopMoving() }
+        inCutscene = isPlaying
+        inMenu = isInMenu
+    }
+
     private func updateChoice() {
         let next = world.choice
         guard choice != next else { return }
@@ -532,7 +602,27 @@ final class LocationSession {
         }
     }
 
+    /// - Returns: Whether a menu covers the room.
+    private func updateMenu() -> Bool {
+        let shows = world.isWorldHidden
+        if showsMenu != shows { showsMenu = shows }
+        guard shows, let menuPainter else {
+            menuPainter?.forget()
+            return false
+        }
+
+        shownPicture = nil
+        gameOverPicture = nil
+        if let picture = menuPainter.picture(of: world, isFine: hasFineMenus) {
+            screen = StoryScreen(
+                picture: CGImage.make(width: picture.width, height: picture.height, data: picture.rgba))
+        }
+        return true
+    }
+
     private func updateScreen() {
+        guard !updateMenu() else { return }
+
         let gameOver = world.gameOverPicture
         if gameOver == nil, let picture = world.picture {
             guard shownPicture != picture else { return }
@@ -585,7 +675,11 @@ extension DiscPicture {
 
 extension CGImage {
     fileprivate static func make(width: Int, height: Int, rgba: [UInt8]) -> CGImage? {
-        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+        make(width: width, height: height, data: Data(rgba))
+    }
+
+    fileprivate static func make(width: Int, height: Int, data: Data) -> CGImage? {
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
 
         return CGImage(
             width: width, height: height, bitsPerComponent: 8,

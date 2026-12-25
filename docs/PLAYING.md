@@ -16,7 +16,7 @@ Three alley rooms follow. **Return** opens doors, tries locked ones, looks at th
 
 ## Café and Old Silent Hill
 
-After the nightmare Harry wakes up in the café. **Return** takes things and answers a question. The keys that walk forward and back choose the answer, and **Escape** says no. The number keys and the brackets draw a weapon that Harry carries. The same key puts it away. Take the knife and the map before you try the door. If Harry dies, the story goes on from the last autosave.
+After the nightmare Harry wakes up in the café. **Return** takes things and answers a question. The keys that walk forward and back choose the answer, and **Escape** says no. The number keys and the brackets draw a weapon that Harry carries. The same key puts it away. Take the knife and the map before you try the door. If Harry dies, the story goes on from the last save or autosave. After the fight the notebook on the counter saves the game.
 
 Choose **Game → Location → Café 5to2** or launch with `--cafe` to start with the movie of Harry waking up and the talk with Cybil. **Space** skips each of them. Choose **Game → Location → Old Silent Hill** or launch with `--town` to walk through the whole old town. The town has the fog and snow of the crash site, and the same graphics options.
 
@@ -24,7 +24,17 @@ Choose **Game → Location → Café 5to2** or launch with `--cafe` to start wit
 
 **Game → Location** lists the maps of every chapter. `--map 1_01` starts at the first map of the school, by the numbers of its file on the disc. Harry comes in through the first entrance with a flashlight, the radio, the knife and the handgun.
 
-Doors lead to other rooms and maps, messages and pictures can be read, things can be taken, and the enemies of the map are there. Cutscenes, puzzles and save places are missing. What waits for them stays shut, so some doors do not open yet. The [list of what is missing](SH1_UNPORTED.md) names the gaps map by map.
+Doors lead to other rooms and maps, messages and pictures can be read, things can be taken, and the enemies of the map are there. Save places work, and things open what waits for them. Cutscenes and puzzles are missing. What waits for them stays shut, so some doors do not open yet. The [list of what is missing](SH1_UNPORTED.md) names the gaps map by map.
+
+## Inventory, map and saves
+
+The three screens of the original work in every map of the story. The world stops while one is open.
+
+- **I** or **Tab** opens the inventory. The arrow keys, or W, A, S and D, choose. **Return** or **Space** confirms, **Esc** goes back. Harry equips and reloads weapons here, uses medicine and keys, looks at things and switches the flashlight and the radio. **Command** shows what he can do with the thing in the middle.
+- **M** opens the paper map, once Harry has it and there is light. **Return** shows a part of it larger, and the arrow keys move it. In the whole view they change the floor of a building. **Q** and **E** hide Harry's arrow. He marks what he has found.
+- **Option** opens a window with the settings of SHR. The options of the original are about a television and a console.
+- A notebook, a bench or another save place opens the list of saves. The original writes to a memory card. SHR keeps one card in `~/Library/Application Support/SHR/MemoryCard.json`, so the second slot is always empty. If the file cannot be read, SHR leaves it alone and says so.
+- **Game → Saved Games…** (⌘L) opens the same list to go on from a save. The original has it on its title screen, which SHR lacks.
 
 ## Controls and graphics
 
@@ -33,7 +43,7 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 - W and S move forward and backward relative to Harry. A and D turn him. Steering reverses while backing up.
 - Hold Shift to run forward or sideways. Q and E sidestep. Press Q and E together to turn around.
 - Hold **F** to look ahead in tracking shots. Drag to look around, as far as **Game → Camera Look** allows. Fixed shots next to the counter and radio keep their authored angles when F is held.
-- **Esc** or **Game → Pause** pauses during gameplay.
+- **Esc** or **Game → Pause** pauses during gameplay. In a menu Esc goes back.
 - Switch to **Game → Free Camera** to fly with WASD, Q/E for down/up and drag to turn. Returning to Harry preserves his position.
 - **Graphics → Original** (⌘1) and **Enhanced** (⌘2) set every graphics option at once, so the two looks can be compared with one key. The last choice also applies to other locations and later launches. Each option below can still be changed on its own. The checkmark then disappears until all options match a preset again. The Enhanced preset turns on everything the location has: Layered fog, Enhanced lighting with soft shadows and the Overcast Sky, Layered asphalt, Surface Impacts, Leaves and Litter, Wind, Enhanced Textures and Snow Through Windows.
 - **Graphics → Fog** defaults to **Original**. In Crash site and Old Silent Hill, choose **Layered** for drifting fog or **Off** to disable it. Café 5to2 offers Original and Off. **Graphics → Field of View** adjusts the lens during gameplay. **Game → Restart Scene** resets the viewpoint and keeps the graphics options. In Harry mode it also returns Harry to the starting point.
@@ -85,11 +95,13 @@ Connect an Xbox, PlayStation or other controller that macOS supports, before or 
 | LT | L2 | Hold to look ahead |
 | LB / RB | L1 / R1 | Sidestep. Press both to turn around |
 | Menu | Options | Skip a scene, otherwise pause. After a finished fight, restart it |
+| View | Create | Inventory |
+| Y | Triangle | Paper map |
 | Right stick | Right stick | Move the camera, like dragging the mouse |
 | View / RS click | Create / R3 | Next / previous weapon in Combat Test |
 | LS click | L3 | Reload in Combat Test |
 
-B, or Circle, switches the flashlight in Combat Test at night, as in the original. Y stays free for the map.
+In a menu the D-pad or the left stick chooses, A or Cross confirms, and B, X or Y goes back. LB and RB hide Harry on the map. B, or Circle, switches the flashlight in the dark, as in the original.
 
 **Modern** aims and attacks with the triggers and leaves the right thumb on the camera while running.
 
@@ -105,13 +117,15 @@ B, or Circle, switches the flashlight in Combat Test at night, as in the origina
 | RS click | R3 | Hold to look ahead |
 | LB / RB | L1 / R1 | Sidestep. Press both to turn around |
 | D-pad left / right | D-pad left / right | Previous / next weapon in Combat Test |
+| View | Create | Inventory |
+| D-pad up | D-pad up | Paper map |
 | Menu | Options | Skip a scene, otherwise pause. After a finished fight, restart it |
 
 Holding LT locks on to an enemy within 10 m, on any side of Harry. He turns to it and keeps facing it, also with a melee weapon. A close enemy near his facing comes first. The lock ends beyond 12 m. When the target dies, the lock moves on to the next one. The left stick then steps toward the enemy, away from it or around it. The rifle, hammer, katana and rock drill still hold Harry in place. There is no marker on the target. The keyboard keeps the original aim in both layouts.
 
 With this layout Harry also changes between walking and running at once. The original waits for the right moment of the stride, up to half a second.
 
-Y, or Triangle, switches the flashlight in Combat Test at night. View and D-pad up and down stay free for the map and items.
+Y, or Triangle, switches the flashlight in the dark. In a menu the D-pad or the left stick chooses, A or Cross confirms, and B or Circle goes back.
 
 In both layouts the right stick, weapon switching and reload buttons are additions. The original dead zone covers half of the stick's travel. Vibration is not supported yet.
 

@@ -1,0 +1,161 @@
+import SH1Assets
+import SH1TestSupport
+import Testing
+@testable import SH1Game
+@testable import SH1Rendering
+
+/// Pixels of PAL SLES-01514 with the same screens open, Harry in the café and 0:00:33 on the clock. The checkpoints lie
+/// at the edges of letters and lines, where a shift by one pixel would show.
+@Suite(.needsDisc) @MainActor
+struct MenuPictureTests {
+    private struct Checkpoint {
+        let x, y: Int
+        let color: SIMD3<Int>
+
+        init(_ x: Int, _ y: Int, _ color: SIMD3<Int>) {
+            self.x = x
+            self.y = y
+            self.color = color
+        }
+    }
+
+    /// The original has 32 levels of every color. A mix of two colors is off by one of them, or by two in a glow.
+    private static let tolerance = 20
+
+    private static func compare(
+        _ checkpoints: [Checkpoint], rows: Int, _ name: String, paint: (inout ScreenCanvas) -> Void
+    ) {
+        var canvas = ScreenCanvas(rows: rows, scale: .one)
+        paint(&canvas)
+        for point in checkpoints {
+            let pixel = canvas.pixels[point.y * canvas.width + point.x]
+            let color = SIMD3(Int(pixel.x), Int(pixel.y), Int(pixel.z)), difference = color &- point.color
+            let isClose = max(difference.max(), -difference.min()) <= tolerance
+            #expect(isClose, "\(name) at \(point.x), \(point.y): \(color) for \(point.color)")
+        }
+    }
+
+    @Test func paperMap() throws {
+        let assets = try #require(try TestDisc.map(.cafe).menus), page = PaperMap.oldTown.rawValue
+        let harry = PaperMapPlace(
+            on: page, current: page, in: Location.cafe.name, at: [8643, 1_117_307], heading: 30,
+            tables: assets.paperMaps)
+        var screen = PaperMapScreen(
+            page: page, harry: harry, owned: [page], tables: assets.paperMaps, isFromInventory: false)
+        var pad = MenuPad()
+        func hold(_ buttons: Set<MenuButton>, _ pictures: Int) {
+            for _ in 0..<pictures {
+                pad.update(buttons)
+                screen.tick(pad, screen: .clear)
+            }
+        }
+
+        let painter = MapPainter(assets)
+        hold([], 90)
+        Self.compare(
+            [
+                .init(189, 413, [139, 180, 172]), .init(32, 467, [180, 197, 172]), .init(106, 463, [189, 189, 189]),
+                .init(218, 90, [189, 172, 164]), .init(39, 175, [139, 164, 164]), .init(306, 7, [180, 197, 172]),
+                .init(311, 353, [222, 222, 222]), .init(162, 252, [172, 139, 65]), .init(212, 15, [115, 156, 90]),
+            ], rows: MapPainter.rows, "map"
+        ) { painter.paint(screen, marks: screen.marks, on: &$0) }
+
+        hold([.enter], 6)
+        hold([], 66)
+        Self.compare(
+            [
+                .init(164, 253, [205, 189, 172]), .init(196, 82, [139, 156, 156]), .init(168, 251, [139, 131, 123]),
+                .init(46, 374, [164, 131, 65]), .init(98, 118, [189, 189, 189]), .init(286, 24, [213, 213, 213]),
+                .init(157, 285, [139, 106, 106]), .init(68, 343, [16, 24, 16]), .init(251, 278, [123, 115, 115]),
+            ], rows: MapPainter.rows, "closer"
+        ) { painter.paint(screen, marks: screen.marks, on: &$0) }
+
+        hold([.right], 40)
+        hold([], 5)
+        Self.compare(
+            [
+                .init(24, 131, [164, 164, 164]), .init(256, 143, [106, 172, 205]), .init(150, 279, [115, 189, 123]),
+                .init(7, 361, [57, 57, 57]), .init(287, 461, [57, 82, 98]), .init(260, 175, [32, 41, 32]),
+                // Red ink of a mark.
+                .init(100, 217, [213, 0, 0]),
+            ], rows: MapPainter.rows, "to the right"
+        ) { painter.paint(screen, marks: screen.marks, on: &$0) }
+    }
+
+    @Test func listOfSaves() throws {
+        let assets = try #require(try TestDisc.map(.cafe).menus)
+        var story = StorySave(
+            flags: [], position: .zero, yaw: 0, belongings: Belongings(), condition: StoryCondition())
+        story.playTime = 33
+        var screen = SaveScreen(.save(SaveRecord(story, in: Location.cafe.name, at: 1)), card: SaveCard())
+        var pad = MenuPad()
+        func hold(_ buttons: Set<MenuButton>, _ pictures: Int) {
+            for _ in 0..<pictures {
+                pad.update(buttons)
+                screen.tick(pad, screen: .clear)
+            }
+        }
+
+        let painter = SavePainter(assets, font: MenuFont(assets.font))
+        hold([], 240)
+        hold([.enter], 6)
+        hold([], 310)
+        Self.compare(
+            [
+                .init(88, 23, [41, 41, 32]), .init(200, 196, [106, 57, 57]), .init(42, 77, [32, 164, 32]),
+                .init(156, 44, [24, 115, 8]), .init(264, 80, [16, 8, 8]), .init(74, 212, [16, 16, 16]),
+                .init(196, 122, [255, 0, 0]), .init(73, 188, [106, 90, 82]), .init(65, 27, [8, 8, 8]),
+            ], rows: SavePainter.rows, "saves"
+        ) { painter.paint(screen, on: &$0) }
+
+        hold([.enter], 6)
+        hold([], 30)
+        Self.compare(
+            [
+                .init(198, 96, [16, 16, 16]), .init(203, 102, [131, 115, 106]), .init(75, 191, [16, 16, 16]),
+                .init(38, 30, [41, 98, 32]), .init(101, 57, [90, 57, 49]), .init(244, 124, [98, 16, 8]),
+                .init(87, 24, [172, 172, 172]), .init(62, 77, [32, 164, 32]),
+            ], rows: SavePainter.rows, "question"
+        ) { painter.paint(screen, on: &$0) }
+    }
+
+    /// The same shapes with more pixels: the words stay in their places.
+    @Test func finePictureKeepsItsPlaces() throws {
+        let assets = try #require(try TestDisc.map(.cafe).menus)
+        var context = InventoryContext()
+        context.letters = assets.letters
+        var screen = InventoryScreen(
+            Inventory([.healthDrink: 2, .handgun: 15], equipped: .handgun, map: Location.cafe.name.id), selected: 0,
+            health: 100 * 4096, healing: 0, isFlashlightOn: true, isRadioOn: false, context: context)
+        var random = CombatRandom(), pad = MenuPad()
+        for _ in 0..<200 {
+            pad.update([])
+            screen.tick(pad, screen: .clear, random: &random)
+        }
+
+        let painter = InventoryPainter(assets, font: MenuFont(assets.font)), fine = SIMD2(4, 2)
+        var canvases = [ScreenCanvas(rows: InventoryPainter.rows, scale: .one)]
+        canvases.append(ScreenCanvas(rows: InventoryPainter.rows, scale: fine))
+        for index in canvases.indices { painter.paint(screen, on: &canvases[index]) }
+
+        // The average light of every 40 by 40 pixels of the original.
+        let side = 40, coarse = canvases[0], large = canvases[1]
+        for top in stride(from: 0, to: coarse.height, by: side) {
+            for left in stride(from: 0, to: coarse.width, by: side) {
+                func light(_ canvas: ScreenCanvas, _ scale: SIMD2<Int>) -> Float {
+                    var sum = 0
+                    for y in top * scale.y..<(top + side) * scale.y {
+                        for x in left * scale.x..<(left + side) * scale.x {
+                            let pixel = canvas.pixels[y * canvas.width + x]
+                            sum += Int(pixel.x) + Int(pixel.y) + Int(pixel.z)
+                        }
+                    }
+                    return Float(sum) / Float(3 * side * side * scale.x * scale.y)
+                }
+
+                let difference = abs(light(coarse, .one) - light(large, fine))
+                #expect(difference < 6, "\(left), \(top)")
+            }
+        }
+    }
+}

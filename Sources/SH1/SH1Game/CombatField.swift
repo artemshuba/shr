@@ -50,6 +50,8 @@ struct CombatField: Sendable {
         loops.removeAll { $0.cue == cue }
     }
 
+    mutating func stopLoops() { loops = [] }
+
     /// Spawns blood at a contact. `owner` is the slot that it follows, or -1 for Harry.
     mutating func bleed(
         at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource, anchor: SIMD3<Float>,

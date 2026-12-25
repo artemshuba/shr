@@ -76,14 +76,18 @@ struct PlayerInjury: Sendable {
     private static let swallowedRest = 25
 
     init(
-        difficulty: CombatDifficulty = .normal, location: Location = .opening, health: Int = Self.fullHealth
+        difficulty: CombatDifficulty = .normal, location: Location = .opening, health: Int = Self.fullHealth,
+        healing: Int = 0
     ) {
         self.difficulty = difficulty
         self.location = location
         self.health = health
+        self.healing = healing
     }
 
     private(set) var health: Int
+    /// `healthSaturation`: the seconds in Q12 that an ampoule still heals.
+    private(set) var healing: Int
     private(set) var pending = 0
     private(set) var attacker: Int?
     private(set) var hurtSound = CombatCue.bite
@@ -128,6 +132,25 @@ struct PlayerInjury: Sendable {
     /// Harry has not answered an attack yet, whatever it was. A hold lasts
     /// as long as this.
     var struck: Bool { attacker != nil || pin?.holding == true }
+
+    /// The medicine of the inventory.
+    mutating func recover(to health: Int, healing: Int) {
+        guard !dead else { return }
+
+        self.health = min(Self.fullHealth, max(health, 0))
+        self.healing = healing
+    }
+
+    /// Player_LogicUpdate, while an ampoule works.
+    mutating func heal(delta: Int) {
+        guard !dead else {
+            healing = 0
+            return
+        }
+
+        healing = max(0, healing - delta)
+        if healing > 0 { health = min(Self.fullHealth, health + delta) }
+    }
 
     mutating func fall() {
         isFalling = true

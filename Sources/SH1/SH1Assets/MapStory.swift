@@ -26,7 +26,6 @@ package final class MapStory: Sendable {
     private let map: MapName
     private let library: Library
 
-    private static let paperMaps = "TIM/MP_0TOWN.TIM"
     /// The movies count back from this file: SysState_Fmv_Update.
     private static let lastMovie = 2308
 
@@ -56,9 +55,8 @@ package final class MapStory: Sendable {
         let movie = Self.firstMovie(in: events)?.row
         return events.filter { event in
             switch event.target {
-            case .save: false
             case .movie: event.row == movie
-            default: !unportedRows.contains(event.row) && event.activation != .item
+            default: !unportedRows.contains(event.row)
             }
         }
     }
@@ -120,13 +118,7 @@ extension MapStory {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
     }
 
-    package func paperMap(_ map: Int) -> DiscPicture? {
-        guard let first = try? library.number(ofFile: Self.paperMaps),
-            let offset = try? library.program.paperMapFile(map)
-        else { return nil }
-
-        return picture(first + offset)
-    }
+    package func paperMap(_ map: Int) -> DiscPicture? { library.paperMap(map) }
 
     /// The sounds of a door as Harry leaves and once he is there.
     package func sounds(of door: MapEvent.MapSound) -> (opens: StorySounds.Cue?, closes: StorySounds.Cue?) {

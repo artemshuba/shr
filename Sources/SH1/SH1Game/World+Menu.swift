@@ -1,0 +1,381 @@
+import SH1Assets
+
+/// The inventory, the paper map and the list of saves: SysState_StatusMenu_Update, SysState_MapScreen_Update and
+/// SysState_SaveMenu_Update.
+extension World {
+    /// EventFlag_SeenSaveScreen. The words before the first save come only once.
+    private static let savedOnceFlag = 186
+    /// Q12.
+    private static let second = 4096.0
+    /// Seconds: three times 290 hours, and 130 more.
+    private static let longestTime = 1000.0 * 3600
+
+    // MARK: - For the picture
+
+    package var isMenuOpen: Bool { menu != nil }
+    /// Whether this map and this way of playing have menus at all.
+    package var hasMenus: Bool { map.menus != nil && controlling && !isPractice }
+    /// Whether a menu has the screen to itself.
+    package var isWorldHidden: Bool { menu?.hidesWorld == true }
+    package var inventoryScreen: InventoryScreen? {
+        if case .inventory(let screen) = menu?.page { return screen }
+        return nil
+    }
+    package var mapScreen: PaperMapScreen? {
+        if case .map(let screen, _) = menu?.page { return screen }
+        return nil
+    }
+    /// What Harry has written on the map that is open.
+    package var mapMarks: [PaperMapTables.Mark] {
+        mapScreen?.marks.filter { events.flags.contains($0.flag) } ?? []
+    }
+    package var saveScreen: SaveScreen? {
+        if case .saves(let screen) = menu?.page { return screen }
+        return nil
+    }
+    /// The text over the world.
+    var notice: MessageScene? {
+        if case .notice(let scene, _) = menu?.page { return scene }
+        return nil
+    }
+
+    // MARK: - Buttons
+
+    /// The buttons that open the inventory and the paper map do so in the next tick, if Harry is free.
+    ///
+    /// Two buttons of the original have a second meaning: Cross does what Start does, and Triangle cancels.
+    package mutating func menuKey(_ button: MenuButton, down: Bool) {
+        menuInput.set(button, down: down)
+        switch button {
+        case .action: menuInput.set(.enter, down: down)
+        case .map: menuInput.set(.cancel, down: down)
+        default: break
+        }
+    }
+
+    /// Lets go of every button, also of those whose release will never come.
+    package mutating func releaseMenuKeys() {
+        for button in MenuButton.allCases { menuInput.set(button, down: false) }
+    }
+
+    /// SysState_Gameplay_Update, once no event has begun. A press at any other time is lost.
+    mutating func openMenu() {
+        let presses = menuInput.takePresses()
+        guard hasMenus, let menus = map.menus, script == nil, gameOver == nil,
+            encounter?.scene.injury.dead != true, encounter?.scene.isAttacking != true
+        else { return }
+
+        if presses.contains(.inventory) {
+            openInventory(menus)
+        } else if presses.contains(.map) {
+            openPaperMap(menus)
+        } else {
+            return
+        }
+        hasMenuMusic = true
+        previousStep = nil
+        encounter?.scene.stop()
+    }
+
+    private mutating func openInventory(_ menus: MenuAssets) {
+        let condition = encounter?.scene.condition ?? StoryCondition()
+        let wanted = events.wantedItems(at: player.groundPosition, yaw: player.yaw, worldLit: isLit)
+        let context = InventoryContext(
+            isLit: isLit, ignoresFlashlight: encounter?.scene.night?.flashlight == nil,
+            hasPaperMap: belongings.hasPaperMap, hasTownMap: belongings.hasTownMap, wantedItems: Set(wanted.keys),
+            letters: menus.letters, difficulty: Self.difficulty)
+        let counts = Dictionary(
+            uniqueKeysWithValues: belongings.inventory(with: condition).map { (StoryItem(rawValue: $0), $1) })
+        let inventory = Inventory(
+            counts, equipped: condition.weaponInHand.flatMap { StoryItem($0) }, map: map.location.name.id)
+        show(
+            .inventory(
+                InventoryScreen(
+                    inventory, selected: belongings.selectedSlot, health: condition.health,
+                    healing: condition.healing, isFlashlightOn: condition.isFlashlightOn,
+                    isRadioOn: belongings.isRadioOn, context: context)))
+        reveal()
+    }
+
+    private mutating func openPaperMap(_ menus: MenuAssets) {
+        let reason: MenuAssets.Notice? =
+            if !belongings.hasPaperMap { .noMap } else if !isLit { .tooDarkForMap } else { nil }
+        if let reason {
+            if let pages = menus.notices[reason] { show(.notice(MessageScene(pages), nil)) }
+            return
+        }
+
+        show(.opening(.map))
+        screen.start(.covers)
+    }
+
+    private mutating func show(_ page: GameMenu.Page) {
+        menu = GameMenu(page, holding: menuInput.buttons)
+        menuInput.clearPresses()
+    }
+
+    /// Screen_FadeStart from black.
+    private mutating func reveal() {
+        screen = .black
+        screen.start(.reveals)
+    }
+
+    // MARK: - Each tick
+
+    /// Nothing but the menu and the music go on.
+    mutating func advanceMenu(raw: Int) {
+        guard var menu else { return }
+
+        if menu.hidesWorld { encounter?.scene.hide() }
+        tickMusic(isDead: false)
+        if case .notice(let scene, let target) = menu.page {
+            advance(scene, before: target, raw: raw)
+            return
+        }
+
+        guard menu.isFrame() else {
+            self.menu = menu
+            return
+        }
+
+        menu.read(menuInput.buttons, stick: menuInput.stick)
+        menuInput.clearPresses()
+        self.menu = menu
+        switch menu.page {
+        case .notice: break
+        case .opening(let target): if screen.isBlack { open(target) }
+        case .inventory(let page): advance(page, pad: menu.pad)
+        case .map(let page, let inventory): advance(page, over: inventory, pad: menu.pad)
+        case .saves(let page): advance(page, pad: menu.pad)
+        }
+    }
+
+    private mutating func advance(_ incoming: MessageScene, before target: GameMenu.Target?, raw: Int) {
+        var scene = incoming
+        let presses = menuInput.takePresses()
+        let confirms = !presses.isDisjoint(with: [.enter, .cancel])
+        let isOver = scene.tick(
+            raw: raw, confirm: confirms, isFrozen: true, player: &player, collision: collision)
+        menu?.page = .notice(scene, target)
+        if let target {
+            guard isOver else { return }
+
+            if case .save = target { events.setFlag(Self.savedOnceFlag) }
+            menu?.page = .opening(target)
+            screen.start(.covers)
+        } else if isOver || presses.contains(.map) {
+            leaveMenu()
+        }
+    }
+
+    private mutating func open(_ target: GameMenu.Target) {
+        switch target {
+        case .map:
+            let page = paperMapScreen(isFromInventory: false)
+            menu?.page = .map(page, inventory: nil)
+        case .save(let place):
+            let story = saveStory(at: player.groundPosition, facing: player.yaw)
+            let record = SaveRecord(story, in: map.location.name, at: place)
+            menu?.page = .saves(SaveScreen(.save(record), card: saveCard))
+        }
+    }
+
+    private func paperMapScreen(isFromInventory: Bool) -> PaperMapScreen {
+        let place = CombatSpace.native(player.position), page = belongings.paperMap
+        let harry = map.menus.flatMap {
+            PaperMapPlace(
+                on: page, current: page, in: map.location.name, at: [place.x, place.z],
+                heading: GroanerMovement.units(player.yaw), tables: $0.paperMaps)
+        }
+        return PaperMapScreen(
+            page: page, harry: harry, owned: belongings.paperMaps, tables: map.menus?.paperMaps,
+            isFromInventory: isFromInventory)
+    }
+
+    private mutating func advance(_ incoming: InventoryScreen, pad: MenuPad) {
+        var page = incoming
+        page.tick(pad, screen: screen, random: &random)
+        menu?.page = .inventory(page)
+        guard apply(page.effects) else { return }
+
+        switch page.exit {
+        case .map:
+            let map = paperMapScreen(isFromInventory: true)
+            menu?.page = .map(map, inventory: page)
+        case .options:
+            opensSettings = true
+            page.reopen(from: .options)
+            menu?.page = .inventory(page)
+            reveal()
+        case .game, nil:
+            finish(page)
+        }
+    }
+
+    private mutating func advance(_ incoming: PaperMapScreen, over inventory: InventoryScreen?, pad: MenuPad) {
+        var page = incoming
+        page.tick(pad, screen: screen)
+        menu?.page = .map(page, inventory: inventory)
+        guard apply(page.effects) else { return }
+
+        if var inventory {
+            inventory.reopen(from: .map)
+            menu?.page = .inventory(inventory)
+        } else {
+            leaveMenu()
+        }
+        reveal()
+    }
+
+    private mutating func advance(_ incoming: SaveScreen, pad: MenuPad) {
+        var page = incoming
+        page.tick(pad, screen: screen)
+        menu?.page = .saves(page)
+        switch page.outcome {
+        case .write(let card, let record): keep(card, with: record)
+        case .load(let record): loadedGame = record
+        case nil: break
+        }
+        guard apply(page.effects) else { return }
+
+        leaveMenu()
+        if case .saving = script { finishSaving() }
+        reveal()
+    }
+
+    /// - Returns: Whether the screen is over.
+    private mutating func apply(_ effects: [MenuEffect]) -> Bool {
+        var isOver = false
+        for effect in effects {
+            switch effect {
+            case .sound(let cue, let balance): playInterface(cue, balance: balance)
+            case .call(let cue): playDoor(cue)
+            case .fade(let fade): screen.start(fade)
+            case .setFlag(let flag): events.setFlag(flag)
+            case .leave: isOver = true
+            }
+        }
+        return isOver
+    }
+
+    // MARK: - Back in the game
+
+    /// What Harry has done in the inventory takes effect: Inventory_ExitAnimFixes and Event_Update.
+    private mutating func finish(_ page: InventoryScreen) {
+        keep(page)
+        leaveMenu()
+        reveal()
+        guard let item = page.usedItem,
+            let row = events.wantedItems(at: player.groundPosition, yaw: player.yaw, worldLit: isLit)[item]
+        else { return }
+
+        events.select(row)
+        prepareSelection()
+    }
+
+    private mutating func keep(_ page: InventoryScreen) {
+        let counts = page.inventory.counts
+        belongings.replace(with: counts)
+        belongings.isRadioOn = page.isRadioOn
+        belongings.selectedSlot = page.selected
+        guard var condition = encounter?.scene.condition else { return }
+
+        condition.health = page.health
+        condition.healing = page.healing
+        condition.isFlashlightOn = page.isFlashlightOn
+        condition.weaponInHand = page.inventory.equipped?.weapon
+        condition.ammunition.keep(counts)
+        encounter?.scene.resume(with: condition, player: &player)
+    }
+
+    private mutating func leaveMenu() {
+        menu = nil
+        encounter?.scene.show()
+        previousStep = nil
+        menuInput.clearPresses()
+        // Event_Update(true): the press that has closed the menu does nothing in the world.
+        events.cancelAction()
+    }
+
+    /// The host takes the controls away.
+    mutating func closeMenu() {
+        if let page = inventoryScreen { keep(page) }
+        if case .map(_, let inventory?) = menu?.page { keep(inventory) }
+        guard menu != nil else { return }
+
+        leaveMenu()
+        screen = .clear
+    }
+
+    // MARK: - Saves
+
+    /// Whether ``openSavedGames()`` does anything now.
+    package var canOpenSavedGames: Bool {
+        hasMenus && menu == nil && movieFrame == nil && gameOver == nil && !holdsFrames
+    }
+
+    /// The list of saves to go on from. Custom: the original has it on its title screen.
+    package mutating func openSavedGames() {
+        guard canOpenSavedGames else { return }
+
+        previousStep = nil
+        encounter?.scene.stop()
+        show(.saves(SaveScreen(.load, card: saveCard)))
+        screen = .black
+    }
+
+    /// Harry reads a notebook. The world waits until the list of saves is gone.
+    mutating func startSaving(at place: Int) {
+        guard let menus = map.menus else {
+            events.leaveOut()
+            return
+        }
+
+        script = .saving
+        previousStep = nil
+        encounter?.scene.stop()
+        let target = GameMenu.Target.save(place: place)
+        let isKnown = events.flags.contains(Self.savedOnceFlag) || place == SaveRecord.nextFear || place == 0
+        if !isKnown, let pages = menus.notices[.saveGame] {
+            show(.notice(MessageScene(pages), target))
+        } else {
+            show(.opening(target))
+            screen.start(.covers)
+        }
+    }
+
+    private mutating func finishSaving() {
+        _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
+        completeEvent()
+    }
+
+    /// The host writes the card to its file. Harry comes back to this save after his death.
+    private mutating func keep(_ card: SaveCard, with record: SaveRecord) {
+        saveCard = card
+        savedCard = card
+        if !record.isNextFear { saveCount = record.count }
+        autosave = record.story
+    }
+
+    /// Game_TimerUpdate. The clock stands still in movies, and while another place loads or the player saves.
+    mutating func countTime(raw: Int) {
+        guard !holdsFrames, saveScreen == nil, gameOver == nil else { return }
+
+        playTime = min(playTime + Double(raw) / Self.second, Self.longestTime)
+    }
+
+    // MARK: - Music
+
+    /// What the music listens to while a menu is open.
+    func describeMenu(_ scene: inout MusicScene) {
+        scene.isInMenu = hasMenuMusic
+        guard let menu else { return }
+
+        switch menu.page {
+        case .notice, .opening: scene.holdsTime = true
+        case .inventory(let page): scene.screen = .inventory(isClosing: page.exit != nil)
+        case .map: break
+        case .saves(let page): scene.screen = .save(isFadingOut: page.isFadingOut)
+        }
+    }
+}
