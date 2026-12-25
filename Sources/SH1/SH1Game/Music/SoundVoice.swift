@@ -12,6 +12,13 @@ struct SoundVoice: Sendable {
         case ended
     }
 
+    /// Where a sound goes that is heard from a place instead of from a side.
+    struct Placement: Sendable {
+        let slot: Int
+        /// Q14, in place of the volumes of the sides.
+        let level: Int
+    }
+
     /// The highest register value plays four source samples for each output sample.
     private static let highestPitch = 0x4000
     /// Pitch units in one source sample.
@@ -27,6 +34,8 @@ struct SoundVoice: Sendable {
     var pitch = 0
     /// Whether the voice also feeds the reverb.
     var hasReverb = false
+    /// Nil for a sound that plays to the left and right only.
+    var placement: Placement?
     private var envelope = VoiceEnvelope(attackDecay: 0, sustainRelease: 0)
     private var sample: VoiceSample?
     private var isHeld = false
@@ -35,8 +44,8 @@ struct SoundVoice: Sendable {
     private var history = VoiceSample.History()
     private var decoded = [Int32](repeating: 0, count: lookBehind + VoiceSample.samplesPerBlock)
 
+    var isSounding: Bool { envelope.level != 0 }
     var status: Status {
-        let isSounding = envelope.level != 0
         return switch (isHeld, isSounding) {
         case (true, true): .on
         case (true, false): .ended
@@ -65,14 +74,13 @@ struct SoundVoice: Sendable {
         envelope.setRates(attackDecay: attackDecay, sustainRelease: sustainRelease)
     }
 
-    /// The next output sample at the volume of each side.
-    mutating func next() -> (left: Int, right: Int) {
-        guard let sample else { return (0, 0) }
+    /// The next output sample before any volume.
+    mutating func next() -> Int {
+        guard let sample else { return 0 }
 
         let index = position / Self.sampleLength
         let tone = VoiceInterpolation.value(decoded, at: index, phase: position >> 4 & 0xff)
         let value = (tone * envelope.level) >> 15
-        let output = (left: (value * left) >> 14, right: (value * right) >> 14)
 
         envelope.advance()
         position += min(pitch, Self.highestPitch)
@@ -80,12 +88,12 @@ struct SoundVoice: Sendable {
             position -= VoiceSample.samplesPerBlock * Self.sampleLength
             guard advanceBlock(of: sample) else {
                 stop()
-                return output
+                return value
             }
         }
 
         if envelope.phase == .release && envelope.level == 0 { self.sample = nil }
-        return output
+        return value
     }
 
     /// Returns false at the end of a sample that does not repeat.

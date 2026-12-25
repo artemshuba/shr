@@ -59,6 +59,7 @@ struct EncounterSpawner {
         case .bloodPack: bloodsuckers(.bloodPack, before: player, assets: assets.bloodsucker)
         case .fedBloodsuckers: bloodsuckers(.fed, before: player, assets: assets.bloodsucker)
         case .splitHead: splitHead(before: player, assets: assets.splitHead)
+        case .twinfeeler: [Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)]
         }
     }
 

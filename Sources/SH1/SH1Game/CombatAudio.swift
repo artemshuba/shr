@@ -39,7 +39,8 @@ package struct CombatSound: Sendable, Equatable {
             case 1319, 1332: -60
             case 1330, 1405, 1476, 1512: -80
             case 1331, 1383, 1413, 1472, 1509, 1516, 1579, 1580, 1584: -30
-            case 1525, 1527, 1578, 1581, 1582: -20
+            case 1525, 1527, 1558, 1559, 1561, 1566, 1567, 1578, 1581, 1582: -20
+            case 1557: -90
             default: 0
             }
         }
@@ -69,7 +70,11 @@ package struct CombatSound: Sendable, Equatable {
 package struct CombatMix: Equatable, Sendable {
     let volume, balance: Int
     package let left, right, fine: Int
-    package var isAudible: Bool { max(left, right) > 0 }
+    /// Where the sound is in the world. Nil for one that the original does not place there.
+    package let source: SIMD3<Float>?
+    package var isAudible: Bool { level > 0 }
+    /// The volume before the balance, which lowers one side only.
+    package var level: Int { max(left, right) }
 
     // Math_Pow2Neg, including the unusual entry at index one.
     static let curve: [Int] = [
@@ -115,6 +120,7 @@ package struct CombatMix: Equatable, Sendable {
         source: SIMD3<Float>, volume: Int, pitch: Int?, trim: Int, player: SIMD3<Float>,
         camera: CameraPose, mono: Bool = false, global: Int = 128, attenuate: Bool = true
     ) {
+        self.source = source
         // Sfx_DistanceAttenuatedVolumeGet. The camera and the source
         // use different distance scales relative to the player.
         let eye = min(4096, Self.decay((Self.distance(camera.position - player) - 10240) / 10))

@@ -56,6 +56,9 @@ struct WeaponController: Sendable {
         }
     }
 
+    /// An attack that passes through what it hits.
+    var slashAttack: MeleeSweep.Attack? { gasAttack ?? strike.flatMap { $0.isSlash ? $0 : nil } }
+
     private var swingRow: WeaponTrack.Row {
         if weapon == .drill { return drillRow }
         return phase == .heavy ? .heavy : phase == .followThrough ? .follow : .light
@@ -304,24 +307,23 @@ struct WeaponController: Sendable {
                 enter(.aiming)
                 return
             }
-            requestAttack(at: key - track.start, field: &field)
+            swing(at: key - track.start, field: &field)
         }
         play(row, delta: step.delta, restart: restart)
     }
 
-    /// The incoming key opens the attack once per swing, together with its sound. ``attack`` then
-    /// checks the time that the animation reaches on each update.
-    private mutating func requestAttack(at offset: Int, field: inout CombatField) {
-        guard !action.requestedAttack, !(weapon.isGasPowered && gas.powered),
-            let attack = gasAttack ?? strike, attack.window.contains(offset)
-        else { return }
-
-        action.requestedAttack = true
-        if attack.isSlash { slash.request() }
-        if !weapon.isGasPowered {
-            field.noise = 64
-            field.play(.attack(weapon), volume: 128)
+    /// The incoming key requests the attack once. From then on its checks follow the clock of the animation.
+    private mutating func swing(at offset: Int, field: inout CombatField) {
+        guard !action.hasSwung, !gas.powered, let attack = gasAttack ?? strike, attack.window.contains(offset) else {
+            return
         }
+
+        action.hasSwung = true
+        if attack.isSlash { slash.request() }
+        guard !weapon.isGasPowered else { return }
+
+        field.noise = 64
+        field.play(.attack(weapon), volume: 128)
     }
 
     private mutating func advanceAimPose(_ step: CombatStep, aimedAttack: Bool) {

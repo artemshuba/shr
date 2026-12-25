@@ -152,7 +152,7 @@ import simd
     var stirred = Set<Int>(), fewest = Int.max, most = 0, fastest: Float = 0, heights = [Float]()
     let rate = 30
     for step in 0..<90 * rate {
-        var frame = StreetFrame(view: view, strayShots: nil, time: Double(step) / Double(rate), walkers: [])
+        var frame = StreetFrame(view: view, time: Double(step) / Double(rate), walkers: [])
         weather.advance(to: frame.time, around: [view.eye.x, view.eye.z])
         let air = weather
         frame.wind = { air.velocity(at: $0) }
@@ -191,7 +191,7 @@ import simd
     let litter = street.litter, homes = street.places
     func update(_ walker: SIMD3<Float>) {
         litter.update(
-            StreetFrame(view: street.view, strayShots: nil, time: street.world.sceneTime, walkers: [walker]))
+            StreetFrame(view: street.view, time: street.world.sceneTime, walkers: [walker]))
     }
 
     var path = [SIMD3<Float>](), highest: Float = 0

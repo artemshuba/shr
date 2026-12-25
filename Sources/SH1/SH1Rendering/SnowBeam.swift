@@ -19,13 +19,19 @@ struct SnowBeam {
     /// What a flake gains.
     /// - Parameter point: In the renderer's space.
     func light(at point: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3<Float>(NightLight.litSnow) * Self.gain * strength(at: point)
+    }
+
+    /// How much of the beam reaches a point, from 0 to 1.
+    /// - Parameter point: In the renderer's space.
+    func strength(at point: SIMD3<Float>) -> Float {
         let way = point - lamp.position
         let distance = simd_length(way)
-        guard distance > 0, distance < StreetLights.beamRange else { return .zero }
+        guard distance > 0, distance < StreetLights.beamRange else { return 0 }
 
         let turn = simd_dot(way / distance, lamp.direction)
         let cone = simd_clamp((turn - Self.outer) / (Self.inner - Self.outer), 0, 1)
         let reach = 1 - simd_length_squared(way) / (StreetLights.beamRange * StreetLights.beamRange)
-        return SIMD3<Float>(NightLight.litSnow) * Self.gain * share * cone * cone * reach * reach
+        return share * cone * cone * reach * reach
     }
 }

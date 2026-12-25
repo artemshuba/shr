@@ -397,7 +397,7 @@ private struct EffectScript {
     }
 }
 
-private extension MapMusic {
+extension MapMusic {
     /// One program with a constant tone. Channel 1 belongs to layer 1.
     static func tone(
         tracks: [[MusicEvent]], number: Int = 0, hasReverb: Bool = false, reverbDepth: Int = 0

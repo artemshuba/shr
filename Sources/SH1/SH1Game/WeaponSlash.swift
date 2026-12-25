@@ -1,12 +1,9 @@
-import SHCore
 import SH1Assets
 
-/// The slashes of Harry's weapons in Combat_AttackUpdate: knife, katana, axe, chainsaw and drill.
-///
-/// A contact does not end a slash. Every update of the window checks again and deals its share of the
-/// damage by the animation time that passed, including the last partial interval.
+/// Combat_AttackUpdate for a slash of Harry's: the knife, the axe, the katana and both gas tools. It passes through
+/// everything in its way and spreads damage and push over its window, down to the last partial interval. Rewinding a
+/// loop resets the line history but retains the previous time for the first scale.
 struct WeaponSlash: Sendable {
-    /// The contacts of one update.
     struct Result {
         let scale, damage, shock: Int
         let hits: [MeleeSweep.Impact]
@@ -17,87 +14,75 @@ struct WeaponSlash: Sendable {
         }
     }
 
-    /// `CharaAttackState`. An attack that waits for its window stays requested.
-    private enum State {
-        case idle, requested, active, finished
-    }
-
-    /// A running motor adds this much damage before the roll.
+    /// What a running motor adds to every contact.
     private static let motorDamage = 200
 
-    /// How far the checks have got, Q12 keys from the start of the row.
+    private var sweep = MeleeSweep()
+    /// The next swing of a combo took over before this window ended.
+    private var isCarried = false
+    /// Whether the weapon has asked for this attack and its window has not ended since.
+    private(set) var isActive = false
     private(set) var checked = 0
-    /// The slots that this attack has hit.
+    private(set) var finished = false
     private(set) var flags = 0
-    /// The slots that the swing before a follow-up had hit when it was cut short.
-    private(set) var carried = 0
     /// Slots that already bled since the last PAL poll. Every contact of an
     /// update bleeds, and a higher rate makes more updates for the same damage.
     /// Blood waits for the next poll, which keeps near the original's amount.
     var bled = 0
-    /// Slots that the weapon caught unaware since the last PAL poll. The enemy notices Harry on its
-    /// own update, so in the original the whole share of the first update counts four times.
-    var surprised = 0
-    private var state = State.idle
-    private var sweep = MeleeSweep()
 
-    var finished: Bool { state == .finished }
-    var isOver: Bool { state == .idle || state == .finished }
-
-    /// Starts an attack. The cursor of the previous one stays until ``advance(_:powered:time:player:hand:tip:trace:)``.
+    /// CharaAttackState_Requested. The next check starts a new line.
     mutating func request() {
-        state = .requested
+        isActive = true
+        sweep = MeleeSweep()
     }
 
-    /// Drops the attack while the row links in.
-    ///
-    /// A link lasts less than one update of the original, so a follow-up that cuts a swing short goes on
-    /// with the same attack there. The enemies that it has hit get no second impact sound.
-    mutating func link() {
-        let struck = state == .active ? flags : carried
-        self = WeaponSlash()
-        carried = struck
+    /// The link into the next swing of a combo is over within one PAL update, too soon for the attack to go idle. It
+    /// goes on with the enemies that it has struck and with its old hit cursor, so the first PAL interval of the next
+    /// window deals nothing. Only the katana is still cutting then.
+    mutating func carry() {
+        isCarried = true
     }
 
-    /// Checks the time that the animation has reached. Rewinding a loop resets the line history but
-    /// retains the previous time for the first scale.
     mutating func advance(
-        _ attack: MeleeSweep.Attack, powered: Bool, time: Int, player: SIMD3<Float>,
+        _ attack: MeleeSweep.Attack, powered: Bool, time: Int, isPoll: Bool = true, player: SIMD3<Float>,
         hand: SIMD3<Float>, tip: SIMD3<Float>, trace: CombatTrace
     ) -> Result? {
-        guard !isOver else {
-            checked = 0
-            flags = 0
-            return nil
-        }
-
-        let count = powered ? attack.poweredKeys : attack.window.count - 1
+        let count = powered ? Self.poweredKeys(attack) : attack.window.count - 1
         let start = powered ? 0 : attack.window.lowerBound * 4096
         let end = start + count * 4096
-        if time < checked { state = .requested }
-        if state == .requested { sweep = MeleeSweep() }
+        if finished || time < checked { sweep = MeleeSweep() }
         checked = min(end, max(start, checked))
         guard time >= start else { return nil }
 
         let current = min(end, time)
-        let scale = max(0, current - checked) / (count * MeleeSweep.steps)
-        let damage = baseDamage(of: attack, powered: powered)
+        let scale = isCarried ? 0 : max(0, current - checked) / (count * MeleeSweep.steps)
+        if isPoll { isCarried = false }
+
+        let base = damage(of: attack, powered: powered)
         let shock = (attack.shock * scale) >> 12
         let hits = sweep.slash(attack, shock: shock, player: player, hand: hand, tip: tip, trace: trace)
         // The Finished branch leaves the previous hit cursor in place.
-        state = time >= end ? .finished : .active
-        if !finished { checked = current }
+        finished = time >= end
+        if finished { isActive = false } else { checked = current }
         for hit in hits { flags |= hit.mask }
-
-        return Result(scale: scale, damage: damage, shock: shock, hits: hits)
+        return Result(scale: scale, damage: base, shock: shock, hits: hits)
     }
 
-    private func baseDamage(of attack: MeleeSweep.Attack, powered: Bool) -> Int {
-        guard attack.isMotorized else { return attack.damage }
+    private func damage(of attack: MeleeSweep.Attack, powered: Bool) -> Int {
+        guard attack.isGasPowered else { return attack.damage }
 
         // Combat_HitApply 1252 compares the previous Q12 cursor
         // directly with whole keys. Keep the original mixed units.
         let inWindow = (attack.window.lowerBound..<attack.window.upperBound).contains(checked)
         return (inWindow ? attack.damage : 0) + (powered ? Self.motorDamage : 0)
+    }
+
+    /// Combat_HitWindowLengthGet while the motor runs.
+    private static func poweredKeys(_ attack: MeleeSweep.Attack) -> Int {
+        switch attack.rawValue {
+        case 2: 13
+        case 15: 15
+        default: 18
+        }
     }
 }

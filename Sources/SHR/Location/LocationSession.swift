@@ -108,6 +108,9 @@ final class LocationSession {
             chip?.isPaused = isPaused
         }
     }
+    @ObservationIgnored var soundStyle: SoundStyle {
+        didSet { chip?.style = soundStyle }
+    }
     var isRunning: Bool { held.contains(.run) || runningOn }
     var continuous: Bool { controlling || !keys.isEmpty || usesGamepad || graphics.fog == .layered }
 
@@ -171,7 +174,8 @@ final class LocationSession {
     }
 
     init(
-        world: World, hero: CharacterModel, stage: Stage, after last: LocationSession? = nil, isMuted: Bool = false,
+        world: World, hero: CharacterModel, stage: Stage, after last: LocationSession? = nil,
+        soundStyle: SoundStyle = .original, isMuted: Bool = false,
         onSoundFailure: @escaping (SoundFailure) -> Void, onLeaving: @escaping (Location, StorySave?) -> Void
     ) {
         self.world = world
@@ -180,7 +184,9 @@ final class LocationSession {
         self.stage = stage
         map = world.map
         sound = SoundOutput(isMuted: isMuted, onFailure: onSoundFailure)
-        let chip = ChipAudio(map: world.map, mix: world.musicMix, after: last?.chip, output: sound)
+        self.soundStyle = soundStyle
+        let chip = ChipAudio(
+            map: world.map, mix: world.musicMix, after: last?.chip, style: soundStyle, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
         combatAudio = CombatAudio(chip: chip, output: sound)
@@ -476,6 +482,8 @@ final class LocationSession {
     }
 
     func render() {
+        let frame = world.presentation
+        chip?.commit(camera: frame.camera)
         presentMovie()
         let status = world.combatStatus
         if combatStatus != status { combatStatus = status }
@@ -498,7 +506,6 @@ final class LocationSession {
         updateChoice()
         updateScreen()
         guard world.movieFrame == nil else { return }
-        let frame = world.presentation
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,

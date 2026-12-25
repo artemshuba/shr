@@ -96,6 +96,9 @@ public struct MapScene: Sendable {
         2 * (foliage?.sprites.count ?? 0) + batches.reduce(0) { $0 + ($1.corners.count + $1.overlays.count) / 3 }
     }
     public var chunks: Int { rayGrids.count }
+    /// Whether the map is the hall of a boss, with walls and a floor of its own, no sky and no fog. The mall is one
+    /// only without its story, which loads all of its rooms.
+    package var isArena: Bool { location.isArena && sectors.isEmpty }
 }
 
 /// What every map with a story has.
@@ -125,22 +128,23 @@ extension Library {
         var grids = [IPDRayGrid]()
         var props = [MapProp]()
         let changes = loadStory && location == .opening
-        for id in location.files ?? self.sectors(of: area) {
+        let files = location.files(withStory: loadStory)
+        for id in files ?? self.sectors(of: area) {
             do {
                 let chunk = try MapChunk(file("BG/\(id).IPD"))
                 grids.append(try IPDRayGrid(chunk.local.data))
                 for tree in chunk.trees { try builder.canopy(tree) }
-                if location.files == nil || changes && id == SectorChange.courtyard { builder.beginSector() }
+                if files == nil || changes && id == SectorChange.courtyard { builder.beginSector() }
                 try builder.add(chunk, global: global)
-                if location.files == nil, let place = area.sector(named: id) {
+                if files == nil, let place = area.sector(named: id) {
                     sectors.append(.init(place: place, batches: builder.sectorStart..<builder.batches.count))
                     banks[place] = chunk.local
                 }
                 for kind in MapProp.Kind.allCases where kind.sector == id && kind.location == location {
-                    if loadStory || !kind.isPlaced {
+                    if !kind.isPlaced || loadStory && location.hasOwnStory {
                         props.append(try prop(kind, in: chunk.local))
-                    } else if MapProp.Kind.cafeStart.contains(kind) {
-                        // Without its story the café stays as Harry finds it.
+                    } else if !loadStory && MapProp.Kind.start.contains(kind) {
+                        // Without its story a map stays as Harry finds it. MapObjects has them in the other stories.
                         try builder.add(kind, in: chunk.local)
                     }
                 }

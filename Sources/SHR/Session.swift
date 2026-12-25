@@ -18,6 +18,7 @@ final class Session {
     private static let padLayoutKey = "gamepadLayout"
     private static let movementKey = "movementStyle"
     private static let lookKey = "cameraLook"
+    private static let soundKey = "soundStyle"
 
     private let defaults: UserDefaults
     private let isMuted: Bool
@@ -52,6 +53,13 @@ final class Session {
             defaults.set(movement.rawValue, forKey: Self.movementKey)
         }
     }
+    /// Chosen apart from the graphics, and kept as well.
+    var soundStyle: SoundStyle {
+        didSet {
+            game?.soundStyle = soundStyle
+            defaults.set(soundStyle.rawValue, forKey: Self.soundKey)
+        }
+    }
     /// Set by the player. Other reasons to hold the game do not show here.
     var paused = false {
         didSet {
@@ -70,6 +78,7 @@ final class Session {
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
+        soundStyle = defaults.string(forKey: Self.soundKey).flatMap(SoundStyle.init) ?? .original
         gamepad.onChange = { [weak self] in self?.gamepadChanged(from: $0, to: $1) }
     }
 
@@ -239,7 +248,7 @@ final class Session {
 
     private func play(_ world: World, hero: CharacterModel, stage: Stage) {
         game = LocationSession(
-            world: world, hero: hero, stage: stage, after: game, isMuted: isMuted,
+            world: world, hero: hero, stage: stage, after: game, soundStyle: soundStyle, isMuted: isMuted,
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
             onLeaving: { [weak self] in self?.select($0, fadesIn: true, arrival: $1) })
         paused = false

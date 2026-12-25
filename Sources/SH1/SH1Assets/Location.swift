@@ -12,6 +12,8 @@ extension Location {
     /// The arena of the Split Head, under the school of the nightmare. Only Combat Test goes there.
     public static let boilerRoom = Self(MapName(1, 5))
     public static let town = Self(MapName(2, 0))
+    /// The nightmare of the shopping center. The hall of the Twinfeeler in it is an arena of Combat Test.
+    public static let mall = Self(MapName(4, 3))
 
     /// Every map that the game goes to, in the order of the story.
     public static let all = MapName.all.filter { !$0.isBlank }.map(Self.init)
@@ -41,12 +43,18 @@ extension Location {
         case .cafe: "Café 5to2"
         case .town: "Old Silent Hill"
         case .boilerRoom: "Boiler room"
+        case .mall: "Shopping center"
         default: "Map \(name.chapter)-\(name.section)"
         }
     }
 
-    /// Whether the map has walls and a floor of its own instead of the streets, with no sky and no fog.
-    package var isArena: Bool { self == .boilerRoom }
+    /// Whether Combat Test has a fight here, in a hall with no sky and no fog. See ``MapScene/isArena``.
+    package var isArena: Bool { self == .boilerRoom || self == .mall }
+    /// Whether nothing but Harry's flashlight lights the arena: presets 6 and 3 of WORLD_ENV_PRESETS.
+    package var isDark: Bool { self == .mall }
+    /// `g_ActiveCollisionTriggers` during the fight, the parts of the collision that are there. Bit 0 is the map
+    /// itself. Bit 1 in the mall is the wall that breaks after the fight.
+    package var arenaSurfaces: Int { self == .mall ? 0b11 : 0b01 }
     /// Whether the story of the map is written out in SHR. See ``MapStory`` for the others.
     package var hasOwnStory: Bool { self == .opening || self == .cafe }
     /// Whether the map lies in the streets of the town. Its header does not tell: the café has the light, the fog and
@@ -67,8 +75,10 @@ extension Location {
         self.init(MapName.all[mapID])
     }
 
-    /// The sectors that a location with a story of its own needs. Nil for all the sectors of the area.
-    var files: [String]? {
+    /// The sectors that a location with a story of its own or a fight needs. Nil for all the sectors of the area.
+    ///
+    /// - Parameter withStory: Harry can walk through the whole mall in the story, and fights in one hall of it.
+    func files(withStory: Bool) -> [String]? {
         switch self {
         case .opening:
             [
@@ -79,6 +89,8 @@ extension Location {
             ].map { "THR" + $0 }
         case .cafe: ["THR0006", "THRFF06"]
         case .boilerRoom: ["SU00FF"]
+        // The hall goes over the border of two sectors. The map has none next to them.
+        case .mall: withStory ? nil : ["SPU0203", "SPU0303"]
         default: nil
         }
     }

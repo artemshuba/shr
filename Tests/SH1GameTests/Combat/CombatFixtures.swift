@@ -122,7 +122,9 @@ func aimBody(_ point: SIMD3<Float>) -> BodyVolume {
 
 // A 4x1 transparent indexed TIM makes synthetic collision fixtures
 // independent of the player's disc. The map only reads the batch label.
-func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -> TownCollision {
+func combatStreet(
+    curb: Float = 0, walls: [StreetBarrier] = [], around middle: SIMD2<Float> = .zero
+) throws -> TownCollision {
     let header = Data([16, 0, 0, 0, 8, 0, 0, 0])
     let palette = Data([44, 0, 0, 0, 0, 0, 0, 0, 16, 0, 1, 0]) + Data(count: 16 * 2)
     let pixels = Data([14, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0])
@@ -131,7 +133,7 @@ func combatStreet(curb: Float = 0, walls: [StreetBarrier] = []) throws -> TownCo
     func panel(_ z: Float, _ end: Float, _ y: Float) -> [MapScene.Corner] {
         let a = SIMD3<Float>(-16, y, z), b = SIMD3<Float>(16, y, z)
         let c = SIMD3<Float>(16, y, end), d = SIMD3<Float>(-16, y, end)
-        return [a, b, c, a, c, d].map { .init(position: $0, uv: .zero) }
+        return [a, b, c, a, c, d].map { .init(position: $0 + [middle.x, 0, middle.y], uv: .zero) }
     }
     let batch = MapScene.Batch(
         texture: "THR0001F", atlas: try Atlas(tim),

@@ -1,5 +1,6 @@
 import SHCore
 import SH1Assets
+import simd
 
 /// MAP0_S00 +0x54 / +0x5C. A shared, rotating particle array and a
 /// separate ordered list of splats that can claim replacement slots.
@@ -22,6 +23,11 @@ package struct CombatEffects: Sendable {
         package var brightness: Float {
             let age = min(1, Float(elapsed) / Float(duration))
             return 1 - age * age
+        }
+
+        /// The way of a barrel, as a unit vector. The strips lie around it.
+        static func direction(yaw: Int, pitch: Int) -> SIMD3<Float> {
+            simd_normalize(CombatBone.rotation(pitch: pitch - 1024, yaw: yaw, roll: 0).point([0, 0, 4096]).rendered)
         }
 
         // func_80063A50. Rotate each strip in Q12, then truncate the
@@ -76,6 +82,7 @@ package struct CombatEffects: Sendable {
 
     private enum Particle: Sendable {
         case empty, flash(Flash), sprite(Sprite), drop(Drop), stain(Stain), pool(Pool), drool(DroolDrop)
+        case acid(AcidStream), spray(AcidSpray)
     }
 
     private struct Anchor: Sendable {
@@ -106,6 +113,8 @@ package struct CombatEffects: Sendable {
     }
 
     package private(set) var flash: Flash?
+    /// The shots and the exhaust behind the flash and the smoke, whether or not a slot was free for them.
+    package private(set) var discharges = Discharges()
     /// Whether the last update drew a new flash. The original lights the world with it on the next frame.
     private(set) var fired = false
     package private(set) var sprites: [Sprite] = []
@@ -116,6 +125,18 @@ package struct CombatEffects: Sendable {
     package internal(set) var strands: [DroolStrand] = []
     /// Where drops of drool have hit the floor in the last update.
     private(set) var splashes: [SIMD3<Float>] = []
+    /// The drops of the streams of acid.
+    package internal(set) var acid: [AcidStream.Drop] = []
+    package private(set) var spray: [AcidSpray] = []
+    /// The slots of the enemies whose acid has reached Harry in the last update.
+    private(set) var burns: [Int] = []
+    /// What the Twinfeeler has done to the floor. It sets this on each of its updates.
+    package internal(set) var ground: TwinfeelerGround?
+
+    /// Whether a stream of acid is in the air.
+    var hasAcid: Bool {
+        slots.contains { if case .acid = $0 { true } else { false } }
+    }
 
     private mutating func freeSlot() -> Int? {
         guard activeCount < slots.count else { return nil }
@@ -149,12 +170,20 @@ package struct CombatEffects: Sendable {
         at muzzle: SIMD3<Float>, yaw: Int, pitch: Int, weapon: Weapon,
         random: inout CombatRandom
     ) {
+        discharges.add(.shot(Flash.direction(yaw: yaw, pitch: pitch)), of: weapon, at: muzzle)
         guard let slot = freeSlot() else { return }
+
         let value = Flash(
             muzzle: muzzle, yaw: yaw, pitch: pitch, weapon: weapon,
             mirrored: random.rand16(.flash) & 1 != 0, roll: random.rand16(.flash) & 1023)
         slots[slot] = .flash(value)
         smoke(at: muzzle, weapon: weapon, random: &random)
+    }
+
+    /// The smoke of a motor.
+    mutating func exhaust(at pipe: SIMD3<Float>, weapon: Weapon, random: inout CombatRandom) {
+        discharges.add(.exhaust, of: weapon, at: pipe)
+        smoke(at: pipe, weapon: weapon, random: &random)
     }
 
     mutating func smoke(at muzzle: SIMD3<Float>, weapon: Weapon, random: inout CombatRandom) {
@@ -318,11 +347,13 @@ package struct CombatEffects: Sendable {
     // including slots allocated by this tick's attacks.
     mutating func advance(
         _ step: CombatStep, camera: CameraPose, player: SIMD3<Float> = .zero, rain: Bool = false,
-        ownerCount: Int = .max,
+        ownerCount: Int = .max, range: AcidRange? = nil,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom,
         center: (Int) -> SIMD3<Float>
     ) {
         guard step.delta > 0 else { return }
+
+        discharges.advance(step)
         flash = nil
         fired = false
         sprites.removeAll(keepingCapacity: true)
@@ -330,6 +361,9 @@ package struct CombatEffects: Sendable {
         pools.removeAll(keepingCapacity: true)
         drool.removeAll(keepingCapacity: true)
         splashes.removeAll(keepingCapacity: true)
+        acid.removeAll(keepingCapacity: true)
+        spray.removeAll(keepingCapacity: true)
+        burns.removeAll(keepingCapacity: true)
         guard activeCount > 0 else { return }
         let eye = View(camera).eye
         updateAnchors(delta: step.delta, center: center)
@@ -348,6 +382,8 @@ package struct CombatEffects: Sendable {
             case .stain(let mark): advance(mark, in: i, step: step, eye: eye, rain: rain)
             case .flash(let value): advance(value, in: i, step: step)
             case .drool(let drop): advance(drop, in: i, step: step, player: player, surface: surface)
+            case .acid(let stream): advance(stream, in: i, step: step, range: range, random: &random)
+            case .spray(let drop): advance(drop, in: i, step: step)
             case .sprite(let sprite) where sprite.smoke: advanceSmoke(sprite, in: i, step: step, random: &random)
             case .sprite(let sprite): advanceBlood(sprite, in: i, step: step)
             }
@@ -433,6 +469,52 @@ package struct CombatEffects: Sendable {
             slots[slot] = .drool(drop)
         case .ends: release(slot)
         }
+    }
+
+    /// Particle_AcidSpawn
+    mutating func throwAcid(
+        from start: SIMD3<Int>, to end: SIMD3<Int>, owner: Int, difficulty: CombatDifficulty
+    ) {
+        guard let slot = freeSlot() else { return }
+
+        slots[slot] = .acid(AcidStream(from: start, to: end, owner: owner, difficulty: difficulty))
+    }
+
+    private mutating func advance(
+        _ incoming: AcidStream, in slot: Int, step: CombatStep, range: AcidRange?, random: inout CombatRandom
+    ) {
+        guard let range else { return release(slot) }
+
+        var stream = incoming
+        let event = stream.advance(
+            step.delta, light: range.light, camera: range.camera, floor: range.floor, trace: range.first)
+        acid += stream.drops
+        slots[slot] = .acid(stream)
+        switch event {
+        case .none: break
+        case .burns(let point):
+            burns.append(stream.owner)
+            sprinkle(at: point, isOnHarry: true, random: &random)
+            sprinkle(at: stream.position, isOnHarry: true, random: &random)
+        case .splashes: sprinkle(at: stream.position, isOnHarry: false, random: &random)
+        case .ends: release(slot)
+        }
+    }
+
+    private mutating func sprinkle(at point: SIMD3<Int>, isOnHarry: Bool, random: inout CombatRandom) {
+        for _ in 0..<AcidSpray.count {
+            guard let slot = freeSlot() else { return }
+
+            slots[slot] = .spray(AcidSpray(at: point, isOnHarry: isOnHarry, random: &random))
+        }
+    }
+
+    private mutating func advance(_ incoming: AcidSpray, in slot: Int, step: CombatStep) {
+        var drop = incoming
+        guard drop.advance(step.delta) else { return release(slot) }
+
+        spray.append(drop)
+        slots[slot] = .spray(drop)
     }
 
     private mutating func advance(_ incoming: Flash, in slot: Int, step: CombatStep) {

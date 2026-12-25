@@ -901,6 +901,7 @@ package struct World: Sendable {
         var scene = MusicScene(flags: events.flags, song: music.song)
         scene.isDead = isDead
         scene.boss = encounter?.scene.boss ?? scene.boss
+        if isPractice && map.location == .mall { scene.enterWormFight() }
         describe(&scene)
         music.tick(&scene)
         storyMusic = music

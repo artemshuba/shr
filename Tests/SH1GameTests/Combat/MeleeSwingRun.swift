@@ -7,7 +7,7 @@ import simd
 ///
 /// The hand is 1 m above the floor and points ahead. It stands still or crosses from -0.75 to 0.75 m
 /// over the window. The targets stand in the middle of the reach of the tap.
-struct SwingRun {
+struct MeleeSwingRun {
     enum Action {
         case tap, hold, chain
     }
@@ -20,6 +20,8 @@ struct SwingRun {
         var awareness = PracticeTarget.Awareness.aware
         /// Blood draws random numbers, which the C run does not count. Without it the rolls match.
         var bleeds = false
+        /// The targets take the cuts on the PAL poll, as in the game. Otherwise every update shows its own share.
+        var takesCutsOnPoll = false
     }
 
     struct Tick {
@@ -90,6 +92,7 @@ struct SwingRun {
             _ = arms.attack(
                 step, &player, controls: [], collision: street, raiseTrace: nil, rig: rig, enemies: &enemies,
                 field: &field)
+            if !setup.takesCutsOnPoll || step.control > 0 { enemies.deliverCuts() }
 
             let draws = (field.random.draws ?? []).dropFirst(drawn)
             ticks.append(Tick(index, of: weapon, draws: draws, sounds: field.sounds, from: before, to: enemies))

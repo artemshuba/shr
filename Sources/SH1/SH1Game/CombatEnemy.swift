@@ -23,6 +23,8 @@ protocol CombatEnemy: Sendable {
     /// The outer volume for movement.
     var cylinder: ActorCylinder { get }
     var collidable: Bool { get }
+    /// The further bodies that keep others out, such as the length of a worm. Rays pass through them.
+    var limbs: [ActorCylinder] { get }
     /// Whether ``cylinder`` stops the others. A boss may have another way to keep them out.
     var isSolid: Bool { get }
     /// CharaFlag_Unk2, a knocked down enemy. Aim prefers the others.
@@ -42,6 +44,8 @@ protocol CombatEnemy: Sendable {
     var cameraAnchor: CameraAnchor { get }
     /// What the renderer draws. Nil without disc assets.
     var figure: EnemyFigure? { get }
+    /// What the music of a map listens to. Nil for everyone but a boss.
+    var musicBoss: MusicScene.Boss? { get }
 
     mutating func take(_ damage: EnemyDamage)
 
@@ -61,8 +65,12 @@ extension CombatEnemy {
     var finishRadius: Int { 3481 }
     var collidable: Bool { healthQ12 >= 0 }
     var isSolid: Bool { collidable }
+    var limbs: [ActorCylinder] { [] }
+    /// Everything that others bump into, in the order in which the original looks at it.
+    var obstacles: [ActorCylinder] { [cylinder] + limbs }
     var yieldsCamera: Bool { lowAimPriority }
     var isAlive: Bool { healthQ12 > 0 }
+    var musicBoss: MusicScene.Boss? { nil }
     var isCrossedOff: Bool { false }
     var isSilentOnRadio: Bool { false }
     var hp: Int { (healthQ12 + 4095) >> 12 }

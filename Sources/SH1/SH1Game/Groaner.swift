@@ -196,7 +196,7 @@ package struct Groaner: Sendable {
         noise: Int = 0, targeted: Bool = false, cylinder: ActorCylinder? = nil,
         playerCylinder: ActorCylinder? = nil, difficulty: CombatDifficulty = .normal,
         light: EnemyLight = .day, spill: BloodLayout.Emit = BloodLayout.ignore
-    ) -> SIMD3<Float>? {
+    ) -> MeleeSweep.Impact? {
         guard time.delta > 0 else { return nil }
         updateLife(targeted: targeted, collision: collision, difficulty: difficulty, random: &random)
         var previousYaw = movement.yaw
@@ -212,7 +212,7 @@ package struct Groaner: Sendable {
         sense(
             player, distance: distance, bearing: bearing, noise: noise, cylinder: cylinder, trace: trace, light: light)
         let key = playback.key
-        var contact: SIMD3<Float>?
+        var contact: MeleeSweep.Impact?
         var extra = SIMD2<Int>.zero
         switch control {
         case nil:
@@ -412,12 +412,12 @@ package struct Groaner: Sendable {
     private mutating func bite(
         player: SIMD3<Float>, cylinder: ActorCylinder, collision: TownCollision,
         volume: BodyVolume?
-    ) -> SIMD3<Float>? {
+    ) -> MeleeSweep.Impact? {
         guard phase == .leap else { return nil }
         let origin = mouth(at: cylinder)
         let eye = SIMD3(position.x, cylinder.top, position.z)
         return biteSweep.bite(
             key: playback.key, mouth: origin, yaw: movement.yaw, eye: eye,
-            player: player, collision: collision, volume: volume)?.contacts.first?.point
+            player: player, collision: collision, volume: volume)
     }
 }

@@ -53,10 +53,10 @@ package struct Romper: Sendable {
             turns: [.init(joint: hips, yaw: state.twist)])
     }
 
-    /// `held` is Harry's side of the grab, `harry` his current cylinder. `others` keeps the slot order
+    /// `struck` is Harry's side of the grab, `harry` his current cylinder. `others` keeps the slot order
     /// and `slotsBefore` counts those in front of JACK.
     mutating func advance(
-        _ view: RomperView, harry: ActorCylinder, held: Bool, collision: TownCollision,
+        _ view: RomperView, harry: ActorCylinder, struck isHarryStruck: Bool, collision: TownCollision,
         others: [ActorCylinder], slotsBefore: Int = 0, targeted: Bool = false, random: inout CombatRandom,
         spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> Result {
@@ -75,14 +75,16 @@ package struct Romper: Sendable {
             let grab = state.leap(from: positionQ12, to: view.player, delta: view.step.delta)
             if grab?.audible == true { result.cue = .jackLeap }
             result.contact = grab.flatMap {
-                seize($0, view, harry: harry, collision: collision, others: others, slotsBefore: slotsBefore)
+                seize(
+                    $0, view, harry: harry, isStruck: isHarryStruck, collision: collision, others: others,
+                    slotsBefore: slotsBefore)
             }
         case .recoil: state.recoil(delta: view.step.delta, assets: assets)
         case .tumble:
             health.tumble(&state, delta: view.step.delta, assets: assets, difficulty: difficulty, random: &random)
         case .retire: health.retire(&state, at: positionQ12, targeted: targeted, random: &random, spill: spill)
         case .pin:
-            result.drain = state.pin(at: positionQ12, holding: held, delta: view.step.delta, random: &random)
+            result.drain = state.pin(at: positionQ12, holding: isHarryStruck, delta: view.step.delta, random: &random)
             drained = result.drain != nil
         case .release:
             if view.step.control > 0 { state.release(random: &random) }
@@ -122,16 +124,15 @@ package struct Romper: Sendable {
         struck = health.receive(&state, player: [player.x, player.z], difficulty: difficulty)
     }
 
-    /// The catch at keys 5 and 6 of the jump.
+    /// The catch at keys 5 and 6 of the jump. Combat_AttackPerform reports any attack that Harry has not answered yet,
+    /// so a hit by someone else passes for a catch.
     private mutating func seize(
-        _ grab: RomperGrab, _ view: RomperView, harry: ActorCylinder, collision: TownCollision,
+        _ grab: RomperGrab, _ view: RomperView, harry: ActorCylinder, isStruck: Bool, collision: TownCollision,
         others: [ActorCylinder], slotsBefore: Int
     ) -> SIMD3<Float>? {
-        guard
-            let point = grab.contact(
-                &sweep, from: positionQ12, eye: body.center, player: harry.inner,
-                collision: collision)
-        else { return nil }
+        let point = grab.contact(
+            &sweep, from: positionQ12, eye: body.center, player: harry.inner, collision: collision)
+        guard point != nil || isStruck else { return nil }
 
         // Harry stops where the street lets him. He meets the enemies in slot order, JACK included.
         let start = view.player.point

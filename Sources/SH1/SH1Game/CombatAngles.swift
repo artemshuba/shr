@@ -47,4 +47,11 @@ enum CombatRoot {
         let entry = table[(n << shift) - 64]
         return entry >> ((shift + 6) >> 1)
     }
+
+    /// SquareRoot0, the root of a whole number.
+    static func whole(_ n: Int) -> Int {
+        guard n > 0 else { return 0 }
+        let even = UInt32(n).leadingZeroBitCount & 30
+        return (table[(n << (even - 24)) - 64] << ((31 - even) >> 1)) >> 12
+    }
 }

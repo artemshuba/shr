@@ -176,6 +176,12 @@ struct SHRApp: App {
                 }
                 Toggle("Show FPS", isOn: $session.showFPS)
             }
+            CommandMenu("Sound") {
+                Toggle("Original", isOn: soundBinding(.original))
+                    .keyboardShortcut("1", modifiers: [.command, .option])
+                Toggle("Enhanced", isOn: soundBinding(.enhanced))
+                    .keyboardShortcut("2", modifiers: [.command, .option])
+            }
         }
     }
 
@@ -243,6 +249,11 @@ struct SHRApp: App {
             set: { _ in
                 do { try game.setPreset(preset) } catch { session.error = error.localizedDescription }
             })
+    }
+
+    /// Choosing the checked style changes nothing.
+    private func soundBinding(_ style: SoundStyle) -> Binding<Bool> {
+        Binding(get: { session.soundStyle == style }, set: { _ in session.soundStyle = style })
     }
 
     private func startupDisc() -> URL? {

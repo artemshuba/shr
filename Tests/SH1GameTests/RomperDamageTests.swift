@@ -217,7 +217,7 @@ func combatRomperDefeat() throws {
                     player: RomperTarget(point: .zero), noise: 0, difficulty: difficulty,
                     canLeap: false, step: clock.next(raw: 34))
                 _ = jack.advance(
-                    view, harry: .harry(.zero), held: false, collision: street, others: [],
+                    view, harry: .harry(.zero), struck: false, collision: street, others: [],
                     targeted: targeted, random: &random
                 ) { layout, point, yaw, stream in
                     pools += 1

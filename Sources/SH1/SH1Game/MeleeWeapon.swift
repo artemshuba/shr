@@ -4,6 +4,10 @@ extension MeleeSweep {
     /// g_Items_WeaponAttackInfos. Contacts include hitStartKeyframe +
     /// hitKeyframeCount. Ranges, size and shock are in PS1 Q12 units.
     struct Attack: Equatable, Sendable {
+        /// Weapon numbers of the rows for Harry's own attacks. A tap, a hold and a chained swing are ten rows apart.
+        private static let gasTools: Set = [2, 5], blades: Set = [0, 6, 7]
+        private static let inputs = 10, weaponRows = 0..<28
+
         let rawValue, damage, bloodSize, shock: Int
         let window, range: ClosedRange<Int>
         let size: SIMD3<Int>
@@ -21,16 +25,10 @@ extension MeleeSweep {
             self.size = size
         }
 
-        /// `AttackInfoType_Slash` for Harry's weapons: knife, drill, chainsaw, katana and axe.
-        /// The others stop at the first contact.
-        var isSlash: Bool { [0, 2, 5, 6, 7].contains(weaponID) }
-        /// The drill and the chainsaw, whose window and damage depend on the motor.
-        var isMotorized: Bool { weaponID == 2 || weaponID == 5 }
-        /// Combat_HitWindowLengthGet with the motor running.
-        var poweredKeys: Int { weaponID == 2 ? 13 : rawValue == 15 ? 15 : 18 }
-
-        /// Tap, hold and follow-up attacks of a weapon are ten apart.
-        private var weaponID: Int { rawValue < 30 ? rawValue % 10 : rawValue }
+        /// AttackInfoType_Slash. It does not stop on what it hits. Enemies keep a slash of their own.
+        var isSlash: Bool { isGasPowered || isRow(of: Self.blades) }
+        /// The chainsaw and the rock drill.
+        var isGasPowered: Bool { isRow(of: Self.gasTools) }
 
         var limits: (min: Int, length: Int, size: SIMD3<Int>) {
             (range.lowerBound, range.upperBound - range.lowerBound, size)
@@ -57,6 +55,10 @@ extension MeleeSweep {
         static let bite = Self(
             43, 8...10, damage: 10, blood: 2, shock: 1024,
             range: 409...1638, size: [1228, 1228, 0])
+
+        private func isRow(of weapons: Set<Int>) -> Bool {
+            Self.weaponRows.contains(rawValue) && weapons.contains(rawValue % Self.inputs)
+        }
     }
 }
 

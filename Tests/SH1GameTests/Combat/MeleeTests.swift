@@ -167,8 +167,6 @@ private extension RangeFixture {
 // 1024 in four steps. RNG reseeded to 1514 per case. Columns are ID,
 // target Z, last reachable Z on a centred line, contact XZ, push XZ
 // and randomized damage. The axe extends its box around a point.
-// The hammer stops at its first hit. The slashes go on until the
-// update that reaches the end of the window.
 @Test func combatMeleeSweeps() throws {
     let rows = [
         (0, 1023, 2150, -493, 1171, 0, 0, 536640),
@@ -202,36 +200,23 @@ private extension RangeFixture {
             #expect(random.damageQ12(attack.damage) == damage)
             let first = attack.window.lowerBound
             let last = attack.window.upperBound
-            #expect(attack.isSlash == (weapon != .hammer))
             var sweep = MeleeSweep()
-            var slash = WeaponSlash()
-            func reset() {
-                sweep = MeleeSweep()
-                slash = WeaponSlash()
-                slash.request()
-            }
             func probe(_ key: Int, _ x: Float, _ z: Int) -> MeleeSweep.Impact? {
-                let hand: SIMD3<Float> = [x, 1, 0], tip: SIMD3<Float> = [x, 1, -1]
-                guard attack.isSlash else {
-                    return sweep.advance(attack, offset: key, player: .zero, hand: hand, tip: tip, trace: scene(z))
-                }
-                return slash.advance(
-                    attack, powered: false, time: key * 4096, player: .zero, hand: hand, tip: tip, trace: scene(z)
-                )?.hits.first
+                sweep.advance(
+                    attack, offset: key, player: .zero,
+                    hand: [x, 1, 0], tip: [x, 1, -1], trace: scene(z))
             }
-            reset()
             #expect(probe(first - 1, 0, z) == nil)
             #expect(probe(first, -0.75, z) == nil)
             let hit = try #require(probe(first + 1, 0.25, z))
             #expect(hit.sample == 2 && hit.mask == 1)
             #expect(hit.contacts[0].point * 4096 == SIMD3<Float>(Float(x), 4096, -Float(point)))
             #expect(hit.impulse * 4096 == SIMD3<Float>(Float(px), 0, -Float(pz)))
-            #expect((probe(first + 2, 0, z) != nil) == attack.isSlash)
-            reset()
+            #expect(probe(first + 2, 0, z) == nil)
+            sweep = MeleeSweep()
             #expect(probe(last - 1, 0, edge + 1) == nil)
             #expect(probe(last, 0, edge) != nil)
-            #expect(probe(last, 0, edge) == nil)
-            reset()
+            sweep = MeleeSweep()
             // A first update beyond the end is clamped into the window and checks once.
             #expect(probe(last + 1, 0, z) != nil)
             #expect(probe(last + 1, 0, z) == nil)

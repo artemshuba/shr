@@ -1,3 +1,4 @@
+import Foundation
 import simd
 
 /// A light that belongs to a map and not to Harry, as `g_SysWork.lightPosition` and `lightRotation` place it.
@@ -29,5 +30,26 @@ package struct MapLamp: Equatable, Sendable {
     /// The same lamp under another light of the map.
     package func shining(in environment: LightEnvironment) -> Self {
         Self(position: position, direction: direction, environment: environment, intensity: intensity)
+    }
+}
+
+extension MapLamp {
+    /// HarryBone_Root and HarryBone_Torso.
+    private static let root = 0, torso = 1
+    /// In the torso's space, in 1/256 m with Y down.
+    private static let offset = SIMD4<Float>(-0.08 * 256, -0.28 * 256, 0.12 * 256, 1)
+    /// 15 degrees down in the root's space.
+    private static let beam = SIMD4<Float>(0, sin(.pi / 12), cos(.pi / 12), 0)
+
+    /// The flashlight on Harry's chest.
+    /// - Parameters:
+    ///   - pose: Harry's joints.
+    ///   - place: Where the pose stands on the street.
+    package init(pose: CharacterPose, at place: SIMD3<Float>, yaw: Float, environment: LightEnvironment) {
+        let turn = simd_quatf(angle: -yaw, axis: [0, 1, 0])
+        let point = pose.joints[Self.torso] * Self.offset, way = pose.joints[Self.root] * Self.beam
+        self.init(
+            position: place + turn.act([point.x, point.y, point.z]),
+            direction: simd_normalize(turn.act([way.x, way.y, way.z])), environment: environment)
     }
 }
