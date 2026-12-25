@@ -6,7 +6,7 @@ struct CombatRandom: Sendable {
         case spread, radius, angle, blaster, damage, blood, replacement, drop, landing
         case poolSpawn, poolProbe
         case floor, enemyState, patrol, steering, decision, voice, pitch
-        case flicker, fire
+        case flicker, fire, dust, acid
     }
 
     struct Draw: Equatable, Sendable {

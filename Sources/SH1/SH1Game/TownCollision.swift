@@ -7,6 +7,8 @@ import SH1Assets
 struct TownCollision: Sendable {
     let location: Location
     let rayGrids: [IPDRayGrid]
+    /// See ``Location/collisionTriggers``.
+    let triggers: Int
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
 
@@ -18,6 +20,7 @@ struct TownCollision: Sendable {
     /// - Parameter change: A sector that has taken the place of another one.
     init(map: MapScene, after change: SectorChange? = nil) {
         location = map.location
+        triggers = map.location.collisionTriggers
         barriers = change?.barriers ?? map.barriers
         rayGrids = change?.rayGrids ?? map.rayGrids
         // The café's chair outlines are only 92/256 m tall. Exclude the
@@ -35,7 +38,7 @@ struct TownCollision: Sendable {
             switch location {
             case .opening, .town: guard batch.texture == "THR0001F" || batch.texture == "THR2201F" else { continue }
             case .cafe: guard batch.texture == "THRCF1" else { continue }
-            case .boilerRoom: continue
+            case .boilerRoom, .mall: continue
             }
             let corners = batch.corners
             for i in stride(from: 0, to: corners.count, by: 3) {
@@ -126,7 +129,13 @@ struct TownCollision: Sendable {
 extension TownCollision {
     /// ray.c 279–522. Walk the longer axis in cell units, visiting the
     /// adjacent cell on the correct side of each minor-axis crossing.
-    func traceStreet(_ ray: inout CombatRay, triggers: Int = 1, ignoringFloors: Bool = false) {
+    /// - Parameters:
+    ///   - triggers: Nil for those of the location.
+    ///   - leastPost: The radius of the thinnest post that stops the ray, Q8 metres.
+    func traceStreet(
+        _ ray: inout CombatRay, triggers: Int? = nil, ignoringFloors: Bool = false, leastPost: Int = 0
+    ) {
+        let triggers = triggers ?? self.triggers
         // Standalone simulation fixtures supply outlines without an IPD.
         if rayGrids.isEmpty {
             for (id, wall) in barriers.enumerated() {
@@ -173,6 +182,7 @@ extension TownCollision {
                     let shape = grid.shapes[id]
                     guard triggers & (1 << shape.trigger) != 0 else { continue }
                     guard ignoringFloors ? shape.surfaceSides != 3 : shape.solid else { continue }
+                    guard shape.radius == 0 || shape.radius >= leastPost else { continue }
                     ray.test(
                         start: shape.start, end: shape.end, radius: shape.radius,
                         object: .street(chunk: chunk, shape: id), surfaceSides: ignoringFloors ? shape.surfaceSides : 0,

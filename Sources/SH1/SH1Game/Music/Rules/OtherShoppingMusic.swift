@@ -9,6 +9,9 @@ struct OtherShoppingMusic: MusicRule {
     /// Q12 with Y down: the ground and the roof of the last fight.
     private static let ground = MusicCue.fade(-0.5), roof = MusicCue.fade(-2.5)
     private static let limits = [128, 128, 96, 80, 80, 112, 0, 0]
+    /// The hall of the worm, and the flag that it is there. The second flag comes with a skipped scene.
+    static let wormHall = 20, wormAwake = 324
+    private static let wormSkipped = 329
     /// By room.
     static let rooms = [0, 48, 40, 40, 60, 36, 56, 52, 0, 44, 0, 44, 52, 32, 32, 6, 0, 2, 0, 0, 0, 0]
 
@@ -79,14 +82,14 @@ struct OtherShoppingMusic: MusicRule {
             scene.flags.insert(Self.hallLeft)
             let flags: MusicFlags = scene.has(320) ? .silence : .layers(2)
             return MusicCue(flags.union(.ignoresRadio), fadeSpeed: MusicCue.fade(0.1))
-        case 20: return wormFightCue(in: scene)
+        case Self.wormHall: return wormFightCue(in: scene)
         case 21: return MusicCue(.layers(3), fadeSpeed: MusicCue.fade(0.1))
         default: return MusicCue([.silence, .ignoresRadio], fadeSpeed: MusicCue.fade(0.1))
         }
     }
 
     private func wormFightCue(in scene: MusicScene) -> MusicCue {
-        guard !scene.has(327) && (scene.has(324) || scene.has(329)) else {
+        guard !scene.has(327) && (scene.has(Self.wormAwake) || scene.has(Self.wormSkipped)) else {
             return MusicCue([.layers(4), .ignoresRadio], fadeSpeed: MusicCue.fade(0.1))
         }
 

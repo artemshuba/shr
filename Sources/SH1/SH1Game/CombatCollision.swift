@@ -417,7 +417,7 @@ private extension Sweep {
 extension TownCollision {
     /// Collision_SurfaceGet uses only the containing chunk and a zero-radius
     /// vertical probe. The untextured fallback supports geometry-only maps.
-    func streetSurface(_ position: SIMD2<Int>, triggers: Int = 1) -> CombatMove {
+    func streetSurface(_ position: SIMD2<Int>) -> CombatMove {
         if rayGrids.isEmpty {
             let at = SIMD2<Float>(Float(position.x), -Float(position.y)) / 4096
             let y = ground(at)
@@ -446,7 +446,7 @@ extension TownCollision {
     /// contacts are equally far.
     func sweep(
         _ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
-        triggers: Int = 1, player: (position: SIMD3<Int>, yaw: Int)? = nil
+        player: (position: SIMD3<Int>, yaw: Int)? = nil
     ) -> CombatMove {
         let actors = actors.filter(body.meets)
         let cylinder = CylinderBounds(body, moving: true)

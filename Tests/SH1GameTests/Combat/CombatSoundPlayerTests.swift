@@ -39,7 +39,7 @@ func combatMatchesTheOriginalPlayer() throws {
 func combatSoundsAskForReverb() throws {
     let assets = try TestDisc.combatAssets()
     let dry = assets.cues.filter { !$0.value.tone.hasReverb }.keys
-    #expect(Set(dry) == [.grass, .floor4, .floor9, .nightCry])
+    #expect(Set(dry) == [.grass, .floor4, .floor9, .nightCry, .hallStep])
     for weapon in Weapon.allCases {
         let item = assets[weapon]
         for effect in [item.attack, item.reload, item.empty, item.impact, item.starter].compactMap({ $0 }) {
@@ -70,7 +70,7 @@ func combatMotorsRepeatTheirEnd() throws {
     #expect(motors.map { $0?.blockCount } == [682, 794, 555, 184, 794])
     #expect(motors.map { $0?.loopBlock } == [463, 2, 507, 1, 2])
     let loops = assets.cues.compactMapValues(\.sample.loopBlock)
-    #expect(loops == [.wormHum: 4, .wormGurgle: 6, .splitKill: 700])
+    #expect(loops == [.wormHum: 4, .wormGurgle: 6, .splitKill: 700, .feelerBurrow: 338, .feelerCrawl: 2])
 }
 
 @Test(.needsDisc)

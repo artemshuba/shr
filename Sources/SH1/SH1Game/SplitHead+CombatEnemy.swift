@@ -27,6 +27,9 @@ extension SplitHead: CombatEnemy {
     var figure: EnemyFigure? {
         EnemyFigure(model: assets.model, pose: assets.characterPose(pose, isOpen: control.isOpen))
     }
+    var musicBoss: MusicScene.Boss? {
+        MusicScene.Boss(health: health, height: positionQ12.y, isOpen: hasOpened)
+    }
 
     var body: BodyVolume {
         let center = CombatSpace.world([

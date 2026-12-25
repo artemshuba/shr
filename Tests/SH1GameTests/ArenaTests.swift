@@ -18,12 +18,12 @@ extension World {
 
 /// Every opponent has a place, and every place that has opponents starts with one of its own.
 @Test func opponentsHaveTheirPlace() {
-    #expect(CombatOpponents.splitHead.location == .boilerRoom)
-    for opponents in CombatOpponents.allCases where opponents != .splitHead {
-        #expect(opponents.location == .opening)
+    let bosses: [CombatOpponents: Location] = [.splitHead: .boilerRoom, .twinfeeler: .mall]
+    for opponents in CombatOpponents.allCases { #expect(opponents.location == bosses[opponents] ?? .opening) }
+    for (boss, location) in bosses {
+        #expect(CombatOpponents.first(at: location) == boss && !Location.places.contains(location))
     }
-    #expect(CombatOpponents.first(at: .boilerRoom) == .splitHead && CombatOpponents.first(at: .opening) == .groaners)
-    #expect(!Location.places.contains(.boilerRoom))
+    #expect(CombatOpponents.first(at: .opening) == .groaners)
 }
 
 /// MAP_POINTS[0], in the light of the pit, with the boss of chara_spawns.h on the other side.

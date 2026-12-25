@@ -15,7 +15,7 @@ struct CombatEnemyGroup: Sendable {
     private var awake = false
     private var pack = EnemyPack()
 
-    var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).map(\.cylinder) }
+    var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).flatMap(\.obstacles) }
 
     init(_ enemies: [any CombatEnemy]) {
         self.enemies = enemies
@@ -75,7 +75,8 @@ struct CombatEnemyGroup: Sendable {
 
         return EnemyTurn(
             frame: frame, slot: slot,
-            obstacles: others.map { enemies[$0].cylinder }, slotsBefore: others.count { $0 < slot },
+            obstacles: others.flatMap { enemies[$0].obstacles },
+            slotsBefore: others.filter { $0 < slot }.reduce(0) { $0 + enemies[$1].obstacles.count },
             awake: awake, vulnerable: vulnerable,
             mayLeap: vulnerable && !enemies.contains(where: \.leaping))
     }
@@ -89,12 +90,14 @@ struct CombatEnemyGroup: Sendable {
     private func apply(
         _ strike: EnemyStrike, turn: EnemyTurn, harry: inout PlayerInjury, field: inout CombatField
     ) {
-        for point in strike.points {
+        for (index, point) in strike.points.enumerated() {
             let damage = strike.damage(random: &field.random)
             guard damage > 0 else { continue }
 
-            harry.contact(damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue)
-            guard strike.bleeds else { continue }
+            harry.contact(
+                damage, from: turn.slot, sound: strike.sound, attack: strike.attack.rawValue,
+                push: index == 0 ? strike.push : .zero)
+            guard strike.bleeds, strike.attack.bloodSize > 0 else { continue }
 
             field.bleed(
                 at: point, size: strike.attack.bloodSize, owner: -1, blood: .harry,

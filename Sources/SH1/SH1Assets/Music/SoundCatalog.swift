@@ -141,7 +141,7 @@ extension SoundCatalog {
     }
 
     /// `Fs_DecryptOverlay`. Every word is masked with the next state of a generator.
-    private static func decode(_ data: Data) -> Data {
+    static func decode(_ data: Data) -> Data {
         var mask: UInt32 = 0
         var result = [UInt8]()
         result.reserveCapacity(data.count)

@@ -32,13 +32,13 @@ struct SHRApp: App {
                     }
                     guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
                     let args = CommandLine.arguments
-                    let isArena = args.contains("--boiler-room")
+                    let arena: Location? =
+                        args.contains("--boiler-room") ? .boilerRoom : args.contains("--mall") ? .mall : nil
                     session.open(
                         disc,
-                        initial: isArena
-                            ? .boilerRoom
-                            : args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening,
-                        combat: isArena || args.contains("--combat"))
+                        initial: arena
+                            ?? (args.contains("--town") ? .town : args.contains("--cafe") ? .cafe : .opening),
+                        combat: arena != nil || args.contains("--combat"))
                 }
         }
         .defaultSize(width: 1280, height: 720)

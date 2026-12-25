@@ -8,12 +8,21 @@ public enum Location: String, Sendable, CaseIterable {
     case town = "Old Silent Hill"
     /// The arena of the Split Head, under the school of the nightmare. Only Combat Test goes there.
     case boilerRoom = "Boiler room"
+    /// The arena of the Twinfeeler, a hall of the shopping center in the nightmare. Only Combat Test goes there.
+    case mall = "Shopping center"
 
     /// The places to explore.
     public static let places: [Self] = [.opening, .cafe, .town]
 
     /// Whether the map has walls and a floor of its own instead of the streets, with no sky and no fog.
-    package var isArena: Bool { self == .boilerRoom }
+    package var isArena: Bool { self == .boilerRoom || self == .mall }
+
+    /// Whether nothing but Harry's flashlight lights the map: presets 6 and 3 of WORLD_ENV_PRESETS.
+    package var isDark: Bool { self == .mall }
+
+    /// `g_ActiveCollisionTriggers`, the parts of the collision that are there. Bit 0 is the map itself. Bit 1 in the
+    /// mall is the wall that breaks after the fight.
+    package var collisionTriggers: Int { self == .mall ? 0b11 : 0b01 }
 
     /// The map that a door leads to, by its number in the event rows. Nil for one that is not here.
     package init?(mapID: Int) {
@@ -32,6 +41,7 @@ public enum Location: String, Sendable, CaseIterable {
         case .cafe: MapName(0, 1)
         case .town: MapName(2, 0)
         case .boilerRoom: MapName(1, 5)
+        case .mall: MapName(4, 3)
         }
     }
 
@@ -40,7 +50,7 @@ public enum Location: String, Sendable, CaseIterable {
     package var isOutdoors: Bool {
         switch self {
         case .opening, .town: true
-        case .cafe, .boilerRoom: false
+        case .cafe, .boilerRoom, .mall: false
         }
     }
 
@@ -60,11 +70,19 @@ public enum Location: String, Sendable, CaseIterable {
         case .cafe: ["THR0006", "THRFF06"]
         case .town: ["FF", "00", "01"].flatMap { x in ["00", "01", "02"].map { "THR" + x + $0 } }
         case .boilerRoom: ["SU00FF"]
+        // The hall goes over the border of two sectors. The map has none next to them.
+        case .mall: ["SPU0203", "SPU0303"]
         }
     }
 
     /// The models that all sectors of a map share. MAP_INFOS gives the school's cellar none.
-    fileprivate var globalModels: String? { isArena ? nil : "BG/THR_GLB.PLM" }
+    fileprivate var globalModels: String? {
+        switch self {
+        case .opening, .cafe, .town: "BG/THR_GLB.PLM"
+        case .boilerRoom: nil
+        case .mall: "BG/SPU_GLB.PLM"
+        }
+    }
 }
 
 public struct MapScene: Sendable {
@@ -165,10 +183,10 @@ extension Library {
                 if changes && id == SectorChange.courtyard { builder.beginSector() }
                 try builder.add(chunk, global: global)
                 for kind in MapProp.Kind.allCases where kind.sector == id {
-                    if loadStory || !kind.isPlaced {
+                    if !kind.isPlaced || loadStory && !location.isArena {
                         props.append(try prop(kind, in: chunk.local))
-                    } else if MapProp.Kind.cafeStart.contains(kind) {
-                        // Without its story the café stays as Harry finds it.
+                    } else if MapProp.Kind.start.contains(kind) {
+                        // Without its story a map stays as Harry finds it.
                         try builder.add(kind, in: chunk.local)
                     }
                 }
@@ -218,7 +236,7 @@ extension Library {
         let header = try SoundCatalog.MapHeader(overlay: file(location.name.file))
         let numbers =
             switch location {
-            case .opening, .town, .boilerRoom: header.song.map { [$0] } ?? []
+            case .opening, .town, .boilerRoom, .mall: header.song.map { [$0] } ?? []
             // `Map_BgmSongChange` of MAP0_S01: 9 while Harry talks to Cybil and 30 for the fight. It asks for a third
             // one after the fight, but keeps it silent.
             case .cafe: [9, 30]
@@ -233,7 +251,7 @@ extension Library {
 
     private func ambientSounds(of location: Location) throws -> StorySounds? {
         switch location {
-        case .opening, .cafe: nil
+        case .opening, .cafe, .mall: nil
         case .town:
             try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
         case .boilerRoom:
@@ -256,7 +274,7 @@ extension Library {
         case .opening:
             try storyMedia(movie: "XA/M2_01190.XA", commands: OpeningTrack.voiceCommands(overlay))
         case .cafe: try storyMedia(movie: "XA/M3_02570.XA", commands: CafeTrack.voiceCommands(overlay))
-        case .town, .boilerRoom: nil
+        case .town, .boilerRoom, .mall: nil
         }
     }
 

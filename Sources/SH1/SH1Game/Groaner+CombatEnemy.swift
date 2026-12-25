@@ -33,7 +33,10 @@ extension Groaner: CombatEnemy {
                 playerCylinder: .harry(turn.player.position, box: turn.box),
                 difficulty: turn.frame.difficulty, light: turn.frame.light, spill: spill)
         }
-        return bite.map { EnemyStrike(attack: .bite, point: $0, sound: .bite) }
+        return bite.map {
+            EnemyStrike(
+                attack: .bite, points: $0.contacts.map(\.point), sound: .bite, push: CombatSpace.native($0.impulse))
+        }
     }
 
     mutating func speak(_ turn: EnemyTurn, field: inout CombatField) {

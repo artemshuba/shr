@@ -699,6 +699,7 @@ package struct World: Sendable {
                 case .opening: CameraPose(position: [-5.5, 1.65, -155.5], yaw: .pi, pitch: 0.1)
                 case .town: CameraPose(position: [18.7, 1.65, -51.5], yaw: 0.42, pitch: -0.07)
                 case .boilerRoom: CameraPose(position: [19.7, 1.65, 26.5], yaw: 0, pitch: 0)
+                case .mall: CameraPose(position: [122.4, 1.65, -139.1], yaw: -.pi / 4, pitch: 0)
                 }
         }
     }
@@ -838,6 +839,7 @@ package struct World: Sendable {
         var scene = MusicScene(flags: events.flags, song: music.song)
         scene.isDead = isDead
         scene.boss = encounter?.scene.boss ?? scene.boss
+        if map.location == .mall { scene.enterWormFight() }
         music.tick(&scene)
         storyMusic = music
         events.replaceFlags(with: scene.flags)

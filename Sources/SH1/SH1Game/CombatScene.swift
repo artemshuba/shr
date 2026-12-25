@@ -97,9 +97,7 @@ package struct CombatScene: Sendable {
     var enemies: [any CombatEnemy] { group.enemies }
     /// The boss as the music hears it.
     var boss: MusicScene.Boss? {
-        enemies.lazy.compactMap { $0 as? SplitHead }.first.map { boss in
-            MusicScene.Boss(health: boss.health, height: boss.positionQ12.y, isOpen: boss.hasOpened)
-        }
+        enemies.lazy.compactMap(\.musicBoss).first
     }
     /// Where the living enemies are, for what only decorates the street.
     package var standing: [SIMD3<Float>] { enemies.filter(\.isAlive).map(\.position) }
@@ -123,7 +121,7 @@ package struct CombatScene: Sendable {
         carried = Weapon.allCases
         light = .day
         arms = WeaponController(rules: rules)
-        night = lamp != nil || rules.time == .night ? NightLight(lamp: lamp) : nil
+        night = lamp != nil || collision.location.isDark || rules.time == .night ? NightLight(lamp: lamp) : nil
         injury = PlayerInjury(difficulty: rules.difficulty, location: collision.location)
         field = CombatField(random: random)
         group = CombatEnemyGroup(
@@ -256,7 +254,7 @@ package struct CombatScene: Sendable {
                 player.faceInCombat(injury.shove.turned(GroanerMovement.units(player.yaw), forward: forward))
             }
             player.moveDuringInjury(
-                step, momentum: injury.momentum, actors: group.obstacles, collision: collision)
+                step, momentum: injury.momentum, jolt: jolt(step), actors: group.obstacles, collision: collision)
             if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
             motorEffects(step, player)
         } else {
@@ -272,7 +270,7 @@ package struct CombatScene: Sendable {
 
     /// Whether the fight continues. A boss does not stop over his body, and neither do the enemies of the story.
     private var goesOn: Bool {
-        isStory || !injury.dead || injury.location == .boilerRoom
+        isStory || !injury.dead || injury.location.isArena
             || injury.pin?.expired(health: injury.health) == false
     }
 
@@ -303,12 +301,38 @@ package struct CombatScene: Sendable {
     private mutating func advanceEffects(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
         field.effects.advance(
             step, camera: field.listener.camera, player: player.position, ownerCount: group.enemies.count,
+            range: field.effects.hasAcid ? acidRange(player, collision: collision) : nil,
             surface: collision.bloodSurface,
             random: &field.random
         ) { owner in
             owner == -1 ? player.bloodAnchor : group[owner].body.center
         }
         for point in field.effects.splashes { field.play(.cue(.droolDrop), at: point, volume: Self.splashVolume) }
+        for slot in field.effects.burns { injury.splash(from: slot) }
+    }
+
+    private func acidRange(_ player: TownPlayer, collision: TownCollision) -> AcidRange {
+        AcidRange(
+            collision: collision, harry: .harry(player.position), camera: CameraView(field.listener.camera),
+            light: night.flatMap { lampLevel($0, player: player) })
+    }
+
+    /// The light of the map, or of the flashlight on Harry's chest in his current pose.
+    private func lampLevel(_ night: NightLight, player: TownPlayer) -> LampLevel? {
+        if let lamp = night.lamp { return LampLevel(lamp, environment: night.environment) }
+        guard let assets = rig.assets else { return nil }
+
+        let action = fullBody
+        let pose = assets[weapon].pose(
+            hero: assets.hero, locomotion: action ?? player.sample, from: action == nil ? player.previous : actionFrom,
+            blend: action == nil ? player.blend : actionBlend, upper: action == nil ? torsoPose : actionUpper,
+            weight: 1, pitch: pitch, yaw: twist, mapBank: reacting ? assets.bank(reaction) : nil)
+        return pose.map { pose in
+            let place = player.position + [0, HeroStance.originHeight, 0]
+            return LampLevel(
+                MapLamp(pose: pose, at: place, yaw: player.yaw, environment: night.environment),
+                environment: night.environment)
+        }
     }
 
     // MARK: - Harry in control
@@ -566,6 +590,12 @@ package struct CombatScene: Sendable {
         field.play(.cue(injury.hurtSound), at: player.position, volume: 32)
         markers.markHurt()
         return true
+    }
+
+    /// How far the blow that has just made him react shifts him.
+    private mutating func jolt(_ step: CombatStep) -> SIMD2<Int> {
+        let push = injury.takeJolt(isPoll: step.control > 0)
+        return rig.assets.map { PlayerJolt.offset(push, angle: $0.angle) } ?? .zero
     }
 
     /// The body of a boss has pushed him out of what he was doing.
