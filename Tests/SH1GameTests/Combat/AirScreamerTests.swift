@@ -225,14 +225,16 @@ func combatAirContacts() throws {
         #expect(strike.finished && !strike.hit)
 
         if kind == .hoverBite {
-            // Key 22 still overlaps Harry geometrically, one key past the window.
+            // Key 22 still overlaps Harry geometrically, one key past the window. A first
+            // update there is clamped into the window by Combat_AttackUpdate and checks once.
             let lateClock = AirPlayback(.hoverBite, key: 22)
             let latePose = AirPose(model: model, sample: lateClock.sample, position: [0, -672, 0], yaw: 0)
             var late = AirStrike()
-            #expect(
+            let checks = (0..<2).map { _ in
                 late.update(
-                    kind, clock: lateClock, pose: latePose, eye: eye,
-                    target: target, collision: street) == nil)
+                    kind, clock: lateClock, pose: latePose, eye: eye, target: target, collision: street) != nil
+            }
+            #expect(checks == [true, false])
         }
         // Keep contact geometry constant and vary only the gate.
         let window = kind.attack.window, first = kind.motion.track.keys.lowerBound
@@ -242,7 +244,7 @@ func combatAirContacts() throws {
             var gate = AirStrike()
             let clock = AirPlayback(kind.motion, key: first + offset)
             let impact = gate.update(kind, clock: clock, pose: real, eye: eye, target: target, collision: street)
-            #expect((impact != nil) == window.contains(offset))
+            #expect((impact != nil) == (offset >= window.lowerBound))
         }
         var miss = AirStrike()
         for offset in window {

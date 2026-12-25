@@ -95,10 +95,10 @@ struct MeleeSweep: Sendable {
         current: Pose, trace: CombatTrace
     ) -> Impact? {
         guard !finished, offset >= attack.window.lowerBound else { return nil }
-        if offset >= attack.window.upperBound {
-            finished = true
-            guard previous != nil || offset == attack.window.upperBound else { return nil }
-        }
+
+        // The time is clamped to the end of the window, and one last check follows.
+        // An attack that starts beyond the end gets that check too.
+        if offset >= attack.window.upperBound { finished = true }
         let hit = sweep(attack, eye: eye, current: current, trace: trace, shock: attack.shock, stopOnHit: true).first
         if hit != nil { finished = true }
         return hit
