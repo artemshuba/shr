@@ -72,6 +72,7 @@ final class GunfireEffects {
         }
         let seconds = min(Float(discharges.clock - clock), Self.longestFrame)
         clock = discharges.clock
+        if let clearing = discharges.clearing { puffs.removeAll { $0.time <= clearing } }
 
         for discharge in discharges.latest where discharge.serial > last {
             last = discharge.serial

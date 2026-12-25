@@ -165,6 +165,8 @@ package struct CombatEffects: Sendable {
             default: release(slot)
             }
         }
+        discharges.clear()
+        wounds.clear()
     }
 
     private mutating func release(_ i: Int) {

@@ -64,6 +64,7 @@ final class BloodEffects {
             last = -1
         }
         clock = wounds.clock
+        if let clearing = wounds.clearing { sprays.removeAll { $0.time <= clearing } }
 
         for wound in wounds.latest where wound.serial > last {
             last = wound.serial

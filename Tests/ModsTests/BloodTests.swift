@@ -81,10 +81,16 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
     }
     #expect(effects.sprays.count > 1 && effects.sprays.count <= 40)
 
+    // A scene that cuts to another place clears it, and it bleeds on there.
+    let step = CombatStep(delta: 4096 / 60, control: 0)
+    combat.clearBlood()
+    combat.advance(step, camera: camera, surface: bare, random: &random) { _ in .zero }
+    hit()
+    update()
+    #expect(effects.sprays.count == 1)
+
     for _ in 0..<90 {
-        combat.advance(
-            CombatStep(delta: 4096 / 60, control: 0), camera: camera, surface: bare, random: &random
-        ) { _ in .zero }
+        combat.advance(step, camera: camera, surface: bare, random: &random) { _ in .zero }
         update()
     }
     #expect(effects.sprays.isEmpty)

@@ -4,9 +4,12 @@ import Testing
 import simd
 @testable import SH1Game
 
-private func bleed(_ effects: inout CombatEffects, bullet: Wounds.Bullet? = nil, random: inout CombatRandom) {
+private func bleed(
+    _ effects: inout CombatEffects, blood: BloodSource = .creeper, bullet: Wounds.Bullet? = nil,
+    random: inout CombatRandom
+) {
     effects.hit(
-        at: [1, 1, -2], size: 3, owner: 0, blood: .creeper, anchor: [1, 0.8, -2.2], bullet: bullet,
+        at: [1, 1, -2], size: 3, owner: 0, blood: blood, anchor: [1, 0.8, -2.2], bullet: bullet,
         camera: CameraPose(position: .zero, yaw: 0, pitch: 0),
         surface: { _ in BloodSurface(height: 0, material: 0) }, random: &random)
 }
@@ -37,4 +40,20 @@ func woundsDrawNoRandomNumbers() {
     bleed(&shot, bullet: Wounds.Bullet(weapon: .handgun, way: [1, 0, 0]), random: &first)
     bleed(&struck, random: &second)
     #expect(first.seed == second.seed)
+}
+
+/// A scene that cuts to another place leaves nothing in the air, and what follows counts on.
+@Test
+func scenesClearTheRecords() {
+    var effects = CombatEffects(), random = CombatRandom()
+    bleed(&effects, random: &random)
+    effects.shoot(at: .zero, yaw: 0, pitch: 0, weapon: .handgun, random: &random)
+    #expect(effects.wounds.clearing == nil && effects.discharges.clearing == nil)
+
+    effects.clearBlood()
+    #expect(effects.wounds.latest.isEmpty && effects.discharges.latest.isEmpty)
+    #expect(effects.wounds.clearing == 0 && effects.discharges.clearing == 0)
+
+    bleed(&effects, random: &random)
+    #expect(effects.wounds.latest.map(\.serial) == [1])
 }
