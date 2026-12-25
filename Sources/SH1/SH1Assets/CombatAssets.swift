@@ -17,6 +17,10 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     // The Air Screamer's IDs plus 65536. The Night Flutter's VABs hold other samples there.
     case nightCry = 66912, nightPain = 66913, nightCall = 66914, nightAttack = 66915
     case nightDeath = 66916, nightHoverWing = 66917, nightGlideWing = 66918, nightTransition = 66919
+    /// Steps on floor 2, and on floor 9 in the houses of MAP0_S02.
+    case floor2 = 1389, houseFloor9 = 1388
+    /// The padlock of the bridge control room under a blow.
+    case padlock = 1392
     case jackPain = 1400, jackHold = 1401, jackDrain = 1402, jackLeap = 1403, jackBreath = 1404, jackStep = 1405
     case growl = 1406, hurt = 1409, chase = 1410, leap = 1411, step = 1413, fall = 1414
 
@@ -32,6 +36,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     /// A step on the floor of the hall under the mall.
     case hallStep = 1557
     case feelerCry = 1558, feelerBurrow = 1559, feelerAcid = 1561, feelerRise = 1566, feelerCrawl = 1567
+    case mothCry = 1569, mothHurt = 1570, mothSting = 1571, mothSpit = 1572, mothDeath = 1573
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
 
@@ -51,6 +56,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case hospital = "SND/MAP303.VAB"
         case boiler = "SND/MAP105.VAB"
         case mall = "SND/MAP403.VAB"
+        case roof = "SND/MAP405.VAB"
     }
 
     /// The SFX ID. Cues from different VABs can share one.
@@ -70,6 +76,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1506...1519, 1525, 1527: .hospital
         case 1424...1427, 1578...1584: .sewer
         case 1557...1567: .mall
+        case 1569...1573: .roof
         default: .outdoor
         }
     }
@@ -77,7 +84,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     var program: Int {
         switch self {
         case .concrete, .grass, .floor4, .stumble, .finish, .gasp, .floor9, .stumbleMetal: 0
-        case .collapse, .ground, .breath, .wound, .bite, .burn, .beak, .floor8, .metal: 1
+        case .collapse, .ground, .breath, .wound, .bite, .burn, .beak, .floor8, .metal, .padlock: 1
+        case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath: 1
         case .airCry, .airPain, .airCall, .airAttack, .airDeath, .airHoverWing, .airGlideWing, .airTransition: 2
         case .nightCry, .nightPain, .nightCall, .nightAttack: 2
         case .nightDeath, .nightHoverWing, .nightGlideWing, .nightTransition: 2
@@ -91,7 +99,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
         case .splitCall, .splitGrunt, .splitHeadbutt, .splitStep, .splitKill, .splitBite, .droolDrop: 0
         case .splitRoar, .splitDeath: 0
-        case .hallStep, .feelerCry, .feelerBurrow, .feelerAcid, .feelerRise, .feelerCrawl: 0
+        case .floor2, .houseFloor9, .hallStep, .feelerCry, .feelerBurrow, .feelerAcid, .feelerRise, .feelerCrawl: 0
         case .bugBite, .bugHurt, .bugChirp, .bugCall, .larvalFright: 4
         }
     }
@@ -103,7 +111,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .floor4: 25
         case .stumble: 58
         case .floor8: 15
-        case .floor9: 95
+        case .floor9, .houseFloor9: 95
+        case .floor2: 105
         case .metal: 5
         case .stumbleMetal: 60
         case .finish: 62
@@ -118,7 +127,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .stalkerNotice, .stalkerAttack, .stalkerHurt, .stalkerGrab,
             .mumblerNotice, .mumblerAttack, .mumblerHurt, .mumblerGrab:
             id - 1314
-        case .airCry, .nightCry: 48
+        case .airCry, .nightCry, .padlock: 48
         case .airPain, .nightPain: 49
         case .airCall, .nightCall: 50
         case .airAttack, .nightAttack: 51
@@ -155,6 +164,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .feelerBurrow: 57
         case .feelerAcid: 59
         case .feelerCrawl: 62
+        case .mothCry, .mothHurt, .mothSting, .mothSpit, .mothDeath: rawValue - 1520
         case .wormHum: 52
         case .wormGurgle: 53
         case .clawStep: 35
@@ -300,6 +310,7 @@ package final class CombatAssets: Sendable {
     package let bloodsucker: BloodsuckerAssets
     package let splitHead: SplitHeadAssets
     package let twinfeeler: TwinfeelerAssets
+    package let floatstinger: FloatstingerAssets
     package let angle: AngleTable
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
@@ -317,7 +328,7 @@ package final class CombatAssets: Sendable {
     /// - Parameter story: Harry's keys on a map of the story, which has his usual reactions as well.
     package func bank(_ reaction: HarryReaction, story: HeroKeys? = nil) -> Data {
         switch reaction {
-        case .torso: story?.bank ?? mapBank
+        case .torso: story?.hasUsualReactions == true ? story?.bank ?? mapBank : mapBank
         case .feet: footBank
         case .pinned: romper.harryBank
         case .legs: stalker.harryBank
@@ -411,6 +422,7 @@ package final class CombatAssets: Sendable {
         bloodsucker = try BloodsuckerAssets(library)
         splitHead = try SplitHeadAssets(library)
         twinfeeler = try TwinfeelerAssets(library)
+        floatstinger = try FloatstingerAssets(library)
         angle = try AngleTable(library)
         child = try StalkerAssets(library, map: .map0S00)
         nurse = try PuppetAssets(library, species: .nurse)

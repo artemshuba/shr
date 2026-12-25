@@ -12,6 +12,10 @@ package struct StorySave: Sendable {
     let condition: StoryCondition
     /// `mapEnemyStates`: one bit for each enemy of a map that has not died for good. All of them for a map without any.
     var livingEnemies = [MapName: UInt32]()
+    /// How often the game has been saved.
+    var saveCount = 0
+    /// Seconds.
+    var playTime = 0.0
     /// The sounds of the door that Harry comes through.
     var door = MapEvent.MapSound.silent
     /// The music of the map that Harry leaves. It goes on if the next one has the same song.

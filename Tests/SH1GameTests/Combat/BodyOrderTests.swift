@@ -57,7 +57,7 @@ private struct Placement {
 private struct Bystander: CombatEnemy {
     let cylinder: ActorCylinder
 
-    var blood: BloodSource { .groaner }
+    var blood: BloodSource? { .groaner }
     var position: SIMD3<Float> { [cylinder.point.x, 0, cylinder.point.y] }
     var facing: Int { 0 }
     var healthQ12: Int { 4096 }

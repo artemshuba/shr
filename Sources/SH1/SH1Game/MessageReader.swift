@@ -42,6 +42,7 @@ struct MessageReader: Sendable {
     }
 
     private func turns(confirm: Bool) -> Bool {
-        confirm || pages[index].duration.map { elapsed >= Int($0 * 4096) } == true
+        confirm && pages[index].isSkippable
+            || pages[index].duration.map { elapsed >= Int($0 * 4096) } == true
     }
 }

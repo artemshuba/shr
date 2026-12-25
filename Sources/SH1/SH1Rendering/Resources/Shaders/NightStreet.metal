@@ -178,6 +178,18 @@ fragment float4 night_translucent(ShaderMaterialVertex in [[stage_in]], float4 p
     return float4(atomic_invert_view_transform(combat_decode(rgb), frame), 1.0f);
 }
 
+// The wings of the Floatstinger. The grey of the screen quad is already in the background, and a sum has no order.
+fragment float4 night_glow(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
+                           constant ShaderMaterialFrame& frame [[buffer(1)]],
+                           constant ShaderMaterialParameters& params [[buffer(5)]],
+                           texture2d<float> atlas [[texture(18)]], sampler textureSampler [[sampler(0)]]) {
+    float4 texel = atlas.sample(textureSampler, in.uv);
+    if (texel.a < NIGHT_THRESHOLD) discard_fragment();
+    float3 light = max(min(texel.rgb * 248.0f * in.color, 255.0f) - 4.0f, 0.0f) / 248.0f;
+    float3 rgb = saturate(combat_encode(combat_display(previous.rgb, frame)) + light);
+    return float4(atomic_invert_view_transform(combat_decode(rgb), frame), 1.0f);
+}
+
 // LensFlare.swift. Sums of the packets' means, so that the glow stays smooth.
 fragment float4 night_flare(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
                             constant ShaderMaterialFrame& frame [[buffer(1)]],

@@ -32,12 +32,14 @@ package enum BloodSource: Int, Sendable {
     case harry = 1, air = 2, mumbler = 3, stalker = 4, creeper = 5, groaner = 6, splitHead = 7, scratcher = 8, romper =
         9
     case twinfeeler = 10, puppet, bloodsucker
+    /// Combat_HitApply gives the Floatstinger the blood of the Twinfeeler, but its particles lie closer to the camera.
+    case floatstinger
 
     var palette: Int {
         switch self {
         case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet: 0
         case .creeper, .scratcher, .bloodsucker: 6
-        case .twinfeeler: 7
+        case .twinfeeler, .floatstinger: 7
         case .stalker: 9
         }
     }

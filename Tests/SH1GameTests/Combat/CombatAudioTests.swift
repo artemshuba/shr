@@ -230,6 +230,9 @@ func combatPCM() throws {
         (.hallStep, 4676, 23664, 8484), (.feelerCry, 19376, 64604, 9895), (.feelerBurrow, 27692, 45930, 12080),
         (.feelerAcid, 6328, 51937, 5233), (.feelerRise, 25564, -1708056, 9873), (.feelerCrawl, 11004, -28534, 6708),
         (.burn, 5152, 13599, 11671),
+        // PAL SND/MAP405.VAB program 1.
+        (.mothCry, 13860, -6_837_278, 13264), (.mothHurt, 9324, -293211, 9938), (.mothSting, 7700, -386345, 13264),
+        (.mothSpit, 9940, -89496, 11154), (.mothDeath, 30828, -258000, 8850),
     ]
     for (cue, count, sum, rate) in cues {
         try check(assets.cues[cue], count, sum, rate)

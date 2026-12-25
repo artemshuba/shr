@@ -151,7 +151,7 @@ import simd
     let mesh = CharacterMesh(parent: picture.output.scene.root)
     let material = NightStreet.body(
         image: TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba),
-        translucent: true, opacityThreshold: 0.4)
+        as: .translucentBody, opacityThreshold: 0.4)
     NightStreet.light(material, .on, lamp: lamp)
     TranslucentBody.setFade(fade, on: material)
     mesh.install(model.skin, material: material, jointOrigins: true)

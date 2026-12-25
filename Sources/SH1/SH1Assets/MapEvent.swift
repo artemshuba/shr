@@ -34,8 +34,8 @@ package struct MapEvent: Sendable {
         case message(Int)
         /// Loads another map. The entry is where Harry then stands in it.
         case map(Int, entry: RoomEntry, sound: MapSound)
-        /// Opens the save menu.
-        case save
+        /// Opens the save menu at one of the places of ``SaveTexts``.
+        case save(place: Int)
     }
     /// What a door sounds like, a row of SFX_PAIRS. See ``GameProgram/doorSounds(_:)``.
     package struct MapSound: RawRepresentable, Hashable, Sendable {
@@ -84,6 +84,11 @@ package struct MapEvent: Sendable {
     /// The song of the room behind the door. Zero keeps the one that plays.
     package var song = 0
 
+    /// The slot of the function that the row runs. Nil for a row that needs none.
+    package var slot: Int? {
+        if case .function(let slot) = target { slot } else { nil }
+    }
+
     /// What the door to another room or map sounds like.
     package var doorSound: MapSound {
         if case let .map(_, _, sound) = target { sound } else { sound }
@@ -104,8 +109,7 @@ package struct MapEvent: Sendable {
         case .cafe(let slot): slot.rawValue <= Self.lastDarkParameter
         case .function(let slot): slot <= Self.lastDarkParameter
         case .movie(let id): id <= Self.lastDarkParameter
-        // The one in the café. All others have the number of their place, and no light goes out there.
-        case .save: true
+        case .save(let place): place <= Self.lastDarkParameter
         }
     }
 
@@ -174,7 +178,7 @@ package struct MapEvent: Sendable {
         case 6: return .room(try entry())
         case 7: return .message(parameter)
         // SysState_SaveMenu0 and SysState_SaveMenu1 run the same function.
-        case 8, 9: return .save
+        case 8, 9: return .save(place: parameter)
         case 10:
             guard let target = callback(parameter) else { throw FormatError("Invalid event callback.") }
 

@@ -59,3 +59,8 @@ struct ConsoleMemory: Sendable {
         }
     }
 }
+
+/// A debugger, or a test that fails, shows a value with all of its parts. Two million bytes would take it minutes.
+extension ConsoleMemory: CustomReflectable {
+    var customMirror: Mirror { Mirror(self, children: []) }
+}

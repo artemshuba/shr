@@ -104,6 +104,10 @@ package struct TownPlayer: Sendable {
             // Where the scene of MAP4_S03 before the fight leaves him.
             start = [120, -141.5]
             yaw = -.pi / 4
+        } else if collision.location == .roof {
+            // Where the scene of MAP4_S05 before the fight leaves him, under the moth.
+            start = [-120, -109]
+            yaw = .pi / 2
         } else {
             start = [19.4, -51.5]
         }
@@ -196,6 +200,26 @@ package struct TownPlayer: Sendable {
 
     mutating func releaseWeapon() {
         motor?.releaseWeapon()
+    }
+
+    /// Inventory_ExitAnimEquippedItemUpdate: Harry stands still at once, unless he turns around or jumps back.
+    mutating func standStill() {
+        guard motor?.isCommitted != true, action != .aboutFace else { return }
+
+        speed = 0
+        headYaw = 0
+        if motor != nil {
+            motor?.standStill()
+            action = .idle
+            return
+        }
+
+        action = .idle
+        elapsed = 0
+        strideRate = nil
+        cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
+        transition = PoseBlend()
+        scripted = nil
     }
 
     mutating func updateCombat(

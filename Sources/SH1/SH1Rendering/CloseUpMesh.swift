@@ -13,12 +13,12 @@ final class CloseUpMesh {
     private static let depth: Float = 0.15
     /// The most that light makes of a face.
     private static let brightest: Float = 255.0 / 128
-    /// Less than this is a hole in a solid face.
-    private static let solidAlpha: Float = 0.5
+    /// Less than this is a hole in a solid face, or a color that ``DiscPicture/seeThrough`` marks.
+    private static let solidAlpha: Float = 0.75
     /// Where the two lights shine from.
     private static let lights = [simd_normalize(SIMD3<Float>(0, -64, -11632)), SIMD3<Float>(-1, 0, 0)]
 
-    /// The faces of one kind, solid or see-through.
+    /// All faces with their solid colors, or those with others once more.
     private struct Part {
         let corners: [ItemModel.Corner]
         let mesh: MeshComponent
@@ -69,7 +69,7 @@ final class CloseUpMesh {
 
         tilt = model.tilt
         for isTranslucent in [false, true] {
-            let corners = model.corners.filter { $0.isTranslucent == isTranslucent }
+            let corners = model.corners.filter { $0.isTranslucent || !isTranslucent }
             guard !corners.isEmpty else { continue }
 
             let mesh = Self.mesh(corners, picture: model.picture, isTranslucent: isTranslucent)
@@ -81,12 +81,7 @@ final class CloseUpMesh {
     private static func mesh(
         _ corners: [ItemModel.Corner], picture: DiscPicture, isTranslucent: Bool
     ) -> MeshComponent {
-        var pixels = picture.rgba
-        if isTranslucent {
-            for alpha in stride(from: 3, to: pixels.count, by: 4) { pixels[alpha] /= 2 }
-        }
-
-        let image = TextureAsset(width: picture.width, height: picture.height, bytes: pixels)
+        let image = TextureAsset(width: picture.width, height: picture.height, bytes: picture.rgba)
         let mesh = MeshComponent(
             mesh: Mesh(
                 vertices: corners.map { Vertex(position: .zero, color: .zero, uv: Vector2($0.uv.x, $0.uv.y)) }))

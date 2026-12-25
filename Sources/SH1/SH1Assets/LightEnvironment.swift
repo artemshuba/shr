@@ -8,6 +8,10 @@ package struct LightEnvironment: Equatable, Sendable {
     package static let on = Self(
         isDark: false, spot: 5324, world: 0, tint: [3891, 4096, 4423], levelLimit: 255,
         hasFog: false, fogDistance: 163840, flare: 4096)
+    /// Preset 12, with the flashlight on the roof of MAP4_S05, where a little light is everywhere.
+    package static let brightOn = Self(
+        isDark: false, spot: 5324, world: 409, tint: [3891, 4096, 4423], levelLimit: 255,
+        hasFog: false, fogDistance: 163840, flare: 4096)
     /// Preset 8, for one frame of a shot without the flashlight.
     package static let shot = Self(
         isDark: false, spot: 1433, world: 1638, tint: [2867, 3276, 4096], levelLimit: 80,
@@ -63,7 +67,7 @@ package struct LightEnvironment: Equatable, Sendable {
         return copy
     }
 
-    private static func average(_ a: Int, _ b: Int, _ weight: Int) -> Int {
+    static func average(_ a: Int, _ b: Int, _ weight: Int) -> Int {
         ((a * (4096 - weight)) >> 12) + ((b * weight) >> 12)
     }
 }

@@ -7,7 +7,10 @@ import simd
 /// Targeting, traces, effects, rendering and the player's code only use these
 /// requirements. Each kind keeps the update order of its own map function.
 protocol CombatEnemy: Sendable {
-    var blood: BloodSource { get }
+    /// Nil for what does not bleed.
+    var blood: BloodSource? { get }
+    /// What a hit sounds like. Nil for the sound of the weapon.
+    var hitCue: CombatCue? { get }
     /// How close Harry has to be for a kick or a stomp, Q12 metres.
     var finishRadius: Int { get }
 
@@ -62,6 +65,7 @@ protocol CombatEnemy: Sendable {
 }
 
 extension CombatEnemy {
+    var hitCue: CombatCue? { nil }
     var finishRadius: Int { 3481 }
     var collidable: Bool { healthQ12 >= 0 }
     var isSolid: Bool { collidable }

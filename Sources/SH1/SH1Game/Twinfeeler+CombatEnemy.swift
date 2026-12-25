@@ -10,7 +10,7 @@ extension Twinfeeler: CombatEnemy {
     /// func_8006DC18 looks a metre ahead and past posts thinner than 0.3 m, Q12 and Q8.
     private static let wallReach = 4096, leastPost = 76
 
-    var blood: BloodSource { .twinfeeler }
+    var blood: BloodSource? { .twinfeeler }
     var facing: Int { control.yaw }
     var healthQ12: Int { control.health }
     /// Under the floor nothing can hit it, but it is still there.
@@ -90,7 +90,8 @@ extension Twinfeeler: CombatEnemy {
         case .play(let cue): play(.cue(cue), volume: Self.volume, field: &field)
         case .stop(let cue): play(.stop(cue), volume: 0, field: &field)
         case .spit(let start, let end):
-            field.effects.throwAcid(from: start, to: end, owner: turn.slot, difficulty: turn.frame.difficulty)
+            field.effects.throwAcid(
+                .twinfeeler, from: start, to: end, owner: turn.slot, difficulty: turn.frame.difficulty)
         }
     }
 

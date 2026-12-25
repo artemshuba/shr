@@ -192,7 +192,7 @@ final class CombatParticles {
             var radius = sprite.radius
             if !sprite.smoke {
                 let toEye = eye - point
-                point += toEye / max(1, simd_length(toEye)) * 0.125
+                point += toEye / max(1, simd_length(toEye)) * sprite.pull
                 if !programmable {
                     let fade = fog ? max(0, min(1, (12 - simd_distance(point, eye)) / 9)) : 1
                     radius *= sqrt(fade * sprite.opacity)

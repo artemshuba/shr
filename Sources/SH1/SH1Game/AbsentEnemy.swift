@@ -5,7 +5,7 @@ struct AbsentEnemy: CombatEnemy {
     /// Far outside every map, in metres.
     private static let nowhere: Float = 100_000
 
-    var blood: BloodSource { .harry }
+    var blood: BloodSource? { .harry }
     var position: SIMD3<Float> { SIMD3(repeating: Self.nowhere) }
     var facing: Int { 0 }
     var healthQ12: Int { -1 }

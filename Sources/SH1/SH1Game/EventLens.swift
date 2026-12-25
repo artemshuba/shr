@@ -41,6 +41,14 @@ struct EventLens: Sendable {
         SIMD2(atan2(320, projection), atan2(PALCamera.height, projection)) / 2
     }
 
+    /// CutsceneBorder_ForceShow. The black bars are there at once.
+    mutating func showBorders() {
+        openingShade = nil
+        shade = 1
+        bottomOffset = 0.5
+        isFramed = true
+    }
+
     mutating func advance(active: Bool, seconds: Double, effective: Int? = nil) {
         isFramed = active
         // vcSetEvCamRate receives the shade before this tick's update.
@@ -55,6 +63,17 @@ struct EventLens: Sendable {
         let next = shade + (active ? seconds : -seconds)
         // Avoid keeping a nearly invisible overlay alive for an extra frame.
         if next < 1e-10 { shade = 0 } else if next > 1 - 1e-10 { shade = 1 } else { shade = next }
+    }
+
+    /// The bars as the functions of a map set them: g_SysWork.cutsceneBorderState.
+    var bars: ProgramState.Bars {
+        if isFramed { return shade == 1 ? .shown : .appear }
+        return shade > 0 ? .leave : .hidden
+    }
+
+    /// Bars that a scene shows, or lets go of, are there in full at once.
+    mutating func jump(to bars: ProgramState.Bars) {
+        if bars == .shown || bars == .leave { shade = 1 }
     }
 
     func fov(gameplay: Float) -> Float {

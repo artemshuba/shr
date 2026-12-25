@@ -26,7 +26,7 @@ import Testing
 
 @Test(.needsDisc)
 func cameraModesAndReset() throws {
-    var world = World(map: try TestDisc.map(.town))
+    var world = World.town(try TestDisc.map(.town))
     world.lookStyle = .free
     let spawn = try #require(world.visiblePlayer?.position)
     #expect(abs(world.defaultFOV - 55.959) < 0.001)

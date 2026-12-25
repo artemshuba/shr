@@ -113,7 +113,7 @@ func pullingBackWalksHarryBackward(tilt: SIMD2<Float>) throws {
 }
 
 @Test(.needsDisc) func storyStreetAlsoBacksUp() throws {
-    var world = World(map: try TestDisc.map(.town))
+    var world = World.town(try TestDisc.map(.town))
     world.movement = .cameraRelative
     world.assist.steersFreely = true
     for tilt in [SIMD2<Float>(0, 1), [0, -1]] {

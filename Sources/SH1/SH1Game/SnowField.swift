@@ -46,8 +46,8 @@ struct SnowField: Sendable {
         var jumped = false
     }
 
-    /// See ``Location/snowWall``.
-    private let wall: Float?
+    /// Where the picture shows no snow.
+    var walls = SnowWalls()
     private var slots = [Flake?](repeating: nil, count: StreetWeather.particleCount * density)
     private var last: [Flake?] = []
     private var view: WeatherView?
@@ -61,11 +61,6 @@ struct SnowField: Sendable {
         return zip(last, slots).compactMap { old, new in
             old.flatMap { flake(from: $0, to: new, at: fraction) }
         }
-    }
-
-    /// - Parameter wall: Flakes beyond this X appear in front of it instead.
-    init(wall: Float? = nil) {
-        self.wall = wall
     }
 
     /// - Parameters:
@@ -190,7 +185,10 @@ struct SnowField: Sendable {
 
     /// Particle_BoundaryClamp moves a flake only in the picture. It falls and lands where it is.
     private func point(_ place: SIMD2<Float>, _ height: Float) -> SIMD3<Float> {
-        let x = wall.map { place.x > $0 ? 2 * $0 - place.x : place.x } ?? place.x
-        return [x, height / 4096, place.y]
+        let native = CombatSpace.native([place.x, height / 4096, place.y])
+        let shown = walls.place(of: [native.x, native.z], height: native.y)
+        guard shown != [native.x, native.z] else { return [place.x, height / 4096, place.y] }
+
+        return CombatSpace.world([shown.x, native.y, shown.y])
     }
 }

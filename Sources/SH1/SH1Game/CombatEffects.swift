@@ -59,6 +59,9 @@ package struct CombatEffects: Sendable {
         var expansion = 0
         var rifleSmoke = false
         var blood: BloodSource = .harry
+        /// How much closer than it is the ordering table takes the blood, metres. The wings of the Floatstinger would
+        /// hide its own.
+        package var pull: Float { blood == .floatstinger ? 96.0 / 256 : 32.0 / 256 }
         var smokeDuration: Int { rifleSmoke ? 1433 : 1638 }
         var driftDelay: Int { rifleSmoke ? 163 : 204 }
 
@@ -130,8 +133,8 @@ package struct CombatEffects: Sendable {
     /// The drops of the streams of acid.
     package internal(set) var acid: [AcidStream.Drop] = []
     package private(set) var spray: [AcidSpray] = []
-    /// The slots of the enemies whose acid has reached Harry in the last update.
-    private(set) var burns: [Int] = []
+    /// The acid that has reached Harry in the last update.
+    private(set) var burns: [AcidStream] = []
     /// What the Twinfeeler has done to the floor. It sets this on each of its updates.
     package internal(set) var ground: TwinfeelerGround?
 
@@ -152,6 +155,16 @@ package struct CombatEffects: Sendable {
             }
         }
         return nil
+    }
+
+    /// func_8005E70C. Nothing but acid stays.
+    mutating func clearBlood() {
+        for slot in slots.indices {
+            switch slots[slot] {
+            case .empty, .acid, .spray: break
+            default: release(slot)
+            }
+        }
     }
 
     private mutating func release(_ i: Int) {
@@ -238,10 +251,12 @@ package struct CombatEffects: Sendable {
     }
 
     mutating func hit(
-        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource = .harry,
+        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource? = .harry,
         anchor: SIMD3<Float>, bullet: Wounds.Bullet? = nil, camera: CameraPose,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
     ) {
+        guard let blood else { return }
+
         wounds.add(at: point, body: anchor, size: size, blood: blood, bullet: bullet)
         // The three weapon tables, finishers and Groaner use sizes 2–4.
         let count = size == 4 ? 1 + (random.rand16(.blood) & 3) : size == 3 ? 1 + (random.rand16(.blood) & 1) : 1
@@ -477,11 +492,11 @@ package struct CombatEffects: Sendable {
 
     /// Particle_AcidSpawn
     mutating func throwAcid(
-        from start: SIMD3<Int>, to end: SIMD3<Int>, owner: Int, difficulty: CombatDifficulty
+        _ kind: AcidStream.Kind, from start: SIMD3<Int>, to end: SIMD3<Int>, owner: Int, difficulty: CombatDifficulty
     ) {
         guard let slot = freeSlot() else { return }
 
-        slots[slot] = .acid(AcidStream(from: start, to: end, owner: owner, difficulty: difficulty))
+        slots[slot] = .acid(AcidStream(kind, from: start, to: end, owner: owner, difficulty: difficulty))
     }
 
     private mutating func advance(
@@ -497,7 +512,7 @@ package struct CombatEffects: Sendable {
         switch event {
         case .none: break
         case .burns(let point):
-            burns.append(stream.owner)
+            burns.append(stream)
             sprinkle(at: point, isOnHarry: true, random: &random)
             sprinkle(at: stream.position, isOnHarry: true, random: &random)
         case .splashes: sprinkle(at: stream.position, isOnHarry: false, random: &random)

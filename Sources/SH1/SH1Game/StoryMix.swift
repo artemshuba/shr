@@ -43,6 +43,14 @@ extension CombatMix {
             attenuation: min(255, 255 - volume + lost), balance: Self.pan(source, camera), trim: trim, source: source)
     }
 
+    /// What Sd_SfxAttributesUpdate adds to the note for a pitch, in 1/128 of a semitone.
+    static func fine(_ pitch: Int) -> Int {
+        CombatMix(
+            source: .zero, volume: 0, pitch: pitch, trim: 0, player: .zero,
+            camera: CameraPose(position: .zero, yaw: 0, pitch: 0)
+        ).fine
+    }
+
     /// Math_Vector3MagCalcSafe: Q12 in steps of 1/64 m. A host root stands in for the SDK's SquareRoot0 lookup.
     private static func coarseDistance(_ source: SIMD3<Float>, _ player: SIMD3<Float>) -> Int {
         let gap = CombatSpace.native(player) &- CombatSpace.native(source)

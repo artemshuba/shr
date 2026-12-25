@@ -2,7 +2,7 @@ import SHCore
 import SH1Assets
 
 extension Creeper: CombatEnemy {
-    var blood: BloodSource { .creeper }
+    var blood: BloodSource? { .creeper }
     var finishRadius: Int { 2662 }
     var facing: Int { yaw }
     var lowAimPriority: Bool { down && healthQ12 > 0 }

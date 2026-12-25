@@ -74,6 +74,21 @@ import simd
     }
 }
 
+/// Faces that add their texture to the picture bring on it what an opaque one shows, up to white.
+@Test(.needsMetal)
+@MainActor func nightGlow() async throws {
+    let wall = try NightWall()
+    let place = SIMD2<Float>(1, 4), floor = SIMD3<Float>(repeating: 48)
+    for behind: Float in [0, 0.2, 0.8] {
+        let background = try await wall.empty(behind)
+        let body = try await wall.color(.body, light: .on, at: place, normal: normals[0])
+        let shown = try await wall.color(.glow, light: .on, at: place, normal: normals[0], background: behind)
+        let expected = simd_min(background + body - floor, SIMD3(repeating: 31 * 16))
+        #expect(simd_reduce_max(simd_abs(shown - expected)) <= 6, "\(behind): \(shown), \(expected)")
+        #expect(simd_reduce_max(body - floor) > 30)
+    }
+}
+
 /// The street by night, back by day, and the Larval Stalkers in each light.
 @Test(.needsDisc, .needsMetal)
 @MainActor func nightOnTheStreet() async throws {
@@ -285,7 +300,7 @@ private enum Night {
     ) async throws -> SIMD3<Float> {
         crown.mesh.mutateVertices { $0 = [] }
         let material = NightStreet.body(
-            image: image, translucent: surface == .translucentBody, opacityThreshold: 0.4)
+            image: image, as: [.translucentBody, .glow].contains(surface) ? surface : .body, opacityThreshold: 0.4)
         material.shaderID = surface.rawValue
         NightStreet.light(material, light.environment, lamp: Self.lamp)
         TranslucentBody.setFade(fade, on: material)
@@ -310,7 +325,7 @@ private enum Night {
 
     func crown(light: Night, at place: SIMD2<Float>, corner: SIMD2<Float>) async throws -> SIMD3<Float> {
         mesh.clear()
-        let material = NightStreet.body(image: image, translucent: false, opacityThreshold: 0.4)
+        let material = NightStreet.body(image: image, as: .body, opacityThreshold: 0.4)
         material.shaderID = NightStreet.Surface.crown.rawValue
         NightStreet.light(material, light.environment, lamp: Self.lamp)
         crown.material = material

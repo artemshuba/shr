@@ -239,11 +239,35 @@ func snowStaysOutsideTheCafe() throws {
 
 /// A wall mirrors the flakes behind it instead of removing them.
 @Test func snowTurnsBackAtAWall() {
-    var open = SnowField(), walled = SnowField(wall: -0.3)
+    var walls = SnowWalls()
+    walls.enter(0, of: .cafe)
+    var open = SnowField(), walled = SnowField(walls: walls)
     for _ in 0..<30 {
         open.step(StreetWeather(), camera: still) { _ in 0 }
         walled.step(StreetWeather(), camera: still) { _ in 0 }
     }
     #expect(walled.flakes.count == open.flakes.count && open.flakes.contains { $0.point.x > 0 })
     #expect(walled.flakes.allSatisfy { $0.point.x <= -0.3 })
+}
+
+/// WeatherParticle_Update of MAP2_S00 by an isolated reading of its corners: inside, outside and under a roof.
+@Test(arguments: [
+    // The phone box in room 7, which has three walls. The last one sends the flakes north.
+    (room: 7, harry: SIMD2(-44.0, -8.0), flake: SIMD3(-44.0, -2, -12.0), shown: SIMD2(-44.0, -10.4)),
+    (room: 7, harry: SIMD2(-44.0, -8.0), flake: SIMD3(-46.0, -2, -12.0), shown: SIMD2(-46.0, -12.0)),
+    // The garage of room 3, whose wall leans back below 4.5 metres.
+    (room: 3, harry: SIMD2(5.0, 205.0), flake: SIMD3(5.0, -5, 212.0), shown: SIMD2(5.0, 210.0)),
+    (room: 3, harry: SIMD2(5.0, 205.0), flake: SIMD3(5.0, 0, 212.0), shown: SIMD2(5.0, 212.0)),
+    (room: 3, harry: SIMD2(5.0, 195.0), flake: SIMD3(5.0, -5, 212.0), shown: SIMD2(5.0, 212.0)),
+])
+func snowKeepsOutOfTheTownHouses(
+    _ sample: (room: Int, harry: SIMD2<Double>, flake: SIMD3<Double>, shown: SIMD2<Double>)
+) {
+    var walls = SnowWalls()
+    walls.enter(sample.room, of: .town)
+    let harry = SIMD3<Int>(SIMD3(sample.harry.x, 0, sample.harry.y) * 4096)
+    walls.follow(harry, in: sample.room, of: .town)
+    let flake = SIMD3<Int>(sample.flake * 4096)
+    let shown = SIMD2<Double>(walls.place(of: [flake.x, flake.z], height: flake.y)) / 4096
+    #expect(simd_distance(shown, sample.shown) < 0.001)
 }

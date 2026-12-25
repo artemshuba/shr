@@ -12,6 +12,8 @@ struct OtherShoppingMusic: MusicRule {
     /// The hall of the worm, and the flag that it is there. The second flag comes with a skipped scene.
     static let wormHall = 20, wormAwake = 324
     private static let wormSkipped = 329
+    /// The roof, and the flag that the moth is there.
+    static let mothRoof = 14, mothAwake = 348
     /// By room.
     static let rooms = [0, 48, 40, 40, 60, 36, 56, 52, 0, 44, 0, 44, 52, 32, 32, 6, 0, 2, 0, 0, 0, 0]
 
@@ -37,7 +39,7 @@ struct OtherShoppingMusic: MusicRule {
 
     private mutating func mothCue(in scene: MusicScene) -> MusicCue {
         switch scene.room {
-        case 14: mothFightCue(in: scene)
+        case Self.mothRoof: mothFightCue(in: scene)
         case 15: MusicCue(.layers(2), fadeSpeed: MusicCue.fade(0.1))
         case 16: MusicCue(.layers(1, 2), fadeSpeed: MusicCue.fade(0.1))
         default: MusicCue(.silence, fadeSpeed: MusicCue.fade(0.1))
@@ -48,7 +50,7 @@ struct OtherShoppingMusic: MusicRule {
         let silence: MusicFlags = [.silence, .ignoresRadio]
         if scene.has(352) { return MusicCue(silence, fadeSpeed: MusicCue.fade(10)) }
         if scene.has(350) { return MusicCue(silence, fadeSpeed: MusicCue.fade(0.125)) }
-        guard scene.has(348) else { return MusicCue(silence, fadeSpeed: MusicCue.fade(1)) }
+        guard scene.has(Self.mothAwake) else { return MusicCue(silence, fadeSpeed: MusicCue.fade(1)) }
 
         let health = scene.boss.health
         guard health >= MusicCue.fade(1000) else {

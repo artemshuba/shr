@@ -13,6 +13,8 @@ public struct CharacterModel: Sendable {
     /// Objects that the enemy's code hides on every update, by model.
     /// WorldGfx_CharaMeshSwap with StalkerVariantMesh_2 shows 06RHAND2 instead of 06RHAND.
     private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
+    /// Models with BlendMode_Additive in CHARA_FILE_INFOS: their semitransparent faces add to what is behind them.
+    private static let additive: Set<String> = ["MTH"]
     /// The place of `rootYOffset` in the header of the animations.
     private static let rootHeightOffset = 19
     /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, and the
@@ -26,6 +28,8 @@ public struct CharacterModel: Sendable {
     let motion: Motion
     let points: [Point]
     let hands: [Int: Range<Int>]
+    /// The corners of the faces that only add light, see ``glow``.
+    private let glowing: [Range<Int>]
     /// Every packet has the semitransparency bit, so the character only darkens what is behind it.
     /// A model with a few such faces is drawn opaque.
     package let translucent: Bool
@@ -58,7 +62,7 @@ public struct CharacterModel: Sendable {
         var slots = [Point?](repeating: nil, count: 256)
         var normalSlots = [(joint: Int, direction: SIMD3<Float>)?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
-        var translucent = true, masked = true
+        var translucent = true, masked = true, glowing = [Range<Int>]()
         for item in 0..<count {
             let id = d.u8(sequence + item)
             guard id < count else { throw FormatError("Invalid ILM object order.") }
@@ -93,9 +97,13 @@ public struct CharacterModel: Sendable {
             for i in 0..<faces {
                 let p = packets + i * 20
                 let palette = ((d.u16(p + 2) >> 6) & 511) + paletteOffset
-                translucent = translucent && d.u16(p + 6) & 0x8000 != 0
+                let isTranslucent = d.u16(p + 6) & 0x8000 != 0
+                translucent = translucent && isTranslucent
                 masked = masked && atlas.maskedPalettes.contains(palette)
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
+                if isTranslucent && Self.additive.contains(name) {
+                    glowing.append(corners.count..<corners.count + indices.count)
+                }
                 for corner in indices {
                     guard var point = slots[d.u8(p + 12 + corner)] else { throw FormatError("Missing ILM vertex.") }
                     // A corner's normal always belongs to its vertex's joint, so one bone can turn both.
@@ -115,6 +123,7 @@ public struct CharacterModel: Sendable {
         hands = variants
         guard !corners.isEmpty else { throw FormatError("Empty ILM mesh.") }
         self.translucent = translucent
+        self.glowing = glowing
         self.masked = masked
         points = corners
         uvs = coords
@@ -209,17 +218,28 @@ public struct CharacterModel: Sendable {
         return result
     }
 
-    private func skin(normals: [SIMD3<Float>]) -> CharacterSkin {
-        func corners(_ indices: some Sequence<Int>) -> [CharacterSkin.Corner] {
-            indices.map {
-                .init(joint: points[$0].joint, point: points[$0].local, normal: normals[$0], uv: uvs[$0])
-            }
-        }
+    package var hasGlow: Bool { !glowing.isEmpty }
+    /// The faces that only add light to the picture, such as wings. ``skin`` and ``litSkin`` leave them out. Nil for a
+    /// model without any.
+    package var glow: CharacterSkin? {
+        guard hasGlow else { return nil }
 
-        let body = points.indices.filter { index in !hands.values.contains { $0.contains(index) } }
+        let faces = corners(glowing.joined(), normals: points.map(\.normal))
+        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: faces)])
+    }
+
+    private func skin(normals: [SIMD3<Float>]) -> CharacterSkin {
+        let apart = Set(hands.values.joined()).union(glowing.joined())
+        let body = corners(points.indices.filter { !apart.contains($0) }, normals: normals)
         let variants = hands.sorted { $0.key < $1.key }.map { id, range in
-            CharacterSkin.Part(variant: id, corners: corners(range))
+            CharacterSkin.Part(variant: id, corners: corners(range, normals: normals))
         }
-        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: corners(body))] + variants)
+        return CharacterSkin(jointCount: jointCount, parts: [.init(corners: body)] + variants)
+    }
+
+    private func corners(
+        _ indices: some Sequence<Int>, normals: [SIMD3<Float>]
+    ) -> [CharacterSkin.Corner] {
+        indices.map { .init(joint: points[$0].joint, point: points[$0].local, normal: normals[$0], uv: uvs[$0]) }
     }
 }

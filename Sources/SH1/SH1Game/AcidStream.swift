@@ -4,6 +4,19 @@ import simd
 
 /// A stream of acid in the air, Particle_AcidSpawn and sharedFunc_800CB1B0 in acid.c. Native Q12.
 package struct AcidStream: Equatable, Sendable {
+    /// Whose acid it is, by WEAPON_ATTACK. Every other number of D_800C4418 is the same in both maps.
+    enum Kind: Int, Sendable {
+        case floatstinger = 60, twinfeeler = 62
+
+        /// Q12 metres a second.
+        func speed(on difficulty: CombatDifficulty) -> Int {
+            switch self {
+            case .floatstinger: difficulty == .hard ? 22528 : 15360
+            case .twinfeeler: difficulty == .hard ? 20480 : 14336
+            }
+        }
+    }
+
     /// One of its pictures.
     package struct Drop: Equatable, Sendable {
         /// Native Q12.
@@ -30,10 +43,9 @@ package struct AcidStream: Equatable, Sendable {
         case ends
     }
 
-    /// WEAPON_ATTACK 62, and what it costs Harry.
-    static let attack = 62, damage = 10 * 4096
-    /// D_800C4418, as MAP4_S03 sets it: metres a second, on Hard and below, seconds and metres.
-    private static let hardSpeed = 20480, usualSpeed = 14336
+    /// What it costs Harry.
+    static let damage = 10 * 4096
+    /// D_800C4418, seconds and metres.
     private static let life = 24576, length = 2252, count = 18
     /// Half of a side at the head and at the tail, Q12 metres.
     private static let headSize = 819, tailSize = 409
@@ -43,6 +55,7 @@ package struct AcidStream: Equatable, Sendable {
     /// How far from the middle of the original's picture a drop still counts, pixels.
     private static let screen = SIMD2<Float>(200, 160)
 
+    let kind: Kind
     /// Whose slot threw it.
     let owner: Int
     /// Native Q12.
@@ -54,10 +67,11 @@ package struct AcidStream: Equatable, Sendable {
     /// What the last update draws.
     package private(set) var drops = [Drop]()
 
-    init(from start: SIMD3<Int>, to end: SIMD3<Int>, owner: Int, difficulty: CombatDifficulty) {
+    init(_ kind: Kind, from start: SIMD3<Int>, to end: SIMD3<Int>, owner: Int, difficulty: CombatDifficulty) {
+        self.kind = kind
         self.owner = owner
         position = start
-        speed = difficulty == .hard ? Self.hardSpeed : Self.usualSpeed
+        speed = kind.speed(on: difficulty)
         let way = end &- start, flat = SIMD2(way.x, way.z) &>> 6
         yaw = CombatAngles.angle(way.x, way.z)
         pitch = CombatAngles.angle(way.y, CombatRoot.whole(flat.x * flat.x + flat.y * flat.y) << 6)

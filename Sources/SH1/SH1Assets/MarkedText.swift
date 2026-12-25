@@ -7,8 +7,8 @@ struct MarkedText {
         case end
         /// `S`: the kind of the question that the page asks.
         case question(Int)
-        /// `J`: seconds until the page turns on its own.
-        case timer(Double)
+        /// `J`: seconds until the page turns on its own, and what a press can do.
+        case timer(Double, Timing)
         /// `M`: every line stands in the middle.
         case middle
         /// `H`: text of half the height.
@@ -17,6 +17,16 @@ struct MarkedText {
         case line(Int)
         /// `D`: the whole page shows at once.
         case all
+    }
+
+    /// The digit of `J`: `e_MapMsgAudioType`.
+    enum Timing: Int {
+        /// Only the time turns the page.
+        case fixed
+        /// So does a press.
+        case skippable
+        /// Only the time does, and one voice belongs to all pages.
+        case stream
     }
 
     let text: String
@@ -62,12 +72,13 @@ struct MarkedText {
         case ("S", let kind?): return .question(kind)
         case ("L", let line?): return .line(line)
         case ("J", nil):
-            // Such as J1(1.5). The digit tells whether a voice belongs to the page.
+            // Such as J1(1.5).
             guard let open = text.firstIndex(of: "("), text.last == ")",
-                let seconds = Double(text[text.index(after: open)...].dropLast())
+                let seconds = Double(text[text.index(after: open)...].dropLast()),
+                let timing = Int(text[..<open].dropFirst()).flatMap(Timing.init)
             else { break }
 
-            return .timer(seconds)
+            return .timer(seconds, timing)
         default: break
         }
         throw FormatError("Unsupported control code {\(text)}.")

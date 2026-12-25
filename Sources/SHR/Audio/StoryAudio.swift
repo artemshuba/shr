@@ -20,6 +20,8 @@ final class StoryAudio {
     private let chip: ChipAudio?
     private let sounds: StorySounds?
     private let voices: [Data]
+    /// Has the lines that the functions of the map play.
+    private let story: MapStory?
     private var voice: AVAudioPlayer?
     private let soundtrack: Data?
     private var movie: AVAudioPlayer?
@@ -31,6 +33,7 @@ final class StoryAudio {
         self.chip = chip
         sounds = map.sounds
         voices = map.media?.voices ?? []
+        story = map.story
         soundtrack = map.media?.soundtrack
     }
 
@@ -55,10 +58,11 @@ final class StoryAudio {
 
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
-        if world.wheelchair.isRemoved { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
+        if world.stopsWheel { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
         if let mix = world.pitMix { playLoop(.pit, mix: mix) }
         if world.stopsVoice { stopVoice() }
-        if let cue = world.voiceCue { speak(cue) }
+        if let cue = world.voiceCue, voices.indices.contains(cue) { speak(voices[cue], named: "voice \(cue)") }
+        if let command = world.voiceCommand, let line = story?.voice(command) { speak(line, named: "voice \(command)") }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
         case .opens: play(.alley, mix: Self.doorMix)
@@ -76,7 +80,8 @@ final class StoryAudio {
         if let mix = world.rainMix { playRain(mix) }
         if world.radio.isEmpty { stopRadio() } else { playRadio(world.radio) }
         for step in world.footsteps { play(step) }
-        for sound in world.sceneSounds { play(sound.cue, mix: sound.mix) }
+        for sound in world.sceneSounds { play(sound) }
+        playOmen(world.omenMix)
         chip?.apply(world.musicMix)
     }
 
@@ -149,18 +154,34 @@ final class StoryAudio {
         chip?.update(cue.rawValue, mix: mix)
     }
 
-    private func speak(_ cue: Int) {
-        guard voices.indices.contains(cue) else { return }
+    /// The simulation starts it itself, more than once.
+    private func playOmen(_ mix: CombatMix?) {
+        if let mix {
+            loops.insert(.omen)
+            chip?.update(StorySounds.Cue.omen.rawValue, mix: mix)
+        } else if loops.remove(.omen) != nil {
+            chip?.release(StorySounds.Cue.omen.rawValue)
+        }
+    }
 
+    private func speak(_ line: Data, named name: String) {
         output.stop(voice)
-        voice = output.player(for: voices[cue], named: "voice \(cue)")
-        output.play(voice, named: "voice \(cue)")
+        voice = output.player(for: line, named: name)
+        output.play(voice, named: name)
+    }
+
+    private func play(_ sound: StorySound) {
+        switch sound.order {
+        case .plays: play(sound.cue, mix: sound.mix)
+        case .changes: chip?.update(sound.cue.rawValue, mix: sound.mix)
+        case .stops: chip?.release(sound.cue.rawValue)
+        }
     }
 
     private func play(_ step: StoryFootstep) {
         let effect =
             switch step.walker {
-            case .harry(let cue), .cybil(let cue): sounds?.steps[cue]
+            case .harry(let cue), .cybil(let cue): sounds?.steps[cue] ?? sounds?[StorySounds.Cue(rawValue: cue.id)]
             case .cheryl: sounds?[.footstep]
             }
         guard let effect else { return }

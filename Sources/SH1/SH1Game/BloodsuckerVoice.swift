@@ -18,6 +18,9 @@ struct BloodsuckerVoice: Sendable {
     private(set) var gurgle = 0
     private(set) var gurgles = false
 
+    /// A menu has stopped both sounds. The second one waits until it is wanted again.
+    mutating func interrupt() { gurgles = false }
+
     /// Returns the volume of the hum and moves its level afterwards.
     mutating func hum(toward goal: Int, delta: Int) -> Int {
         let volume = hum >> Self.volumeShift, step = delta >> 1

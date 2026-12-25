@@ -8,9 +8,13 @@ package struct RoomEntry: Equatable, Sendable {
     package let yaw: Float
     /// Whether the camera waits in the doorway first. SysFlag_SetCameraRail.
     package let hasDoorCamera: Bool
+    /// The paper map of the place, by `e_PaperMapIdx`. Nil keeps the one that Harry has come with.
+    package let paperMap: Int?
     /// The point that Harry left through, if he keeps his distance from it on the other side.
     private let origin: SIMD2<Float>?
 
+    /// The bits of a point that hold its paper map, and the number there for a place without one.
+    private static let paperMapMask = 31, noPaperMap = 24
     /// The second parameter of a point that keeps Harry's offset from the trigger he has left through.
     private static let keepsOffset = 1
     /// Points with a second parameter above ``keepsOffset`` are door segments. Harry starts in front of them.
@@ -26,6 +30,8 @@ package struct RoomEntry: Equatable, Sendable {
         position = door + SIMD2(sin(yaw), -cos(yaw)) * (segment > Self.keepsOffset ? Self.doorstep : 0)
         self.yaw = yaw
         self.hasDoorCamera = hasDoorCamera
+        let map = data.i32(point + 4) & Self.paperMapMask
+        paperMap = map == 0 ? nil : map == Self.noPaperMap ? 0 : map
 
         guard segment == Self.keepsOffset, let origin else {
             self.origin = nil

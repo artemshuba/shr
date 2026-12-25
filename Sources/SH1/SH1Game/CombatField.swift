@@ -50,11 +50,22 @@ struct CombatField: Sendable {
         loops.removeAll { $0.cue == cue }
     }
 
+    /// Plays the sound of a hit, which an enemy may replace with its own.
+    mutating func hit(_ enemy: any CombatEnemy, with sample: CombatSound.Sample?, at point: SIMD3<Float>) {
+        if let cue = enemy.hitCue {
+            play(.cue(cue), at: point, volume: 128)
+        } else if let sample {
+            play(sample, at: point, volume: 192)
+        }
+    }
+
     /// Spawns blood at a contact. `owner` is the slot that it follows, or -1 for Harry.
     mutating func bleed(
-        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource, anchor: SIMD3<Float>,
+        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource?, anchor: SIMD3<Float>,
         on collision: TownCollision
     ) {
+        guard let blood else { return }
+
         effects.hit(
             at: point, size: blood.size(ofHit: size), owner: owner, blood: blood, anchor: anchor,
             camera: listener.camera,

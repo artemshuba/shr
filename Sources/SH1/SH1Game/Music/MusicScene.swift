@@ -43,6 +43,7 @@ struct MusicScene: Sendable {
     var volumes = [Int](repeating: 0, count: 8)
     /// The length of the frame in Q12 seconds. Events hold `elapsed` at zero.
     var raw = 0, elapsed = 0
+    var holdsTime = false
     /// Harry has no health left.
     var isDead = false
     /// The inventory, the map or the options are open.
@@ -61,5 +62,12 @@ struct MusicScene: Sendable {
     mutating func enterWormFight() {
         room = OtherShoppingMusic.wormHall
         flags.insert(OtherShoppingMusic.wormAwake)
+    }
+
+    /// The same for the roof of MAP4_S05, where another part of the song plays on the ledge.
+    mutating func enterMothFight(harry: SIMD3<Int>) {
+        room = OtherShoppingMusic.mothRoof
+        position = harry
+        flags.insert(OtherShoppingMusic.mothAwake)
     }
 }

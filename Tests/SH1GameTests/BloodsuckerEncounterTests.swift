@@ -46,6 +46,18 @@ func combatBloodsuckerRest() throws {
     #expect(try #require(world.combat).injury.health == 409600)
 }
 
+/// A menu stops both sounds. Afterwards they come back as loud as they were.
+@Test(.needsDisc)
+func menuSilencesBloodsuckers() throws {
+    var world = try practice(.bloodsuckers)
+    for _ in 0..<(120 * 3) { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+    var scene = try #require(world.combat)
+    #expect(scene.loops.count == 2)
+    scene.hide()
+    let worm = try #require(scene.enemies.compactMap { $0 as? Bloodsucker }.first)
+    #expect(scene.isHidden && scene.loops.isEmpty && !worm.voice.gurgles && worm.voice.gurgle == 4096)
+}
+
 /// Harry walks up to them. They lash about, the second sound dies away, and a bite throws him back until he is out of
 /// reach. The same bites go on while he reacts and cost nothing.
 @Test(.needsDisc)

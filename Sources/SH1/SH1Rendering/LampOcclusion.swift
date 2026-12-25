@@ -16,14 +16,26 @@ struct LampOcclusion {
         let yaw: Float
         /// How much of a body that subtracts its texture is gone. `nil` for a body that covers what is behind it.
         let fade: Float?
+        /// The faces that add their texture instead.
+        var glow: CharacterSkin?
 
-        /// The faces on a ray that subtract something from the picture. `isLit` gives the light of a joint's origin.
+        /// The faces on a ray that subtract something from the picture or add to it. `light` gives the light of a
+        /// joint's origin.
         func layers(
             on ray: Ray, light: (SIMD3<Float>) -> NightBodyLight
         ) -> [WhitePixel.Layer] {
-            guard let fade else { return [] }
+            let added = glow.map { layers(of: $0, on: ray, share: 1, light: light) { .adds($0) } } ?? []
+            guard let fade else { return added }
 
-            return faces(on: ray, frontOnly: true).map { face in
+            return added + layers(of: skin, on: ray, share: 1 - fade, light: light) { .subtracts($0) }
+        }
+
+        /// - Parameter share: How much of the skin is there.
+        private func layers(
+            of skin: CharacterSkin, on ray: Ray, share: Float, light: (SIMD3<Float>) -> NightBodyLight,
+            paint: (SIMD3<Int>) -> WhitePixel.Paint
+        ) -> [WhitePixel.Layer] {
+            faces(of: skin, on: ray, frontOnly: true).map { face in
                 let colors = face.corners.map { corner -> SIMD3<Float> in
                     let joint = pose.joints[corner.joint], origin = place(joint.columns.3)
                     let normal = joint * SIMD4(corner.normal, 0)
@@ -31,13 +43,15 @@ struct LampOcclusion {
                 }
                 // Eight bits, less the mean of the dither, to five.
                 let color = simd_min(
-                    face.crossing.blend(colors) * (1 - fade) * 8 * SIMD3<Float>(face.texel), [255, 255, 255])
+                    face.crossing.blend(colors) * share * 8 * SIMD3<Float>(face.texel), [255, 255, 255])
                 let shade = SIMD3<Int>(simd_max(color - 0.5, .zero) / 8, rounding: .down)
-                return WhitePixel.Layer(depth: face.crossing.distance * ray.depth, paint: .subtracts(shade))
+                return WhitePixel.Layer(depth: face.crossing.distance * ray.depth, paint: paint(shade))
             }
         }
 
-        fileprivate func covers(_ ray: Ray) -> Bool { fade == nil && !faces(on: ray, frontOnly: false).isEmpty }
+        fileprivate func covers(_ ray: Ray) -> Bool {
+            fade == nil && !faces(of: skin, on: ray, frontOnly: false).isEmpty
+        }
 
         private typealias Face = (corners: ArraySlice<CharacterSkin.Corner>, crossing: RayCrossing, texel: SIMD3<Int>)
 
@@ -47,7 +61,7 @@ struct LampOcclusion {
         private func place(_ point: SIMD4<Float>) -> SIMD3<Float> { position + turn.act([point.x, point.y, point.z]) }
 
         /// The faces that the ray meets outside the holes of their texture.
-        private func faces(on ray: Ray, frontOnly: Bool) -> [Face] {
+        private func faces(of skin: CharacterSkin, on ray: Ray, frontOnly: Bool) -> [Face] {
             // The joints of an enemy may already be in the street's space, so the position alone says nothing.
             guard let root = pose.joints.first.map({ place($0.columns.3) }) else { return [] }
 

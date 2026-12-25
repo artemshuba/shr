@@ -132,17 +132,17 @@ extension World {
 @Test func acidBurns() {
     var injury = PlayerInjury(location: .mall)
     injury.contact(30 * 4096, from: 0, attack: Twinfeeler.headButt.rawValue)
-    injury.splash(from: 0)
+    injury.splash(.twinfeeler, from: 0)
     let isHurt = injury.receive(heading: 0, changingGait: false)
     #expect(isHurt && injury.hp == 90 && injury.headReaction)
 
-    injury.splash(from: 0)
+    injury.splash(.twinfeeler, from: 0)
     let isHurtAgain = injury.receive(heading: 0, changingGait: false)
     #expect(!isHurtAgain && injury.hp == 90)
 
     var safe = PlayerInjury(location: .mall)
     safe.isImmune = true
-    safe.splash(from: 0)
+    safe.splash(.twinfeeler, from: 0)
     let isSafeHurt = safe.receive(heading: 0, changingGait: false)
     #expect(!isSafeHurt && safe.hp == 100)
 }

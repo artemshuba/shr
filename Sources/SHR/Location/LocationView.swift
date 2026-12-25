@@ -23,11 +23,15 @@ struct LocationView: View {
             .overlay {
                 StoryOverlay(
                     subtitle: session.subtitle, image: session.subtitleImage, choice: session.choiceImage,
+                    choiceRow: session.choiceRow,
                     borderOpacity: session.borderOpacity, isFramed: session.isFramed
                 )
                 .allowsHitTesting(false)
             }
             .overlay { Color.black.opacity(session.blackOpacity).allowsHitTesting(false) }
+            .overlay {
+                Color.white.opacity(session.whiteOpacity).blendMode(.plusLighter).allowsHitTesting(false)
+            }
             .overlay {
                 if let image = session.movieImage {
                     ZStack {
@@ -39,7 +43,7 @@ struct LocationView: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if let status = session.combatStatus, session.controlling {
+                if let status = session.combatStatus, session.controlling, !session.showsMenu {
                     CombatHUD(
                         status: status, gamepad: host.device == .gamepad ? host.gamepad : nil,
                         padLayout: host.padLayout

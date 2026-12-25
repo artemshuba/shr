@@ -56,9 +56,10 @@ extension SIMD2 where Scalar == Float {
 
 extension Float {
     var wrapped: Float { atan2(sin(self), cos(self)) }
-    func clamped(_ range: ClosedRange<Float>) -> Float {
-        min(range.upperBound, max(range.lowerBound, self))
-    }
+}
+
+extension Comparable {
+    func clamped(_ range: ClosedRange<Self>) -> Self { min(range.upperBound, max(range.lowerBound, self)) }
 }
 
 /// vcExecCamera, for any map. A road guides the target, the eye follows the target,

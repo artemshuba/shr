@@ -39,7 +39,7 @@ func combatMatchesTheOriginalPlayer() throws {
 func combatSoundsAskForReverb() throws {
     let assets = try TestDisc.combatAssets()
     let dry = assets.cues.filter { !$0.value.tone.hasReverb }.keys
-    #expect(Set(dry) == [.grass, .floor4, .floor9, .nightCry, .hallStep])
+    #expect(Set(dry) == [.grass, .floor4, .floor9, .nightCry, .hallStep, .mothCry])
     for weapon in Weapon.allCases {
         let item = assets[weapon]
         for effect in [item.attack, item.reload, item.empty, item.impact, item.starter].compactMap({ $0 }) {

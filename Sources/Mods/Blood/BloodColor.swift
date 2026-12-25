@@ -20,7 +20,7 @@ struct BloodColor {
             main = [0.14, 0.125, 0.012]
             accent = [0.05, 0.055, 0.01]
             accentShare = 0.4
-        case .twinfeeler:
+        case .twinfeeler, .floatstinger:
             main = [0.07, 0.17, 0.02]
             accent = [0.16, 0.1, 0.015]
             accentShare = 0.3

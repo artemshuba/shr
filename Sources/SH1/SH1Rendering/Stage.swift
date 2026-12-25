@@ -25,6 +25,8 @@ package final class Stage {
     private var equipped: Weapon?
     private var combatAssets: CombatAssets?
     private var enemies = [CharacterMesh]()
+    /// The faces of an enemy that only add light, by slot.
+    private var glows = [Int: CharacterMesh]()
     private var enemyModels: [Int: String] = [:]
     var visibleEnemies: Int { enemies.count(where: \.isInstalled) }
     private(set) var combatParticles: CombatParticles?
@@ -97,6 +99,7 @@ package final class Stage {
     /// Who stands on the street in this frame. Only the lens flare asks.
     private var bodies: [LampOcclusion.Body] = []
     /// Building one smooths the normals, so keep them by model.
+    private var glowSkins = [String: CharacterSkin]()
     private var skins: [String: CharacterSkin] = [:]
     /// The characters and weapons that take no fog color.
     private var maskedBodies = Set<ObjectIdentifier>()
@@ -225,7 +228,7 @@ package final class Stage {
         // The other modes have no material for a body that lets the street through.
         if night != nil || isNight && hasNightShaders && model.translucent {
             let material = NightStreet.body(
-                image: image, translucent: model.translucent, opacityThreshold: Self.cutout)
+                image: image, as: model.translucent ? .translucentBody : .body, opacityThreshold: Self.cutout)
             character.install(skin, material: material, jointOrigins: true)
             return
         }
@@ -281,7 +284,7 @@ package final class Stage {
         updateFigures([])
         item.clear()
         equipped = nil
-        enemies.forEach { $0.clear() }
+        (enemies + glows.values).forEach { $0.clear() }
         enemyModels.removeAll()
         light = .street
         combatAssets = world.combatAssets
@@ -301,6 +304,7 @@ package final class Stage {
             case .town: .zero
             case .boilerRoom: FirePit.center
             case .mall where arena != nil: [122, 0, -140]
+            case .roof where arena != nil: [-120, 0, -104]
             default: Self.middle(of: map)
             }
         fixedLamp = map.lamp.map {
@@ -332,8 +336,8 @@ package final class Stage {
         shade = map.opening != nil ? ScreenShade(parent: root) : nil
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
-        twinfeeler =
-            arena?.location == .mall ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
+        let hasAcid = arena?.location == .mall || arena?.location == .roof
+        twinfeeler = hasAcid ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
         pitFlame = map.fire != nil ? PitFlame(parent: root) : nil
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
@@ -473,7 +477,7 @@ package final class Stage {
         groups: ([MapScene.Corner]) -> [SurfaceGroup]
     ) {
         let atlas = batch.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.smoothPixels)
         // LM packets already have CCW winding after import. A street sign
         // has separate coplanar faces for its lettering and plain backing.
         let diffuse = TextureReference.generated(image)
@@ -481,8 +485,8 @@ package final class Stage {
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
             opacityThreshold: CutoutMap.threshold, cullMode: .back)
         let cutouts = street == nil ? nil : CutoutMap(atlas)
-        for (corners, bias) in [(batch.drawnCorners, MeshDepthBias.none), (batch.overlays, .decal)]
-        where !corners.isEmpty {
+        let layers = batch.layers.sorted { $0.key < $1.key }.map { ($0.value, MeshDepthBias.layer($0.key)) }
+        for (corners, bias) in layers + [(batch.overlays, .decal)] where !corners.isEmpty {
             for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
                 let node = Node(name: batch.texture)
                 let mesh = Mesh(
@@ -692,7 +696,7 @@ package final class Stage {
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
 
     /// Everybody who may be in the picture, with what they hold.
-    private var bodyMeshes: [CharacterMesh] { [harry, cherylActor, item] + enemies + actors.values }
+    private var bodyMeshes: [CharacterMesh] { [harry, cherylActor, item] + enemies + glows.values + actors.values }
 
     private func clearLighting() {
         lights?.remove()
@@ -1066,6 +1070,7 @@ package final class Stage {
             lensFlare = nil
             lampOcclusion = nil
             skins.removeAll()
+            glowSkins.removeAll()
             combatParticles?.setNight(nil)
             beamMesh?.brightness = 0
             lights?.updateFlashlight(nil, share: 0)
@@ -1084,7 +1089,7 @@ package final class Stage {
         // Enhanced is darker than what the brightness screen leaves.
         let brightness = lightingMode == .enhanced ? 0 : NightStreet.brightness
         night?.update(environment, lamp: lamp, fog: hasFog)
-        for body in [harry, item] + enemies {
+        for body in [harry, item] + enemies + glows.values {
             guard let material = body.material as? ShaderMaterial, NightStreet.draws(material) else { continue }
             NightStreet.light(material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
         }
@@ -1171,7 +1176,7 @@ package final class Stage {
 
     /// They come back with the material of the new light.
     private func clearBodies() {
-        for mesh in [harry, item] + enemies { mesh.clear() }
+        for mesh in [harry, item] + enemies + glows.values { mesh.clear() }
         equipped = nil
         enemyModels.removeAll()
     }
@@ -1197,10 +1202,11 @@ package final class Stage {
             if lampOcclusion != nil {
                 let skin = skins[model.name] ?? model.skin
                 skins[model.name] = skin
+                if model.hasGlow && glowSkins[model.name] == nil { glowSkins[model.name] = model.glow }
                 bodies.append(
                     LampOcclusion.Body(
                         skin: skin, atlas: model.atlas, pose: pose, position: place, yaw: yaw,
-                        fade: model.translucent ? fade : nil))
+                        fade: model.translucent ? fade : nil, glow: glowSkins[model.name]))
             }
         }
         // The mesh turns around its own origin.
@@ -1316,6 +1322,7 @@ package final class Stage {
             guard slot >= figures.count || figures[slot] == nil else { continue }
 
             enemies[slot].clear()
+            glows[slot]?.clear()
             enemyModels[slot] = nil
         }
 
@@ -1326,13 +1333,33 @@ package final class Stage {
             let mesh = enemies[slot]
             if enemyModels[slot] != figure.model.name {
                 mesh.clear()
+                glows[slot]?.clear()
                 enemyModels[slot] = figure.model.name
             }
             updateActor(
                 mesh, model: figure.model, pose: figure.pose, at: figure.position, yaw: figure.yaw,
                 height: figure.height, fade: figure.fade)
             TranslucentBody.setFade(figure.fade, on: mesh.material)
+            updateGlow(of: figure, in: slot)
         }
+    }
+
+    /// Every lighting mode takes the light of the original, as for a body that covers nothing.
+    private func updateGlow(of figure: EnemyFigure, in slot: Int) {
+        guard isNight, hasNightShaders, figure.model.hasGlow else { return }
+
+        let mesh = glows[slot] ?? CharacterMesh(parent: scene.root)
+        glows[slot] = mesh
+        if !mesh.isInstalled, let glow = figure.model.glow {
+            let atlas = figure.model.atlas
+            let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+            mesh.castsShadows = false
+            mesh.install(
+                glow, material: NightStreet.body(image: image, as: .glow, opacityThreshold: Self.cutout),
+                jointOrigins: true)
+        }
+        mesh.pose(figure.pose.joints)
+        mesh.place(at: figure.position + [0, figure.height, 0] - renderOrigin, yaw: figure.yaw)
     }
 
     /// Those of a scene take turns with nobody, so each one keeps a mesh of its own.
@@ -1359,7 +1386,7 @@ package final class Stage {
         figures: [StoryFigure] = [], prop: Weapon? = nil, parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [], shards: [GlassShard] = [],
         closeUp thing: ItemCloseUp? = nil, pit: FirePit? = nil, objects: [PlacedObject] = [], day: DayLight? = nil,
-        hidesHarry: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
+        hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false, lostLevels: Int = 0
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1371,7 +1398,8 @@ package final class Stage {
         roomShades.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
         updateEnemies(combat)
-        let weapon = player != nil && combat?.isArmed == true && combat?.fall == nil ? combat?.weapon : nil
+        let isArmed = player != nil && combat?.isArmed == true && combat?.fall == nil && !hidesWeapon
+        let weapon = isArmed ? combat?.weapon : nil
         if equipped != weapon ?? prop {
             item.clear()
             equipped = weapon ?? prop

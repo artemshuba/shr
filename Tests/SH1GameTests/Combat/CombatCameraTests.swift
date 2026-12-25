@@ -175,6 +175,11 @@ func combatCameraAnchors() throws {
         (-1500, [2180, 2180, 2180, 2180, 2180, 2180]),
     ]
 
+    let moth: [(Float, [Float])] = [
+        (0, [9408, 9408, 9408, 9408, 9408, 9408]), (9000, [18408, 18408, 18408, 18408, 18408, 18408]),
+        (-1500, [7908, 7908, 7908, 7908, 7908, 7908]),
+    ]
+
     let harry = CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0)
     for opponents in CombatOpponents.allCases where opponents != .rompers {
         let rows =
@@ -185,6 +190,7 @@ func combatCameraAnchors() throws {
             case .creepers, .larvalStalkers: creeper
             case .stalkers, .mumblers: stalker
             case .nurses, .doctor: puppet
+            case .floatstinger: moth
             default: hanging
             }
         let world = World(

@@ -14,7 +14,7 @@ extension SplitHead: CombatEnemy {
     private static let chewWidth = 1024, chewHeight = 2048, chewBase = 4096
     private static let chewSize = 2
 
-    var blood: BloodSource { .splitHead }
+    var blood: BloodSource? { .splitHead }
     var facing: Int { control.yaw }
     var healthQ12: Int { health << 12 }
     /// Its outline keeps Harry away instead of a cylinder. Shots and traces still find the body.

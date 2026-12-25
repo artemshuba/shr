@@ -26,7 +26,7 @@ struct MapStoryTests {
         #expect(story.answers.count == 2 && !story.tips.isEmpty)
 
         let world = story.code.surroundings(in: MapSituation())
-        #expect(story.lights(in: world) != nil)
+        #expect(story.lights(world.lights) != nil)
         for object in world.objects where (map.objects?.batches(of: object) ?? []).isEmpty {
             #expect(Self.otherModels.contains(object.model.trimmingCharacters(in: .whitespaces)))
         }
@@ -36,7 +36,7 @@ struct MapStoryTests {
     @Test(arguments: maps)
     func everyThingHasAModel(_ location: Location) throws {
         let story = try #require(try TestDisc.map(location).story)
-        for event in story.events where !story.unportedRows.contains(event.row) {
+        for event in story.events where !story.sceneRows.contains(event.row) {
             let situation = MapSituation(flags: event.requiredFlag == 0 ? [] : [event.requiredFlag])
             let item: StoryItem? =
                 switch story.action(of: event, in: situation)?.scene {
@@ -60,6 +60,15 @@ struct MapStoryTests {
         for (item, file) in files {
             #expect(try library.path(ofFile: library.program.modelFile(ofItem: item)) == "ITEM/UNQ\(file).TMD")
         }
+    }
+
+    /// D_800A9074: the picture of the last things begins in the middle of its page.
+    @Test(arguments: [88, 119, 120, 121, 130, 134, 163, 226]) func colorsOfTheLastThings(_ item: Int) throws {
+        let library = try TestDisc.library()
+        let model = try ItemModel(StoryItem(rawValue: item), map: Location.cafe.name, in: library)
+        #expect(model.picture.width == 128)
+        // Before the shift every corner lay behind the right edge.
+        #expect(Set(model.corners.map(\.uv.x)).count > 1 && model.corners.allSatisfy { $0.uv.x < 1 })
     }
 
     /// Every map but the first can be reached, and Harry stands on its ground then.
@@ -115,5 +124,18 @@ struct MapStoryTests {
     @Test func moviesOfTheMaps() throws {
         let withMovie = try Self.maps.filter { MapStory.firstMovie(in: try TestDisc.map($0).events) != nil }
         #expect(withMovie == ["1_06", "2_01", "7_00"].compactMap(Location.init(code:)))
+    }
+
+    /// A question may bring its own answers. The school has one with three, and the last of them leaves.
+    @Test func questionsBringTheirAnswers() throws {
+        let code = try #require(Location(code: "1_02")), story = try #require(try TestDisc.map(code).story)
+        let prompts = (0..<100).compactMap(story.question)
+        #expect(prompts.contains { $0.count == 3 && $0.answers?.allSatisfy { !$0.isEmpty } == true })
+        #expect(prompts.contains { $0.answers == nil && $0.count == 2 })
+    }
+
+    @Test func scenesOfTheTownHaveVoices() throws {
+        let story = try #require(try TestDisc.map(.town).story), sketchbook = 4173
+        #expect(story.voice(sketchbook) != nil)
     }
 }
