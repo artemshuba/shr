@@ -679,8 +679,14 @@ package final class Stage {
 
     /// The clouds keep their distance from the fog behind them when it grows dark.
     private var cloudTint: SIMD3<Float> {
+        let day = SIMD3<Float>(0.35, 0.35, 0.39), street = OpeningLight.street.backgroundLuminance
+        // Grey clouds would look brown in the blue night of Enhanced.
+        guard !isNight || lightingMode != .enhanced else {
+            return light.linearBackground * (simd_dot(day, OpeningLight.luminance) / street)
+        }
+
         // One factor for all channels, or the violet of the street's fog would leave the clouds brown.
-        [0.35, 0.35, 0.39] * (light.backgroundLuminance / OpeningLight.street.backgroundLuminance)
+        return day * (light.backgroundLuminance / street)
     }
 
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }

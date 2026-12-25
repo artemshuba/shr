@@ -25,8 +25,6 @@ struct OpeningLight: Equatable {
     private static let nightSky = SIMD3<Float>(0.008, 0.011, 0.018)
     /// The least share of ``tint`` that Enhanced leaves everywhere at night, so that shapes stay visible.
     private static let nightReach: Float = 0.16
-    /// The share of the fog that stays in the light of the flashlight. The original has none there.
-    private static let litFogDensity: Float = 0.4
 
     /// What the texture color is multiplied by. The lamp's levels come on top.
     let tint: SIMD3<Float>
@@ -106,9 +104,6 @@ struct OpeningLight: Equatable {
         return Self.linear((simd_max(fog - Self.ditherLoss, .zero) + enhancedLift) / Self.white)
     }
 
-    /// The density of Enhanced's fog, relative to the street by day.
-    var fogDensity: Float { flashlight.map { 1 + (Self.litFogDensity - 1) * $0 } ?? 1 }
-
     /// The lights of Enhanced fall off to black. With all of ``lift``, the haze behind a wall would be brighter than
     /// the wall.
     var enhancedLift: Float {
@@ -119,12 +114,17 @@ struct OpeningLight: Equatable {
         return lift * (1 - Self.nightDepth * night)
     }
 
+    /// The 8-bit fog color that becomes ``nightHaze`` once the shader has added ``enhancedLift``.
+    private var nightFog: SIMD3<Float> {
+        Self.encoded(Self.nightHaze) * Self.white + Self.ditherLoss - enhancedLift
+    }
+
     /// For the sky of a mod.
     var dimming: StreetDimming {
         guard self != .street else { return .none }
         return StreetDimming(
             haze: linearBackground / Self.street.linearBackground, surfaces: gain,
-            sky: flashlight == nil ? gain : Self.nightSky, fogDensity: fogDensity)
+            sky: flashlight == nil ? gain : Self.nightSky)
     }
 
     var backgroundLuminance: Float { simd_dot(linearBackground, Self.luminance) }
@@ -155,8 +155,11 @@ struct OpeningLight: Equatable {
 
     /// Sets only what `opening_fog` and the lift of `opening_linear` read.
     @MainActor func applyFog(to material: ShaderMaterial, enhanced: Bool = false) {
-        material.parameters.vector0 = SIMD4(fog, material.parameters.vector0.w)
-        material.parameters.vector3.x = rampOffset
+        // The original has no fog in the light of the flashlight. Enhanced keeps that of the day, because its light
+        // reaches farther.
+        let hasNightFog = enhanced && flashlight != nil
+        material.parameters.vector0 = SIMD4(hasNightFog ? nightFog : fog, material.parameters.vector0.w)
+        material.parameters.vector3.x = hasNightFog ? 0 : rampOffset
         material.parameters.vector3.y = enhanced ? enhancedLift : lift
     }
 
@@ -165,5 +168,12 @@ struct OpeningLight: Equatable {
             value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
         }
         return SIMD3(decode(color.x), decode(color.y), decode(color.z))
+    }
+
+    private static func encoded(_ light: SIMD3<Float>) -> SIMD3<Float> {
+        func encode(_ value: Float) -> Float {
+            value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+        }
+        return SIMD3(encode(light.x), encode(light.y), encode(light.z))
     }
 }
