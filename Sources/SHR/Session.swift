@@ -114,7 +114,7 @@ final class Session {
             defaults.set(soundStyle.rawValue, forKey: Self.soundKey)
         }
     }
-    /// Counts from the next start of SHR, and is kept as well.
+    /// Whether a button ends the warning and the logos at once. Counts from the next start of SHR, and is kept as well.
     var skipsLogosAtOnce: Bool {
         didSet { defaults.set(skipsLogosAtOnce, forKey: Self.logosKey) }
     }

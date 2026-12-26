@@ -4,7 +4,7 @@ What to try in each scene and how to control it. The [README](../README.md) cove
 
 ## Start and main menu
 
-SHR starts as the disc does: the warning, two logos, the first movie and the main menu. A key or a button ends a logo at once. With **REBUILD Options → Quick Logo Skip** off, it does so as in the original: only once the whole logo is there, and slowly. The warning stays for as long as the original takes to load. **Space** or **Return**, or Start on a controller, skips a movie before the main menu.
+SHR starts as the disc does: the warning, two logos, the first movie and the main menu. A key or a button ends the warning or a logo at once. With **REBUILD Options → Quick Logo Skip** off, it is as in the original: the warning stays for as long as the console takes to load, and a logo goes away only once the whole of it is there, and slowly. **Space** or **Return**, or Start on a controller, skips a movie before the main menu.
 
 - **START** asks for the difficulty and begins a new game with the movie in the car. While a new game or a saved one loads, Harry runs through the dark, as in the original.
 - **LOAD** appears once there is a saved game and opens the list of saves.
@@ -91,7 +91,7 @@ All three locations start in **Harry** mode. In **Old Silent Hill** Harry starts
 - **Wind** works in the streets of the town and starts off. A light breeze blows in puffs, with a stronger gust now and then. It takes single leaves from the trees, and with Leaves and Litter the loose ones on the ground tremble, creep and skip along until a curb stops them. Most of the litter stays. Falling snow drifts with the wind, and flakes on the ground stay where they landed. The wind has no effect on Harry, the enemies, the rain or the fog. In the original the air never moves. This option comes from a [mod](ARCHITECTURE.md#mods).
 - **Steady Stance** works in every location and starts off. While Harry stands, his boots stay in place and his breathing is smooth. In the original his feet drift a little. This option comes from a [mod](ARCHITECTURE.md#mods).
 - **Clean Loading Screen** starts off. While a game loads, Harry then runs without the trail that the original leaves behind him. This option comes from a [mod](ARCHITECTURE.md#mods).
-- **Quick Logo Skip** lets a key or a button end a logo at once while SHR starts. It is on by default and counts from the next start.
+- **Quick Logo Skip** lets a key or a button end the warning or a logo at once while SHR starts. It is on by default and counts from the next start.
 - **Show FPS** toggles the smoothed Metal frame completion rate. It starts hidden and only appears during continuous rendering.
 - **Sound Field** switches the sound at any moment, apart from the graphics. The choice is kept for later launches and starts with Original. **Original** plays left and right as the PlayStation mixes them. **Enhanced** plays steps, enemies, weapons, doors and other sounds with a place from where they are around the camera, so headphones also tell front from back and above from below. How loud they are at a distance, the music and the reverb stay those of the original.
 
