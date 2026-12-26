@@ -15,7 +15,7 @@ private let hasMetal = MTLCreateSystemDefaultDevice() != nil
 func carouselOpensTheInventoryInCombatTest(withPad: Bool) async throws {
     let session = Session(defaults: MemoryDefaults(), isMuted: true, saveFile: .temporary)
     session.open(try #require(TestDisc.url), initial: .carousel, combat: true)
-    while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+    try await session.finishLoading()
 
     let game = try #require(session.game)
     func run(_ updates: Int) { for _ in 0..<updates { game.tick(seconds: 1 / 60) } }

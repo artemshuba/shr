@@ -29,7 +29,7 @@ import simd
     }
 
     func load() async throws {
-        while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+        try await session.finishLoading()
     }
 
     func run(_ updates: Int = 100, seconds: Double = 1 / 60) throws {
@@ -98,7 +98,13 @@ func newGameBeginsInTheMainMenu() async throws {
     try host.pad([.menu])
     try await host.waitForMovie()
     try host.pad([.menu])
+
+    // Harry runs over the end of the movie, and no button counts.
+    let runs = host.session.loadingScreen != nil, isReading = host.session.isReadingDisc
+    #expect(runs && !isReading && !host.session.accepts(.pause) && !host.session.accepts(.menu(.enter)))
     try await host.load()
+    let isGone = host.session.loadingScreen == nil
+    #expect(isGone)
 
     let started = host.session.game, hasTitle = host.session.title != nil
     let game = try #require(started), black = game.blackOpacity
@@ -107,6 +113,20 @@ func newGameBeginsInTheMainMenu() async throws {
     for _ in 0..<120 { game.tick(seconds: 1 / 60) }
     let blackAfter = game.blackOpacity
     #expect(blackAfter == 0)
+}
+
+/// Return is Start in the menus, and Start ends a movie. The press must not go on into the menu behind it.
+@MainActor @Test(.needsDisc, .needsMetal, arguments: [kVK_Return, kVK_Space])
+func startEndsTheFirstMovie(key: Int) async throws {
+    let host = try await TitleHost()
+    for _ in 0..<8 where try host.title.front.movieFrame == nil { try host.key(kVK_Return) }
+    try await host.waitForMovie()
+    try host.key(key)
+    guard case .title(let menu) = try host.title.front.page else {
+        Issue.record("No main menu after the movie.")
+        return
+    }
+    #expect(!menu.showsDifficulties)
 }
 
 @MainActor @Test(.needsDisc, .needsMetal)
@@ -130,7 +150,7 @@ func deathLeadsToTheMainMenu() async throws {
     let session = Session(defaults: MemoryDefaults(), isMuted: true, saveFile: .temporary)
     let school = try #require(Location(code: "1_01"))
     session.open(try #require(TestDisc.url), initial: school)
-    while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+    try await session.finishLoading()
     let game = try #require(session.game)
 
     // The hint has been shown, and the picture is black.
@@ -151,7 +171,7 @@ func deathLeadsToTheMainMenu() async throws {
     for _ in 0..<60 { title.tick(seconds: 1 / 60) }
     session.press([.menu(.enter), .menu(.action)], on: .keyboard)
     for _ in 0..<60 where session.title != nil && !session.loading { title.tick(seconds: 1 / 60) }
-    while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+    try await session.finishLoading()
     let isBack = session.title == nil && session.game?.map.location == school, tips = session.game?.world.seenTips
     #expect(isBack && tips == [3])
 }
@@ -177,7 +197,11 @@ func savesAreLoadedFromTheMainMenu() async throws {
     }
 
     try host.key(kVK_Return)
+    let runs = host.session.loadingScreen != nil
+    #expect(runs)
     try await host.load()
+    let isPaused = host.session.game?.isPaused
+    #expect(isPaused == false)
     let hasTitle = host.session.title != nil, place = host.session.game?.map.location
     #expect(!hasTitle && place == school)
 }

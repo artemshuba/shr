@@ -18,7 +18,7 @@ import Testing
         session.open(
             try #require(TestDisc.url), initial: .nowhere, combat: true,
             rules: CombatRules(opponents: opponents))
-        while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+        try await session.finishLoading()
         #expect(session.error == nil)
     }
 

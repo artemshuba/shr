@@ -21,7 +21,7 @@ import Testing
     }
 
     func load() async throws {
-        while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+        try await session.finishLoading()
     }
 
     /// Skips what a map begins with.

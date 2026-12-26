@@ -23,9 +23,11 @@ private struct Front {
     init(
         from beginning: FrontEnd.Beginning = .title, choices: TitleChoices = TitleChoices(),
         card: SaveCard = SaveCard(), autosave: SaveRecord? = nil,
-        options: GameOptions = GameOptions()
+        options: GameOptions = GameOptions(), skipsLogosAtOnce: Bool = false
     ) {
-        end = FrontEnd(from: beginning, choices: choices, card: card, autosave: autosave, options: options)
+        end = FrontEnd(
+            from: beginning, choices: choices, card: card, autosave: autosave, options: options,
+            skipsLogosAtOnce: skipsLogosAtOnce)
         if beginning == .title { run(Self.settling) }
     }
 
@@ -98,6 +100,41 @@ struct FrontEndTests {
         #expect((322...330).contains(warning))
         let logos = front.run { $0.movie == .intro }
         #expect((318...330).contains(logos))
+    }
+
+    /// What SHR adds: a short press ends a logo at any time, even while it appears. The warning stays as it is.
+    @Test func logosCanEndAtOnce() {
+        /// A picture for the press, the usual fade of a third of a second and one more for the change.
+        let skipped = 1...20
+        func shows(_ picture: BootPicture) -> (Front) -> Bool {
+            { if case .boot(picture) = $0.end.page { true } else { false } }
+        }
+        func tap(_ button: PadButton, in front: inout Front) {
+            front.end.padPress(button)
+            front.run(1)
+        }
+
+        var front = Front(from: .logos, skipsLogosAtOnce: true)
+        front.run(5)
+        front.end.menuKey(.enter, down: true)
+        #expect((317...325).contains(front.run(until: shows(.firstLogo))))
+
+        // A button that is still down from the warning is no new press.
+        front.run(5)
+        #expect(shows(.firstLogo)(front))
+        front.end.menuKey(.enter, down: false)
+        front.run(1)
+        front.end.menuKey(.enter, down: true)
+        #expect(skipped.contains(front.run(until: shows(.secondLogo))))
+        front.end.menuKey(.enter, down: false)
+        front.run(5)
+        tap(.cross, in: &front)
+        #expect(skipped.contains(front.run { $0.movie == .intro }))
+
+        // Without a button, everything takes its time.
+        var idle = Front(from: .logos, skipsLogosAtOnce: true)
+        idle.run(until: shows(.firstLogo))
+        #expect((233...241).contains(idle.run(until: shows(.secondLogo))))
     }
 
     /// KcetLogoStateStep_FinishAfterFade with `autoLoad`.

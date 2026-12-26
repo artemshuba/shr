@@ -50,6 +50,7 @@ package struct FrontEnd: Sendable {
     private var upcoming: CombatDifficulty?
     private let card: SaveCard
     private let autosave: SaveRecord?
+    private let skipsLogosAtOnce: Bool
     private var screen = BlackScreen.black
     private var pad = MenuPad()
     private var input = MenuInput()
@@ -77,15 +78,18 @@ package struct FrontEnd: Sendable {
     ///   - choices: What the player chose in the menu before.
     ///   - autosave: What the game has kept by itself.
     ///   - pages: What the host adds to the options.
+    ///   - skipsLogosAtOnce: Whether a button ends a logo as soon as it goes down. The original waits until the whole
+    ///     logo is there, and lets it go slowly.
     package init(
         from beginning: Beginning, choices: TitleChoices, card: SaveCard, autosave: SaveRecord?,
-        options: GameOptions = GameOptions(), pages: [SettingsPage] = []
+        options: GameOptions = GameOptions(), pages: [SettingsPage] = [], skipsLogosAtOnce: Bool = false
     ) {
         self.options = options
         settingsPages = pages
         self.choices = choices
         self.card = card
         self.autosave = autosave
+        self.skipsLogosAtOnce = skipsLogosAtOnce
         page = .boot(.warning)
         switch beginning {
         case .logos: showBoot(.warning)
@@ -196,9 +200,7 @@ package struct FrontEnd: Sendable {
 
     /// Any button that is down sends a logo away once it is there.
     private mutating func tick(_ picture: BootPicture) {
-        if isLeaving {
-            guard screen.isBlack else { return }
-
+        if isLeaving, screen.isBlack {
             if let next = picture.next {
                 showBoot(next)
             } else if options.loadsAtOnce {
@@ -207,7 +209,10 @@ package struct FrontEnd: Sendable {
             } else {
                 show(.movie(firstMovie))
             }
-        } else if screen.isClear, picture.readsButtons && !pad.held.isEmpty || frame > picture.length {
+        } else if skipsLogosAtOnce, picture.readsButtons, !pad.clicked.isEmpty || !pad.clickedPad.isEmpty {
+            isLeaving = true
+            screen.start(.covers)
+        } else if !isLeaving, screen.isClear, picture.readsButtons && !pad.held.isEmpty || frame > picture.length {
             isLeaving = true
             screen.start(.covers, speed: picture.coverSpeed)
         }

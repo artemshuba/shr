@@ -45,6 +45,7 @@ extension Session {
                 [weak self] in self?.padLayout = $0
             },
             fieldOfViewSetting,
+            .toggle("logos", "Quick Logo Skip", isOn: skipsLogosAtOnce) { [weak self] in self?.skipsLogosAtOnce = $0 },
             .toggle("fps", "Show FPS", isOn: showFPS) { [weak self] in self?.showFPS = $0 },
             .action("disc", "Open Disc Image") { [weak self] in
                 // The panel must not hold the update that asks for it.

@@ -21,4 +21,5 @@ package struct StorySave: Sendable {
     var door = MapEvent.MapSound.silent
     /// The music of the map that Harry leaves. It goes on if the next one has the same song.
     var music: StoryMusic?
+    package var weaponInHand: Weapon? { condition.weaponInHand }
 }

@@ -71,6 +71,8 @@ final class TitleSession {
     func accepts(_ action: PlayerAction) -> Bool {
         switch action {
         case .skip: front.movieFrame != nil
+        // This is Start as well, which skips a movie.
+        case .menu(.enter): true
         case .menu, .move: front.movieFrame == nil
         default: false
         }
@@ -80,6 +82,7 @@ final class TitleSession {
         guard !down || accepts(action), held.set(action, down: down, from: device) else { return }
 
         switch action {
+        case .menu(.enter) where down && front.movieFrame != nil: endMovie()
         case .menu(let button): front.menuKey(button, down: down)
         case .skip: if down { endMovie() }
         default: break
