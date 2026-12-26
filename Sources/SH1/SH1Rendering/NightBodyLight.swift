@@ -16,7 +16,7 @@ struct NightBodyLight {
         let glow = min(Float(light.spot >> 8) * falloff, 256)
         let sum = Self.whole(facing * (beam + glow) / 32 - 16) + min(Self.whole(beam / 2 + glow * 4), 48)
 
-        let clear = Self.clearness(light, depth: depth)
+        let clear = light.clearness(at: depth)
         let level = min(Self.whole(sum / 2), Float(light.levelLimit)) * clear, share = min(level / 4, 40)
         tint = SIMD3<Float>(light.tint &>> 5) / 128
         direct = simd_clamp(
@@ -26,15 +26,6 @@ struct NightBodyLight {
 
     /// The PS1 drops the fraction after every step. This takes the mean of what it loses.
     private static func whole(_ value: Float) -> Float { max(value - 0.5, 0) }
-
-    /// How much of the color the black fog leaves.
-    private static func clearness(_ light: LightEnvironment, depth: Float) -> Float {
-        guard light.hasFog else { return 1 }
-
-        let place = simd_clamp(depth * 4096 / Float(light.fogDistance) * 16, 0, 16), knot = min(Int(place), 15)
-        let near = Float(OpeningFog.knots[knot]), far = Float(OpeningFog.knots[knot + 1])
-        return 1 - simd_mix(near, far, place - Float(knot)) / 256
-    }
 
     /// The color of a corner, where 1 keeps the texture.
     /// - Parameter normal: A unit vector out of the body.

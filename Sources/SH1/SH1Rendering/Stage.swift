@@ -155,6 +155,8 @@ package final class Stage {
     private var roomBatches = [MapScene.Batch]()
     /// Who stands in the light of the room in this frame.
     private var roomShades = [RoomShade]()
+    /// Where the bodies that cover nothing are, for the order of the blood.
+    private var bodiesWithoutCover = [SIMD3<Float>]()
     private var draft: RoomDraft?
     private var draftSnow: DraftSnow?
     private var showsDraft = false
@@ -1666,6 +1668,7 @@ package final class Stage {
         TranslucentBody.setFade(fade, on: mesh.material)
         mesh.pose(pose.joints, variants: pose.variants)
         mesh.place(at: place, yaw: yaw)
+        bodiesWithoutCover.append(place)
     }
 
     /// Tells the figures of a scene apart, also two with the same model.
@@ -1728,6 +1731,7 @@ package final class Stage {
             veils[name] ?? VeiledBody(parent: scene.root, model: figure.model, opacityThreshold: Self.cutout)
         veils[name] = body
         body.update(figure.pose, at: place(of: figure), yaw: figure.yaw, fade: figure.fade, view: view)
+        bodiesWithoutCover.append(place(of: figure))
     }
 
     /// What the lamp of the night gives to the ground.
@@ -1770,6 +1774,7 @@ package final class Stage {
         updateSectors(harry: player.map { [$0.position.x, $0.position.z] }, camera: pose)
         bodies.removeAll(keepingCapacity: true)
         roomShades.removeAll(keepingCapacity: true)
+        bodiesWithoutCover.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
         let view = CameraView(pose, origin: renderOrigin)
         lens = isFreeCamera ? nil : (view, fov)
@@ -1789,7 +1794,8 @@ package final class Stage {
         let placement = player.map { harryPlacement($0, hero: hero) } ?? matrix_identity_float4x4
         setLight(
             day: day, darkness: darkness, lighter: lighter, night: night, pose: harryPose, placement: placement)
-        setHaze(night?.preset)
+        // The haze of a night stays when the day comes out of it.
+        setHaze(night?.preset ?? (isHazy ? day?.preset : nil).flatMap { $0.environment.hasFog ? $0 : nil })
         if let cheryl, let model = cherylModel, mapNode != nil {
             let pose = model.pose(sample: cheryl.sample, from: cheryl.blend.previous, blend: cheryl.blend.weight)
             updateActor(
@@ -1803,7 +1809,8 @@ package final class Stage {
         shadeParts(night: night)
         shadeRoom()
         if let combat {
-            combatParticles?.update(combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off)
+            combatParticles?.update(
+                combat.effects, view: view, origin: renderOrigin, fog: fogMode != .off, bodies: bodiesWithoutCover)
         }
         let placedLamp = night?.lamp.map {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)

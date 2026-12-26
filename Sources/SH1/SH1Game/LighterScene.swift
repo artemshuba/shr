@@ -59,7 +59,7 @@ struct LighterScene: Sendable {
         switch phase {
         case .framing, .stopping, .noticing, .darkening:
             let hasStopped = player.speed == 0
-            player.update(seconds, controls: [], running: false, collision: collision)
+            player.rest(seconds, collision: collision)
             wait(
                 raw: raw, confirm: confirm, isFramed: isFramed, hasStopped: hasStopped,
                 isDark: events.flags.contains(Self.darkFlag))

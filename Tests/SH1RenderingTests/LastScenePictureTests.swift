@@ -149,16 +149,77 @@ private func story(flags: Set<Int>, until isDone: (World) -> Bool) throws -> Wor
     let blended = try await painter.paint(second, combat: second.combat, afterimage: .blends, time: 1.08)
     let next = try await painter.paint(second, combat: second.combat, afterimage: .blends, time: 1.12)
 
-    func error(_ picture: [SIMD3<Int>], share: Double) -> Double {
+    /// - Parameter mixes: How often the chip has mixed two pictures, which costs a quarter of a step of 31 each time and
+    ///   half of what the last picture has lost.
+    func error(_ picture: [SIMD3<Int>], share: Double, mixes: Int = 0) -> Double {
+        let loss = (0..<mixes).reduce(0.0) { last, _ in last / 2 + 0.25 * 255 / 31 }
+        let darkest = SIMD3<Double>(repeating: Double(old.map { $0.min() }.min() ?? 0))
         let sum = picture.indices.reduce(0.0) { sum, index in
-            let expected = SIMD3<Double>(old[index]) * share + SIMD3<Double>(new[index]) * (1 - share)
+            let mean = SIMD3<Double>(old[index]) * share + SIMD3<Double>(new[index]) * (1 - share)
+            let expected = simd_max(mean - loss, simd_min(mean, darkest))
             return sum + simd_length(SIMD3<Double>(picture[index]) - expected)
         }
         return sum / Double(picture.count)
     }
     #expect(error(old, share: 0) > 4)
     #expect(error(recorded, share: 1) < 1 && error(held, share: 1) < 1)
-    #expect(error(blended, share: 0.5) < 1 && error(next, share: 0.25) < 1)
+    #expect(error(blended, share: 0.5, mixes: 1) < 1 && error(next, share: 0.25, mixes: 2) < 1)
+}
+
+/// func_800DE1FC keeps a picture, and later lays a share of it over the new ones, which mix with the last one as well.
+@Test(.needsDisc, .needsMetal) @MainActor func theKeptPictureCoversTheNewOne() async throws {
+    let first = try story(flags: [449]) { $0.afterimage == .holds }
+    let second = try story(flags: [449]) { world in
+        world.afterimage == .blends && world.sceneTime > first.sceneTime + 0.3
+    }
+    let painter = try StoryPainter(first)
+    func paint(_ world: World, _ afterimage: Afterimage?, _ time: Double) async throws -> [SIMD3<Int>] {
+        try await painter.paint(world, combat: world.combat, afterimage: afterimage, time: time)
+    }
+    _ = try await paint(first, nil, 0)
+    let old = try await paint(first, nil, 0), new = try await paint(second, nil, 0)
+
+    let kept = try await paint(first, .keeps, 1), held = try await paint(second, .holds, 1.04)
+    // The last picture is the old one, and the new one is still covered.
+    let covered = try await paint(second, .dissolves(1), 1.08)
+    let half = try await paint(second, .dissolves(0.5), 1.12), clear = try await paint(second, .dissolves(0), 1.16)
+
+    /// - Parameter mixes: How often the chip has mixed two pictures, which costs a quarter of a step of 31 each time and
+    ///   half of what the last picture has lost.
+    func error(_ picture: [SIMD3<Int>], share: Double, mixes: Int = 0) -> Double {
+        let loss = (0..<mixes).reduce(0.0) { last, _ in last / 2 + 0.25 * 255 / 31 }
+        let darkest = SIMD3<Double>(repeating: Double(old.map { $0.min() }.min() ?? 0))
+        let sum = picture.indices.reduce(0.0) { sum, index in
+            let mean = SIMD3<Double>(old[index]) * share + SIMD3<Double>(new[index]) * (1 - share)
+            let expected = simd_max(mean - loss, simd_min(mean, darkest))
+            return sum + simd_length(SIMD3<Double>(picture[index]) - expected)
+        }
+        return sum / Double(picture.count)
+    }
+    #expect(error(old, share: 0) > 4)
+    #expect(error(kept, share: 1) < 1 && error(held, share: 1) < 1 && error(covered, share: 1, mixes: 1) < 1)
+    #expect(error(half, share: 0.75, mixes: 2) < 1 && error(clear, share: 0.375, mixes: 3) < 1)
+}
+
+/// The chip drops the rest when it halves the sum of two pictures. What stands still gets half a step of 31 darker, but
+/// never the brightness screen itself.
+@Test(.needsDisc, .needsMetal) @MainActor func theTrailLosesHalfAStep() async throws {
+    let world = try story(flags: [449]) { $0.afterimage == .holds }
+    let painter = try StoryPainter(world)
+    _ = try await painter.paint(world, combat: world.combat)
+    let plain = try await painter.paint(world, combat: world.combat)
+    var last = plain
+    for (index, afterimage) in ([.records, .holds] + [Afterimage](repeating: .blends, count: 8)).enumerated() {
+        last = try await painter.paint(
+            world, combat: world.combat, afterimage: afterimage, time: 1 + 0.04 * Double(index))
+    }
+
+    let step = 255.0 / 31, bright = plain.indices.filter { plain[$0].min() > 80 }
+    let losses = bright.map { Double((plain[$0] &- last[$0]).wrappedSum()) / 3 }
+    let loss = losses.reduce(0, +) / Double(losses.count)
+    #expect(bright.count > 200 && abs(loss - step / 2) < 1, "\(loss)")
+    let darkest = plain.map { $0.min() }.min() ?? 0
+    #expect(last.allSatisfy { $0.min() >= darkest - 1 })
 }
 
 /// Screen_FadeUpdate takes the same amount from every pixel, and the next picture mixes with what is left.

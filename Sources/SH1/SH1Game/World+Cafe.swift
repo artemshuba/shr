@@ -202,7 +202,7 @@ extension World {
     mutating func holdHarry(raw: Int) {
         guard !isFrozen else { return }
 
-        player.update(Float(raw) / 4096, controls: [], running: false, collision: collision)
+        player.rest(Float(raw) / 4096, collision: collision)
     }
 
     mutating func advance(_ incoming: ItemTakeScene, raw: Int) {

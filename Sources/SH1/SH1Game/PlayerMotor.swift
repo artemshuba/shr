@@ -413,7 +413,7 @@ struct PlayerMotor: Sendable {
         pace.latch(forward: true)
         approach(pace.runSpeed(zone, key: key), by: speed < 14336 ? accel : dt >> 2, braking: brake)
         pace.unlatch(forward: true, pressed: input.vertical > 0)
-        if grounded && (key == 33 || key == 43) { lift = -5120 }
+        if grounded { lift = Motion.run.hop(at: key) }
         if legs.status == Motion.run.activeStatus {
             if stance.promptGait && obstacle == .clear && !input.run && input.forward {
                 state = .walk
@@ -469,7 +469,7 @@ struct PlayerMotor: Sendable {
         let right = state == .runRight
         let direction = right ? 1 : -1
         approach(13000, by: accel, braking: brake)
-        if grounded && (right ? key == 139 || key == 145 : key == 125 || key == 132) { lift = -4096 }
+        if grounded { lift = state.hop(at: key) }
         if obstacle != .clear && runDistance >= Self.longRunDistance {
             if obstacle == .high {
                 state = right ? .stumbleRight : .stumbleLeft
@@ -555,7 +555,7 @@ struct PlayerMotor: Sendable {
 
     // Player_PositionUpdate adjusts each component twice by the slope
     // cosine, then recomputes the signed magnitude before displacement.
-    func adjustedSpeed(slope: SIMD2<Int>) -> Int {
+    static func adjusted(_ speed: Int, along heading: Int, slope: SIMD2<Int>) -> Int {
         let v = GroanerMovement.offset(speed, along: heading)
         func adjust(_ value: Int, _ gradient: Int) -> Int {
             let c = CombatAngles.sine(1024 + (abs(gradient) >> 3))
@@ -565,6 +565,8 @@ struct PlayerMotor: Sendable {
         let magnitude = CombatRoot.whole(x * x + z * z)
         return speed < 0 ? -magnitude : magnitude
     }
+
+    func adjustedSpeed(slope: SIMD2<Int>) -> Int { Self.adjusted(speed, along: heading, slope: slope) }
 
     mutating func record(_ offset: SIMD3<Int>) {
         if state.running {

@@ -1,6 +1,9 @@
 // func_800E3F30 draws the last picture over half of the new one. The history keeps every sample of a pixel by itself.
 // vector0.x is the share of the last picture, y whether this one takes its place, and z what a fade takes from it then.
-// vector1.x is the share of the new picture, and y the darkest that a pixel gets.
+// w is what the chip loses when it halves the sum of both. vector1.x is the share of the new picture, and y the
+// brightness screen, negative if the scene also keeps every pixel from getting darker than that. A picture that a scene
+// has kept lies in the second half of the history: vector1.z is how much of the new picture it covers, and w whether it
+// is this one.
 fragment float4 scene_afterimage(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
                                  uint sample [[sample_id]],
                                  constant ShaderMaterialFrame& frame [[buffer(1)]],
@@ -12,9 +15,15 @@ fragment float4 scene_afterimage(ShaderMaterialVertex in [[stage_in]], float4 pr
     }
 
     float3 rgb = combat_encode(combat_display(previous.rgb, frame));
+    uint kept = sample + history.get_array_size() / 2;
+    if (params.vector1.w > 0) { history.write(float4(rgb, 1), pixel, kept); }
+    if (params.vector1.z > 0) { rgb = mix(rgb, history.read(pixel, kept).rgb, params.vector1.z); }
     rgb *= params.vector1.x;
     if (params.vector0.x > 0) { rgb += history.read(pixel, sample).rgb * params.vector0.x; }
-    rgb = max(rgb, params.vector1.y);
+    // The chip never makes the brightness screen itself darker, because that has a color without a rest.
+    float bottom = abs(params.vector1.y);
+    rgb = max(rgb - params.vector0.w, min(rgb, bottom));
+    if (params.vector1.y < 0) { rgb = max(rgb, bottom); }
     if (params.vector0.y > 0) { history.write(float4(max(rgb - params.vector0.z, 0), 1), pixel, sample); }
     if (params.vector1.x >= 1) { return previous; }
     return float4(atomic_invert_view_transform(combat_decode(rgb), frame), 1.0f);

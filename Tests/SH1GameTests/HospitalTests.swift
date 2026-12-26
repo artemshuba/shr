@@ -14,6 +14,8 @@ struct HospitalTests {
     private static let seenAlessaFlag = 237
     /// The storeroom of MAP3_S03.
     private static let storeroom = SIMD2<Float>(-139.7, -60.5)
+    /// The one with the plates.
+    private static let door = SIMD2<Float>(-18.2, -139.5)
 
     /// The scene in the lift, function 5 of MAP3_S02, lets the world go at four fifths of its pace. Alessa walks from
     /// metal to concrete, and both feet of the original land after 55 and 68 blanks by turns.
@@ -87,5 +89,19 @@ struct HospitalTests {
         walker.wait(pictures: 1)
         let effects = try #require(walker.world.combat).effects
         #expect(effects.sprites.isEmpty && effects.pools.count >= 2)
+    }
+
+    /// func_800D17F8 of MAP3_S03 lays the plates that Harry has put on the door over the picture of it.
+    @Test func platesLieOnTheDoor() throws {
+        // The flags of three plates, and the file that has all of them.
+        let plates: Set<Int> = [265, 270, 275], file = 1816
+        var walker = try StoryWalker(Location(MapName(3, 3)), at: Self.door, flags: plates)
+        try walker.start(slot: 7)
+        #expect(walker.play(for: 10) { $0.world.cursor != nil })
+
+        let faces = try #require(walker.world.picture).faces
+        #expect(faces.count == plates.count && faces.allSatisfy { $0.file == file && $0.blend == .covers })
+        #expect(Set(faces.map(\.corners[0].texel)) == [[0, 0], [0, 64], [0, 128]])
+        #expect(Set(faces.map(\.corners[0].point)).count == plates.count)
     }
 }

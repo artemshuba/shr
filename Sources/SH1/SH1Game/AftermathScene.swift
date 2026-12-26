@@ -20,7 +20,7 @@ struct AftermathScene: Sendable {
 
     /// Returns true when Harry can move again.
     mutating func tick(raw: Int, player: inout TownPlayer, collision: TownCollision) -> Bool {
-        player.update(Float(raw) / 4096, controls: [], running: false, collision: collision)
+        player.rest(Float(raw) / 4096, collision: collision)
         voice = nil
         guard !isOver else { return true }
 

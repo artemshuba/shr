@@ -102,7 +102,7 @@ struct FrontEndTests {
         #expect((318...330).contains(logos))
     }
 
-    /// What SHR adds: a short press ends a logo at any time, even while it appears. The warning stays as it is.
+    /// What SHR adds: a short press ends the warning or a logo at any time, even while it appears.
     @Test func logosCanEndAtOnce() {
         /// A picture for the press, the usual fade of a third of a second and one more for the change.
         let skipped = 1...20
@@ -117,7 +117,7 @@ struct FrontEndTests {
         var front = Front(from: .logos, skipsLogosAtOnce: true)
         front.run(5)
         front.end.menuKey(.enter, down: true)
-        #expect((317...325).contains(front.run(until: shows(.firstLogo))))
+        #expect(skipped.contains(front.run(until: shows(.firstLogo))))
 
         // A button that is still down from the warning is no new press.
         front.run(5)
@@ -133,7 +133,7 @@ struct FrontEndTests {
 
         // Without a button, everything takes its time.
         var idle = Front(from: .logos, skipsLogosAtOnce: true)
-        idle.run(until: shows(.firstLogo))
+        #expect((322...330).contains(idle.run(until: shows(.firstLogo))))
         #expect((233...241).contains(idle.run(until: shows(.secondLogo))))
     }
 

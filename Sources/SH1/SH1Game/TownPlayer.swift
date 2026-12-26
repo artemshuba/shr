@@ -104,9 +104,9 @@ package struct TownPlayer: Sendable {
     private(set) var edge: PlayerFall?
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
-    /// How far the hop of a run, a jump or a fall has him over the floor, in metres. Only an encounter moves him so.
+    /// How far the hop of a run, a jump or a fall has him over the floor, in metres.
     package var heightOverFloor: Float {
-        guard motor != nil, let lastFloorQ12 else { return 0 }
+        guard let lastFloorQ12 else { return 0 }
 
         return max(0, position.y + GroanerMovement.metres(lastFloorQ12))
     }
@@ -159,6 +159,7 @@ package struct TownPlayer: Sendable {
 
     // Player_ControlUnfreeze(true) resets stance at the last DMS transform.
     mutating func resumeOpening(at key: OpeningTrack.Key) {
+        leaveFloor()
         position = key.position
         yaw = key.yaw
         cursor = PlaybackCursor(frame: HeroStance.frames.lowerBound)
@@ -172,6 +173,7 @@ package struct TownPlayer: Sendable {
 
     /// A scene decides where Harry is and how he looks.
     mutating func stage(at point: SIMD3<Float>, facing angle: Float, sample: PoseSample, blend: PoseBlend) {
+        leaveFloor()
         position = point
         yaw = angle
         motor = nil
@@ -353,9 +355,8 @@ package struct TownPlayer: Sendable {
         _ time: CombatStep, travel: SIMD2<Int> = .zero, body: ActorCylinder? = nil,
         actors: [ActorCylinder], collision: TownCollision
     ) -> SIMD3<Int> {
-        fallSpeedQ12 += time.gravityQ12
         let way = travel &+ shove
-        let offset = SIMD3(way.x, (fallSpeedQ12 * time.delta) >> 12, way.y)
+        let offset = SIMD3(way.x, fall(time), way.y)
         let result = collision.combatMove(
             body ?? .harry(position), at: position, offset: offset, actors: actors,
             playerYaw: GroanerMovement.units(yaw))
@@ -363,20 +364,46 @@ package struct TownPlayer: Sendable {
         shove = .zero
         let y = GroanerMovement.q(-position.y)
         let floor = result.material == 0 ? (lastFloorQ12 ?? y) : (levelFloorQ12 ?? result.height)
-        lastFloorQ12 = floor
         floorMaterial = result.material
-        let dy = y + result.offset.y
-        if dy > floor { fallSpeedQ12 = 0 }
         position += SIMD3(Float(result.offset.x), 0, -Float(result.offset.z)) / 4096
-        position.y = -GroanerMovement.metres(min(dy, floor))
+        let height = land(at: y + result.offset.y, floor: floor)
         edge = nil
-        if floor - min(dy, floor) >= PlayerFall.drop {
+        if floor - height >= PlayerFall.drop {
             // Player_PositionUpdate looks where he has really gone. Somebody who stands goes along the axis.
             let way = CombatAngles.angle(result.offset.x, result.offset.z)
             edge = PlayerFall(way: way, facing: GroanerMovement.units(yaw))
         }
 
         return result.offset
+    }
+
+    /// Gravity turns the jump of a run around.
+    ///
+    /// - Returns: How far he goes down with this step, native Q12.
+    private mutating func fall(_ time: CombatStep) -> Int {
+        fallSpeedQ12 += time.gravityQ12
+        return (fallSpeedQ12 * time.delta) >> 12
+    }
+
+    /// The end of Player_PositionUpdate. He falls to a lower floor, but a higher one lifts him at once.
+    ///
+    /// - Parameters:
+    ///   - height: Where his fall takes him, native Q12. Positive is down.
+    ///   - floor: The floor under his new place in the same units.
+    /// - Returns: Where he is now.
+    @discardableResult
+    private mutating func land(at height: Int, floor: Int) -> Int {
+        lastFloorQ12 = floor
+        if height > floor { fallSpeedQ12 = 0 }
+        let height = min(height, floor)
+        position.y = -GroanerMovement.metres(height)
+        return height
+    }
+
+    /// Something else than his legs decides about his height. He stands wherever it puts him.
+    private mutating func leaveFloor() {
+        fallSpeedQ12 = 0
+        lastFloorQ12 = nil
     }
 
     /// Player_PositionUpdate in MAP1_S05. What Harry cannot give way by, the boss has to.
@@ -435,11 +462,33 @@ package struct TownPlayer: Sendable {
         yaw += (direction.yaw - yaw).wrapped.clamped(-limit...limit)
     }
 
+    /// The story's own controls, which the player holds.
     mutating func update(
         _ dt: Float, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool, collision: TownCollision
     ) {
+        hop()
+        move(dt, controls: controls, stick: stick, running: running, collision: collision)
+    }
+
+    /// Player_ControlFreeze: a scene has his controls. He stops and lands, but func_B8 of the map has no hop.
+    mutating func rest(_ dt: Float, collision: TownCollision) {
+        move(dt, controls: [], stick: .neutral, running: false, collision: collision)
+    }
+
+    /// Player_LowerBodyUpdate reads the state and the key that the update before has left.
+    private mutating func hop() {
+        guard motor == nil, scripted == nil, grounded,
+            let lift = action.motion.hop(at: cursor.frame)
+        else { return }
+
+        fallSpeedQ12 = lift
+    }
+
+    private mutating func move(
+        _ dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool, collision: TownCollision
+    ) {
         headYaw = 0
-        // Finish settling on a curb even if input stops mid-step.
+        // He comes down to the floor of his new place even if the input stops in the air.
         defer { settle(dt, collision: collision) }
 
         let input = Input(controls, stick: stick, running: running)
@@ -485,14 +534,17 @@ package struct TownPlayer: Sendable {
         defer { climbingHeight = height }
         guard height != nil || climbingHeight != nil else { return }
 
+        leaveFloor()
         position.y = height ?? collision.ground(groundPosition) ?? position.y
     }
 
+    /// The height of Player_PositionUpdate over the floor of the story. Without a floor the last one counts.
     private mutating func settle(_ dt: Float, collision: TownCollision) {
-        guard climbingHeight == nil else { return }
+        guard climbingHeight == nil, dt > 0 else { return }
 
-        let height = collision.ground([position.x, position.z]) ?? position.y
-        position.y += (height - position.y) * min(1, dt * 22)
+        let y = GroanerMovement.q(-position.y)
+        let ground = collision.ground(groundPosition).map { levelFloorQ12 ?? GroanerMovement.q(-$0) }
+        land(at: y + fall(CombatStep(seconds: dt)), floor: ground ?? lastFloorQ12 ?? y)
     }
 
     /// Only the about-face and the wall stop play to the end.
@@ -561,16 +613,25 @@ package struct TownPlayer: Sendable {
         speed = speed < target ? min(target, speed + acceleration * dt) : max(target, speed - 24 * dt)
     }
 
+    /// Player_PositionUpdate takes some speed away on stairs and ramps, up and down alike.
+    private func slowed(by slope: SIMD2<Int>) -> Float {
+        guard slope != .zero else { return speed }
+
+        let heading = GroanerMovement.units(travelHeading)
+        return GroanerMovement.metres(PlayerMotor.adjusted(GroanerMovement.q(speed), along: heading, slope: slope))
+    }
+
     private mutating func travel(_ dt: Float, forward: Bool, collision: TownCollision) {
         let start = groundPosition
         let direction = SIMD2(sin(travelHeading), -cos(travelHeading))
-        let next = collision.move(start, direction * (speed * dt))
+        let velocity = slowed(by: collision.slope(at: start))
+        let next = collision.move(start, direction * (velocity * dt))
         let distance = simd_distance(start, next)
         position.x = next.x
         position.z = next.y
         way.add(Double(distance), as: action)
 
-        if distance < speed * dt * 0.15 {
+        if distance < velocity * dt * 0.15 {
             if action == .run && speed > 2 && !blocked { change(.wallStop) }
             blocked = forward
             speed = 0
@@ -653,15 +714,12 @@ extension TownPlayer {
         travelOffset = 0
         position.x += move.x
         position.z += move.y
-        if let ground = collision.ground(groundPosition) {
-            position.y += (ground - position.y) * min(1, dt * 22)
-        }
+        settle(dt, collision: collision)
     }
 
     mutating func place(at end: SIMD2<Float>, facing angle: Float, collision: TownCollision, blendToIdle: Bool = false)
     {
-        fallSpeedQ12 = 0
-        lastFloorQ12 = nil
+        leaveFloor()
         floorMaterial = 1
         position = [end.x, collision.ground(end) ?? 0, end.y]
         yaw = angle

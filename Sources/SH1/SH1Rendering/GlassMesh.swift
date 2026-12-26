@@ -9,6 +9,8 @@ import simd
 final class GlassMesh {
     /// The picture has this many shapes on a side.
     private static let shapes: Float = 4
+    /// Colors of a texture keep its brightness at this value.
+    private static let neutral: Float = 128
     /// The original draws no piece whose middle is farther from that of the picture, in pixels.
     private static let reach = SIMD2<Float>(200, 160)
 
@@ -39,12 +41,14 @@ final class GlassMesh {
         var vertices = [Vertex]()
         vertices.reserveCapacity(shards.count * 6)
         for shard in shards where Self.isShown(shard, view: view, origin: origin, pixels: pixels) {
+            let middle = (shard.corners[0] + shard.corners[3]) / 2 - origin
+            let color = LightEnvironment.street.color(at: view.depth(of: middle)) / Self.neutral
             for corner in [0, 1, 2, 2, 1, 3] {
                 let point = shard.corners[corner] - origin
                 let texel = SIMD2<Float>(shard.cell) + SIMD2(Float(corner % 2), Float(corner / 2))
                 vertices.append(
                     Vertex(
-                        position: Vector3(point.x, point.y, point.z), color: Vector3(1, 1, 1),
+                        position: Vector3(point.x, point.y, point.z), color: Vector3(color.x, color.y, color.z),
                         uv: Vector2(texel.x / Self.shapes, texel.y / Self.shapes)))
             }
         }

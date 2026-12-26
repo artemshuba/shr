@@ -81,6 +81,16 @@ struct LastRoomReader: Sendable {
         static let place: UInt32 = 4
     }
 
+    /// A `SPRT` that mixes with the picture and the `DR_TPAGE` behind it.
+    private enum KeptPicture {
+        static let color: UInt32 = 4, page: UInt32 = 24
+        static let code: UInt32 = 0x66
+        /// `getTPage(2, 1, 320, 256)`: where the scene keeps the picture, and that it is added.
+        static let command: UInt32 = 0xe100_0135
+        /// A color of a texture that keeps its brightness.
+        static let fullColor: Float = 128
+    }
+
     private static let starTurn = 4, starCount = 3
     /// The slots of the flames on the bones come after those of the pictures.
     static let firstBoneSlot = 1000
@@ -88,8 +98,8 @@ struct LastRoomReader: Sendable {
     private(set) var effects = MapEffects()
     /// Whether a function at work can draw the last picture over the new one. It does not have to do it yet.
     var mayLeaveTrail = false
-    /// How the lighthouse leaves its trail, if it does.
-    private(set) var faintTrail: Afterimage?
+    /// How the lighthouse leaves its trail, or a scene that dissolves.
+    private(set) var trail: Afterimage?
     /// The part of the video memory that the function has emptied.
     private var emptied: UInt32?
     /// Whether a function has changed the mask bit of what the chip draws.
@@ -127,12 +137,25 @@ struct LastRoomReader: Sendable {
         // func_800D0608 of MAP3_S02 and func_800D1910 of MAP4_S04 empty a buffer beside the screen for every picture,
         // draw the world there, and lay it on the screen four times.
         case .setDrawArea where call.arguments[1] == emptied: effects.isSoft = true
+        // func_800DE1FC of MAP7_S02 empties it only once, and later draws one picture there.
+        case .setDrawArea where emptied == nil: effects.keepsPicture = true
         default: break
         }
     }
 
     /// func_800D2364 darkens the last picture. With the flag of a new scene it lays the new one over itself instead.
-    mutating func leaveFaintTrail(restarts: Bool) { faintTrail = restarts ? .restarts : .fades }
+    mutating func leaveFaintTrail(restarts: Bool) { trail = restarts ? .restarts : .fades }
+
+    /// Step 6 of func_800DE1FC in MAP7_S02 begins its packets with the picture that it has kept. It is added to what
+    /// the same share has been taken from.
+    mutating func readDissolve(in memory: ConsoleMemory) {
+        let sprite = ConsoleLayout.Address.packets, color = memory.word(sprite &+ KeptPicture.color)
+        guard effects.leavesTrail, color >> 24 == KeptPicture.code,
+            memory.word(sprite &+ KeptPicture.page) == KeptPicture.command
+        else { return }
+
+        trail = .dissolves(Float(color & 0xff) / KeptPicture.fullColor)
+    }
 
     // MARK: - Pictures
 

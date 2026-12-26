@@ -158,10 +158,13 @@ extension MapStory {
 
     package func model(of thing: ThingPicture.Thing) -> ItemModel? { try? ItemModel(thing, in: library) }
 
-    /// The picture of a file, by its number.
-    package func picture(_ file: Int) -> DiscPicture? {
-        (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
+    /// The picture of a file, by its number. It may be wider than the screen and have more there: ``screen(_:)``.
+    package func picture(_ file: Int, palette: Int = 0) -> DiscPicture? {
+        (try? library.path(ofFile: file)).flatMap { try? library.picture($0, palette: palette) }
     }
+
+    /// What Screen_BackgroundImgDraw shows of a picture.
+    package func screen(_ file: Int) -> DiscPicture? { picture(file)?.leading(columns: 320) }
 
     /// The keys that a scene loads for Harry in the place of ``heroKeys``.
     package func heroKeys(file: Int) -> HeroKeys? {

@@ -916,7 +916,7 @@ package struct CombatScene: Sendable {
         }
 
         if night == nil { night = NightLight(isOn: keepsFlashlightOn, off: off, on: on) }
-        night = night?.changed(to: off, on, lamp: lamp?.shining(in: on))
+        night = night?.changed(to: lights, lamp: lamp?.shining(in: on))
     }
 
     /// A new enemy takes its numbers from the generator of the others.

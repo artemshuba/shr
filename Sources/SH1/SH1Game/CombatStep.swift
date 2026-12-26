@@ -13,6 +13,8 @@ struct CombatStep: Sendable {
     private static let maximumLines = 4 * linesPerInterval
     private static let secondsScale = 1063
     private static let gravityScale = 10419
+    /// Q12 m/s for each second, before the original turns it into ``gravityScale``.
+    private static let gravity: Float = 9.8 * 4096
 
     init(demoInterval: Int) {
         self.init(vCount: demoInterval * Self.linesPerInterval)
@@ -26,6 +28,14 @@ struct CombatStep: Sendable {
         control = delta
         gravityQ12 = (lines * Self.gravityScale) >> 12
         frames = Double(delta * 120) / 4096
+    }
+
+    /// A step of the story's own controls, which count in seconds. At 120 Hz it falls like one of an encounter.
+    init(seconds: Float) {
+        delta = Int((seconds * 4096).rounded())
+        control = 0
+        gravityQ12 = Int((seconds * Self.gravity).rounded())
+        frames = Double(seconds) * 120
     }
 
     // Tests supply the exact schedule of a reference run, and its gravity if that is not the one of 120 Hz.

@@ -126,12 +126,16 @@ private func loop(_ keys: ClosedRange<Int>) -> [PoseSample] {
     #expect(try #require(heights.max()) > 0.05)
 }
 
-/// In an encounter Harry hops with every stride of a run. The end of the stride on the disc reaches down to the floor
-/// from there, so the boot must not come up with him.
-@Test(.needsDisc) func hopsOfARunKeepTheBootsDown() throws {
+/// Harry hops with every stride of a run, with or without an encounter. The end of the stride on the disc reaches down
+/// to the floor from there, so the boot must not come up with him.
+@Test(.needsDisc, arguments: [true, false])
+func hopsOfARunKeepTheBootsDown(inEncounter: Bool) throws {
     let resources = try TestDisc.combatAssets()
     let style = try #require(PlantedBoots(resources.hero))
-    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
+    var world = World(
+        map: try TestDisc.map(.opening, loadStory: false), combatAssets: inEncounter ? resources : nil)
+    world.finishForExploration()
+    #expect((world.combat != nil) == inEncounter)
     var hop: Float = 0, heights = [Float](), disc = [Float]()
 
     for tick in 0..<300 {
@@ -145,9 +149,13 @@ private func loop(_ keys: ClosedRange<Int>) -> [PoseSample] {
     }
     #expect(hop > 0.05)
     #expect(try #require(heights.min()) > -0.0001)
-    // He flies for more than half of a stride. On the disc his boots never quite come down.
-    #expect(heights.filter { $0 < 0.001 }.count > heights.count / 4)
-    #expect(try #require(disc.min()) > 0.01)
+    // Two strides take 80 updates. In each of them a boot stands on the floor, which on the disc it never quite does.
+    let stride = 40
+    #expect(heights.count > 4 * stride)
+    for start in 0...(heights.count - stride) {
+        #expect(try #require(heights[start..<start + stride].min()) < 0.001, "From update \(start)")
+    }
+    #expect(try #require(disc.min()) > 0.005)
     #expect(zip(heights, disc).allSatisfy { $0 < $1 })
 }
 

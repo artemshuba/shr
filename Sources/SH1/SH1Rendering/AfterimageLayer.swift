@@ -15,6 +15,10 @@ final class AfterimageLayer {
     /// What the lighthouse leaves of the last picture. func_800D2364 of MAP6_S02 draws it with a color of 112, where
     /// 128 keeps it as it is.
     private static let faintShare = share * 112 / 128
+    /// What a pixel loses when the chip mixes two pictures, from 0 to 1. It drops the rest of the halved sum, and a color
+    /// has 31 steps, so that is a quarter of a step on the average. The trail repeats it: a picture that stands still
+    /// ends half a step darker.
+    private static let loss: Float = 0.25 / 31
 
     private let cover: ScreenCover
     private let material: ShaderMaterial
@@ -24,6 +28,8 @@ final class AfterimageLayer {
     /// When the picture in the history was on the screen.
     private var time = 0.0
     private var hasPicture = false
+    /// Whether the history has room for the picture of ``Afterimage/keeps`` behind the last one.
+    private var hasKept = false
 
     /// Nil where a shader cannot read and write the same texture.
     init?(parent: Node, renderer: MetalRenderer) {
@@ -63,36 +69,44 @@ final class AfterimageLayer {
         _ afterimage: Afterimage?, time: Double, blackness: Float, brightness: Float, size: SIMD2<Int>,
         view: CameraView
     ) {
-        guard let afterimage, prepare(size) else {
+        guard let afterimage, prepare(size, keeps: afterimage == .keeps) else {
             clear()
             return
         }
 
         // The next picture of the original is due.
         let isNext = time - self.time >= Self.span
-        var last: Float = 0, new: Float = 1, keeps = true
+        var last: Float = 0, new: Float = 1, kept: Float = 0, keeps = true
         switch afterimage {
-        case _ where !hasPicture, .records: break
+        case _ where !hasPicture, .records, .keeps: break
         case .holds: (last, new, keeps) = (1, 0, false)
         case .blends: (last, new, keeps) = (Self.share, Self.share, isNext)
+        case .dissolves(let share):
+            (last, new, keeps) = (Self.share, Self.share, isNext)
+            kept = hasKept ? share : 0
         case .fades: (last, new, keeps) = (Self.faintShare, Self.share, isNext)
         case .restarts: new = Self.share + Self.faintShare
         }
         if keeps {
             hasPicture = true
             // The steps keep their rhythm unless pictures are missing.
-            let keepsRhythm = afterimage == .blends || afterimage == .fades
+            let keepsRhythm = new < 1 && afterimage != .restarts
             self.time = keepsRhythm && time - self.time < 2 * Self.span ? self.time + Self.span : time
         }
         let isFaint = afterimage == .fades || afterimage == .restarts
-        material.parameters.vector0 = [last, keeps ? 1 : 0, blackness, 0]
-        material.parameters.vector1 = [new, isFaint ? brightness : 0, 0, 0]
+        let isMixed = last > 0 && new > 0
+        material.parameters.vector0 = [last, keeps ? 1 : 0, blackness, isMixed ? Self.loss : 0]
+        material.parameters.vector1 = [
+            new, isFaint ? -brightness : brightness, kept, afterimage == .keeps ? 1 : 0,
+        ]
         cover.place(before: view)
     }
 
     /// Makes room for a picture. Returns whether there is any.
-    private func prepare(_ size: SIMD2<Int>) -> Bool {
-        if let history, history.width == size.x, history.height == size.y { return true }
+    ///
+    /// - Parameter keeps: Whether one more picture needs room.
+    private func prepare(_ size: SIMD2<Int>, keeps: Bool) -> Bool {
+        if let history, history.width == size.x, history.height == size.y, hasKept || !keeps { return true }
 
         clear()
         guard size.x > 0, size.y > 0 else { return false }
@@ -102,13 +116,14 @@ final class AfterimageLayer {
         descriptor.pixelFormat = .rgba8Unorm
         descriptor.width = size.x
         descriptor.height = size.y
-        descriptor.arrayLength = max(1, renderer.rasterSampleCount)
+        descriptor.arrayLength = max(1, renderer.rasterSampleCount) * (keeps ? 2 : 1)
         descriptor.usage = [.shaderRead, .shaderWrite]
         descriptor.storageMode = .private
         guard let texture = renderer.device.makeTexture(descriptor: descriptor) else { return false }
 
         texture.label = "Afterimage"
         history = texture
+        hasKept = keeps
         material.textures = [.external(ExternalTextureHandle(texture: texture), colorEncoding: .linear)]
         return true
     }
@@ -116,6 +131,7 @@ final class AfterimageLayer {
     private func clear() {
         cover.hide()
         hasPicture = false
+        hasKept = false
         guard history != nil else { return }
 
         history = nil

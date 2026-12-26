@@ -70,6 +70,9 @@ struct TownCollision: Sendable {
     /// The floor type of the authored surface, 0 where there is none.
     func material(at point: SIMD2<Float>) -> Int { surface(at: point).material }
 
+    /// How steep the authored surface is along native X and Z, Q12.
+    func slope(at point: SIMD2<Float>) -> SIMD2<Int> { surface(at: point).slope }
+
     private func surface(at point: SIMD2<Float>) -> CombatMove {
         streetSurface(SIMD2(GroanerMovement.q(point.x), GroanerMovement.q(-point.y)))
     }

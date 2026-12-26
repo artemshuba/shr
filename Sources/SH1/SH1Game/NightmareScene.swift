@@ -109,7 +109,7 @@ struct NightmareScene: Sendable {
     }
 
     private func stop(_ seconds: Double, player: inout TownPlayer, collision: TownCollision) {
-        player.update(Float(seconds), controls: [], running: false, collision: collision)
+        player.rest(Float(seconds), collision: collision)
     }
 
     private mutating func approach(_ seconds: Double, player: inout TownPlayer, collision: TownCollision) {
