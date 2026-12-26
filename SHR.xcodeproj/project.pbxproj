@@ -143,6 +143,7 @@
 		80B25E8E8C6EEE56D56AAD73 /* MoviePictures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B494B90563B1D5BC3E984C2F /* MoviePictures.swift */; };
 		80DA118482256FDB0C53204E /* TextRolloutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2354A2FE1DCC7E9CF41B2F5A /* TextRolloutTests.swift */; };
 		80FFD86673E83DDA18BD1990 /* Session+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078344C08EAB10284737B568 /* Session+Settings.swift */; };
+		818240EC71092E19FF271BE4 /* CleanLoadingScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C32BF410D147E47A7C34E8A /* CleanLoadingScreenTests.swift */; };
 		82B9DC9B74CEB1BC85AFB2C4 /* TorsoHoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D039462D5119E595DECE736E /* TorsoHoldTests.swift */; };
 		83E8AF6A803D4825AE8BD61A /* TownPlayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5877C719F89B2BE953BA664B /* TownPlayerTests.swift */; };
 		847A310ADEBF4BEB00FB3598 /* WeaponController+Test.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A61FA81D915FC50132A61C1 /* WeaponController+Test.swift */; };
@@ -385,6 +386,7 @@
 		39AFF29E6D75D873ECD6E24D /* ModPicturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModPicturesTests.swift; sourceTree = "<group>"; };
 		3A3DD5F823672BA7C304F818 /* CombatFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatFixtures.swift; sourceTree = "<group>"; };
 		3A581E1400DAD8B1AE41756C /* BoilerRoomTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoilerRoomTests.swift; sourceTree = "<group>"; };
+		3C32BF410D147E47A7C34E8A /* CleanLoadingScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanLoadingScreenTests.swift; sourceTree = "<group>"; };
 		3CCB7C7A0944CE1753F19567 /* BloodsuckerAssetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BloodsuckerAssetTests.swift; sourceTree = "<group>"; };
 		3D8590E46252A33142557AA8 /* ResortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResortTests.swift; sourceTree = "<group>"; };
 		3DBDECB77256BD25A810A83F /* SaveFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveFile.swift; sourceTree = "<group>"; };
@@ -920,6 +922,7 @@
 				ADDF04CDC6DA5ACDA13B6507 /* BloodTests.swift */,
 				0EF87120F14A118659EC7CAC /* CafeLightTests.swift */,
 				73335F0DC309621C6D29B497 /* CafeTexturesTests.swift */,
+				3C32BF410D147E47A7C34E8A /* CleanLoadingScreenTests.swift */,
 				32B6640E1FDECE2053FF9FFC /* DarkStreetTests.swift */,
 				F6D80EF728B065C3F12CCD69 /* EveryLocationTests.swift */,
 				D089E18490FC15EC6BF9CE7D /* GunfireTests.swift */,
@@ -1228,6 +1231,7 @@
 				60FDB99E1982875B86A1897A /* CharacterBlendTests.swift in Sources */,
 				5F4D5ECCB7F1D0A886F5549B /* CharacterSkinningTests.swift in Sources */,
 				1686F18BC764A2CF6A4BCD82 /* ChoppingBlock.swift in Sources */,
+				818240EC71092E19FF271BE4 /* CleanLoadingScreenTests.swift in Sources */,
 				E388B018DFC8F9BAB5E367CA /* CloseUpMeshTests.swift in Sources */,
 				97AE2608B02ACC746BD0E497 /* CombatAimTests.swift in Sources */,
 				B9FFE93640E6AB974811C281 /* CombatAnglesTests.swift in Sources */,

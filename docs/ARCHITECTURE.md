@@ -80,7 +80,7 @@ A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) adds to one interior: lig
 
 `detail(of:pictures:)` returns a [RoomDetail](../Sources/SH1/SH1Rendering/RoomDetail.swift): for each palette a repeating pattern that multiplies the texture of the disc. It works in every lighting mode and becomes an option that is on at first. [CafeTextures](../Sources/Mods/CafeTextures/CafeTextures.swift) is an example. Without its picture there is no option.
 
-A [LoadingMod](../Sources/SH1/SH1Rendering/LoadingMod.swift) changes the loading screen. It receives a [RunStyle](../Sources/SH1/SH1Rendering/Menu/RunStyle.swift) with the look of the original, after the mods listed before it. Session asks the mods that are on when a new game or a saved one starts to load.
+A [LoadingMod](../Sources/SH1/SH1Rendering/LoadingMod.swift) changes the loading screen. It receives a [RunStyle](../Sources/SH1/SH1Rendering/Menu/RunStyle.swift) with the look of the original, after the mods listed before it. Session asks the mods that are on when a new game or a saved one starts to load. [CleanLoadingScreen](../Sources/Mods/CleanLoadingScreen/CleanLoadingScreen.swift) is an example.
 
 Pictures of a mod stay out of this repository. [ModPictures](../Sources/Mods/ModPictures.swift) says where they lie: in `Art/Street/Local` for the streets and in `Art/Rooms/Local` for the rooms, next to the game's folder. Stage asks it for the folder of each location through the `pictures` closure and hands the result to the mods. The base game knows none of these paths.
 

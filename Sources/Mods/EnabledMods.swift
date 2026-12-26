@@ -18,7 +18,9 @@ package enum EnabledMods {
         CafeTextures(),
     ]
 
-    package static let loading: [any LoadingMod] = []
+    package static let loading: [any LoadingMod] = [
+        CleanLoadingScreen()
+    ]
 
     /// Everything that the player can turn on and off, in the order of the lists.
     package static var switches: [ModSwitch] {
