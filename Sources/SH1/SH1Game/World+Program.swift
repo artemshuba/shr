@@ -159,6 +159,7 @@ extension World {
         scene.text.sound.map { playInterface($0) }
         if scene.text.stopsVoice { stopVoice() }
         if let ending = state.ending { finishGame(ending) }
+        if state.isGameOver { beginGameOver() }
         return isOver
     }
 
@@ -180,6 +181,7 @@ extension World {
         state.healthAround = enemies.map(\.healthQ12)
         state.rider = carouselRider
         state.isHarryDirected = visit?.isHarryDirected ?? false
+        state.light = encounter?.scene.night?.environment
         state.view = ProgramView(eye)
         state.view.hasCut = hasCameraCut
         state.view.projection = Int((visit?.projection ?? lens.projection).rounded())

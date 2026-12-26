@@ -78,8 +78,8 @@ package struct FrontEnd: Sendable {
     ///   - choices: What the player chose in the menu before.
     ///   - autosave: What the game has kept by itself.
     ///   - pages: What the host adds to the options.
-    ///   - skipsLogosAtOnce: Whether a button ends a logo as soon as it goes down. The original waits until the whole
-    ///     logo is there, and lets it go slowly.
+    ///   - skipsLogosAtOnce: Whether a button ends the warning or a logo as soon as it goes down. The original reads
+    ///     none during the warning, waits until the whole logo is there, and lets it go slowly.
     package init(
         from beginning: Beginning, choices: TitleChoices, card: SaveCard, autosave: SaveRecord?,
         options: GameOptions = GameOptions(), pages: [SettingsPage] = [], skipsLogosAtOnce: Bool = false
@@ -209,7 +209,7 @@ package struct FrontEnd: Sendable {
             } else {
                 show(.movie(firstMovie))
             }
-        } else if skipsLogosAtOnce, picture.readsButtons, !pad.clicked.isEmpty || !pad.clickedPad.isEmpty {
+        } else if skipsLogosAtOnce, !pad.clicked.isEmpty || !pad.clickedPad.isEmpty {
             isLeaving = true
             screen.start(.covers)
         } else if !isLeaving, screen.isClear, picture.readsButtons && !pad.held.isEmpty || frame > picture.length {

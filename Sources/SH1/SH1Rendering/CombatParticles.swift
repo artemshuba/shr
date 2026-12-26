@@ -11,9 +11,15 @@ import simd
 final class CombatParticles {
     /// The color of the muzzle flash in a dark map, in 1/128 of its texture. ``CombatPalette/kernel`` has the same.
     private static let nightFlash = SIMD3(96, 96, 64)
+    /// How far before the middle of a body that covers nothing the engine sorts what is in front of it, in metres.
+    private static let lead: Float = 0.5
 
     private let light = MeshComponent(mesh: Mesh(vertices: []))
     private let blood = MeshComponent(mesh: Mesh(vertices: []))
+    /// What is nearer than a body that covers nothing. The engine draws such meshes one after another, by their
+    /// middles, and the original every packet by itself. Drawn before the body, blood would only darken the dark room
+    /// behind it.
+    private let front = MeshComponent(mesh: Mesh(vertices: []))
     private var active = false
 
     private let programmable: Bool
@@ -62,9 +68,13 @@ final class CombatParticles {
                 shaderID: CombatPalette.id,
                 textures: [.generated(raw, colorEncoding: .linear)],
                 fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
-            let node = Node(name: "Weapon and contact particles")
-            node.addComponent(light)
-            parent.addChild(node)
+            front.castsShadows = false
+            front.material = light.material
+            for (mesh, name) in [(light, "Weapon and contact particles"), (front, "Particles before a body")] {
+                let node = Node(name: name)
+                node.addComponent(mesh)
+                parent.addChild(node)
+            }
             ShaderWarmup.add([CombatPalette.id], to: parent)
             return
         }
@@ -144,7 +154,8 @@ final class CombatParticles {
         }
     }
 
-    func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool) {
+    /// - Parameter bodies: The middles of those that cover nothing, in the renderer's space.
+    func update(_ effects: CombatEffects, view: CameraView, origin: V, fog: Bool, bodies: [V] = []) {
         let flashes = hidesGunfire ? [] : effects.flashes
         let sprites = effects.sprites.filter { !($0.smoke ? hidesGunfire : hidesSpray) }
         let visible =
@@ -214,17 +225,11 @@ final class CombatParticles {
         // addPrim prepends entries in an eight-unit Q8 depth bucket.
         let ordered = packets.reversed().sorted { Int($0.distance * 32) > Int($1.distance * 32) }
         self.packets = ordered
-        var bright = [Vertex](), dark = [Vertex]()
-        bright.reserveCapacity(ordered.count * 6)
-        for packet in ordered {
-            if programmable || packet.tile.kind == .flash || packet.tile.kind == .smoke {
-                packet.append(to: &bright, fog: fog, programmable: programmable)
-            } else {
-                packet.append(to: &dark, fog: fog, programmable: programmable)
-            }
+        if programmable {
+            show(ordered, view: view, fog: fog, bodies: bodies)
+        } else {
+            showApart(ordered, fog: fog)
         }
-        light.mesh.mutateVertices { $0 = bright }
-        if !programmable { blood.mesh.mutateVertices { $0 = dark } }
     }
 
     /// What the last update draws on a ray in a dark map, from the back to the front.
@@ -243,5 +248,44 @@ final class CombatParticles {
                 }
             return WhitePixel.Layer(depth: packet.distance, paint: paint)
         }
+    }
+
+    private func show(_ packets: [Quad], view: CameraView, fog: Bool, bodies: [V]) {
+        let nearest = bodies.min { view.depth(of: $0) < view.depth(of: $1) }
+        let limit = nearest.map { view.depth(of: $0) } ?? -.infinity
+        let behind = Self.vertices(of: packets.filter { $0.distance >= limit }, fog: fog, programmable: true)
+        let before = Self.vertices(of: packets.filter { $0.distance < limit }, fog: fog, programmable: true)
+        light.mesh.mutateVertices { $0 = behind }
+
+        guard let nearest, !before.isEmpty else {
+            front.mesh.mutateVertices { $0 = [] }
+            return
+        }
+
+        // The engine sorts by the middle of these bounds, and they have to hold every vertex.
+        let way = view.eye - nearest
+        let middle = nearest + way * min(1, Self.lead / max(simd_length(way), .leastNormalMagnitude))
+        let reach = before.reduce(V.zero) {
+            simd_max($0, simd_abs(V($1.position.x, $1.position.y, $1.position.z) - middle))
+        }
+        let low = middle - reach, high = middle + reach
+        let bounds = AxisAlignedBoundingBox(min: Vector3(low.x, low.y, low.z), max: Vector3(high.x, high.y, high.z))
+        front.mesh.mutateVertices(conservativeBounds: bounds) { $0 = before }
+    }
+
+    /// Additive and alpha materials, for GPUs that cannot read the target.
+    private func showApart(_ packets: [Quad], fog: Bool) {
+        let adds = { (packet: Quad) in packet.tile.kind == .flash || packet.tile.kind == .smoke }
+        let bright = Self.vertices(of: packets.filter(adds), fog: fog, programmable: false)
+        let dark = Self.vertices(of: packets.filter { !adds($0) }, fog: fog, programmable: false)
+        light.mesh.mutateVertices { $0 = bright }
+        blood.mesh.mutateVertices { $0 = dark }
+    }
+
+    private static func vertices(of packets: [Quad], fog: Bool, programmable: Bool) -> [Vertex] {
+        var vertices = [Vertex]()
+        vertices.reserveCapacity(packets.count * 6)
+        for packet in packets { packet.append(to: &vertices, fog: fog, programmable: programmable) }
+        return vertices
     }
 }

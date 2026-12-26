@@ -87,6 +87,8 @@ package struct MapEffects: Sendable {
     /// Whether half of the last picture stays in the new one.
     package internal(set) var leavesTrail = false
     package internal(set) var afterimage: Afterimage?
+    /// Whether a scene has kept this picture beside the screen.
+    var keepsPicture = false
     /// Whether a scene shows the picture out of focus: four times, each a pixel away from its place.
     package internal(set) var isSoft = false
 

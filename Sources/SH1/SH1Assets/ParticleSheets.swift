@@ -12,6 +12,8 @@ package struct ParticleSheets: Sendable {
         case drops, stream
         /// ENBAN.TIM: the lights in the sky.
         case lights
+        /// GLASS.TIM: the shards of a broken pane.
+        case glass
 
         fileprivate var file: String {
             switch self {
@@ -19,6 +21,7 @@ package struct ParticleSheets: Sendable {
             case .glow: "TIM/BG_ETC.TIM"
             case .drops, .stream: "TIM/WATER.TIM"
             case .lights: "TIM/ENBAN.TIM"
+            case .glass: "TIM/GLASS.TIM"
             }
         }
 
@@ -29,7 +32,7 @@ package struct ParticleSheets: Sendable {
             case .puddle: 10
             case .stains: 0
             case .glow: 6
-            case .drops, .lights: 0
+            case .drops, .lights, .glass: 0
             case .stream: 1
             }
         }
@@ -37,8 +40,8 @@ package struct ParticleSheets: Sendable {
         /// Whether it is a part of the picture that every map has for blood.
         private var isBlood: Bool { self == .fumes || self == .puddle || self == .stains }
 
-        fileprivate var width: Int { isBlood || self == .glow ? ParticleSheets.width : 128 }
-        fileprivate var height: Int { isBlood ? 256 : 128 }
+        fileprivate var width: Int { isBlood || self == .glow ? ParticleSheets.width : height }
+        fileprivate var height: Int { isBlood ? 256 : self == .glass ? 64 : 128 }
     }
 
     package static let width = 256

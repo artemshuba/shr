@@ -1,5 +1,7 @@
-import SH1Assets
+import SH1TestSupport
 import Testing
+import simd
+@testable import SH1Assets
 @testable import SH1Game
 
 /// WorldEnv_Update and func_8003F838 at ae9ba34, compiled from C with the EUR rows 6 and 3 as the environments. The
@@ -55,6 +57,25 @@ import Testing
 
         #expect(polls == 1 && (1...5).contains(updates), "\(shot): \(polls) of \(updates)")
     }
+}
+
+/// The way out of the last room, where preset 9 goes over to 17: the fog has its color all the way and not only at its
+/// end. The usual dark has none.
+@Test(.needsDisc) func fogTakesItsColorOnTheWay() throws {
+    let story = try #require(try TestDisc.map(.nowhere).story)
+    let snowy = try #require(story.lights([9, 17])), dark = try #require(story.lights([6, 3]))
+    #expect(snowy.off.fog == .zero && snowy.on.fog.min() > 0)
+
+    var light = NightLight(isOn: false), clock = NativeSteps(), fogs = [SIMD3<Int>]()
+    light.isOn = true
+    while light.environment != .on, fogs.count < 600 {
+        light.advance(clock.next(), flash: false)
+        let preset = try #require(light.changed(to: snowy, lamp: nil).preset)
+        fogs.append(preset.fog)
+        #expect(light.changed(to: dark, lamp: nil).preset == nil)
+    }
+    #expect(zip(fogs, fogs.dropFirst()).allSatisfy { ($1 &- $0).min() >= 0 })
+    #expect(fogs.contains { $0.min() > 0 && $0.max() < snowy.on.fog.min() } && fogs.last == snowy.on.fog)
 }
 
 /// The snow follows the switch, not the fade.

@@ -15,7 +15,11 @@ package struct MapCode: Sendable {
     private static let executableBase = 0x8001_0000, executableHeader = 0x800
     /// The last room draws so much itself that SHR reads it there, see ``LastRoomDrawing``.
     private static let lastRoom = MapName(7, 3)
+    private static let hiddenRoom = MapName(7, 2)
     private static let mall = MapName(4, 3)
+    /// The last scene of the lighthouse, func_800D0500. The door with the plates in the hospital, func_800D17F8. The panels
+    /// of nowhere, func_800D9C9C and func_800DFDDC.
+    private static let facedMaps: Set = [lighthouse, MapName(3, 3), MapName(7, 1), hiddenRoom]
     private static let sewer = MapName(5, 0), bar = MapName(5, 2)
     private static let resort = MapName(6, 0), lighthouse = MapName(6, 2), park = MapName(6, 4)
     /// func_800D1EB8 of the lighthouse, which prepares the pictures of the light. ``PaintedGroundSheet`` has them.
@@ -46,10 +50,12 @@ package struct MapCode: Sendable {
     let isMall: Bool
     /// Whether it is the sewer below the resort. There func_800D6414 lets the water splash as a key falls into it.
     let hasSpray: Bool
-    /// Whether it is the lighthouse, whose last scene draws pieces of a picture and the credits over another one.
+    /// Whether functions of the map draw pieces of a picture over another one: ``PictureFace``.
     let drawsFaces: Bool
     /// Whether it is the amusement park, whose functions draw light over the picture: ``ScreenShape``.
     let drawsShapes: Bool
+    /// Whether it is the last part of nowhere, where the scene in the hidden room dissolves: ``Afterimage/keeps``.
+    let keepsPictures: Bool
     /// Whether it is the bar, where Harry shoots the only Mumbler that a scene brings. SHR moves all the others.
     let hasDyingMumbler: Bool
     /// The ground that a function of the map draws. Nil for most maps.
@@ -72,8 +78,9 @@ package struct MapCode: Sendable {
         drawsFire = map != Self.boilerRoom && memory.word(Header.address(Header.drawFlame)) != 0
         isMall = map == Self.mall
         hasSpray = map == Self.sewer
-        drawsFaces = map == Self.lighthouse
+        drawsFaces = Self.facedMaps.contains(map)
         drawsShapes = map == Self.park
+        keepsPictures = map == Self.hiddenRoom
         hasDyingMumbler = map == Self.bar
         ground = map == Self.lighthouse ? .light : map == Self.resort ? .changing : nil
         let drawings = map == Self.lastRoom ? LastRoomDrawing.allCases.map(\.rawValue) : []

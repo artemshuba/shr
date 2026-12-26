@@ -63,6 +63,8 @@ struct CallDecoder: Sendable {
     var actorBones = [Int: [BonePlace]]()
     var victimBones = [BonePlace]()
     var isCameraSteady = true
+    /// The light of the world in this picture. Nil where nothing knows it.
+    var light: LightEnvironment?
     /// The last pose that a character has got, and the last one for the upper half of its body alone.
     var pose, torso: ProgramActor.Pose?
     /// How large it has made its bones, by their numbers.
@@ -131,7 +133,8 @@ struct CallDecoder: Sendable {
         case .holdItem: .request(.hold(item: (0..<Self.noItem).contains(call.number(0)) ? call.number(0) : nil))
         case .holdWeapon: .request(.hold(item: nil))
         case .keepAutosave: .request(.keepAutosave)
-        case .cameraEye, .cameraTarget, .releaseCamera, .projection, .lookFromBone, .isCameraSteady:
+        case .cameraEye, .cameraTarget, .releaseCamera, .projection, .lookFromBone, .lookFromHead,
+            .isCameraSteady:
             decodeCamera(call, in: memory)
         case .audioState: .request(.isSpeaking)
         case .musicState: .request(.isMusicFading)
@@ -150,6 +153,7 @@ struct CallDecoder: Sendable {
             change(call, to: Progress(address: call.arguments[3], start: call.number(4), end: call.number(5)))
         case .lightColor:
             leavePlainColor(at: call.arguments[0], in: &memory)
+        case .worldColor: leaveWorldColor(call, in: &memory)
         case .lampShare: .request(.lampLevel(at: Self.place(call.arguments)))
         case .surfacesOn: .request(.surfaces(on: call.number(0) & 0xffff, off: 0))
         case .surfacesOff: .request(.surfaces(on: 0, off: call.number(0) & 0xffff))
@@ -206,6 +210,17 @@ struct CallDecoder: Sendable {
     /// The renderer knows the light of the lamp. A color that it can multiply takes its place.
     private func leavePlainColor(at color: UInt32, in memory: inout ConsoleMemory) -> Reply {
         for channel in 0..<UInt32(3) { memory.write(Self.plainColor, at: color &+ channel) }
+        return .nothing
+    }
+
+    /// The first color is what the fog adds, which nothing asks for: every shard only adds its own light.
+    private func leaveWorldColor(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        let depth = Float(call.number(3)) / 4096
+        let color = light?.color(at: depth) ?? SIMD3(repeating: Float(Self.plainColor))
+        for channel in 0..<3 {
+            memory.write(
+                UInt8(min(max(color[channel], 0), 255)), at: call.arguments[1] &+ UInt32(channel))
+        }
         return .nothing
     }
 
@@ -338,6 +353,7 @@ struct CallDecoder: Sendable {
         case .releaseCamera: return .request(.releaseCamera(cuts: Self.flag(call, 0)))
         case .projection: return .request(.projection(Self.half(call, 0)))
         case .isCameraSteady: return .answer(isCameraSteady ? 1 : 0)
+        case .lookFromHead: return lookFromHead()
         default:
             guard let bone = bones[Self.bone(at: call.arguments[0])] else { return .nothing }
 
@@ -350,6 +366,20 @@ struct CallDecoder: Sendable {
                     Self.place(at: call.arguments[2], in: memory),
                     axes: flip * bone.axes * object.transform.basis * flip))
         }
+    }
+
+    /// The call of vwSetCoordRefAndEntou in vcSetDataToVwSystem: the camera hangs on `HarryBone_Head`, a metre behind a
+    /// point in front of his face, which it looks at.
+    private func lookFromHead() -> Reply {
+        /// The number of the bone. The rest is in the space of the head: metres with Y down.
+        let head = 2, point = SIMD3<Float>(0, -0.05, 0.3), rise: Float = -0.2, distance: Float = 1
+        guard let bone = bones[head] else { return .nothing }
+
+        let pitch = simd_quatf(angle: -atan2(-rise, distance), axis: [1, 0, 0])
+        let place = bone.position + bone.axes * (point + [0, rise, -distance])
+        let flip = simd_float3x3(diagonal: [1, -1, -1])
+        return .request(
+            .lookFromBone(place * [1, -1, -1], axes: flip * bone.axes * simd_float3x3(pitch) * flip))
     }
 
     // MARK: - Sounds

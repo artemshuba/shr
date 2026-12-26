@@ -17,7 +17,8 @@ package struct NightLight: Sendable {
     private(set) var isMoved = false
     /// Whether ``lamp`` shines into the camera. The lamp of a map never does.
     package private(set) var hasFlare = false
-    /// The light, the fog and the snow that a scene brings along. Nil for those of the map.
+    /// The light, the fog and the snow that a scene brings along, or those of a map whose fog has a color, as while the
+    /// dark goes over to the grey of the snow. Nil for the usual dark.
     package private(set) var preset: LightPreset?
     /// The lamp that takes over again after a scene. Nil if that is Harry's flashlight.
     private var home: MapLamp?
@@ -87,7 +88,18 @@ package struct NightLight: Sendable {
     }
 
     /// The same moment under another light of the map.
-    func changed(to off: LightEnvironment, _ on: LightEnvironment, lamp: MapLamp?) -> Self {
+    ///
+    /// - Parameter lights: Without and with the flashlight.
+    func changed(to lights: (off: LightPreset, on: LightPreset), lamp: MapLamp?) -> Self {
+        var light = changed(to: lights.off.environment, lights.on.environment, lamp: lamp)
+        if lights.off.fog != .zero || lights.on.fog != .zero {
+            light.preset = lights.off.blended(with: lights.on, share: Float(ramp) / Float(Self.full))
+        }
+        return light
+    }
+
+    /// The same moment under another light.
+    private func changed(to off: LightEnvironment, _ on: LightEnvironment, lamp: MapLamp?) -> Self {
         var light = Self(lamp: lamp, off: off, on: on)
         light.flicker = flicker
         light.isOn = isOn

@@ -40,7 +40,9 @@ package struct MapGaps: Sendable {
         enemies = Set(unknown.map { SIMD2($0.character, $0.start) })
         calls = story.code.missingWorldCalls
         // It snows in the last room only while Harry runs away, and the code of the map asks for that itself.
-        weather = map.location.hasWeather || map.location == .nowhere ? .none : map.climate.weather
+        // The headers of the other maps of nowhere name heavy rain, but their WeatherParticle_SystemUpdate is the short
+        // one without MAP_USE_PARTICLES: it draws nothing and calls no Particle_SoundUpdate.
+        weather = map.location.hasWeather || map.location.isInLastChapter ? .none : map.climate.weather
     }
 }
 

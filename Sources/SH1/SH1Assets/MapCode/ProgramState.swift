@@ -59,6 +59,8 @@ package struct ProgramState: Sendable, Equatable {
     package var bars = Bars.hidden
     /// How far the light has gone over to that of ``ProgramRequest/lightChange(_:)``, from 0 to 1.
     package var lightShare: Float?
+    /// What the world has now, for the shapes that a function lights with it.
+    package var light: LightEnvironment?
     /// The health of the enemies around Harry, Q12.
     package var healthAround = [Int]()
     /// Cybil during the fight on the merry-go-round, who is the only one of ``healthAround`` then.
@@ -74,6 +76,8 @@ package struct ProgramState: Sendable, Equatable {
     package var seenEndings = 0
     /// The ending that the player has seen, as a bit of `e_GameEndingFlags`. The game is over then.
     package internal(set) var ending: Int?
+    /// Whether the scene has ended with Harry's death.
+    package internal(set) var isGameOver = false
 
     package init(
         _ situation: MapSituation, enemies: [UInt32], height: Float = 0, yaw: Int = 0,

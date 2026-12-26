@@ -244,6 +244,8 @@ enum ConsoleLayout {
         static let drawFlame = 0x68, drawSpark = 0x6c
         /// `func_80` and `func_84`: a fume waits and rises.
         static let waitFume = 0x84, drawFume = 0x88
+        /// `func_8C`: a shard of glass, sharedFunc_800CD1F8_0_s01.
+        static let drawGlass = 0x90
         /// `func_90`: what shines on the water where a key lies, func_800CB25C.
         static let drawShine = 0x94
         /// `func_98`, `func_A4` and `func_B4`: what floats on the water, where it splashes, and a light in the sky.

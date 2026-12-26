@@ -16,7 +16,8 @@ package enum BootPicture: CaseIterable, Sendable {
         }
     }
 
-    /// Whether any button that is down ends the picture. The console is still loading behind the warning and reads none.
+    /// Whether any button that is down ends the picture in the original. The console is still loading behind the warning
+    /// and reads none.
     var readsButtons: Bool { self != .warning }
 
     /// Shares of the picture in a second.

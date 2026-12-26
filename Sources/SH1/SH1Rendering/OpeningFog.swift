@@ -1,5 +1,6 @@
 import AtomicBase
 import Metal
+import SH1Assets
 
 /// The streets of the old town, MAP0_S00 and MAP2_S00, and the café between them, MAP0_S01, use WORLD_ENV_PRESETS[1].
 /// The GTE indexes fog by camera Z, in Q8 metres, before the result is written into the display framebuffer.
@@ -7,8 +8,7 @@ enum OpeningFog {
     static let color = OpeningLight.street.fog
     static let background = OpeningLight.street.background
     static let tint = OpeningLight.street.tint
-    /// WorldEnvRender_FogDistanceSet, the fog at every sixteenth of its distance.
-    static let knots = [0, 0, 38, 76, 94, 112, 133, 153, 176, 189, 209, 220, 230, 240, 245, 250, 255]
+    static let knots = LightEnvironment.fogKnots
     static let ramp: [UInt8] = {
         // Both knots in the first interval are zero, so its special half-step interpolation also yields zero.
         let step = rampStep(distance: EnvironmentPreset.street.distance)
