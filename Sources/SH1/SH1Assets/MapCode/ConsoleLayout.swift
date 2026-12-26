@@ -135,6 +135,10 @@ enum ConsoleLayout {
         /// `s_PropsMonsterCybil`: what she is up to, the clip of her legs with ``rideClip`` on a horse, and the horse.
         static let cybilState: UInt32 = 0xe8, cybilClip: UInt32 = 0xec, cybilHorse: UInt32 = 0xfe
         static let rideClip: UInt16 = 12
+        /// `s_PropsTwinfeeler.flags`
+        static let feelerFlags: UInt32 = 0x114
+        /// `s_PropsPlayer.field_10D`: 1 if Harry last fell backward.
+        static let lastFall: UInt32 = 0x10d
         /// `s_PropsPlayer.moveSpeed`
         static let walkingSpeed: UInt32 = 0x126
     }
@@ -175,7 +179,7 @@ enum ConsoleLayout {
         /// `g_Particle_ActiveCount`: where the next free row is looked for.
         static let next: UInt32 = 0x800c_39f8
         /// `D_800C4414`: what else of the particles is on.
-        static let flags: UInt32 = 0x800c_3a04, waterRuns: UInt32 = 1 << 3
+        static let flags: UInt32 = 0x800c_3a04, fireBurns: UInt32 = 1 << 0, waterRuns: UInt32 = 1 << 3
         /// func_8005E89C: every picture of all particles.
         static let update: UInt32 = 0x8005_e324, updateEnd: UInt32 = 0x8005_efe4
         /// func_80064F04 leaves a round light, and func_80064FC0 draws it.
@@ -205,6 +209,8 @@ enum ConsoleLayout {
         static let hiddenTarget = 0x10c
         /// `particleBuffer` and `particleBufferSize`
         static let particles = 0x50, particleCount = 0x54
+        /// `func_64` and `func_68`: a flame and a spark. sharedFunc_800CB040 and sharedFunc_800CB884 of fire.c.
+        static let drawFlame = 0x68, drawSpark = 0x6c
         /// `func_80` and `func_84`: a fume waits and rises.
         static let waitFume = 0x84, drawFume = 0x88
         /// `func_98`, `func_A4` and `func_B4`: what floats on the water, where it splashes, and a light in the sky.

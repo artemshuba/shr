@@ -23,8 +23,8 @@ struct CallDecoder: Sendable {
 
     /// `SfxFlag_NoDistAtten` and `SfxFlag_UpdateAttribs`
     private static let staysLoud = 2, adjusts = 4
-    /// `s_CollisionSurface.floorType`
-    private static let floorKind: UInt32 = 8
+    /// `s_CollisionSurface.slopeGradientX`, `.slopeGradientZ` and `.floorType`
+    private static let floorSlope: (x: UInt32, z: UInt32) = (4, 6), floorKind: UInt32 = 8
     /// The surface in `s_CollisionResult`.
     private static let wallSurface: UInt32 = 12
     /// The last `e_InventoryItemId` that is none.
@@ -164,7 +164,7 @@ struct CallDecoder: Sendable {
                 .pool(
                     at: Self.place(at: call.arguments[0], in: memory), size: Self.half(call, 1), kind: call.number(2),
                     isGrown: call.number(3) != 0))
-        case .clearParticles: .request(.clearBlood)
+        case .clearParticles: clearParticles(in: &memory)
         case .beginCredits: .request(.prepareCredits(ending: call.number(0)))
         case .playCredits: .request(.startCredits)
         case .endCredits: endCredits(in: &memory)
@@ -183,6 +183,11 @@ struct CallDecoder: Sendable {
         memory.write(kind.rawValue, at: table.row(slot) &+ ConsoleLayout.Particle.kind)
         memory.write(UInt32(slot + 1), at: ConsoleLayout.Particle.next)
         return UInt32(slot)
+    }
+
+    private func clearParticles(in memory: inout ConsoleMemory) -> Reply {
+        ParticleTable.stop(in: &memory)
+        return .request(.clearBlood)
     }
 
     /// SetDrawStp gives the packet its length, by which the next one is found.
@@ -366,7 +371,8 @@ struct CallDecoder: Sendable {
 
     private func leave(_ floor: ProgramFloor, at surface: UInt32, in memory: inout ConsoleMemory) -> Reply {
         memory.write(UInt32(bitPattern: Int32(floor.height)), at: surface)
-        memory.write(UInt32(0), at: surface &+ 4)
+        memory.write(UInt16(truncatingIfNeeded: floor.slope.x), at: surface &+ Self.floorSlope.x)
+        memory.write(UInt16(truncatingIfNeeded: floor.slope.y), at: surface &+ Self.floorSlope.z)
         memory.write(UInt8(truncatingIfNeeded: floor.kind), at: surface &+ Self.floorKind)
         return .nothing
     }

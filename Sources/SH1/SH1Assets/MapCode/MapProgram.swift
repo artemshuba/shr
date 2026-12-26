@@ -40,6 +40,8 @@ package struct MapProgram: Sendable {
         0x8005_4eb8..<0x8005_4f14,
         // Math_AngleNormalizeSigned
         0x8005_b9bc..<0x8005_b9dc,
+        // func_8005C7B0, a turn that the flames do not go beyond.
+        0x8005_c234..<0x8005_c254,
         // func_8005E89C, which prepares and draws the particles.
         ConsoleLayout.Particle.update..<ConsoleLayout.Particle.updateEnd,
         ConsoleLayout.Particle.glow..<ConsoleLayout.Particle.glowEnd,
@@ -109,8 +111,12 @@ package struct MapProgram: Sendable {
     package private(set) var effects = MapEffects()
     /// The particles that the map draws itself, as of the last picture.
     package private(set) var particles = ParticlePicture()
+    /// The televisions of the mall that are in the last picture.
+    package private(set) var televisions = [TelevisionScreen]()
     /// The same as ``effects`` for the picture that they are at. A scene draws before the world does.
     private var drawing = LastRoomReader()
+    /// The last answer of ``leavesTrail(slot:)``.
+    private var trail: (slot: Int, isLeft: Bool)?
     /// How many functions have broken off, which none of the original does. The tests watch it.
     package private(set) var failures = 0
 
@@ -173,8 +179,10 @@ extension MapProgram {
         surroundings.objects = []
         surroundings.turnsFlashlightOff = false
         let fadeSpeed = machine.memory.signedWord(Address.fadeSpeed)
-        for header in [Header.updateObjects, Header.updateShapes] {
-            call(machine.memory.word(Header.address(header)), answer: answer)
+        call(machine.memory.word(Header.address(Header.updateObjects)), answer: answer)
+        draw(machine.memory.word(Header.address(Header.updateShapes)), answer: answer)
+        if code.isMall {
+            televisions = TelevisionReader.screens(machine.geometry.projections, in: machine.memory)
         }
         moveActors(answer: answer)
         drawParticles(answer: answer)
@@ -182,7 +190,7 @@ extension MapProgram {
         let last = effects.afterimage
         effects = drawing.effects
         effects.afterimage = Afterimage(
-            after: last, isLeft: effects.leavesTrail, isNear: effects.grids.contains { $0.look == .beam })
+            after: last, isLeft: effects.leavesTrail, isNear: drawing.mayLeaveTrail)
         drawing = LastRoomReader()
         read(&state)
         if state.fadeSpeed != fadeSpeed { state.changedFadeSpeed = state.fadeSpeed }
@@ -275,12 +283,26 @@ extension MapProgram {
         harry = nil
     }
 
+    /// Whether the function in a slot can draw the last picture over the new one. The scenes out of focus also call
+    /// SetDrawStp, but they draw the world beside the screen.
+    private mutating func leavesTrail(slot: Int) -> Bool {
+        if let trail, trail.slot == slot { return trail.isLeft }
+
+        let table = machine.memory.word(Header.address(Header.functions))
+        let calls = Self.calls(of: machine.memory.word(table &+ 4 * UInt32(slot)), in: code)
+        let isLeft =
+            calls.contains(SharedFunction.drawMode.rawValue) && !calls.contains(SharedFunction.setDrawArea.rawValue)
+        trail = (slot, isLeft)
+        return isLeft
+    }
+
     /// One picture of a scene.
     ///
     /// - Returns: Whether Harry is free again.
     package mutating func runScene(slot: Int, _ state: inout ProgramState, answer: Answer) -> Bool {
         beginPicture(state)
         drawing = LastRoomReader()
+        drawing.mayLeaveTrail = leavesTrail(slot: slot)
         let table = machine.memory.word(Header.address(Header.functions))
         let ends = call(machine.memory.word(table &+ 4 * UInt32(slot)), answer: answer)
         if let things = decoder.endPicture(in: machine.memory) { _ = answer(.things(things)) }
@@ -322,6 +344,10 @@ extension MapProgram {
                 MapClimate.Weather(rawValue: call.number(0)).map { _ = answer(.weather($0)) }
                 return 0
             }
+            if code.isMall, let work = FloorWork(rawValue: call.address) {
+                _ = answer(work.request(call, in: memory))
+                return 0
+            }
             if code.range.contains(call.address) {
                 LastRoomDrawing(rawValue: call.address).map { drawing.read($0, call, in: &memory) }
                 return 0
@@ -361,6 +387,7 @@ extension MapProgram {
         machine.memory.write(ConsoleMemory.fixed(-state.height), at: harry &+ Character.y)
         machine.memory.write(UInt16(truncatingIfNeeded: state.yaw), at: harry &+ Character.yaw)
         machine.memory.write(UInt32(bitPattern: Int32(state.health)), at: harry &+ Character.health)
+        machine.memory.write(UInt8(state.hasFallenBackward ? 1 : 0), at: harry &+ Character.lastFall)
         // A scene that lets him walk keeps his speed itself.
         if !state.isStanding || !state.isHarryDirected {
             machine.memory.write(UInt16(state.isStanding ? 0 : 1), at: harry &+ Character.walkingSpeed)
@@ -486,31 +513,56 @@ extension MapProgram {
     /// Then each of them draws on its own, so that its packets and its points belong together.
     private mutating func drawParticles(answer: Answer) {
         let table = ParticleTable(in: machine.memory)
-        guard table.isInUse(in: machine.memory) else {
+        guard code.drawsParticles || code.drawsFire, table.isInUse(in: machine.memory) else {
             particles = ParticlePicture()
             return
         }
 
         var reader = ParticleReader()
-        let size = Header.address(Header.particleCount)
-        machine.memory.write(UInt16(0), at: size)
-        draw(ConsoleLayout.Particle.update, answer: answer)
-        reader.read(.stream, machine.geometry.projections, from: machine.memory)
-        machine.memory.write(UInt16(table.count), at: size)
+        if code.drawsFire, ParticleTable.isBurning(in: machine.memory) {
+            moveFire(answer: answer)
+        } else {
+            let size = Header.address(Header.particleCount)
+            machine.memory.write(UInt16(0), at: size)
+            draw(ConsoleLayout.Particle.update, answer: answer)
+            reader.read(.stream, machine.geometry.projections, from: machine.memory)
+            machine.memory.write(UInt16(table.count), at: size)
+        }
 
         for slot in 0..<table.count {
-            guard let kind = table.kind(of: slot, in: machine.memory) else { continue }
+            guard let kind = table.kind(of: slot, in: machine.memory), !kind.isFire || code.drawsFire,
+                kind != .waitingFlame
+            else { continue }
 
             let number = UInt32(slot), function = ParticleTable.function(of: kind, in: machine.memory)
+            if kind.isFire {
+                draw(function, arguments: [Address.packetPointer, number], answer: answer)
+                reader.readFire(
+                    isSpark: kind == .spark, machine.geometry.projections, from: machine.memory)
+                continue
+            }
+
             guard let sheet = kind.sheet else {
                 call(function, arguments: [number], answer: answer)
                 continue
             }
 
+            // Particle_UfoUpdate leaves a trail as the light comes closer.
+            if kind == .light { drawing.mayLeaveTrail = true }
             draw(function, arguments: [Address.packetPointer, number], answer: answer)
             reader.read(sheet, machine.geometry.projections, from: machine.memory)
         }
         particles = reader.picture
+    }
+
+    /// The start of func_8005E89C goes through all rows and lights the flames that wait. The rest of it would draw them
+    /// at once. Without their functions it draws nothing, since the maps with a fire have no other particles.
+    private mutating func moveFire(answer: Answer) {
+        let places = [Header.drawFlame, Header.drawSpark].map(Header.address)
+        let functions = places.map { machine.memory.word($0) }
+        places.forEach { machine.memory.write(UInt32(0), at: $0) }
+        draw(ConsoleLayout.Particle.update, answer: answer)
+        for (place, function) in zip(places, functions) { machine.memory.write(function, at: place) }
     }
 
     /// Lets a function begin its packets at the usual place.

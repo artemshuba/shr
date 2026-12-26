@@ -8,9 +8,6 @@ import simd
 /// The hospital where it differed from the running original.
 @Suite(.needsDisc)
 struct HospitalTests {
-    private static let picture = 1.0 / 25
-    /// No flag of the game. It starts a scene by itself.
-    private static let starter = 1600
     /// The blood pack lies on the floor of the storeroom.
     private static let fedWormsFlag = 250
     /// Alessa comes by herself without it.
@@ -25,9 +22,9 @@ struct HospitalTests {
         struct Step { let sound, picture: Int }
 
         var walker = try StoryWalker(Location(MapName(3, 2)), at: [59.1, -99])
-        try start(slot: 5, in: &walker)
+        try walker.start(slot: 5)
         var steps = [Step](), paces = Set<Double>()
-        play(&walker) { world, picture in
+        walker.playScene { world, picture in
             steps += world.sceneSounds.map { Step(sound: $0.cue.rawValue, picture: picture) }
                 .filter { [1311, 1332].contains($0.sound) }
             if case .program(let scene) = world.script, !scene.holdsTime { paces.insert(world.visit?.pace ?? 0) }
@@ -45,11 +42,11 @@ struct HospitalTests {
     func visionsAreOutOfFocus(chapter: Int, section: Int, slot: Int) throws {
         var walker = try StoryWalker(
             Location(MapName(chapter, section)), at: [59.1, -99], flags: [Self.seenAlessaFlag])
-        try start(slot: slot, in: &walker)
+        try walker.start(slot: slot)
         #expect(!walker.world.isSoft)
 
         var pictures = 0, soft = 0
-        play(&walker) { world, _ in
+        walker.playScene { world, _ in
             guard world.script != nil else { return }
 
             pictures += 1
@@ -57,7 +54,7 @@ struct HospitalTests {
         }
         // Nothing is drawn while a file loads or a menu is open.
         #expect(pictures > 50 && soft >= pictures - 2, "\(soft) of \(pictures)")
-        walker.world.advance(seconds: Self.picture, controls: [], running: false)
+        walker.wait(pictures: 1)
         #expect(!walker.world.isSoft)
     }
 
@@ -66,7 +63,7 @@ struct HospitalTests {
     func storeroomHasItsPools(hasFedWorms: Bool) throws {
         var walker = try StoryWalker(
             Location(MapName(3, 3)), at: Self.storeroom, flags: hasFedWorms ? [Self.fedWormsFlag] : [])
-        for _ in 0..<50 { walker.world.advance(seconds: Self.picture, controls: [], running: false) }
+        walker.wait(pictures: 50)
 
         let pools = try #require(walker.world.combat).effects.pools
         #expect(pools.map(\.radius).sorted() == (hasFedWorms ? [40, 72, 100, 110] : [40, 72]))
@@ -76,50 +73,19 @@ struct HospitalTests {
     /// GameBoot_NpcInit clears the blood that the enemies have left, but not the pools of the map.
     @Test func roomsForgetTheBloodOfEnemies() throws {
         var walker = try StoryWalker(Location(MapName(3, 3)), at: Self.storeroom)
-        for _ in 0..<10 { walker.world.advance(seconds: Self.picture, controls: [], running: false) }
+        walker.wait(pictures: 10)
         walker.world.encounter?.scene.affect {
             $0.effects.spill(at: [Self.storeroom.x, 1, Self.storeroom.y], isLiquid: false, random: &$0.random)
         }
-        walker.world.advance(seconds: Self.picture, controls: [], running: false)
+        walker.wait(pictures: 1)
         #expect(try #require(walker.world.combat).effects.sprites.isEmpty == false)
 
         let door = try #require(
             walker.world.map.events.first { if case .room = $0.target { true } else { false } })
         walker.world.changeRoom(through: door)
         walker.world.player.place(at: Self.storeroom, facing: 0, collision: walker.world.collision)
-        walker.world.advance(seconds: Self.picture, controls: [], running: false)
+        walker.wait(pictures: 1)
         let effects = try #require(walker.world.combat).effects
         #expect(effects.sprites.isEmpty && effects.pools.count >= 2)
-    }
-
-    // MARK: - Playing
-
-    /// Starts the scene of a function as soon as the world goes on.
-    private func start(slot: Int, in walker: inout StoryWalker) throws {
-        for _ in 0..<30 { walker.world.advance(seconds: Self.picture, controls: [], running: false) }
-        let row = try #require(walker.world.visit?.story.events.first { $0.slot == slot })
-        let event = MapEvent(
-            row: row.row, requiredFlag: Self.starter, completeFlag: row.completeFlag,
-            transitionFlags: row.transitionFlags, target: row.target, trigger: .tick, activation: .automatic,
-            sound: row.sound, song: row.song)
-        // A scene that has been seen would not begin.
-        let flags = walker.world.events.flags.subtracting([row.completeFlag])
-        walker.world.play([event], flags: flags.union([Self.starter]))
-    }
-
-    /// Plays the scene to its end, and turns its pages.
-    private func play(_ walker: inout StoryWalker, watch: (World, Int) -> Void) {
-        var hasBegun = false
-        for picture in 0..<5000 {
-            if hasBegun && picture.isMultiple(of: 25) { walker.world.interact() }
-            walker.world.advance(seconds: Self.picture, controls: [], running: false)
-            if walker.world.script != nil {
-                hasBegun = true
-                walker.world.events.clearFlag(Self.starter)
-            }
-            watch(walker.world, picture)
-            if hasBegun && walker.world.script == nil { return }
-        }
-        Issue.record("The scene does not end.")
     }
 }

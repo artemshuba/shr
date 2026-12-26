@@ -5,7 +5,8 @@ import SH1Game
 import SHCore
 import simd
 
-/// The drops of ``RainField`` as the sprites of Particle_RainDraw, added to the picture behind them.
+/// The drops of ``RainField`` as the sprites of Particle_RainDraw, added to the picture behind them or taken
+/// away from it.
 @MainActor
 final class Rainfall {
     private static let id = "shr.map0_s00.rain"
@@ -23,14 +24,26 @@ final class Rainfall {
     private static let splashLift: Float = 0.01
     /// Splashes last this many pictures.
     private static let splashSteps: Float = 16
+    /// A ring on water keeps its size, in metres, and its color until this picture. Then it loses 4 per picture.
+    private static let rippleSize: Float = 163 / 4096
+    private static let rippleColor: Float = 64, lastFullRipple: Float = 8, rippleFade: Float = 4
+    /// The palettes of the rings darken with every metre from the first.
+    private static let rippleDepths = 1..<RainSprites.palettes
+    /// A drop that takes light away has this share of the color of the others.
+    private static let dark = SIMD3<Float>(2.0 / 3, 2.0 / 3, 1)
     /// The drops shine in the light of the lighter, and their splashes turn a little red.
     static let litDrop = SIMD3<Float>(18, 8, 8)
     private static let litSplash = SIMD3<Float>(10, 0, 0)
 
+    /// The columns of ``RainSprites``.
+    private enum Cell: Int {
+        case drop, splash, ripple
+    }
+
     private struct Sprite {
         let corners: [SIMD3<Float>]
         let shade: SIMD3<Float>
-        let isSplash: Bool
+        let cell: Cell
     }
 
     private let node = Node(name: "Rain")
@@ -104,35 +117,49 @@ final class Rainfall {
         case .falling(let from, let to):
             // By day the original takes a share of the fog away, but looks it up for a 64th of the depth, where there
             // is none.
-            return Sprite(corners: [from, from + width, to, to + width], shade: color / neutral, isSplash: false)
+            return Sprite(corners: [from, from + width, to, to + width], shade: color / neutral, cell: .drop)
+        case .darkFalling(let from, let to):
+            return Sprite(corners: [from, from + width, to, to + width], shade: -color * dark / neutral, cell: .drop)
         case .streak(let from, let to, let step):
             let level = step < streakGrowth ? Float(step) : fullStreak
             return Sprite(
                 corners: [from, from + width, to, to + width], shade: [level, level, level + streakBlue] / neutral,
-                isSplash: false)
+                cell: .drop)
         case .splash(let center, let step):
             let size = step * Float(1 << splashShift) / 4096
-            let middle = center + [0, splashLift, 0]
-            let corners = [SIMD2<Float>(-1, -1), [1, -1], [-1, 1], [1, 1]].map {
-                middle + SIMD3($0.x, 0, $0.y) * size
-            }
             let shade = SIMD3(repeating: max(0, (neutral - 8 * step) * (1 - step / splashSteps)))
             return Sprite(
-                corners: corners, shade: (isLit ? shade + litSplash : shade) / neutral, isSplash: true)
+                corners: square(around: center, size: size), shade: (isLit ? shade + litSplash : shade) / neutral,
+                cell: .splash)
+        case .ripple(let center, let step):
+            let level = rippleColor - max(0, step - lastFullRipple) * rippleFade
+            return Sprite(
+                corners: square(around: center, size: rippleSize), shade: SIMD3(repeating: -level / neutral),
+                cell: .ripple)
+        }
+    }
+
+    /// - Parameter size: From the center to a side, in metres.
+    private static func square(around center: SIMD3<Float>, size: Float) -> [SIMD3<Float>] {
+        [SIMD2<Float>(-1, -1), [1, -1], [-1, 1], [1, 1]].map {
+            center + SIMD3($0.x * size, splashLift, $0.y * size)
         }
     }
 
     private static func write(
         _ sprite: Sprite, depth: Float, origin: SIMD3<Float>, to vertices: inout [Vertex], at start: Int
     ) {
-        let palette = shadedDepths.contains(Int(depth)) ? Int(depth) : 0
+        let metre = Int(depth), depths = sprite.cell == .ripple ? rippleDepths : shadedDepths
+        let palette = depths.contains(metre) ? metre : 0
         let shade = sprite.shade
         for (k, corner) in [0, 1, 2, 2, 1, 3].enumerated() {
             let point = sprite.corners[corner] - origin
             let u: Float = corner % 2 == 0 ? inset : 1 - inset, v: Float = corner < 2 ? inset : 1 - inset
             vertices[start + k] = Vertex(
                 position: Vector3(point.x, point.y, point.z), color: Vector3(shade.x, shade.y, shade.z),
-                uv: Vector2((u + (sprite.isSplash ? 1 : 0)) / 2, (Float(palette) + v) / Float(RainSprites.palettes)))
+                uv: Vector2(
+                    (u + Float(sprite.cell.rawValue)) / Float(RainSprites.cells),
+                    (Float(palette) + v) / Float(RainSprites.palettes)))
         }
     }
 }
@@ -141,8 +168,8 @@ private extension RainDrop {
     /// Where the original sorts the sprite.
     var point: SIMD3<Float> {
         switch self {
-        case .falling(_, let to), .streak(_, let to, _): to
-        case .splash(let center, _): center
+        case .falling(_, let to), .darkFalling(_, let to), .streak(_, let to, _): to
+        case .splash(let center, _), .ripple(let center, _): center
         }
     }
 }

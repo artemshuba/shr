@@ -29,8 +29,9 @@ final class TwinfeelerMesh {
     private static let scratchRadius: Float = 0.5, holeRadius: Float = 1, dirtRadius: Float = 204.0 / 256
     /// The brightest that a mark gets, in 1/128.
     private static let markLimit = 255
-    /// The size of a cell of the dust, metres. The original adds a pixel to both.
-    private static let dustCell = SIMD2<Float>(8, 12) / 256
+    /// The size of a cell of the dust, metres. RotTransPers returns a quarter of the depth, by which the original divides
+    /// 8 and 12. It adds a pixel to both.
+    private static let dustCell = SIMD2<Float>(8, 12) * 4 / 256
     private static let dustColumns = 11, dustLines = 9, dustCenter: Float = 5
     /// How much closer than the floor under it dust stays.
     private static let floorMargin: Float = 0.98

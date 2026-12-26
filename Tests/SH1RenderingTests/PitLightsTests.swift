@@ -83,7 +83,8 @@ import simd
     #expect(abs(lit - original) < 0.1 * original, "\(lit) against \(original)")
 }
 
-/// The disc has wrong normals. The original light takes them as they are, and the light of Enhanced corrects them.
+/// The original light takes the normals of the disc as they are. The light of Enhanced corrects those that the disc has
+/// smoothed too far around a fold.
 @Test(.needsDisc, .needsMetal)
 @MainActor func boilerRoomLightsHarryByTheRightNormals() async throws {
     let room = try LitRoom()

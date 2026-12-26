@@ -1,7 +1,7 @@
 import SH1Assets
 import simd
 
-/// `g_WeatherParticle_Box` and what each map does with it: the houses, sheds and roofs that no snow falls into.
+/// `g_WeatherParticle_Box` and what each map does with it: the houses, sheds and roofs that no snow or rain falls into.
 ///
 /// Every map has this in its own code, by the room and by where Harry stands. The last walls stay as they are in a
 /// room that says nothing.
@@ -21,8 +21,11 @@ struct SnowWalls: Equatable, Sendable {
         13: SnowWall([145, 24], [132, 24]), schoolDoor: SnowWall([96.5, 15], [103.5, 15]),
     ]
     private static let schoolDoor = 14
-    /// The antique shop of MAP2_S02 has neither a window nor snow.
+    /// The antique shop of MAP2_S02 and MAP4_S02 has neither a window nor snow or rain.
     private static let antiqueShop = 17
+    /// The only room of MAP4_S03 under the open sky, and the wall of the mall there.
+    private static let mallYard = 20
+    private static let mallFront = SnowWall([133, 130], [133, 150])
     /// The snow in ``schoolDoor`` and behind most windows of the hospital has its place 256 steps of the ordering table
     /// farther away, in metres.
     private static let doorDepth: Float = 8
@@ -50,12 +53,13 @@ struct SnowWalls: Equatable, Sendable {
     /// How much farther away than it is the picture sorts the snow, in metres.
     private(set) var setback: Float = 0
 
-    /// Whether a room of the map shows any snow.
+    /// Whether a room of the map shows any snow or rain.
     static func open(_ room: Int, of location: Location) -> Bool {
         switch location {
         case _ where location.isHospitalOfFog: hospitalWindows[room] != nil
         case .schoolAfter: schoolWindows[room] != nil
-        case .centralTown: room != antiqueShop
+        case .centralTown, .otherTown: room != antiqueShop
+        case .mall: room == mallYard
         default: true
         }
     }
@@ -73,6 +77,7 @@ struct SnowWalls: Equatable, Sendable {
         case (.town, 37): set([SnowWall([121, 223], [114, 223]), SnowWall([128.3, 215], [128.3, 220])])
         case (.town, 40): set(Self.box([-48, 349], [-48, 343], [-39, 343], [-39, 349]))
         case (.town, _), (.centralTown, _): set([])
+        case (.mall, Self.mallYard): set([Self.mallFront])
         case (.schoolAfter, _):
             guard let window = Self.schoolWindows[room] else { return }
 

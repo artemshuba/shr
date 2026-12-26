@@ -18,7 +18,16 @@ package struct ParticlePicture: Sendable {
         package let light: SIMD3<Float>
     }
 
+    /// One picture of FIRE.TIM on four corners.
+    package struct Flame: Sendable {
+        /// A flame adds a quarter of its color to what is behind it, and a spark takes the mean of both.
+        package let isSpark: Bool
+        /// The texels are those of the texture page.
+        package let corners: [Corner]
+    }
+
     package internal(set) var packets = [Packet]()
+    package internal(set) var flames = [Flame]()
 
     package init() {}
 }

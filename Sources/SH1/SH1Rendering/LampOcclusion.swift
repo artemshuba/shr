@@ -152,14 +152,16 @@ struct LampOcclusion {
         self.origin = origin
     }
 
+    /// - Parameter objects: What the functions of the map have put into it, in the space of the street.
     @MainActor func hides(
         _ lamp: NightStreet.Lamp, light: LightEnvironment, view: CameraView, bodies: [Body],
-        moving parts: [MovingPart] = [], effects: Effects
+        moving parts: [MovingPart] = [], objects: [StreetRay] = [], effects: Effects
     ) -> Bool {
         guard let ray = Ray(to: lamp.position, view: view) else { return false }
 
         // No light of the night makes these white on the side that looks away from the lamp.
-        if bodies.contains(where: { $0.covers(ray) }) || street.first(from: ray.eye + origin, along: ray.way) != nil
+        if bodies.contains(where: { $0.covers(ray) })
+            || ([street] + objects).contains(where: { $0.first(from: ray.eye + origin, along: ray.way) != nil })
             || parts.contains(where: { solids[$0.kind]?.covers(ray, at: $0, origin: origin) == true })
             || crownCovers(ray, view: view)
         {

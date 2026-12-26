@@ -51,7 +51,8 @@ final class AfterimageLayer {
 
     /// - Parameters:
     ///   - time: Of the scene, in seconds.
-    ///   - blackness: How much of the picture a fade hides. It lies over both pictures and stays in the last one.
+    ///   - blackness: What a fade takes from every pixel, from 0 to 1. It lies over both pictures and stays in the last
+    ///     one.
     ///   - size: Of the picture, in pixels.
     ///   - view: In the renderer's space.
     func update(_ afterimage: Afterimage?, time: Double, blackness: Float, size: SIMD2<Int>, view: CameraView) {
@@ -71,7 +72,7 @@ final class AfterimageLayer {
             // The steps keep their rhythm unless pictures are missing.
             self.time = afterimage == .blends && time - self.time < 2 * Self.span ? self.time + Self.span : time
         }
-        material.parameters.vector0 = [share, keeps ? 1 : 0, 1 - blackness, 0]
+        material.parameters.vector0 = [share, keeps ? 1 : 0, blackness, 0]
         cover.place(before: view)
     }
 

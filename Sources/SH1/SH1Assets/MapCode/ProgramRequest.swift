@@ -135,6 +135,14 @@ package enum ProgramRequest: Sendable, Equatable {
 
     /// Somebody bleeds without a wound, or Harry pours something out.
     case spill(at: SIMD3<Float>, isLiquid: Bool)
+    /// A puff of dust stands on the floor.
+    case dust(at: SIMD3<Float>)
+    /// The larva begins to dig, out of the floor or into it.
+    case dig(isUp: Bool, at: SIMD3<Float>)
+    /// The dust and the marks of the larva go on, and its legs make new ones.
+    case stirFloor(isUnderground: Bool)
+    /// They all go.
+    case clearFloor
     /// A pool of blood that is nobody's lies on the floor.
     ///
     /// - Parameters:

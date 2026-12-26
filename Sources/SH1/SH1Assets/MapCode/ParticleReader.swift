@@ -30,8 +30,20 @@ struct ParticleReader {
     mutating func read(
         _ sheet: ParticleSheets.Sheet, _ points: [GeometryEngine.Projection], from memory: ConsoleMemory
     ) {
+        picture.packets += packets(points, from: memory).map { ParticlePicture.Packet(sheet: sheet, corners: $0) }
+    }
+
+    /// As ``read(_:_:from:)`` for the fire.
+    mutating func readFire(isSpark: Bool, _ points: [GeometryEngine.Projection], from memory: ConsoleMemory) {
+        picture.flames += packets(points, from: memory).map { ParticlePicture.Flame(isSpark: isSpark, corners: $0) }
+    }
+
+    /// The corners of every packet.
+    private func packets(
+        _ points: [GeometryEngine.Projection], from memory: ConsoleMemory
+    ) -> [[ParticlePicture.Corner]] {
         let end = memory.word(ConsoleLayout.Address.packetPointer)
-        var address = ConsoleLayout.Address.packets, count = 0
+        var address = ConsoleLayout.Address.packets, count = 0, packets = [[ParticlePicture.Corner]]()
         while address < end {
             let words = memory.word(address) >> 24, code = memory.word(address &+ 4) >> 24
             defer { address &+= 4 * (words + 1) }
@@ -40,9 +52,10 @@ struct ParticleReader {
             let single = points.indices.contains(count) ? points[count] : nil
             count += 1
             if let corners = corners(at: address, shape: shape, points: points, single: single, in: memory) {
-                picture.packets.append(ParticlePicture.Packet(sheet: sheet, corners: corners))
+                packets.append(corners)
             }
         }
+        return packets
     }
 
     private func corners(

@@ -150,6 +150,7 @@ struct MapBuilder {
         try d.check(meshes, d.u8(h + 8) * 24)
         // Some café placements are stretched. Their inverse transpose keeps normals square to the surface.
         let normalBasis = transform.basis.inverse.transpose
+        let isBody = MeshNormals.isBody(d, object: h)
         count += 1
         guard count <= Limit.models else { throw FormatError("Too many map objects.") }
         for i in 0..<d.u8(h + 8) {
@@ -164,7 +165,7 @@ struct MapBuilder {
                 let v = SIMD3(Float(d.i16(xy + j * 4)), Float(d.i16(xy + j * 4 + 2)), Float(d.i16(z + j * 2)))
                 points.append(transform.point(v / 256) * SIMD3<Float>(1, -1, -1))
             }
-            let normals = try MeshNormals(d, header: m, base: bank.base).slots.map {
+            let normals = try MeshNormals(d, header: m, base: bank.base, isBody: isBody).slots.map {
                 $0 == .zero ? .zero : simd_normalize(normalBasis * $0) * SIMD3<Float>(1, -1, -1)
             }
             for j in 0..<faces {

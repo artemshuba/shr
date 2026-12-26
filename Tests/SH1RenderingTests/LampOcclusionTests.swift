@@ -1,11 +1,11 @@
 import AtomicBase
 import Foundation
-import SH1Assets
 import SH1TestSupport
 import SHCore
 import SHRendering
 import Testing
 import simd
+@testable import SH1Assets
 @testable import SH1Game
 @testable import SH1Rendering
 
@@ -65,6 +65,30 @@ import simd
     #expect(!hides([]))
     #expect(hides([horse(at: [4, 1.2, 4.5])]))
     #expect(!hides([horse(at: [4, 1.2, 2.5])]) && !hides([horse(at: [7, 1.2, 4.5])]))
+}
+
+/// What a function of the map puts into it covers the lamp like the street itself: the wall that hides the altar room of
+/// the antique shop.
+@Test(.needsDisc)
+@MainActor func lampOcclusionByPlacedObjects() throws {
+    let map = try TestDisc.map(Location(MapName(4, 1)))
+    // High above the shop, so that nothing else is in the way.
+    let wall = PlacedObject(model: "WALLX_HI", position: [0, -50, 0], turn: .zero)
+    let batches = try #require(map.objects).batches(of: wall)
+    let corners = batches.flatMap(\.corners), places = corners.map(\.position)
+    let middle = (places.reduce(places[0], simd_min) + places.reduce(places[0], simd_max)) / 2
+    // Into the wall from the side that it shows.
+    let way = -simd_normalize(corners.map(\.normal).reduce(.zero, +))
+    let lamp = way, occlusion = LampOcclusion(street: map, origin: middle)
+
+    func hides(_ objects: [StreetRay], from eye: SIMD3<Float>) -> Bool {
+        occlusion.hides(
+            .init(position: lamp, direction: way), light: .on, view: looking(at: lamp, from: eye), bodies: [],
+            objects: objects, effects: .init())
+    }
+    let shape = StreetRay(batches)
+    #expect(hides([shape], from: -way) && !hides([], from: -way))
+    #expect(!hides([shape], from: 2 * way))
 }
 
 /// The crowns cover the lamp with their leaves and not with the holes between them.

@@ -82,12 +82,13 @@ private func story(flags: Set<Int>, until isDone: (World) -> Bool) throws -> Wor
 
     /// Red, green and blue of every pixel, from 0 to 255.
     func paint(
-        _ world: World, combat: CombatScene?, afterimage: Afterimage? = nil, time: Double = 0
+        _ world: World, combat: CombatScene?, afterimage: Afterimage? = nil, blackness: Float = 0, time: Double = 0
     ) async throws -> [SIMD3<Int>] {
         stage.render(
             camera: world.camera, fov: world.fieldOfView(gameplay: world.defaultFOV), player: world.visiblePlayer,
             hero: try TestDisc.combatAssets().hero, sceneTime: time, combat: combat, figures: world.figures,
-            moving: world.movingParts, hidesHarry: world.hidesHarry, afterimage: afterimage)
+            moving: world.movingParts, hidesHarry: world.hidesHarry, afterimage: afterimage,
+            blackness: blackness)
         let image = try #require(await stage.output.renderImage(size: Self.size, shaderTime: 0)).rgba8Pixels
         return stride(from: 0, to: image.count, by: 4).map { index in
             [Int(image[index]), Int(image[index + 1]), Int(image[index + 2])]
@@ -158,4 +159,23 @@ private func story(flags: Set<Int>, until isDone: (World) -> Bool) throws -> Wor
     #expect(error(old, share: 0) > 4)
     #expect(error(recorded, share: 1) < 1 && error(held, share: 1) < 1)
     #expect(error(blended, share: 0.5) < 1 && error(next, share: 0.25) < 1)
+}
+
+/// Screen_FadeUpdate takes the same amount from every pixel, and the next picture mixes with what is left.
+@Test(.needsDisc, .needsMetal) @MainActor func fadeStaysInTheLastPicture() async throws {
+    let first = try story(flags: [449]) { $0.afterimage == .holds }
+    let painter = try StoryPainter(first)
+    _ = try await painter.paint(first, combat: first.combat)
+    let plain = try await painter.paint(first, combat: first.combat), taken = 40
+    let blackness = Float(taken) / 255
+    _ = try await painter.paint(first, combat: first.combat, afterimage: .records, blackness: blackness, time: 1)
+    // The fade itself lies over the whole view and is not in this picture.
+    let held = try await painter.paint(first, combat: first.combat, afterimage: .holds, time: 1.04)
+
+    let error = zip(plain, held).reduce(0) { sum, pair in
+        let expected = SIMD3<Int>.zero.replacing(with: pair.0 &- taken, where: pair.0 .> taken)
+        return sum + (pair.1 &- expected).max() - min(0, (pair.1 &- expected).min())
+    }
+    #expect(plain.contains { $0.max() > 2 * taken })
+    #expect(Double(error) / Double(plain.count) < 3, "\(Double(error) / Double(plain.count))")
 }

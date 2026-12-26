@@ -26,7 +26,7 @@ struct Twinfeeler: Sendable {
     private(set) var control: TwinfeelerControl
     private(set) var pose: EnemyPose
     private(set) var hull = TwinfeelerHull()
-    private(set) var ground = TwinfeelerGround()
+    private(set) var ground: TwinfeelerGround
     private var sweep = MeleeSweep()
     /// The key of the last update. An earlier one means that the motion has started again.
     private var sweepKey = 0
@@ -40,8 +40,11 @@ struct Twinfeeler: Sendable {
     var position: SIMD3<Float> { CombatSpace.world(positionQ12) }
 
     /// It waits under Harry, wherever he starts.
-    init(before player: Vector, assets: TwinfeelerAssets) {
+    ///
+    /// - Parameter ground: What the scene before the fight has left on the floor.
+    init(before player: Vector, assets: TwinfeelerAssets, ground: TwinfeelerGround = TwinfeelerGround()) {
         self.assets = assets
+        self.ground = ground
         control = TwinfeelerControl(at: player &+ [0, Self.depth, 0], yaw: 0, assets: assets)
         pose = Self.pose(control, assets: assets)
     }
@@ -149,7 +152,7 @@ struct Twinfeeler: Sendable {
         guard view.poll else { return }
 
         ground.advance(
-            view.step.control, pose: pose, yaw: control.yaw, isUnderground: control.isUnderground, assets: assets,
-            random: &random)
+            view.step.control, joint: pose.joint, yaw: control.yaw, isUnderground: control.isUnderground,
+            assets: assets, random: &random)
     }
 }

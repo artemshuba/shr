@@ -58,6 +58,7 @@ extension World {
         followCarousel()
         followLastFight()
         followLastRoom()
+        leaveFloor()
     }
 
     private mutating func directSplitHead() {
@@ -91,7 +92,10 @@ extension World {
     private func makeBoss(_ kind: StagedEnemy, from actor: ProgramActor, assets: CombatAssets) -> any SceneBoss {
         switch kind {
         case .floatstinger: Floatstinger(difficulty: difficulty, assets: assets.floatstinger)
-        case .twinfeeler: Twinfeeler(before: CombatSpace.native(player.position), assets: assets.twinfeeler)
+        case .twinfeeler:
+            Twinfeeler(
+                before: CombatSpace.native(player.position), assets: assets.twinfeeler,
+                ground: encounter?.scene.effects.ground ?? TwinfeelerGround())
         case .monsterCybil: MonsterCybil(assets: assets.monsterCybil)
         case .incubus: wakeIncubus(actor, assets: assets.incubus)
         case .monsterIncubator: wakeIncubator(actor, assets: assets.monsterIncubator)
@@ -162,9 +166,7 @@ extension World {
     }
 
     /// How the last picture shines through this one.
-    package var afterimage: Afterimage? {
-        map.location == .nowhere ? visit?.program.effects.afterimage : nil
-    }
+    package var afterimage: Afterimage? { visit?.program.effects.afterimage }
 
     /// Whether a scene shows its picture out of focus.
     package var isSoft: Bool { visit?.program.effects.isSoft == true }

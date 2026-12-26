@@ -164,6 +164,7 @@ package final class Stage {
     private var snow: Snowfall?
     private var rain: Rainfall?
     private var mapParticles: ParticleMesh?
+    private var televisions: TelevisionMesh?
     private var insects: InsectSwarm?
     private var glass: GlassMesh?
     private var closeUp: CloseUpMesh?
@@ -202,6 +203,8 @@ package final class Stage {
     private var sectors: SectorNodes?
     /// Everything that the functions of the map have put into it so far.
     private var objects = [PlacedObject: Node]()
+    /// Their surfaces, for those that have been there while the flashlight was on.
+    private var objectShapes = [PlacedObject: StreetRay]()
     private var objectModels: MapObjects?
     /// Whether the tables of the map choose its light. See ``MapStory``.
     private var hasPresets = false
@@ -256,7 +259,7 @@ package final class Stage {
         } else {
             maskedBodies.remove(ObjectIdentifier(character))
         }
-        // Only the original light takes the wrong normals of the disc as they are.
+        // Only the original light takes the normals of the disc as they are.
         let isOriginal = lightingMode == .original
         let skin = isOriginal ? model.skin : model.litSkin(posed: sample)
 
@@ -313,6 +316,7 @@ package final class Stage {
         moved.removeAll()
         partsCastShadows = true
         objects.removeAll()
+        objectShapes.removeAll()
         objectModels = map.objects
         hasPresets = map.story != nil && !world.isPractice
         mapNode?.removeFromParent()
@@ -368,6 +372,7 @@ package final class Stage {
         draftSnow = draft.map { DraftSnow($0, map: map, parent: root) }
         rain = map.rainSprites.map { Rainfall(parent: root, sprites: $0) }
         mapParticles = map.story?.particleSheets.map { ParticleMesh(parent: root, sheets: $0) }
+        televisions = map.story?.televisionSheets.map { TelevisionMesh(parent: root, sheets: $0) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
         closeUp = map.events.isEmpty ? nil : CloseUpMesh(parent: root) { map.item($0) }
@@ -375,13 +380,10 @@ package final class Stage {
         fire = map.opening != nil ? LighterFire(parent: root) : nil
         flameMotion = FlameMotion()
         shade = map.opening != nil || map.finale != nil ? ScreenShade(parent: root) : nil
-        afterimageLayer =
-            map.location == .nowhere
-            ? (runtime.renderer as? MetalRenderer).flatMap { AfterimageLayer(parent: root, renderer: $0) } : nil
-        softFocus =
-            map.story == nil
-            ? nil : (runtime.renderer as? MetalRenderer).flatMap { SoftFocusLayer(parent: root, renderer: $0) }
-        pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
+        let metal = map.story == nil ? nil : runtime.renderer as? MetalRenderer
+        afterimageLayer = metal.flatMap { AfterimageLayer(parent: root, renderer: $0) }
+        softFocus = metal.flatMap { SoftFocusLayer(parent: root, renderer: $0) }
+        pitFire = (map.fire ?? map.story?.fireSprites).map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = map.location == .mall || map.location == .roof
         twinfeeler = hasAcid ? combatAssets.map { TwinfeelerMesh(parent: root, assets: $0.twinfeeler) } : nil
@@ -674,6 +676,14 @@ package final class Stage {
         mapNode.addChild(node)
         objects[object] = node
         return node
+    }
+
+    private func shape(of object: PlacedObject) -> StreetRay {
+        if let shape = objectShapes[object] { return shape }
+
+        let shape = StreetRay(objectModels?.batches(of: object) ?? [])
+        objectShapes[object] = shape
+        return shape
     }
 
     private func updateSector(isChanged: Bool) {
@@ -1709,6 +1719,7 @@ package final class Stage {
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [],
         rainColor: SIMD3<Int>? = nil, flakes: [SnowFlake] = [], particles picture: ParticlePicture? = nil,
+        televisions screens: [TelevisionScreen] = [],
         snowCover: Float? = nil, snowSetback: Float = 0, figures: [StoryFigure] = [], prop: CharacterModel? = nil,
         parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
@@ -1799,8 +1810,9 @@ package final class Stage {
                 camera: pose, view: view,
                 fov: fov, time: sceneTime
             ) {
-                lampOcclusion?.hides(lamp, light: light, view: view, bodies: bodies, moving: moving, effects: effects)
-                    ?? false
+                lampOcclusion?.hides(
+                    lamp, light: light, view: view, bodies: bodies, moving: moving, objects: objects.map(shape),
+                    effects: effects) ?? false
             }
         }
         rain?.update(
@@ -1809,6 +1821,8 @@ package final class Stage {
                 ?? (lighter.isBurning ? Rainfall.litDrop : SIMD3(repeating: light.rain)),
             isLit: lighter.isBurning)
         mapParticles?.update(picture, view: view, origin: renderOrigin)
+        televisions?.update(
+            screens, origin: renderOrigin, isSmooth: lightingMode == .enhanced, brightness: nightBrightness / 255)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
         glass?.update(shards, view: view, origin: renderOrigin, fov: fov)
         closeUp?.update(shownItem, view: view)
@@ -1823,6 +1837,9 @@ package final class Stage {
             brightness: lightingMode == .original ? (night == nil ? 0 : NightStreet.brightness) : nil, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
+        if pit == nil {
+            pitFire?.update(picture?.flames ?? [], view: view, origin: renderOrigin, lift: light.lift)
+        }
         drool?.update(
             combat?.effects,
             light: night.flatMap { night in night.lamp.map { LampLevel($0, environment: night.environment) } },

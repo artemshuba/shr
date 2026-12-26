@@ -3,9 +3,8 @@ import simd
 
 /// Corrects the normals of a character that do not fit its shape.
 ///
-/// The disc stores some that point into the body or along its surface, such as Harry's at the waist, and smooths others
-/// around hems and folds until they turn away from one of their triangles. The original blends the light of the corners,
-/// which hides most of it. A light for every pixel draws those corners as black spots.
+/// The disc smooths some around hems and folds until they turn away from one of their triangles. The original blends the
+/// light of the corners, which hides most of it. A light for every pixel draws those corners as black spots.
 struct OutwardNormals {
     /// A vertex of the body. All triangles with a corner there share it.
     private struct Vertex: Hashable {

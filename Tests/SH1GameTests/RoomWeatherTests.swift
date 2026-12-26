@@ -47,7 +47,7 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
 @Test func dropsRunDownWetSurfaces() {
     func lowest(runs: Bool) -> (height: Float, step: Int) {
         let weather = StreetWeather(.lightRain)
-        var field = RainField(hasRunningStreaks: runs), height = Float.infinity, last = 0
+        var field = RainField(manner: runs ? .runningStreaks : []), height = Float.infinity, last = 0
         for _ in 0..<200 {
             field.step(weather, camera: still) { _ in (3, 11) }
             for case .streak(let from, let to, let step) in field.drops(at: 0) {
@@ -64,6 +64,51 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     let running = lowest(runs: true), standing = lowest(runs: false)
     #expect(running.step == 48 && abs(running.height - (3 - 2448.0 / 4096)) < 0.001)
     #expect(standing.step == 48 && standing.height == 3)
+}
+
+/// The original ends the last way of a drop at the height of zero. Over lower ground, such as that of a roof or under a
+/// footbridge, it may not stretch the streak down to it.
+@Test func dropsKeepTheirLengthOverLowGround() {
+    let weather = StreetWeather(.heavyRain)
+    var field = RainField(isUnderWay: true), longest: Float = 0, lowest = Float.infinity
+    for _ in 0..<50 {
+        field.step(weather, camera: still) { _ in (-5, 0) }
+        for fraction: Float in [0, 0.5, 1] {
+            for case .falling(let from, let to) in field.drops(at: fraction) {
+                longest = max(longest, from.y - to.y)
+                lowest = min(lowest, to.y)
+            }
+        }
+    }
+    // The first streak of a drop begins at the height where all of them do.
+    #expect(longest > 0.1 && longest <= 2, "\(longest)")
+    #expect(lowest > -1.5, "\(lowest)")
+}
+
+/// WeatherParticle_RainUpdate of MAP4_S02 has rings of its own on the water, FloorType_5. The next drop with the same
+/// place in the buffer keeps the floor and so darkens the picture.
+@Test func waterHasItsOwnRings() {
+    func kinds(_ manner: RainField.Manner) -> (ripples: Set<Float>, isDark: Bool, splashes: Bool) {
+        let weather = StreetWeather(.heavyRain)
+        var field = RainField(manner: manner), ripples = Set<Float>(), isDark = false, splashes = false
+        for _ in 0..<200 {
+            field.step(weather, camera: still) { _ in (0, 5) }
+            for drop in field.drops(at: 0) {
+                switch drop {
+                case .ripple(_, let step): ripples.insert(step)
+                case .darkFalling: isDark = true
+                case .splash: splashes = true
+                case .falling, .streak: break
+                }
+            }
+        }
+        return (ripples, isDark, splashes)
+    }
+
+    let water = kinds(.ripples)
+    #expect(water.ripples == Set((2...24).map(Float.init)) && water.isDark && !water.splashes)
+    let plain = kinds([])
+    #expect(plain.ripples.isEmpty && !plain.isDark && plain.splashes)
 }
 
 /// The snow of MAP1_S06 falls from 10 m in a wider area and never lies on the ground.
@@ -140,6 +185,30 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         world.visit?.findRoom(at: shop)
         world.advance(seconds: 0.1, controls: [], running: false)
         #expect(world.visit?.room == 17 && world.snowflakes.isEmpty)
+    }
+
+    /// It rains in all of the other town but its shop, and only in one yard of the mall. Particle_SoundUpdate does not
+    /// name the mall.
+    @Test func itRainsInTheOtherTown() throws {
+        #expect((0..<30).filter { !SnowWalls.open($0, of: .otherTown) } == [17])
+        #expect((0..<30).filter { SnowWalls.open($0, of: .mall) } == [20])
+
+        var town = try World(visiting: .otherTown)
+        #expect(town.weather.drops == 300 && !town.raindrops.isEmpty && town.rainMix != nil)
+        let shop = SIMD2<Float>(-221, -108)
+        town.player.place(at: shop, facing: 0, collision: town.collision)
+        town.visit?.findRoom(at: shop)
+        town.advance(seconds: 0.1, controls: [], running: false)
+        #expect(town.visit?.room == 17 && town.raindrops.isEmpty)
+
+        var mall = try World(visiting: .mall)
+        #expect(mall.weather.drops == 300 && mall.raindrops.isEmpty && mall.rainMix == nil)
+        // The wall of the mall keeps the drops out.
+        let yard = SIMD2<Float>(130, -140)
+        mall.player.place(at: yard, facing: 0, collision: mall.collision)
+        mall.visit?.findRoom(at: yard)
+        mall.advance(seconds: 2, controls: [], running: false)
+        #expect(mall.visit?.room == 20 && !mall.raindrops.isEmpty)
     }
 
     /// WeatherParticle_SystemUpdate of MAP1_S06 names four rooms with a window or a door to the snow.

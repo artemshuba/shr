@@ -15,6 +15,9 @@ package struct MapCode: Sendable {
     private static let executableBase = 0x8001_0000, executableHeader = 0x800
     /// The last room draws so much itself that SHR reads it there, see ``LastRoomDrawing``.
     private static let lastRoom = MapName(7, 3)
+    private static let mall = MapName(4, 3)
+    /// SHR has the fire of this one itself.
+    private static let boilerRoom = MapName(1, 5)
     /// `return 0;`
     private static let doesNothing: [UInt32] = [0x03e0_0008, 0x0000_1021]
     /// Steps of an event at which a function that only shares an event function still does the same.
@@ -31,6 +34,10 @@ package struct MapCode: Sendable {
     let weatherChoice: UInt32
     /// Whether the map has a function for any of the particles that SHR leaves to it.
     let drawsParticles: Bool
+    /// Whether fire.c burns in a scene of the map.
+    let drawsFire: Bool
+    /// Whether it is the mall. There func_800D7718 draws televisions, and the larva breaks the floor: ``FloorWork``.
+    let isMall: Bool
     let mapNumber: Int
 
     init(overlay: Data, program: GameProgram, executable: Data, map: MapName) throws {
@@ -41,12 +48,15 @@ package struct MapCode: Sendable {
         try memory.load(overlay, at: Self.base)
         range = UInt32(Self.base)..<UInt32(Self.base + overlay.count)
         weatherChoice = memory.word(Header.address(Header.weatherChoice))
-        let ownParticles = ParticleTable.Kind.allCases.compactMap(\.place)
+        let ownParticles = ParticleTable.Kind.allCases.filter { !$0.isFire }.compactMap(\.place)
         drawsParticles =
             ownParticles.contains { [memory] in memory.word(Header.address($0)) != 0 }
             || Self.isCalled(ConsoleLayout.Particle.glow, in: range, of: memory)
+        drawsFire = map != Self.boilerRoom && memory.word(Header.address(Header.drawFlame)) != 0
+        isMall = map == Self.mall
         let drawings = map == Self.lastRoom ? LastRoomDrawing.allCases.map(\.rawValue) : []
-        running = Self.cut(drawings + [weatherChoice], from: range)
+        let floorWork = isMall ? FloorWork.allCases.map(\.rawValue) : []
+        running = Self.cut(drawings + floorWork + [weatherChoice], from: range)
 
         // SHR lets it rain and snow by itself. A scene that starts the weather would draw it.
         let weather = memory.word(Header.address(Header.weather))

@@ -84,7 +84,11 @@ extension World {
             let raw = paced(raw)
             scene.advanceHarry(seconds: Double(raw) / 4096)
             holdHarry(raw: raw)
-            scene.figure.map { player.hold($0.sample, blend: $0.blend) }
+            if let figure = scene.figure {
+                // Player_ControlFreeze. A blow that he has just got would show its own pose.
+                if encounter?.scene.reacting == true { encounter?.scene.raiseHarry() }
+                player.hold(figure.sample, blend: figure.blend)
+            }
         }
         script = .program(scene)
     }
@@ -156,6 +160,7 @@ extension World {
             yaw: GroanerMovement.units(player.yaw), health: encounter?.scene.condition.health ?? 100 << 12,
             elapsed: raw)
         state.isStanding = player.speed == 0
+        state.hasFallenBackward = encounter?.scene.injury.lastWayDown == .backward
         state.fade = screen.programFade
         state.isFadeWhite = screen.isWhite
         state.bars = lens.bars
@@ -186,7 +191,7 @@ extension World {
     private var programFloor: (SIMD2<Float>) -> ProgramFloor {
         { [collision] place in
             let surface = collision.streetSurface([GroanerMovement.q(place.x), GroanerMovement.q(-place.y)])
-            return ProgramFloor(height: surface.height, kind: surface.material)
+            return ProgramFloor(height: surface.height, kind: surface.material, slope: surface.slope)
         }
     }
 
@@ -244,6 +249,7 @@ extension World {
         case .song(let song): storyMusic?.swap(to: song)
         case .spill(let place, let isLiquid):
             encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }
+        case .dust, .dig, .stirFloor, .clearFloor: breakFloor(request)
         case .pool(let place, let size, let kind, let isGrown):
             encounter?.scene.affect {
                 $0.effects.pour(at: place, size: size, kind: kind, isGrown: isGrown, random: &$0.random)

@@ -34,7 +34,7 @@ struct LocationView: View {
             .overlay {
                 if let image = session.pauseImage { PauseView(image: image).allowsHitTesting(false) }
             }
-            .overlay { Color.black.opacity(session.blackOpacity).allowsHitTesting(false) }
+            .overlay { ScreenDarkness(level: session.blackOpacity).allowsHitTesting(false) }
             .overlay {
                 Color.white.opacity(session.whiteOpacity).blendMode(.plusLighter).allowsHitTesting(false)
             }
