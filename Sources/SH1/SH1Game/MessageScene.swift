@@ -34,7 +34,7 @@ struct MessageScene: Sendable {
         raw: Int, confirm: Bool, isFrozen: Bool = false, player: inout TownPlayer, collision: TownCollision
     ) -> Bool {
         let hasStopped = player.speed == 0
-        if !isFrozen { player.update(Float(raw) / 4096, controls: [], running: false, collision: collision) }
+        if !isFrozen { player.rest(Float(raw) / 4096, collision: collision) }
 
         switch phase {
         case .stopping:

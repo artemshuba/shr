@@ -201,7 +201,7 @@ struct PursuitScene: Sendable {
 
     private mutating func stop(raw: Int, player: inout TownPlayer, collision: TownCollision) {
         if player.speed == 0 { steps.increment() } else { steps.wait(4096, raw: raw) }
-        player.update(Float(raw) / 4096, controls: [], running: false, collision: collision)
+        player.rest(Float(raw) / 4096, collision: collision)
     }
 
     private mutating func path(
@@ -255,7 +255,7 @@ struct PursuitScene: Sendable {
             steps.increment()
             fallthrough
         case 1:
-            player.update(Float(dt), controls: [], running: false, collision: collision)
+            player.rest(Float(dt), collision: collision)
             steps.wait(1228, raw: raw)
         case 2:
             stop(raw: raw, player: &player, collision: collision)

@@ -1939,7 +1939,7 @@ package struct World: Sendable {
         case .none: break
         }
         if shot.holding {
-            player.update(dt, controls: [], running: false, collision: collision)
+            player.rest(dt, collision: collision)
         }
         script = .opening(shot)
         camera = shot.camera

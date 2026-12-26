@@ -90,6 +90,15 @@ struct PlayerLocomotion: Sendable {
             default: return .moving
             }
         }
+
+        /// How fast Player_LowerBodyUpdate throws Harry up from the floor at a key of a run, Q12 m/s. Negative is up.
+        func hop(at key: Int) -> Int? {
+            switch (self, key) {
+            case (.run, 33), (.run, 43): -5120
+            case (.runLeft, 125), (.runLeft, 132), (.runRight, 139), (.runRight, 145): -4096
+            default: nil
+            }
+        }
     }
 
     private(set) var exhaustion = PlayerExhaustion()
