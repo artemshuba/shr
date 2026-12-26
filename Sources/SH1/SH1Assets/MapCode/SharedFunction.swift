@@ -23,6 +23,8 @@ package enum SharedFunction: UInt32, Sendable {
     case waitForFiles = 0x8001_0eac  // Fs_QueueWaitForEmpty
     case areFilesLoaded = 0x8001_0e64  // Fs_QueueChunksLoad
     case loadFile = 0x8001_0f48  // Fs_QueueStartRead
+    /// Only the letters of the credits ask, for the place of their file in the memory. Nothing is read there.
+    case fileSize = 0x8001_0b04  // Fs_GetFileSize
     case isFileLoaded = 0x8001_0e38  // Fs_QueueIsEntryLoaded
     case loadVoice = 0x8004_6d00  // Sd_XaPreLoadAudioPreTaskAdd
     case fileCount = 0x8001_0e48  // Fs_QueueGetLength
@@ -43,6 +45,8 @@ package enum SharedFunction: UInt32, Sendable {
     case setShadedSquare = 0x8009_4058  // SetPolyG4
     case putImage = 0x8001_8704  // LoadImage
     case keepImage = 0x8001_8764  // StoreImage
+    case openImage = 0x8001_685c  // OpenTIM
+    case readImage = 0x8001_686c  // ReadTIM
     case drawPaperMap = 0x8006_8d64  // PaperMap_DrawScaled
     case drawMarks = 0x8006_88cc  // func_80068E0C
     case drawHarryOnMap = 0x8006_73cc  // func_80067914
@@ -156,7 +160,6 @@ package enum SharedFunction: UInt32, Sendable {
     case flashlightOn = 0x8003_e6fc  // Game_TurnFlashlightOn
     case flashlightOff = 0x8003_e724  // Game_TurnFlashlightOff
     /// Whether a box is in the picture. SHR draws everything.
-    case isBoxOnScreen = 0x8004_9788  // Vw_AabbVisibleInScreenCheck
     case hideFlare = 0x8008_d01c  // LensFlare_LensFlareDisable
     case showFlare = 0x8008_d02c  // LensFlare_LensFlareEnable
     case surfacesOn = 0x8006_9414  // Collision_TriggerFlagBitsSet
@@ -191,9 +194,10 @@ package enum SharedFunction: UInt32, Sendable {
     /// A place among the particles.
     case newParticle = 0x8005_e268  // Particle_FreeSlotGet
 
-    // What SHR does not show yet.
-    /// The colour of a shape in the light of the map.
+    /// The color of a shape in the light of the map, which only the changing ground asks for: ``PaintedGround``.
     case lightColor = 0x8005_5950  // func_80055ECC
+
+    // What SHR does not show yet.
     case fogColor = 0x8005_5914  // func_80055E90
     case fogDepth = 0x8005_598c  // func_80055F08
     /// How bright the lamp shines on a place.
@@ -203,12 +207,9 @@ package enum SharedFunction: UInt32, Sendable {
     /// The image that covers a surface of the map. The mall asks for that of the acid, which SHR draws itself.
     case surfaceImage = 0x8004_1bc0  // WorldMap_ActiveTextureInfoGet
     /// The people who have made the game, from STF_ROLL.BIN.
-    case loadCredits = 0x8009_1354  // GameFs_StfRollBinLoad
     case beginCredits = 0x801e_2e2c  // func_801E2E28
     case playCredits = 0x801e_2edc  // func_801E2ED8
     case endCredits = 0x801e_2fc4  // func_801E2FC0
-    case beginSpaceCredits = 0x801e_3880  // func_801E386C
-    case drawSpaceCredits = 0x801e_3984  // func_801E3970
 
     // The chip that draws.
     /// The library prepares itself.
@@ -230,7 +231,7 @@ package enum SharedFunction: UInt32, Sendable {
     /// Whether the story goes on without what this one shows.
     var isMissing: Bool {
         switch self {
-        case .lightColor, .fogColor, .fogDepth, .shownParts, .drawSpaceCredits: true
+        case .fogColor, .fogDepth, .shownParts: true
         default: false
         }
     }

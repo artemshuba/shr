@@ -613,6 +613,7 @@ final class LocationSession {
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, rainColor: world.rainColor,
             flakes: world.snowflakes, particles: world.particles, televisions: world.televisions,
+            ground: world.paintedGround, shapes: world.screenShapes, heroKeys: world.heroKeys,
             snowCover: world.snowCover,
             snowSetback: world.snowSetback,
             figures: world.figures, prop: world.sceneItem, parts: world.parts,
@@ -712,7 +713,7 @@ final class LocationSession {
             guard shownPicture != picture else { return }
 
             // Only the light of a picture changes while it shows.
-            let isSame = shownPicture?.subject == picture.subject
+            let isSame = shownPicture?.subject == picture.subject && shownPicture?.faces == picture.faces
             let image = isSame ? screen?.picture : load(picture)
             shownPicture = picture
             screen = StoryScreen(picture: image, shade: picture.shade)
@@ -739,9 +740,9 @@ final class LocationSession {
     private func load(_ picture: StoryPicture) -> CGImage? {
         switch picture.subject {
         case .paperMap(let map): self.map.story?.paperMap(map)?.image
-        case .file(let file): map.story?.picture(file)?.image
-        case .blend, .map, .things:
-            scenePainter?.picture(of: picture.subject, isFine: hasFineMenus).flatMap {
+        case .file(let file) where picture.faces.isEmpty: map.story?.picture(file)?.image
+        case .file, .blend, .map, .things:
+            scenePainter?.picture(of: picture, isFine: hasFineMenus).flatMap {
                 CGImage.make(width: $0.width, height: $0.height, data: $0.rgba)
             }
         }

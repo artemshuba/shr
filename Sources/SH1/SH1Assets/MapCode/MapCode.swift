@@ -17,6 +17,9 @@ package struct MapCode: Sendable {
     private static let lastRoom = MapName(7, 3)
     private static let mall = MapName(4, 3)
     private static let sewer = MapName(5, 0), bar = MapName(5, 2)
+    private static let resort = MapName(6, 0), lighthouse = MapName(6, 2), park = MapName(6, 4)
+    /// func_800D1EB8 of the lighthouse, which prepares the pictures of the light. ``PaintedGroundSheet`` has them.
+    private static let spreadLight: UInt32 = 0x800d_3c70
     /// SHR has the fire of this one itself.
     private static let boilerRoom = MapName(1, 5)
     /// `return 0;`
@@ -33,6 +36,8 @@ package struct MapCode: Sendable {
     let running: [Range<UInt32>]
     /// Particle_EnvironmentSet of the map, by which a scene changes the weather.
     let weatherChoice: UInt32
+    /// sharedFunc_800D0B18_0_s00 of the map, by which a scene lets one weather turn into another.
+    let weatherChange: UInt32
     /// Whether the map has a function for any of the particles that SHR leaves to it.
     let drawsParticles: Bool
     /// Whether fire.c burns in a scene of the map.
@@ -41,8 +46,14 @@ package struct MapCode: Sendable {
     let isMall: Bool
     /// Whether it is the sewer below the resort. There func_800D6414 lets the water splash as a key falls into it.
     let hasSpray: Bool
+    /// Whether it is the lighthouse, whose last scene draws pieces of a picture and the credits over another one.
+    let drawsFaces: Bool
+    /// Whether it is the amusement park, whose functions draw light over the picture: ``ScreenShape``.
+    let drawsShapes: Bool
     /// Whether it is the bar, where Harry shoots the only Mumbler that a scene brings. SHR moves all the others.
     let hasDyingMumbler: Bool
+    /// The ground that a function of the map draws. Nil for most maps.
+    let ground: PaintedGround.Look?
     let mapNumber: Int
 
     init(overlay: Data, program: GameProgram, executable: Data, map: MapName) throws {
@@ -53,6 +64,7 @@ package struct MapCode: Sendable {
         try memory.load(overlay, at: Self.base)
         range = UInt32(Self.base)..<UInt32(Self.base + overlay.count)
         weatherChoice = memory.word(Header.address(Header.weatherChoice))
+        weatherChange = memory.word(Header.address(Header.weatherChange))
         let ownParticles = ParticleTable.Kind.allCases.filter { !$0.isFire }.compactMap(\.place)
         drawsParticles =
             ownParticles.contains { [memory] in memory.word(Header.address($0)) != 0 }
@@ -60,10 +72,14 @@ package struct MapCode: Sendable {
         drawsFire = map != Self.boilerRoom && memory.word(Header.address(Header.drawFlame)) != 0
         isMall = map == Self.mall
         hasSpray = map == Self.sewer
+        drawsFaces = map == Self.lighthouse
+        drawsShapes = map == Self.park
         hasDyingMumbler = map == Self.bar
+        ground = map == Self.lighthouse ? .light : map == Self.resort ? .changing : nil
         let drawings = map == Self.lastRoom ? LastRoomDrawing.allCases.map(\.rawValue) : []
         let floorWork = isMall ? FloorWork.allCases.map(\.rawValue) : []
-        running = Self.cut(drawings + floorWork + [weatherChoice], from: range)
+        let pictures = map == Self.lighthouse ? [Self.spreadLight] : []
+        running = Self.cut(drawings + floorWork + pictures + [weatherChoice, weatherChange], from: range)
 
         // SHR lets it rain and snow by itself. A scene that starts the weather would draw it.
         let weather = memory.word(Header.address(Header.weather))

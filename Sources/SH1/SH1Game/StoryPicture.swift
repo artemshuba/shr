@@ -22,6 +22,8 @@ package struct StoryPicture: Equatable, Sendable {
     package let subject: Subject
     /// How much of the light of the picture is gone, from 0 to 1.
     package let shade: Double
+    /// What lies over ``subject`` in its own light, from the back to the front.
+    package internal(set) var faces = [PictureFace]()
 
     /// - Parameter light: What is left of the light of the picture, of 128.
     init(_ subject: Subject, light: Int = 128) {

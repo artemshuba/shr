@@ -30,7 +30,7 @@ struct MapBuilder {
     let library: Library
     /// The folder of the textures.
     var folder: String
-    /// The models that it takes. The others go to ``effects``, and those of water to ``water``.
+    /// The models that it takes. Those of water go to ``water``, and it passes over the others.
     let way: Way
     var batches = [MapScene.Batch]()
     /// Which placed model each base triangle came from, by batch.
@@ -38,8 +38,6 @@ struct MapBuilder {
     var count = 0
     var corners = 0
 
-    /// The models that the original draws in a way of their own, such as a beam of light. SHR has no such surface yet.
-    private(set) var effects = Set<String>()
     private(set) var water = [MapWater.Corner]()
     var sprites = [MapScene.Sprite]()
     /// The pictures by their names. Every sector of an area uses the same ones.
@@ -137,11 +135,7 @@ struct MapBuilder {
         // The low four bits tell how it is sorted.
         let modelWay = bank.data.u8(h + 11) >> 4
         guard modelWay == way.rawValue else {
-            if modelWay == Way.water.rawValue {
-                try addWater(at: h, in: bank, transform: transform)
-            } else {
-                effects.insert(name)
-            }
+            if modelWay == Way.water.rawValue { try addWater(at: h, in: bank, transform: transform) }
             return
         }
 

@@ -35,6 +35,12 @@ struct MeshChoice: Sendable {
 
     private static func groups(of character: Int) -> [Group] {
         switch character {
+        // Cybil under the parasite. The second part of the first group is her hand with the pistol.
+        case 24:
+            [
+                Group(parts: [2, 3], choices: [[2], [3]]),
+                Group(parts: [0, 1], choices: [[0], [0, 1]]),
+            ]
         // Cybil and Cybil of the endings.
         case 26, 27:
             [

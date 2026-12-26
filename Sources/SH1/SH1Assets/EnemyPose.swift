@@ -59,7 +59,7 @@ package struct EnemyPose: Sendable {
     /// Another animation for the upper half of a body with the joints of a person.
     package struct Torso: Sendable {
         /// The joint that the others of the upper half hang on, and all of them. HARRY_UPPER_BODY_BONE_MASK
-        fileprivate static let root = 1, joints = 1...10
+        static let root = 1, joints = 1...10
 
         let sample: PoseSample
         /// Where the root is, native Q8, or nil where its animation has it.

@@ -365,15 +365,24 @@ package struct World: Sendable {
     package var particles: ParticlePicture? { visit?.program.particles }
     /// The televisions that the functions of the mall draw.
     package var televisions: [TelevisionScreen] { visit?.program.televisions ?? [] }
+    /// The ground that the functions of the resort and of the lighthouse draw.
+    package var paintedGround: PaintedGround? { visit?.program.ground }
+
+    /// The light that a map lays over the picture itself.
+    package var screenShapes: [ScreenShape] { visit?.program.shapes ?? [] }
+
+    /// The keys that Harry has here besides those of every map. A scene can load others.
+    package var heroKeys: HeroKeys? { visit?.heroKeys ?? map.heroKeys }
+
     /// Whether a scene keeps the rays of the lamp out of the picture.
     package var hidesFlare: Bool { visit?.hidesFlare ?? false }
-    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet. Those of the sewer shine
+    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet. Those of a sewer shine
     /// half as bright again.
     package var rainColor: SIMD3<Int>? {
         guard let lights = visit?.lights else { return nil }
 
         let color = encounter?.scene.night?.isOn == false ? lights.off.rain : lights.on.rain
-        return map.location == .sewer ? color &* 3 / 2 : color
+        return map.location.hasDrips ? color &* 3 / 2 : color
     }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
@@ -1362,6 +1371,9 @@ package struct World: Sendable {
 
         snow = SnowField(walls: snowWalls, manner: map.location == .schoolAfter ? .school : .usual)
     }
+
+    /// sharedFunc_800D0B18_0_s00(6) in a scene: the snow slowly turns into rain.
+    mutating func beginRain() { weather.startRain() }
 
     /// WeatherParticle_SystemUpdate in the last scene, where the ground goes by under Harry.
     mutating func streamSnow(isOn: Bool, seconds: Double) {

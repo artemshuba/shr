@@ -33,7 +33,7 @@ struct RainField: Sendable {
     private struct Fall {
         /// Under the sky.
         static let rain = Self(density: 10, startSpeed: 150, acceleration: 30, length: nil)
-        /// From the vaults of MAP5_S00.
+        /// From the vaults of MAP5_S00 and MAP6_S03.
         static let drips = Self(density: 1, startSpeed: 37, acceleration: 3, length: 4096 / 8)
 
         /// New drops per picture.
@@ -67,9 +67,9 @@ struct RainField: Sendable {
         init(_ location: Location) {
             self =
                 switch location {
-                case .otherSchoolRoof: .runningStreaks
+                case .otherSchoolRoof, .otherResort: .runningStreaks
                 case .otherTown: [.runningStreaks, .ripples]
-                case .sewer: [.runningStreaks, .drips]
+                case _ where location.hasDrips: [.runningStreaks, .drips]
                 default: []
                 }
         }

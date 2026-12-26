@@ -34,6 +34,10 @@ package final class MapStory: Sendable {
     package let particleSheets: ParticleSheets?
     /// Nil for a map without televisions.
     package let televisionSheets: TelevisionSheets?
+    /// Nil for a map that does not draw its ground itself.
+    package let groundSheet: PaintedGroundSheet?
+    /// Whether functions of the map draw light over the picture: ``ScreenShape``.
+    package var drawsShapes: Bool { code.drawsShapes }
     /// Nil where no scene lights a fire.
     package let fireSprites: FireSprites?
     /// Whether the map consists of rooms. See ``MapArea/isInterior``.
@@ -74,6 +78,7 @@ package final class MapStory: Sendable {
         rainSprites = Location(map).hasRain ? try RainSprites(library.file("TIM/BG_ETC.TIM")) : nil
         particleSheets = code.drawsParticles ? try ParticleSheets(library) : nil
         televisionSheets = code.isMall ? try TelevisionSheets(library) : nil
+        groundSheet = try PaintedGroundSheet(code.ground, library: library)
         fireSprites = code.drawsFire ? try FireSprites(library.file("TIM/FIRE.TIM")) : nil
         answers = try StoryPrompt.answers(in: texts)
         tips = try library.tips(in: language)
@@ -133,7 +138,7 @@ extension MapStory {
 
     /// The functions of the map, ready to run.
     package func program() -> MapProgram {
-        MapProgram(code) { [library] number in
+        MapProgram(code, skeletons: actors.mapValues(\.motion.restingPlaces)) { [library] number in
             (try? library.path(ofFile: number)).flatMap { try? library.file($0) }
         }
     }
@@ -156,6 +161,11 @@ extension MapStory {
     /// The picture of a file, by its number.
     package func picture(_ file: Int) -> DiscPicture? {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
+    }
+
+    /// The keys that a scene loads for Harry in the place of ``heroKeys``.
+    package func heroKeys(file: Int) -> HeroKeys? {
+        (try? library.path(ofFile: file)).flatMap { try? library.file($0) }.flatMap { HeroKeys(bank: $0) }
     }
 
     /// The seconds of a line that SD_Call plays.

@@ -41,7 +41,7 @@ struct LockPictureTests {
         var lock = try Lock(at: Self.place, yaw: Self.yaw, in: Self.resort)
         let things = try #require(lock.play(for: 8) { $0.things.allSatisfy { $0.light.color.x == 255 } })
         let painter = ScenePainter(try #require(lock.world.map.story), assets: lock.world.map.menus)
-        let picture = try #require(painter.picture(of: .things(things), isFine: false))
+        let picture = try #require(painter.picture(of: StoryPicture(.things(things)), isFine: false))
         func color(_ x: Int, _ y: Int) -> SIMD3<Int> {
             let start = picture.rgba.startIndex + (y * picture.width + x) * 4
             return [Int(picture.rgba[start]), Int(picture.rgba[start + 1]), Int(picture.rgba[start + 2])]
@@ -51,7 +51,7 @@ struct LockPictureTests {
         for x in [105, 214] { #expect(color(x, 194).x > 200 && color(x, 194).z < 120) }
         #expect(color(150, 200).min() > 120)
         #expect(color(2, 2).max() < 16)
-        #expect(painter.picture(of: .things(things), isFine: true)?.width == picture.width * 4)
+        #expect(painter.picture(of: StoryPicture(.things(things)), isFine: true)?.width == picture.width * 4)
     }
 }
 

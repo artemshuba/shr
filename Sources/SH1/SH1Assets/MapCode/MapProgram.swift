@@ -12,6 +12,7 @@ package struct MapProgram: Sendable {
     private typealias Address = ConsoleLayout.Address
     private typealias Work = ConsoleLayout.Work
     private typealias Character = ConsoleLayout.Character
+    private typealias Motions = ConsoleLayout.Motions
     private typealias Header = ConsoleLayout.Header
     private typealias Fade = ConsoleLayout.Fade
 
@@ -34,8 +35,8 @@ package struct MapProgram: Sendable {
         // vwRetNewVelocityToTargetVal and vwRetNewAngSpdToTargetAng.
         0x8004_8e0c..<0x8004_8f34,
         // The matrices from the world to the screen: Vw_MultiplyAndTransformMatrix, then Vw_CoordToViewSpaceMatrix,
-        // Vw_CoordToWorldAndViewMatrices and Vw_WorldScreenMatrixAtPositionGet.
-        0x8004_9130..<0x8004_9268, 0x8004_957c..<0x8004_9788,
+        // Vw_CoordToWorldAndViewMatrices, Vw_WorldScreenMatrixAtPositionGet and Vw_AabbVisibleInScreenCheck.
+        0x8004_9130..<0x8004_9268, 0x8004_957c..<0x8004_99bc,
         // WorldEnvRender_LightPositionGet and WorldEnvRender_LightRotationAndIntensityGet: the lamp.
         0x8005_4eb8..<0x8005_4f14,
         // Math_AngleNormalizeSigned
@@ -69,6 +70,11 @@ package struct MapProgram: Sendable {
         0x8008_56fc..<0x8008_5860,
         // Event_SysStateStepIncrement to Event_PaperMapTake, and Bgm_NewSongPlay to Bgm_SongFadeOut.
         0x8008_5958..<0x8008_7d98,
+        // GameFs_StfRollBinLoad to func_8009185C: the letters of the credits, and how they lie in space.
+        0x8009_1354..<0x8009_16d8,
+        // func_801E386C and func_801E3970 of STF_ROLL.BIN, then Credits_TextPositionSet to Credits_Text3dDraw: the
+        // credits over the last picture of the visitors.
+        0x801e_3880..<0x801e_3dd8, 0x801e_4300..<0x801e_5560,
         // Dms_HeaderFixOffsets to Dms_AngleLerp: the tracks of the DMS files.
         0x8008_c584..<0x8008_d000,
         // Math_RotMatrixZ to InitGeom and VectorNormalS to NG3_1, without SquareRoot0 between them.
@@ -83,13 +89,20 @@ package struct MapProgram: Sendable {
     private static let gameplay: UInt32 = 0, menu: UInt32 = 2, scene: UInt32 = 10
     /// The pictures of the console last two of its fields.
     private static let pictureFields: UInt32 = 2
+    /// The console shows as many fields in a second.
+    private static let fieldRate = 50.0
     /// SysFlag_NoEnemySpawn
     private static let banBit: UInt32 = 1 << 4
+    /// Where the functions of the characters look for their motions. SHR has those itself, so only the flags are here.
+    private static let motions: UInt32 = 0
     /// The buttons that this program gives the three actions of a message.
     private static let accept: UInt32 = 1 << 14, cancel: UInt32 = 1 << 12, skip: UInt32 = 1 << 3
     /// The directions of the cross and those of the stick, pressed lightly and hard.
     private static let up: UInt32 = 1 << 4 | 1 << 16 | 1 << 24, down: UInt32 = 1 << 6 | 1 << 18 | 1 << 26
     private static let right: UInt32 = 1 << 5 | 1 << 17 | 1 << 25, left: UInt32 = 1 << 7 | 1 << 19 | 1 << 27
+
+    /// `EventFlag_412`: a scene of the lighthouse has just cut, so the last picture must not shine through.
+    private static let newPictureFlag = 412
 
     /// The clips of every map in which he stands still or idles. SHR knows them itself.
     private static let idleClips: Set<UInt8> = [0, 1, 52, 53, 54, 55]
@@ -113,6 +126,14 @@ package struct MapProgram: Sendable {
     private var sceneObjects = [PlacedObject]()
     /// The televisions of the mall that are in the last picture.
     package private(set) var televisions = [TelevisionScreen]()
+    /// The ground that the map draws itself, as of the last picture.
+    package private(set) var ground: PaintedGround?
+    /// The same of the picture that the scene is at.
+    private var sceneGround: PaintedGround?
+    /// The light that the functions have laid over the last picture, from the back to the front.
+    package private(set) var shapes = [ScreenShape]()
+    /// The same of the picture that the scene is at.
+    private var sceneShapes = [ScreenShape]()
     /// The same as ``effects`` for the picture that they are at. A scene draws before the world does.
     private var drawing = LastRoomReader()
     /// The last answer of ``leavesTrail(slot:)``.
@@ -126,10 +147,18 @@ package struct MapProgram: Sendable {
     /// The enemies of the room as the functions have left them.
     package var enemies: EnemyTable { EnemyTable(in: machine.memory) }
 
-    /// - Parameter file: Reads a file of the disc by its number.
-    package init(_ code: MapCode, file: @escaping @Sendable (Int) -> Data?) {
+    /// The `e_CharaId` of those whom a scene has loaded and whose bones it may ask for.
+    package var loadedCharacters: Set<Int> { Set(decoder.boneOwners.values) }
+
+    /// - Parameters:
+    ///   - skeletons: Where the bones of a character rest in the space of their parents, in Q8 metres, by its
+    ///     `e_CharaId`.
+    ///   - file: Reads a file of the disc by its number.
+    package init(
+        _ code: MapCode, skeletons: [Int: [SIMD3<Int>]], file: @escaping @Sendable (Int) -> Data?
+    ) {
         self.code = code
-        decoder = CallDecoder(file: file)
+        decoder = CallDecoder(skeletons: skeletons, file: file)
         machine = MapMachine(memory: code.memory, code: code.running + Self.helpers)
         machine.memory.write(Address.game, at: Address.gamePointer)
         machine.memory.write(Address.game, at: Address.constantGamePointer)
@@ -190,11 +219,19 @@ extension MapProgram {
         drawParticles(answer: answer)
         particles.spray = spray
         spray = []
+        ground = sceneGround
+        sceneGround = nil
+        if code.drawsShapes {
+            // The chip begins with what has come last.
+            shapes = readShapes() + sceneShapes
+            sceneShapes = []
+        }
+        drawLighthouse(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
         let last = effects.afterimage
         effects = drawing.effects
         effects.afterimage = Afterimage(
-            after: last, isLeft: effects.leavesTrail, isNear: drawing.mayLeaveTrail)
+            after: last, isLeft: effects.leavesTrail, isNear: drawing.mayLeaveTrail, faint: drawing.faintTrail)
         drawing = LastRoomReader()
         read(&state)
         if state.fadeSpeed != fadeSpeed { state.changedFadeSpeed = state.fadeSpeed }
@@ -225,9 +262,11 @@ extension MapProgram {
     /// - Parameters:
     ///   - height: Metres above the ground plane.
     ///   - health: Q12
+    ///   - meshes: The parts that the fight has shown last, as the number of WorldGfx_CharaMeshSwap.
     /// - Returns: The slot.
     package mutating func stage(
-        _ enemy: StagedEnemy, as spawn: EnemySpawn, height: Float, health: Int, _ state: inout ProgramState
+        _ enemy: StagedEnemy, as spawn: EnemySpawn, height: Float, health: Int, meshes: Int?,
+        _ state: inout ProgramState
     ) -> Int? {
         write(state)
         guard let slot = bring(spawn, floor: height, to: enemy.slot) else { return nil }
@@ -236,6 +275,7 @@ extension MapProgram {
         func answer(_ request: ProgramRequest) -> Int { if case .floor = request { floor.answer } else { 0 } }
         // The first call prepares it, and what it starts with has no place in a fight that is over.
         moveActors(answer: answer)
+        if let meshes { decoder.choose(meshes, for: enemy.rawValue) }
         let place = ConsoleMemory.character(in: slot), position = ConsoleMemory.fixed(spawn.position)
         machine.memory.write(position.x, at: place &+ Character.x)
         machine.memory.write(ConsoleMemory.fixed(-height), at: place &+ Character.y)
@@ -245,6 +285,9 @@ extension MapProgram {
         if let value = enemy.state(isBeaten: health == 0) {
             if enemy == .monsterCybil {
                 machine.memory.write(UInt32(value), at: place &+ Character.cybilState)
+                // Both halves of her body begin the motion of the scene anew: func_800D9AB4.
+                machine.memory.write(UInt8(0), at: place &+ Character.start)
+                machine.memory.write(UInt8(0), at: Address.cybilTorso &+ Character.start)
             } else {
                 machine.memory.write(UInt8(value), at: place &+ Character.control)
             }
@@ -338,7 +381,16 @@ extension MapProgram {
             spray = ParticleReader.spray(
                 machine.geometry.projections, distance: state.view.projection, from: machine.memory)
         }
+        if code.ground == .changing {
+            let reader = PaintedGroundReader(.changing, points: machine.geometry.projections, memory: machine.memory)
+            sceneGround = reader.read()
+        }
+        if code.drawsShapes { sceneShapes = readShapes() }
         if let things = decoder.endPicture(in: machine.memory) { _ = answer(.things(things)) }
+        if code.drawsFaces {
+            let faces = PictureFaceReader(pictures: decoder.pictures, memory: machine.memory).read()
+            if !faces.isEmpty { _ = answer(.faces(faces)) }
+        }
         followGuests(answer: answer)
         directHarry(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
@@ -378,6 +430,10 @@ extension MapProgram {
                 MapClimate.Weather(rawValue: call.number(0)).map { _ = answer(.weather($0)) }
                 return 0
             }
+            if call.address == code.weatherChange {
+                if call.number(0) == MapClimate.Weather.heavyRain.rawValue { _ = answer(.rainBegins) }
+                return 0
+            }
             if code.isMall, let work = FloorWork(rawValue: call.address) {
                 _ = answer(work.request(call, in: memory))
                 return 0
@@ -408,11 +464,14 @@ extension MapProgram {
         return result != nil
     }
 
+    private func readShapes() -> [ScreenShape] { ScreenShapeReader(memory: machine.memory).read() }
+
     /// The shapes of every picture go to the same place again. A scene that stops the world draws on its own, so it has
     /// to begin its picture itself.
     private mutating func beginPicture(_ state: ProgramState) {
         write(state)
         machine.memory.write(Address.packets, at: Address.packetPointer)
+        if code.drawsFaces || code.drawsShapes { DrawingTable.clear(in: &machine.memory) }
         decoder.beginPicture(projection: state.view.projection)
     }
 
@@ -437,6 +496,8 @@ extension MapProgram {
 
         machine.memory.write(UInt32(state.elapsed), at: Address.realTime)
         machine.memory.write(UInt32(state.worldTime), at: Address.worldTime)
+        let fields = (Double(state.elapsed) / 4096 * Self.fieldRate).rounded()
+        machine.memory.write(UInt32(max(fields, 0)), at: Address.lastPictureLength)
         machine.memory.write(UInt32(Double(state.elapsed) * Self.gravity), at: Address.gravity)
         writeFade(state)
         machine.memory.write(UInt32(state.bars.rawValue), at: work &+ Work.bars)
@@ -449,10 +510,14 @@ extension MapProgram {
         state.rider.map { machine.memory.write($0) }
         machine.memory.write(state.view)
         machine.memory.write(state.viewButton)
+        machine.memory.write(
+            UInt8(truncatingIfNeeded: state.seenEndings), at: Address.game &+ ConsoleLayout.Game.endings)
         machine.geometry.setScreen(distance: state.view.projection)
         writeBones(state)
         decoder.isCameraSteady = !state.view.hasCut
         decoder.bones = state.bones
+        // The bones of somebody who has gone stay where they were.
+        decoder.actorBones.merge(state.actorBones) { $1 }
         decoder.victimBones = state.victimBones
     }
 
@@ -563,7 +628,12 @@ extension MapProgram {
         } else {
             let size = Header.address(Header.particleCount)
             machine.memory.write(UInt16(0), at: size)
+            // It would also draw the light on the lighthouse, see ``drawLighthouse(answer:)``.
+            let flags = machine.memory.word(ConsoleLayout.Particle.flags)
+            machine.memory.write(
+                flags & ~ConsoleLayout.Particle.lighthouseShines, at: ConsoleLayout.Particle.flags)
             draw(ConsoleLayout.Particle.update, answer: answer)
+            machine.memory.write(flags, at: ConsoleLayout.Particle.flags)
             reader.readStream(machine.geometry.projections, from: machine.memory)
             machine.memory.write(UInt16(table.count), at: size)
         }
@@ -602,6 +672,15 @@ extension MapProgram {
         places.forEach { machine.memory.write(UInt32(0), at: $0) }
         draw(ConsoleLayout.Particle.update, answer: answer)
         for (place, function) in zip(places, functions) { machine.memory.write(function, at: place) }
+    }
+
+    /// The end of func_8005E89C. The last picture shines through the new one as long as the light is there.
+    private mutating func drawLighthouse(answer: Answer) {
+        guard code.ground == .light, ParticleTable.lighthouseShines(in: machine.memory) else { return }
+
+        draw(machine.memory.word(Header.address(Header.drawLighthouse)), answer: answer)
+        ground = PaintedGroundReader(.light, points: machine.geometry.projections, memory: machine.memory).read()
+        drawing.leaveFaintTrail(restarts: machine.memory.flags.contains(Self.newPictureFlag))
     }
 
     /// Lets a function begin its packets at the usual place.
@@ -714,9 +793,11 @@ extension MapProgram {
             let character = ConsoleMemory.character(in: slot), flags = character &+ Character.clipFlags
             machine.memory.write(machine.memory.half(flags) | Character.runs, at: flags)
             decoder.pose = nil
-            decoder.scale = .one
+            decoder.torso = nil
+            machine.memory.write(Motions.allBones, at: Self.motions &+ Motions.activeBones)
+            decoder.scales = [:]
             let kind = machine.memory.byte(character &+ Character.kind)
-            call(mover(of: kind), arguments: [character, 0, bones], answer: answer)
+            call(mover(of: kind), arguments: [character, Self.motions, bones], answer: answer)
             guard machine.memory.byte(character &+ Character.kind) == kind else { return nil }
 
             let last = actors.first { $0.slot == slot }
@@ -727,8 +808,10 @@ extension MapProgram {
                 slot: slot, character: Int(kind),
                 position: machine.memory.vector(at: character &+ Character.x) * [1, -1, -1],
                 yaw: machine.memory.signedHalf(character &+ Character.yaw),
+                pitch: machine.memory.signedHalf(character &+ Character.pitch),
+                roll: machine.memory.signedHalf(character &+ Character.roll),
                 health: machine.memory.signedWord(character &+ Character.health),
-                isVisible: machine.memory.isVisible(slot), pose: pose, scale: decoder.scale,
+                isVisible: machine.memory.isVisible(slot), pose: pose, torso: decoder.torso, scales: decoder.scales,
                 parts: decoder.meshes[Int(kind)]?.shown, isTransparent: blend?.isTransparent,
                 blendMode: blend?.mode ?? machine.memory.blendMode(of: Int(kind)),
                 fade: simd_clamp(Float(machine.memory.signedHalf(character &+ Character.fade)) / 4096, 0, 1))

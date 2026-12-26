@@ -30,6 +30,9 @@ extension Location {
     public static let roof = Self(MapName(4, 5))
     /// The sewer on the way to the resort area, the streets there by night, and the motel.
     package static let sewer = Self(MapName(5, 0)), resort = Self(MapName(5, 1)), motel = Self(MapName(5, 3))
+    /// The resort area in the other world, the lighthouse there, and the sewer behind it.
+    package static let otherResort = Self(MapName(6, 0)), lighthouse = Self(MapName(6, 2))
+    package static let otherSewer = Self(MapName(6, 3))
     /// The merry-go-round of the amusement park, where Cybil waits under the parasite. The arena of Combat Test is the
     /// tent around it.
     public static let carousel = Self(MapName(6, 4))
@@ -128,11 +131,13 @@ extension Location {
 
     /// Whether the code of the map can draw rain and snow, among those of ``hasWeather``.
     package var hasRain: Bool {
-        [.opening, .otherSchool, .otherSchoolRoof, .otherTown, .mall, .sewer].contains(self)
+        [.opening, .otherSchool, .otherSchoolRoof, .otherTown, .mall, .sewer, .otherResort, .otherSewer].contains(self)
     }
-    package var hasSnow: Bool { hasWeather && (!hasRain || self == .opening) }
+    package var hasSnow: Bool { hasWeather && (!hasRain || self == .opening || self == .otherResort) }
     /// Whether the rain can be heard: the maps that Particle_SoundUpdate names.
-    package var hasRainSound: Bool { hasRain && self != .mall && self != .sewer }
+    package var hasRainSound: Bool { [.opening, .otherSchool, .otherSchoolRoof, .otherTown].contains(self) }
+    /// Whether the rain only drips from a vault: MAP5_S00 and MAP6_S03.
+    package var hasDrips: Bool { self == .sewer || self == .otherSewer }
 
     /// The map that a door leads to, by its number in the event rows. Nil for one that the game does not have.
     package init?(mapID: Int) {

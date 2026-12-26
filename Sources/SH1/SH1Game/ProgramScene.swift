@@ -81,6 +81,7 @@ struct ProgramScene: Sendable {
         case .frames(let progress, let from, let to):
             changeMap { $0.frames = SceneMap.Frames(progress: progress, from: from, to: to) }
         case .things(let things): picture = StoryPicture(.things(things))
+        case .faces(let faces): picture?.faces = faces
         case .cursor(let place): cursor = place
         case .closeUp(let item): return turn(item, raw: context.raw) ? 1 : 0
         case .use(let item):

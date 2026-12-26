@@ -59,6 +59,26 @@ struct StoryBossTests {
         #expect(walker.play(for: 400) { $0.world.nextLocation != nil })
     }
 
+    /// func_800E2950: both halves of her body play the same motion, and the pistol leaves her hand at key 66.
+    @Test func cybilThrowsThePistolWithBothHalvesOfHerBody() throws {
+        var walker = try StoryWalker(.carousel, at: [25, -100], flags: [440])
+        #expect(walker.play(for: 240) { $0.boss is MonsterCybil })
+        #expect(walker.play(for: 60, fights: true) { $0.flags.contains(444) })
+
+        var seen = [(key: Int, isArmed: Bool)]()
+        _ = walker.play(for: 60) { walker in
+            guard let cybil = walker.world.figures.first, let torso = cybil.torso else { return false }
+
+            if (47...72).contains(torso.frame) {
+                #expect(abs(torso.frame - cybil.sample.frame) <= 1)
+                seen.append((torso.frame, cybil.hands?.contains(3) == true))
+            }
+            return walker.flags.contains(445)
+        }
+        #expect(seen.contains { $0.key < 60 && $0.isArmed } && seen.contains { $0.key > 67 && !$0.isArmed })
+        #expect(!seen.contains { $0.key < 65 && !$0.isArmed })
+    }
+
     /// The functions of the map show the rescue, and the fight does not begin again.
     @Test func aglaophotisSavesCybilInTheStory() throws {
         var walker = try StoryWalker(.carousel, at: [25, -100], flags: [440])

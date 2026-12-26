@@ -41,6 +41,8 @@ package struct ProgramState: Sendable, Equatable {
     package var viewButton = ViewButton()
     /// The bones of Harry that a scene may ask for, by `e_HarryBone`.
     package var bones = [Int: BonePlace]()
+    /// The bones of those whom a scene has loaded, by `e_CharaId`: ``MapProgram/loadedCharacters``.
+    package var actorBones = [Int: [BonePlace]]()
     /// The bones of Dahlia in the last room, which burn: `g_NpcBoneCoords`.
     package var victimBones = [BonePlace]()
     /// The bone of the last boss that the light around it follows: `npcBoneCoordBuffer[1]`.
@@ -68,6 +70,8 @@ package struct ProgramState: Sendable, Equatable {
     package internal(set) var isWorldHidden = false
     /// Whether a scene moves Harry. It also keeps him at ``height`` then, wherever the floor is.
     package var isHarryDirected = false
+    /// The endings that the player has seen in other games, by their bits in `e_GameEndingFlags`.
+    package var seenEndings = 0
     /// The ending that the player has seen, as a bit of `e_GameEndingFlags`. The game is over then.
     package internal(set) var ending: Int?
 

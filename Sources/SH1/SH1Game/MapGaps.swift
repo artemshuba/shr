@@ -14,7 +14,6 @@ package struct MapGaps: Sendable {
     /// Functions of the main program that the world of the map calls, by their addresses.
     package private(set) var calls = Set<UInt32>()
     package private(set) var weather = MapClimate.Weather.none
-    package private(set) var effects = Set<String>()
 
     /// - Parameter map: Read with its story.
     package init?(_ map: MapScene) {
@@ -42,7 +41,6 @@ package struct MapGaps: Sendable {
         calls = story.code.missingWorldCalls
         // It snows in the last room only while Harry runs away, and the code of the map asks for that itself.
         weather = map.location.hasWeather || map.location == .nowhere ? .none : map.climate.weather
-        effects = map.effects
     }
 }
 
@@ -66,7 +64,6 @@ extension MapGaps {
             lines.append("Enemy: character \(enemy.x), first step \(enemy.y)")
         }
         if weather != .none { lines.append("Weather: \(weather)") }
-        if !effects.isEmpty { lines.append("Surfaces with an effect: \(effects.sorted().joined(separator: ", "))") }
         if !calls.isEmpty { lines.append("Calls from the function of the world: \(addresses(calls))") }
         return lines
     }

@@ -166,6 +166,8 @@ package final class Stage {
     private var mapParticles: ParticleMesh?
     private var water: WaterMesh?
     private var televisions: TelevisionMesh?
+    private var ground: PaintedGroundMesh?
+    private var screenShapes: ScreenShapeMesh?
     private var insects: InsectSwarm?
     private var glass: GlassMesh?
     private var closeUp: CloseUpMesh?
@@ -195,7 +197,7 @@ package final class Stage {
     private var veils = [String: VeiledBody]()
     /// Whether a scene has a haze in a map that has none.
     private var isHazy = false
-    /// Harry's keys that only this map has.
+    /// Harry's keys that only this map has. A scene can load others.
     private var heroKeys: HeroKeys?
     /// Those of the scenes. In an arena Harry's other keys have the numbers of the opening.
     private var sceneKeys: HeroKeys?
@@ -375,6 +377,8 @@ package final class Stage {
         mapParticles = map.story?.particleSheets.map { ParticleMesh(parent: root, sheets: $0) }
         water = map.water.map { WaterMesh(parent: root, water: $0, origin: renderOrigin) }
         televisions = map.story?.televisionSheets.map { TelevisionMesh(parent: root, sheets: $0) }
+        ground = map.story?.groundSheet.map { PaintedGroundMesh(parent: root, sheet: $0) }
+        screenShapes = map.story?.drawsShapes == true ? ScreenShapeMesh(parent: root) : nil
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
         closeUp = map.events.isEmpty ? nil : CloseUpMesh(parent: root) { map.item($0) }
@@ -541,6 +545,10 @@ package final class Stage {
         }
         for (index, batch) in map.batches.enumerated() where map.sectors.isEmpty {
             add(batch, under: change?.removed.contains(index) == true ? oldSector ?? root : root)
+        }
+        for glow in map.glows {
+            let node = glow.place.flatMap { sectors?[$0] } ?? root
+            for batch in glow.batches { installGlow(batch, under: node, origin: renderOrigin) }
         }
         for batch in change?.batches ?? [] { add(batch, under: newSector ?? root) }
         for node in [oldSector, newSector] {
@@ -1388,6 +1396,14 @@ package final class Stage {
         return hasNightShaders
     }
 
+    /// - Parameter keys: Nil for the keys that the map has from the start.
+    private func use(_ keys: HeroKeys?) {
+        guard let keys else { return }
+
+        heroKeys = keys
+        sceneKeys = keys
+    }
+
     /// Gives the street to ``NightStreet`` when the night has the original light. What a mod draws keeps its material,
     /// which knows the lamp as well.
     private func enterNightStreet() {
@@ -1714,6 +1730,15 @@ package final class Stage {
         body.update(figure.pose, at: place(of: figure), yaw: figure.yaw, fade: figure.fade, view: view)
     }
 
+    /// What the lamp of the night gives to the ground.
+    private func placedFloorLight(_ night: NightLight?, lamp: NightStreet.Lamp?) -> FloorLight? {
+        guard let night, let lamp else { return nil }
+
+        return FloorLight(
+            MapLamp(
+                position: lamp.position + renderOrigin, direction: lamp.direction, environment: night.environment))
+    }
+
     /// In the renderer's space.
     private func place(of figure: StoryFigure) -> SIMD3<Float> {
         figure.position + [0, figure.model.rootHeight, 0] - renderOrigin
@@ -1724,7 +1749,8 @@ package final class Stage {
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
         weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [],
         rainColor: SIMD3<Int>? = nil, flakes: [SnowFlake] = [], particles picture: ParticlePicture? = nil,
-        televisions screens: [TelevisionScreen] = [],
+        televisions screens: [TelevisionScreen] = [], ground painted: PaintedGround? = nil,
+        shapes: [ScreenShape] = [], heroKeys loadedKeys: HeroKeys? = nil,
         snowCover: Float? = nil, snowSetback: Float = 0, figures: [StoryFigure] = [], prop: CharacterModel? = nil,
         parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
@@ -1739,6 +1765,7 @@ package final class Stage {
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
         setNight(night != nil)
         updateObjects(objects)
+        use(loadedKeys)
         enterNightStreet()
         updateSectors(harry: player.map { [$0.position.x, $0.position.z] }, camera: pose)
         bodies.removeAll(keepingCapacity: true)
@@ -1831,6 +1858,10 @@ package final class Stage {
             lamp: shinesOnWater ? lamp : nil, view: view, fov: fov, time: sceneTime, brightness: nightLevel)
         televisions?.update(
             screens, origin: renderOrigin, isSmooth: lightingMode == .enhanced, brightness: nightBrightness / 255)
+        ground?.update(
+            painted, light: placedFloorLight(night, lamp: lamp), view: view, origin: renderOrigin,
+            isSmooth: lightingMode == .enhanced, brightness: nightLevel)
+        screenShapes?.update(shapes, view: view, fov: fov, brightness: nightLevel)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
         glass?.update(shards, view: view, origin: renderOrigin, fov: fov)
         closeUp?.update(shownItem, view: view)
@@ -1839,7 +1870,8 @@ package final class Stage {
         shade?.update(
             levels: hasTint ? tint : SIMD3(repeating: lostLevels), brightness: hasTint ? grey : 0, view: view)
         afterimageLayer?.update(
-            afterimage, time: sceneTime, blackness: blackness, size: output.pictureSize, view: view)
+            afterimage, time: sceneTime, blackness: blackness, brightness: nightLevel, size: output.pictureSize,
+            view: view)
         softFocus?.update(
             isOn: isSoft, size: output.pictureSize,
             brightness: lightingMode == .original ? (night == nil ? 0 : NightStreet.brightness) : nil, view: view)

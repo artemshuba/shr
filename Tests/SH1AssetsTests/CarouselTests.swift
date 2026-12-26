@@ -25,7 +25,7 @@ import simd
             .carouselFence: 52, .carouselColumn: 64, .carouselChair: 502,
         ])
     // Only the band around the columns shines by itself.
-    #expect(map.effects.isEmpty)
+    #expect(map.glows.isEmpty)
     #expect(map.props.filter { !$0.glows.isEmpty }.map(\.kind) == [.carouselColumn])
     #expect(map.props.flatMap(\.glows).map { $0.corners.count / 3 } == [24])
 }

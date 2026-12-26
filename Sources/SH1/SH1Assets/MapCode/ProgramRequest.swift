@@ -63,6 +63,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case cursor(at: SIMD2<Int>)
     /// Things of the scene's own in the place of the world.
     case things(ThingPicture)
+    /// Pieces of pictures over the one that this picture shows, in the order in which they cover each other.
+    case faces([PictureFace])
     /// A thing turns before the camera. The answer is 1 once it is there.
     case closeUp(item: Int)
 
@@ -74,6 +76,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case showWeapon(Bool)
     /// Harry holds something instead of his weapon. Nil for the weapon again.
     case hold(item: Int?)
+    /// Harry moves by the keys of a file of the disc instead of those of the map.
+    case heroKeys(file: Int)
     case keepAutosave
 
     // MARK: Camera
@@ -130,6 +134,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case floor(at: SIMD2<Float>)
     /// Other weather begins at once.
     case weather(MapClimate.Weather)
+    /// The snow slowly turns into rain.
+    case rainBegins
     /// An enemy that SHR moves comes.
     case spawn(EnemySpawn)
     /// A scene lets the enemy of a row go, which has waited until now.

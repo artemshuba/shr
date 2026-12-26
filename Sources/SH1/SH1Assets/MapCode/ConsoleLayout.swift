@@ -18,12 +18,18 @@ enum ConsoleLayout {
         static let gravity: UInt32 = 0x800b_92b8
         /// `g_IntervalVBlanks`
         static let pictureLength: UInt32 = 0x800a_8bcc
+        /// `g_VBlanks`: how many fields the last picture has taken, by which the credits move.
+        static let lastPictureLength: UInt32 = 0x800b_5224
         static let fade: UInt32 = 0x800b_c300, fadeSpeed: UInt32 = 0x800b_5220
         /// `g_Screen_BackgroundImgGamma`
         static let pictureLight: UInt32 = 0x800a_8a34
         /// `g_Player_DisableControl`
         static let isHarryDirected: UInt32 = 0x800a_e80d
         static let harryBaseClips: UInt32 = 0x800a_e820
+        /// `FS_BUFFER_4`: the keys that Harry has besides those of every map.
+        static let harryKeys: UInt32 = 0x8012_4384
+        /// `g_MonsterCybil_ExtraModel` in MAP6_S04: the upper half of Cybil under the parasite.
+        static let cybilTorso: UInt32 = 0x800e_f23c
         /// `vcWork.watch_pos_y`: the height of the point that the camera looks at.
         static let targetHeight: UInt32 = 0x800b_95a4
         /// `vcWork.flags`
@@ -62,6 +68,8 @@ enum ConsoleLayout {
         static let accept: UInt32 = 0x00, cancel: UInt32 = 0x02, skip: UInt32 = 0x04
         /// `config.extraViewCtrl` and `config.extraViewMode`, a byte each.
         static let reversesView: UInt32 = 0x28, usesSelfView: UInt32 = 0x29
+        /// `config.extraOptionsEnabled`: the endings that the player has seen, by their bits in `e_GameEndingFlags`.
+        static let endings: UInt32 = 0x27
         static let pad: UInt32 = 0x38
         /// `buttonFlags` of a pad.
         static let held: UInt32 = 0x0c, clicked: UInt32 = 0x10, pulsed: UInt32 = 0x18
@@ -99,8 +107,8 @@ enum ConsoleLayout {
         static let harryBones: UInt32 = 0x890, boneSize: UInt32 = 0x50, harryBoneCount = 18
         /// `npcBoneCoordBuffer`
         static let characterBones: UInt32 = 0xfc0
-        /// `workm` in a `GsCOORDINATE2`.
-        static let boneMatrix: UInt32 = 0x24
+        /// `coord.t` and `workm` in a `GsCOORDINATE2`.
+        static let boneOffset: UInt32 = 0x18, boneMatrix: UInt32 = 0x24
         static let enemySlots: UInt32 = 0x2280, usualEnemySlots: UInt8 = 5
         /// `bgmStatusFlags`, whose lowest bit keeps the world out of the picture.
         static let pictureFlags: UInt32 = 0x22a0
@@ -114,6 +122,13 @@ enum ConsoleLayout {
     }
 
     /// `s_SubCharacter`
+    enum Motions {
+        /// `s_AnmHeader.activeBoneFlags`: the bones that Anim_BonesUpdate moves, a bit for each.
+        static let activeBones: UInt32 = 0x08, allBones = UInt32.max
+        /// The first bone that only the upper half of a person has: HARRY_UPPER_BODY_BONE_MASK.
+        static let chest: UInt32 = 1 << 1
+    }
+
     enum Character {
         static let size: UInt32 = 0x128
         /// `s_Model`
@@ -128,7 +143,8 @@ enum ConsoleLayout {
         static let baseClips: UInt32 = 0x10, mapClips: UInt32 = 0x14
         /// `AnimFlag_Unlocked`
         static let runs: UInt16 = 1
-        static let x: UInt32 = 0x18, y: UInt32 = 0x1c, z: UInt32 = 0x20, yaw: UInt32 = 0x26
+        static let x: UInt32 = 0x18, y: UInt32 = 0x1c, z: UInt32 = 0x20
+        static let pitch: UInt32 = 0x24, yaw: UInt32 = 0x26, roll: UInt32 = 0x28
         /// `field_40`, the row in the table of the enemies.
         static let row: UInt32 = 0x40
         static let health: UInt32 = 0xb0
@@ -191,6 +207,8 @@ enum ConsoleLayout {
         static let next: UInt32 = 0x800c_39f8
         /// `D_800C4414`: what else of the particles is on.
         static let flags: UInt32 = 0x800c_3a04, fireBurns: UInt32 = 1 << 0, waterRuns: UInt32 = 1 << 3
+        /// The light on the lighthouse, ``Header/drawLighthouse``.
+        static let lighthouseShines: UInt32 = 1 << 5
         /// func_8005E89C: every picture of all particles.
         static let update: UInt32 = 0x8005_e324, updateEnd: UInt32 = 0x8005_efe4
         /// func_80064F04 leaves a round light, and func_80064FC0 draws it.
@@ -217,6 +235,8 @@ enum ConsoleLayout {
         static let weather = 0x16c
         /// `particleEnviromentSet`: which of them falls.
         static let weatherChoice = 0x170
+        /// `func_174`: from which one to which other it turns.
+        static let weatherChange = 0x178
         static let hiddenTarget = 0x10c
         /// `particleBuffer` and `particleBufferSize`
         static let particles = 0x50, particleCount = 0x54
@@ -228,6 +248,8 @@ enum ConsoleLayout {
         static let drawShine = 0x94
         /// `func_98`, `func_A4` and `func_B4`: what floats on the water, where it splashes, and a light in the sky.
         static let drawWater = 0x9c, drawSplash = 0xa8, drawLight = 0xb8
+        /// `func_A8`: the light on the lighthouse with the trail that the picture leaves there, func_800D2364.
+        static let drawLighthouse = 0xac
         static let enemyGroups = 0x24c, enemies = 0x250
         static let end = 0x250 + EnemyRow.count * EnemyRow.size
 

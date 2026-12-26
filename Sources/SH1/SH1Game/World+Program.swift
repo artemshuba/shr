@@ -186,7 +186,9 @@ extension World {
         state.viewButton = visit?.viewButton ?? ViewButton()
         state.viewButton.isReversed = activeOptions.reversesView
         state.viewButton.showsSelfView = activeOptions.usesSelfView
+        state.seenEndings = saveCard.seenEndings
         writeLastBones(to: &state)
+        state.actorBones = actorBones()
         if case .program = script {
             state.stick = menuInput.programStick
             state.bones = harryBones
@@ -217,8 +219,24 @@ extension World {
         guard let hero = combatAssets?.hero else { return [:] }
 
         return hero.bones(
-            Self.sceneBones, sample: player.sample, from: player.previous, blend: player.blend, story: map.heroKeys,
+            Self.sceneBones, sample: player.sample, from: player.previous, blend: player.blend, story: heroKeys,
             position: player.position, yaw: player.yaw)
+    }
+
+    /// The bones of those whom the scenes of the map have loaded, as the last picture has shown them.
+    private func actorBones() -> [Int: [BonePlace]] {
+        (visit?.program.loadedCharacters ?? []).reduce(into: [:]) { bones, character in
+            bones[character] = lastFigure(character)?.bones
+        }
+    }
+
+    /// A character that the map moves, as the last picture has shown it.
+    func lastFigure(_ character: Int) -> StoryFigure? {
+        guard let visit, let actor = visit.program.actors.first(where: { $0.character == character }) else {
+            return nil
+        }
+
+        return visit.story.actor(character).map { StoryFigure(actor, model: $0) }
     }
 
     /// What outlives the picture.
@@ -258,6 +276,10 @@ extension World {
             }
         case .flare(let isOn): visit?.hidesFlare = !isOn
         case .weather(let kind): startWeather(kind, in: visit?.room ?? 0)
+        case .rainBegins: beginRain()
+        case .heroKeys(let file):
+            let keys = map.story?.heroKeys(file: file)
+            visit?.heroKeys = keys
         case .song(let song): storyMusic?.swap(to: song)
         case .spill(let place, let isLiquid):
             encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }

@@ -88,6 +88,8 @@ struct LastRoomReader: Sendable {
     private(set) var effects = MapEffects()
     /// Whether a function at work can draw the last picture over the new one. It does not have to do it yet.
     var mayLeaveTrail = false
+    /// How the lighthouse leaves its trail, if it does.
+    private(set) var faintTrail: Afterimage?
     /// The part of the video memory that the function has emptied.
     private var emptied: UInt32?
     /// Whether a function has changed the mask bit of what the chip draws.
@@ -128,6 +130,9 @@ struct LastRoomReader: Sendable {
         default: break
         }
     }
+
+    /// func_800D2364 darkens the last picture. With the flag of a new scene it lays the new one over itself instead.
+    mutating func leaveFaintTrail(restarts: Bool) { faintTrail = restarts ? .restarts : .fades }
 
     // MARK: - Pictures
 

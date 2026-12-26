@@ -12,6 +12,9 @@ final class AfterimageLayer {
     private static let span = 1.0 / 25
     /// The ordering table mixes the two pictures half and half.
     private static let share: Float = 0.5
+    /// What the lighthouse leaves of the last picture. func_800D2364 of MAP6_S02 draws it with a color of 112, where
+    /// 128 keeps it as it is.
+    private static let faintShare = share * 112 / 128
 
     private let cover: ScreenCover
     private let material: ShaderMaterial
@@ -53,26 +56,37 @@ final class AfterimageLayer {
     ///   - time: Of the scene, in seconds.
     ///   - blackness: What a fade takes from every pixel, from 0 to 1. It lies over both pictures and stays in the last
     ///     one.
+    ///   - brightness: What the brightness screen has added to every pixel, 0 to 1.
     ///   - size: Of the picture, in pixels.
     ///   - view: In the renderer's space.
-    func update(_ afterimage: Afterimage?, time: Double, blackness: Float, size: SIMD2<Int>, view: CameraView) {
+    func update(
+        _ afterimage: Afterimage?, time: Double, blackness: Float, brightness: Float, size: SIMD2<Int>,
+        view: CameraView
+    ) {
         guard let afterimage, prepare(size) else {
             clear()
             return
         }
 
-        var share: Float = 0, keeps = true
+        // The next picture of the original is due.
+        let isNext = time - self.time >= Self.span
+        var last: Float = 0, new: Float = 1, keeps = true
         switch afterimage {
         case _ where !hasPicture, .records: break
-        case .holds: (share, keeps) = (1, false)
-        case .blends: (share, keeps) = (Self.share, time - self.time >= Self.span)
+        case .holds: (last, new, keeps) = (1, 0, false)
+        case .blends: (last, new, keeps) = (Self.share, Self.share, isNext)
+        case .fades: (last, new, keeps) = (Self.faintShare, Self.share, isNext)
+        case .restarts: new = Self.share + Self.faintShare
         }
         if keeps {
             hasPicture = true
             // The steps keep their rhythm unless pictures are missing.
-            self.time = afterimage == .blends && time - self.time < 2 * Self.span ? self.time + Self.span : time
+            let keepsRhythm = afterimage == .blends || afterimage == .fades
+            self.time = keepsRhythm && time - self.time < 2 * Self.span ? self.time + Self.span : time
         }
-        material.parameters.vector0 = [share, keeps ? 1 : 0, blackness, 0]
+        let isFaint = afterimage == .fades || afterimage == .restarts
+        material.parameters.vector0 = [last, keeps ? 1 : 0, blackness, 0]
+        material.parameters.vector1 = [new, isFaint ? brightness : 0, 0, 0]
         cover.place(before: view)
     }
 
