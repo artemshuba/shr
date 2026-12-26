@@ -12,6 +12,8 @@ package struct StorySave: Sendable {
     let condition: StoryCondition
     /// `mapEnemyStates`: one bit for each enemy of a map that has not died for good. All of them for a map without any.
     var livingEnemies = [MapName: UInt32]()
+    /// `gameDifficulty`
+    var difficulty = CombatDifficulty.normal
     /// How often the game has been saved.
     var saveCount = 0
     /// Seconds.

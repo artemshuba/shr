@@ -72,6 +72,19 @@ private struct OpenList {
     #expect(story.condition.ammunition[.handgun].loaded == 4 && story.condition.ammunition[.handgun].reserve == 45)
 }
 
+@Test func savesKeepTheDifficulty() throws {
+    var hard = story()
+    hard.difficulty = .hard
+    let data = try JSONEncoder().encode(SaveRecord(hard, in: Location.cafe.name, at: 1))
+    #expect(try JSONDecoder().decode(SaveRecord.self, from: data).story.difficulty == .hard)
+
+    // A save from before the player could choose.
+    var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(fields.removeValue(forKey: "difficulty") != nil)
+    let old = try JSONDecoder().decode(SaveRecord.self, from: JSONSerialization.data(withJSONObject: fields))
+    #expect(old.story.difficulty == .normal)
+}
+
 /// MEMCARD_FILE_COUNT_MAX and MEMCARD_SAVES_COUNT_MAX
 @Test func cardFillsFileByFile() throws {
     var card = SaveCard()

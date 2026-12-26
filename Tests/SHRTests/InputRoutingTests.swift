@@ -14,7 +14,7 @@ import Testing
     init(combat: Bool, layout: PadLayout = .original) async throws {
         session = Session(defaults: defaults, isMuted: true, saveFile: .temporary)
         session.padLayout = layout
-        session.open(try #require(TestDisc.url), combat: combat)
+        session.open(try #require(TestDisc.url), initial: .opening, combat: combat)
         while session.loading { try await Task.sleep(for: .milliseconds(10)) }
         #expect(session.error == nil)
     }

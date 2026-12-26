@@ -4,6 +4,10 @@ import Foundation
 package struct StorySounds: Sendable {
     /// An SFX ID of `g_Vab_InfoTable`. The named ones belong to the story that SHR has written out.
     package struct Cue: RawRepresentable, Hashable, Sendable {
+        // FIRST.VAB, the bank of the main menu.
+        /// Sfx_MenuStartGame
+        package static let startsGame = Self(rawValue: 1281)
+
         // BASE.VAB, which every map has.
         package static let error = Self(rawValue: 1304)
         /// Another answer of a question.
@@ -183,9 +187,8 @@ package struct StorySounds: Sendable {
     /// Nil for a sound that the map does not have.
     package subscript(cue: Cue) -> SoundEffect? {
         if let effect = effects[cue] { return effect }
-        guard let banks, let entry = entry(of: cue), entry.bank != .weapon else { return nil }
+        guard let (bank, entry) = source(of: cue) else { return nil }
 
-        let bank = entry.bank == .common ? banks.common : banks.map
         return try? bank.effect(program: entry.program, note: entry.note)
     }
 
@@ -196,8 +199,23 @@ package struct StorySounds: Sendable {
             })
     }
 
+    /// Everything that sounds together for a cue, such as the two sides of a stereo sound.
+    package func tones(of cue: Cue) -> [SoundEffect] {
+        if let effect = effects[cue] { return [effect] }
+        guard let (bank, entry) = source(of: cue) else { return [] }
+
+        return (try? bank.effects(program: entry.program, note: entry.note)) ?? []
+    }
+
     /// How much of its volume a sound loses.
     package func trim(of cue: Cue) -> Int { entry(of: cue)?.trim ?? cue.trim }
+
+    /// Nil for a sound that comes from none of the two banks.
+    private func source(of cue: Cue) -> (SoundBank, SoundCatalog.Effect)? {
+        guard let banks, let entry = entry(of: cue), entry.bank != .weapon else { return nil }
+
+        return (entry.bank == .common ? banks.common : banks.map, entry)
+    }
 
     private func entry(of cue: Cue) -> SoundCatalog.Effect? { (try? banks?.catalog.effect(cue.rawValue)) ?? nil }
 }

@@ -20,6 +20,8 @@ package struct SaveCard: Codable, Equatable, Sendable {
 
     package init() {}
 
+    /// How many saves there are.
+    var count: Int { entries.count }
     /// The place of the last save.
     var newest: Place? { entries.max { $0.order < $1.order }?.place }
 

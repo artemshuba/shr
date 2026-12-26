@@ -38,7 +38,7 @@ package final class MenuPainter {
         let font = MenuFont(assets.font)
         inventory = InventoryPainter(assets, font: font)
         map = MapPainter(assets)
-        saves = SavePainter(assets, font: font)
+        saves = SavePainter(assets.saveTexts, background: assets.saveBackground, font: font)
     }
 
     /// The menu is gone. The next one starts with a picture of its own.

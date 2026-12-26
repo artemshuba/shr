@@ -2,9 +2,22 @@
 
 What to try in each scene and how to control it. The [README](../README.md) covers building and choosing a disc, the [port notes](SH1_PORT_NOTES.md) how the scenes are reproduced.
 
+## Start and main menu
+
+SHR starts as the disc does: the warning, two logos, the first movie and the main menu. A key or a button ends each of the pictures once it is there. **Space**, or Start on a controller, skips a movie.
+
+- **START** asks for the difficulty and begins a new game with the movie in the car.
+- **LOAD** appears once there is a saved game and opens the list of saves.
+- **CONTINUE** appears once there is a saved game or an autosave of this session. It goes on from the autosave, otherwise from the latest save.
+- **OPTION** opens the settings of SHR.
+
+The arrow keys choose, **Return** confirms and **Esc** goes back. If nobody presses anything for 29 seconds, the first movie plays again. When Harry dies in the story, the game goes back to this menu, as the original does. **Game → Title Screen** (⌘T) opens it at any time. On a controller, hold Create and Options (View and Menu) for two seconds, or press Options, Triangle and Square (Menu, Y and X) together.
+
+Launching with `--cafe`, `--town`, `--map 1_01` or `--combat` goes straight to that place, without the menu.
+
 ## Crash site
 
-SHR opens at **Crash site**, immediately after the wake-up movie. The opening lasts about 20 seconds. During the walk and dialogue, **Space** returns control at Harry’s current position. Loading and the final one-second wait ignore skip. **Game → Restart Scene** (⌘R) in Harry mode replays the scene. The street includes the wreck behind Harry and the garage alley. Switch to **Game → Free Camera** to end the sequence and explore.
+A new game begins at **Crash site**, immediately after the wake-up movie. The opening lasts about 20 seconds. During the walk and dialogue, **Space** returns control at Harry’s current position. Loading and the final one-second wait ignore skip. **Game → Restart Scene** (⌘R) in Harry mode replays the scene. The street includes the wreck behind Harry and the garage alley. Switch to **Game → Free Camera** to end the sequence and explore.
 
 Walk straight ahead from the wreck to hear the distant footsteps. Harry stops, turns, speaks and runs toward the intersection. **Return** activates the alternate facing trigger at map point 5. Restarting the scene in Harry mode resets the flags.
 
@@ -16,7 +29,7 @@ Three alley rooms follow. **Return** opens doors, tries locked ones, looks at th
 
 ## Café and Old Silent Hill
 
-After the nightmare Harry wakes up in the café. **Return** takes things and answers a question. The keys that walk forward and back choose the answer, and **Escape** says no. The number keys and the brackets draw a weapon that Harry carries. The same key puts it away. Take the knife and the map before you try the door. If Harry dies, the story goes on from the last save or autosave. After the fight the notebook on the counter saves the game.
+After the nightmare Harry wakes up in the café. **Return** takes things and answers a question. The keys that walk forward and back choose the answer, and **Escape** says no. The number keys and the brackets draw a weapon that Harry carries. The same key puts it away. Take the knife and the map before you try the door. If Harry dies, the main menu opens, and **CONTINUE** goes on from the last autosave. After the fight the notebook on the counter saves the game.
 
 Choose **Game → Location → Café 5to2** or launch with `--cafe` to start with the movie of Harry waking up and the talk with Cybil. **Space** skips each of them. Choose **Game → Location → Old Silent Hill** or launch with `--town` to walk through the whole old town. The town has the fog and snow of the crash site, and the same graphics options.
 
@@ -34,7 +47,7 @@ The three screens of the original work in every map of the story. The world stop
 - **M** opens the paper map, once Harry has it and there is light. **Return** shows a part of it larger, and the arrow keys move it. In the whole view they change the floor of a building. **Q** and **E** hide Harry's arrow. He marks what he has found.
 - **Option** opens a window with the settings of SHR. The options of the original are about a television and a console.
 - A notebook, a bench or another save place opens the list of saves. The original writes to a memory card. SHR keeps one card in `~/Library/Application Support/SHR/MemoryCard.json`, so the second slot is always empty. If the file cannot be read, SHR leaves it alone and says so.
-- **Game → Saved Games…** (⌘L) opens the same list to go on from a save. The original has it on its title screen, which SHR lacks.
+- **Game → Saved Games…** (⌘L) opens the same list to go on from a save. It is the list behind **LOAD** in the main menu.
 
 ## Controls and graphics
 

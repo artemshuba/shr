@@ -7,7 +7,8 @@ struct StartArguments {
         "--incubator": .nowhere,
     ]
 
-    let location: Location
+    /// Nil for the logos and the main menu.
+    let location: Location?
     let isCombat: Bool
 
     /// `--cafe`, `--town` or `--map 1_02` names a place. `--boiler-room`, `--mall`, `--roof`, `--carousel`,
@@ -22,7 +23,7 @@ struct StartArguments {
         } else if arguments.contains("--town") {
             location = .town
         } else {
-            location = arguments.contains("--cafe") ? .cafe : .opening
+            location = arguments.contains("--cafe") ? .cafe : nil
         }
         isCombat = arena != nil || arguments.contains("--combat")
     }

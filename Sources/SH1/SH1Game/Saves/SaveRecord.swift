@@ -27,6 +27,8 @@ package struct SaveRecord: Codable, Equatable, Sendable {
     let isFlashlightOn, isRadioOn: Bool
     /// `mapEnemyStates` by the names of the maps.
     let enemies: [String: UInt32]
+    /// `gameDifficulty`. Nil in a save from before the player could choose it, which is a normal game.
+    let difficulty: Int?
 
     init(_ save: StorySave, in map: MapName, at place: Int) {
         self.map = map.id
@@ -45,6 +47,7 @@ package struct SaveRecord: Codable, Equatable, Sendable {
         paperMap = save.belongings.paperMap
         isFlashlightOn = save.condition.isFlashlightOn
         isRadioOn = save.belongings.isRadioOn
+        difficulty = save.difficulty.rawValue
         enemies = Dictionary(uniqueKeysWithValues: save.livingEnemies.map { ($0.key.id, $0.value) })
     }
 
@@ -74,6 +77,7 @@ package struct SaveRecord: Codable, Equatable, Sendable {
         var save = StorySave(
             flags: Set(flags), position: [x, z], yaw: yaw, belongings: belongings, condition: condition)
         for map in MapName.all { save.livingEnemies[map] = enemies[map.id] }
+        save.difficulty = difficulty.flatMap(CombatDifficulty.init) ?? .normal
         save.saveCount = count
         save.playTime = seconds
         return save

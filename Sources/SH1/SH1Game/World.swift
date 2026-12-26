@@ -88,10 +88,12 @@ package struct World: Sendable {
     var carousel: CarouselFight?
     /// The fight with the Incubator and the scene of its end. Nil elsewhere.
     var incubator: IncubatorFight?
-    /// The hints that the player has seen. They outlive a restart.
-    var seenTips = Set<Int>()
-    /// The last autosave.
-    var autosave: StorySave?
+    /// The hints that the player has seen. The host gives them to every world.
+    package var seenTips = Set<Int>()
+    /// What the game has kept by itself, in this map or before it. The host gives it to every world as well.
+    package var autosave: SaveRecord?
+    /// Whether Harry's death has ended the game. The picture is black, and the main menu follows.
+    package internal(set) var isOver = false
     /// The saved games. The host gives them to every world, and keeps ``savedCard``.
     package var saveCard = SaveCard()
     /// The card after a save, since the last display update.
@@ -103,8 +105,6 @@ package struct World: Sendable {
     /// Presses for a question or the end of the game, until a tick takes them.
     var presses = [PromptReader.Key]()
     private var heldDirections = Set<Control>()
-    /// Whether an autosave has brought back an earlier world since the last display update.
-    package internal(set) var hasRestored = false
     /// What the next map starts from. Nil if it begins anew.
     package internal(set) var departure: StorySave?
     /// The screen that has stopped the game.
@@ -114,6 +114,8 @@ package struct World: Sendable {
     var hasMenuMusic = false
     /// Whether the player has asked for the settings since the last display update.
     package internal(set) var opensSettings = false
+    /// How hard the story is. The practice encounter has rules of its own.
+    let difficulty: CombatDifficulty
     /// What this map has started from.
     let arrival: StorySave?
     /// The door that closes behind Harry in a new map.
@@ -402,15 +404,17 @@ package struct World: Sendable {
     /// - Parameter isPractice: Whether the assets are for the practice encounter. The story needs them for its
     ///   nightmare, and leaves it out without them.
     /// - Parameter rules: The settings of the practice encounter.
+    /// - Parameter difficulty: For a new game. What Harry brings has one of its own.
     /// - Parameter arrival: What Harry brings from the map before this one.
     package init(
         map: MapScene, combatAssets: CombatAssets? = nil, isPractice: Bool = true, rules: CombatRules? = nil,
-        arrival: StorySave? = nil
+        difficulty: CombatDifficulty = .normal, arrival: StorySave? = nil
     ) {
         // A second start from here begins the song over.
         var start = arrival
         start?.music = nil
         self.arrival = start
+        self.difficulty = arrival?.difficulty ?? difficulty
         self.combatAssets = combatAssets
         self.isPractice = isPractice && combatAssets != nil
         self.map = map
@@ -425,6 +429,13 @@ package struct World: Sendable {
             return story.sounds(of: save.door).closes
         }
     }
+
+    /// What the main menu goes back to if the game keeps nothing before its end. Nil for a map that begins on its own.
+    package var visitRecord: SaveRecord? {
+        arrival.map { SaveRecord($0, in: map.location.name, at: Self.unnamedPlace) }
+    }
+    /// Whether the player can leave for the main menu. A save has to reach the card first.
+    package var canBeLeft: Bool { saveScreen?.isBusy != true }
 
     /// The picture comes up from black, after a map that has ended in it. A movie has the screen to itself, and what
     /// follows it fades in on its own.
@@ -476,6 +487,7 @@ package struct World: Sendable {
         saveCount = 0
         playTime = 0
         gameOver = nil
+        isOver = false
         mothFall = nil
         carousel = isPractice && map.location == .carousel ? CarouselFight() : nil
         incubator = isPractice && map.location == .nowhere ? IncubatorFight() : nil
@@ -552,7 +564,7 @@ package struct World: Sendable {
         case .cafe(.radio): ask(.radio, for: .radio, flag: row.completeFlag)
         case .cafe(.map): script = cafe.prompts[.map].map { .paperMap(MapTakeScene($0)) }
         case .cafe(.attack) where encounter != nil:
-            autosave = saveStory(at: player.groundPosition, facing: player.yaw)
+            keepAutosave()
             script = .attack(AttackScene(cafe))
         case .cafe(.aftermath): script = .aftermath(AftermathScene(cafe))
         case .message(let id):
@@ -999,7 +1011,7 @@ package struct World: Sendable {
             events.flags.contains(LighterScene.litFlag)
         else { return }
 
-        children = NightmareScene.children(on: collision, assets: combatAssets)
+        children = NightmareScene.children(on: collision, difficulty: difficulty, assets: combatAssets)
     }
 
     /// Only the children that are there wake up.
@@ -1011,7 +1023,7 @@ package struct World: Sendable {
         encounter = Encounter(
             CombatScene(
                 enemies: children, rig: CombatRig(combatAssets),
-                light: isLit ? .lamp : .dark, random: random, difficulty: .normal, location: map.location))
+                light: isLit ? .lamp : .dark, random: random, difficulty: difficulty, location: map.location))
     }
 
     /// The rooms that the town of SHR covers have no rule of their own, so the scene leaves their number out.
@@ -1315,7 +1327,6 @@ package struct World: Sendable {
         darknessCue = nil
         stopsVoice = false
         sceneSounds = []
-        hasRestored = false
         opensSettings = false
         savedCard = nil
         encounter?.scene.clearSounds()

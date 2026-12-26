@@ -36,22 +36,28 @@ final class ChipAudio {
     /// Whether the output has to run. A positioned one can take half a second to start, so it always does.
     private var needsDevice: Bool { hasSounded || style == .enhanced }
 
-    /// Nil if the location has no sounds, or if the system cannot play them.
+    /// Nil if the system cannot play sounds.
     ///
     /// - Parameters:
-    ///   - mix: What the location begins with.
+    ///   - songs: There is at least one.
+    ///   - mix: What the first song begins with.
     ///   - last: The sound of the location before this one. The same song plays on.
-    init?(
+    init?(songs: [MapMusic], mix: MusicMix?, after last: ChipAudio? = nil, style: SoundStyle, output: SoundOutput) {
+        self.output = output
+        self.style = style
+        player = ChipPlayer(songs, chip: last?.player.continued(with: songs, mix: mix))
+        device = makeDevice()
+        guard device != nil else { return nil }
+    }
+
+    /// Nil if the location has no sounds, or if the system cannot play them.
+    convenience init?(
         map: MapScene, mix: MusicMix?, after last: ChipAudio?, style: SoundStyle = .original, output: SoundOutput
     ) {
         guard map.sounds != nil else { return nil }
 
-        self.output = output
-        self.style = style
         let songs = map.songs.isEmpty ? [.silence(at: map.location)] : map.songs
-        player = ChipPlayer(songs, chip: last?.player.continued(with: songs, mix: mix))
-        device = makeDevice()
-        guard device != nil else { return nil }
+        self.init(songs: songs, mix: mix, after: last, style: style, output: output)
     }
 
     /// Sets the volumes of a song. Its first mix starts it, and nil ends it.

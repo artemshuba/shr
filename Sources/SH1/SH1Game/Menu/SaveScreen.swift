@@ -79,10 +79,13 @@ package struct SaveScreen: Sendable {
     private var savesDone = 0
     /// Whether the first picture still has to find the rows around the selected one.
     private var isFirstPicture = true
+    private let loadsAtOnce: Bool
 
-    init(_ mode: Mode, card: SaveCard) {
+    /// - Parameter loadsAtOnce: Whether the newest save goes on without a question: GameState_AutoLoadSavegame_Update.
+    init(_ mode: Mode, card: SaveCard, loadsAtOnce: Bool = false) {
         self.mode = mode
         self.card = card
+        self.loadsAtOnce = loadsAtOnce && card.newest != nil
         rows = Self.rows(of: card, mode: mode)
         // The place for a new save, and the newest save when there is one to load.
         selected =
@@ -101,6 +104,13 @@ package struct SaveScreen: Sendable {
     /// Whether the screen tells about the selected save.
     package var showsDetails: Bool { overwrites == nil && message == nil }
     package var isFadingOut: Bool { step == .leave }
+    /// Whether the card is in use, which nothing may interrupt.
+    package var isBusy: Bool {
+        switch step {
+        case .write, .read, .finish: true
+        case .start, .browse, .ask, .leave: false
+        }
+    }
 
     /// MemCard_ElementsUpdate
     private static func rows(of card: SaveCard, mode: Mode) -> [Row] {
@@ -126,7 +136,7 @@ package struct SaveScreen: Sendable {
         switch step {
         case .start:
             effects.append(.fade(.reveals))
-            step = .browse
+            step = loadsAtOnce ? .read(pictures: 0) : .browse
         case .browse: browse(pad)
         case .ask(let overwrites): answer(pad, overwrites: overwrites)
         case .write(let pictures): write(after: pictures)

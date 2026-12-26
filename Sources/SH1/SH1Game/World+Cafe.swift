@@ -95,15 +95,25 @@ extension World {
 
     // MARK: - Saves
 
+    /// An autosave is on no list, so it needs no name.
+    static let unnamedPlace = 0
+
     func saveStory(at position: SIMD2<Float>, facing yaw: Float, hasDoorCamera: Bool = false) -> StorySave {
         var save = StorySave(
             flags: events.flags, position: position, yaw: yaw, hasDoorCamera: hasDoorCamera,
             belongings: belongings, condition: encounter?.scene.condition ?? StoryCondition())
+        save.difficulty = difficulty
         save.saveCount = saveCount
         save.playTime = playTime
         save.livingEnemies = arrival?.livingEnemies ?? [:]
         if let visit { save.livingEnemies = Dictionary(uniqueKeysWithValues: zip(MapName.all, visit.enemies)) }
         return save
+    }
+
+    /// SysState_SaveMenu_Update, for the saves that the game keeps without a word.
+    mutating func keepAutosave() {
+        let story = saveStory(at: player.groundPosition, facing: player.yaw)
+        autosave = SaveRecord(story, in: map.location.name, at: Self.unnamedPlace)
     }
 
     /// What a map does as it loads with a save.
@@ -131,7 +141,7 @@ extension World {
 
         encounter = Encounter(
             CombatScene(
-                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: .normal,
+                enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: difficulty,
                 location: map.location, condition: condition))
     }
 
@@ -230,7 +240,7 @@ extension World {
     private mutating func addBird(at point: SIMD3<Int>, yaw: Int) {
         guard let combatAssets else { return }
 
-        let field = AirField(player, collision: collision, assets: combatAssets, difficulty: .normal)
+        let field = AirField(player, collision: collision, assets: combatAssets, difficulty: difficulty)
         encounter?.scene.add(
             AirScreamer(cafeAt: point, yaw: yaw, field: field, assets: combatAssets, random: &random))
     }
@@ -367,7 +377,8 @@ extension World {
     }
 
     mutating func beginGameOver() {
-        gameOver = GameOverScene(seen: &seenTips, usesFlashlight: usesFlashlight, random: &random)
+        gameOver = GameOverScene(
+            seen: &seenTips, usesFlashlight: usesFlashlight, showsTip: difficulty != .hard, random: &random)
         presses = []
     }
 
@@ -385,9 +396,7 @@ extension World {
         for effect in scene.effects {
             switch effect {
             case .fade(let fade, let speed): screen.start(fade, speed: speed)
-            case .restarts:
-                restart(from: autosave ?? arrival)
-                hasRestored = true
+            case .ends: isOver = true
             }
         }
     }

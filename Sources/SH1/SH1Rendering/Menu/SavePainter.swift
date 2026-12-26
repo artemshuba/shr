@@ -31,10 +31,10 @@ final class SavePainter {
     private let font: MenuFont
     private let background: ScreenCanvas.Texture
 
-    init(_ assets: MenuAssets, font: MenuFont) {
-        texts = assets.saveTexts
+    init(_ texts: SaveTexts, background: DiscPicture, font: MenuFont) {
+        self.texts = texts
         self.font = font
-        background = ScreenCanvas.Texture(assets.saveBackground)
+        self.background = ScreenCanvas.Texture(background)
     }
 
     func paint(_ screen: SaveScreen, on canvas: inout ScreenCanvas) {

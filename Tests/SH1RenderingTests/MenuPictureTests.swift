@@ -96,7 +96,8 @@ struct MenuPictureTests {
             }
         }
 
-        let painter = SavePainter(assets, font: MenuFont(assets.font))
+        let painter = SavePainter(
+            assets.saveTexts, background: assets.saveBackground, font: MenuFont(assets.font))
         hold([], 240)
         hold([.enter], 6)
         hold([], 310)

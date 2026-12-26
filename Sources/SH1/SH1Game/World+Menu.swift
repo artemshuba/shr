@@ -83,7 +83,7 @@ extension World {
         let context = InventoryContext(
             isLit: isLit, ignoresFlashlight: encounter?.scene.night?.flashlight == nil,
             hasPaperMap: belongings.hasPaperMap, hasTownMap: belongings.hasTownMap, wantedItems: Set(wanted.keys),
-            letters: menus.letters, difficulty: Self.difficulty)
+            letters: menus.letters, difficulty: difficulty)
         let counts = Dictionary(
             uniqueKeysWithValues: belongings.inventory(with: condition).map { (StoryItem(rawValue: $0), $1) })
         let inventory = Inventory(
@@ -354,7 +354,7 @@ extension World {
         saveCard = card
         savedCard = card
         if !record.isNextFear { saveCount = record.count }
-        autosave = record.story
+        autosave = record
     }
 
     /// Game_TimerUpdate. The clock stands still in movies, and while another place loads or the player saves.

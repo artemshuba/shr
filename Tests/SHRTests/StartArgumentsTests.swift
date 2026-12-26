@@ -6,7 +6,7 @@ import Testing
 struct StartArgumentsTests {
     @Test func places() throws {
         let school = try #require(Location(code: "1_01"))
-        #expect(StartArguments(["SHR"]).location == .opening)
+        #expect(StartArguments(["SHR"]).location == nil)
         #expect(StartArguments(["SHR", "--cafe"]).location == .cafe)
         #expect(StartArguments(["SHR", "--town"]).location == .town)
         #expect(StartArguments(["SHR", "disc.bin", "--map", "1_01"]).location == school)
@@ -17,10 +17,15 @@ struct StartArgumentsTests {
         #expect(StartArguments(["SHR", "--incubator"]).location == .nowhere)
     }
 
+    /// Without a place the logos and the main menu come first.
+    @Test func mainMenu() {
+        #expect(StartArguments(["SHR", "disc.bin"]).location == nil && !StartArguments(["SHR"]).isCombat)
+    }
+
     /// A number that names no map is passed over, and so is one that is missing.
     @Test(arguments: ["9_99", "1", "", "1_01_1", "school"]) func unknownMaps(_ code: String) {
-        #expect(StartArguments(["SHR", "--map", code]).location == .opening)
-        #expect(StartArguments(["SHR", "--map"]).location == .opening)
+        #expect(StartArguments(["SHR", "--map", code]).location == nil)
+        #expect(StartArguments(["SHR", "--map"]).location == nil)
     }
 
     @Test func practice() {

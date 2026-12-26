@@ -53,14 +53,16 @@ struct NightmareScene: Sendable {
 
     /// MapEvent_GreyChildrenSpawn. European discs show Mumblers. They wait without a picture, a body or a voice until
     /// the scene wakes them.
-    static func children(on collision: TownCollision, assets: CombatAssets) -> [any CombatEnemy] {
+    static func children(
+        on collision: TownCollision, difficulty: CombatDifficulty, assets: CombatAssets
+    ) -> [any CombatEnemy] {
         // Native X/Z in metres, and where each one looks in units of 1/4096 turn.
         let spots = [(x: -252, z: 223, yaw: 2048), (x: -254, z: 221, yaw: 1536), (x: -259, z: 232, yaw: 0)]
         return spots.map { spot in
             let point = SIMD2(spot.x, spot.z) &* 4096
             return Stalker(
                 at: [point.x, collision.streetSurface(point).height, point.y], yaw: spot.yaw, spawn: .relentless,
-                difficulty: .normal, assets: assets.child)
+                difficulty: difficulty, assets: assets.child)
         }
     }
 

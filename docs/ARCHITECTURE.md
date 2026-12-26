@@ -18,7 +18,7 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 
 The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
 
-Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage.
+Each location loads a new World off the main thread. Session owns a single stage. World advances the simulation clock once per display update and steps the player and camera together. LocationSession presents their interpolated poses through the SH1 stage. Before the first map, and after Harry's death, Session has a [TitleSession](../Sources/SHR/Title/TitleSession.swift) instead. It runs the [FrontEnd](../Sources/SH1/SH1Game/Title/FrontEnd.swift): logos, movies, main menu and saves. What a page needs from the host leaves it as an outcome, such as a new game or a save to load.
 
 ## Maps
 

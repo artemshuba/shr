@@ -140,11 +140,13 @@ public struct Library: Sendable {
     }
 
     /// The movie of a map and the voices that its commands play.
-    func storyMedia(movie path: String, commands: [Int]) throws -> StoryMedia {
+    ///
+    /// - Parameter missing: How many pictures at the end stay away.
+    func storyMedia(movie path: String, commands: [Int], leavingOut missing: Int = 0) throws -> StoryMedia {
         guard let movie = entries[path] else { throw FormatError("Missing \(path).") }
 
         // The size counts ten sectors as one block of 256 bytes.
-        let frames = movie.size / 256
+        let frames = movie.size / 256 - missing
         return try StoryMedia(
             movie: (movie.lba, frames), voices: commands.map(voice),
             read: sectors.xaReader(through: movie.lba + frames * 10 - 1))

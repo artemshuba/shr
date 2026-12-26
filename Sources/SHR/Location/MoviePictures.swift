@@ -34,7 +34,7 @@ enum MoviePictures {
         }
     }
 
-    private static func image(of frame: Data) throws -> CGImage {
+    static func image(of frame: Data) throws -> CGImage {
         let rgba = try MDEC.decode(frame)
         guard let provider = CGDataProvider(data: rgba as CFData),
             let image = CGImage(

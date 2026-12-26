@@ -7,7 +7,7 @@ struct LocationView: View {
     let host: Session
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var navigating: Bool
-    @State private var movementMonitor: Any?
+    @State private var keys = KeyMonitor()
     // On macOS the scene phase stays active behind another app, so track the app as well.
     @State private var appIsActive = NSApplication.shared.isActive
 
@@ -88,51 +88,8 @@ struct LocationView: View {
             }
     }
 
-    // Track physical key pairs before SwiftUI dispatch. A release must still
-    // clear the original key after a modifier or keyboard layout change.
     private func monitorMovement(_ enabled: Bool) {
-        if let movementMonitor {
-            NSEvent.removeMonitor(movementMonitor)
-            self.movementMonitor = nil
-        }
         session.stopMoving()
-        guard enabled else { return }
-        movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
-            [weak session, weak host] event in
-            guard let session, let host else { return event }
-            return handleKey(event, session: session, host: host)
-        }
-    }
-
-    /// Returns nil for the events that the game consumes.
-    private func handleKey(_ event: NSEvent, session: LocationSession, host: Session) -> NSEvent? {
-        if event.type == .flagsChanged {
-            setRunning(event, host: host)
-            return event
-        }
-        let actions = KeyBindings.actions(for: event.keyCode)
-        guard !actions.isEmpty else { return event }
-
-        if event.type == .keyUp {
-            for action in actions { host.release(action, on: .keyboard) }
-            return event
-        }
-        guard event.window?.isKeyWindow == true, !(event.window?.firstResponder is NSTextView),
-            event.modifierFlags.intersection([.command, .control, .option]).isEmpty
-        else { return event }
-        // An unused key would beep, which a paused game should not do.
-        guard let action = actions.first(where: host.accepts) else { return host.paused ? nil : event }
-
-        setRunning(event, host: host)
-        if !event.isARepeat { host.press(action, on: .keyboard) }
-        return nil
-    }
-
-    private func setRunning(_ event: NSEvent, host: Session) {
-        if event.modifierFlags.contains(.shift) {
-            host.press(.run, on: .keyboard)
-        } else {
-            host.release(.run, on: .keyboard)
-        }
+        if enabled { keys.start(for: host) } else { keys.stop() }
     }
 }

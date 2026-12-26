@@ -30,7 +30,9 @@ struct SHRApp: App {
                             NSApp.activate()
                         }
                     }
-                    guard session.game == nil, !session.loading, let disc = startupDisc() else { return }
+                    guard session.game == nil, session.title == nil, !session.loading, let disc = startupDisc()
+                    else { return }
+
                     let start = StartArguments(CommandLine.arguments)
                     session.open(disc, initial: start.location, combat: start.isCombat)
                 }
@@ -48,12 +50,15 @@ struct SHRApp: App {
                 Button("Saved Games…") { session.openSavedGames() }
                     .keyboardShortcut("l")
                     .disabled(session.loading || session.game?.canOpenSavedGames != true)
+                Button("Title Screen") { session.openTitle() }
+                    .keyboardShortcut("t")
+                    .disabled(session.game == nil || session.loading)
                 Button("Restart Scene") { session.restart() }
                     .keyboardShortcut("r")
                     .disabled(session.game == nil || session.loading)
                 Button("Combat Test") { session.select(.opening, combat: true) }
                     .keyboardShortcut("b")
-                    .disabled(session.game == nil || session.loading || session.game?.combatStatus != nil)
+                    .disabled(!session.isReady || session.game?.combatStatus != nil)
                 if let game = session.game, let status = game.combatStatus {
                     Menu("Restart Combat") {
                         Picker("Opponents", selection: restartOption(\.opponents, in: status.rules)) {
@@ -116,7 +121,7 @@ struct SHRApp: App {
                         }
                     }
                 }
-                .disabled(session.game == nil || session.loading)
+                .disabled(!session.isReady)
                 if let game = session.game {
                     Toggle(
                         "Free Camera",

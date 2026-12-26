@@ -9,6 +9,9 @@ struct RootView: View {
             if let game = session.game {
                 LocationView(session: game, host: session)
                     .id(ObjectIdentifier(game))
+            } else if let title = session.title {
+                TitleView(title: title, host: session)
+                    .id(ObjectIdentifier(title))
             } else if !session.loading {
                 ContentUnavailableView {
                     Label("Silent Hill", systemImage: "opticaldisc")

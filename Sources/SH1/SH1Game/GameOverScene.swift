@@ -1,10 +1,11 @@
-/// SysState_GameOver_Update: the words, then a hint, and the game starts again from its last autosave.
+/// SysState_GameOver_Update: the words, then a hint, and the main menu comes back.
 ///
 /// The steps keep the numbers of the original.
 struct GameOverScene: Sendable {
     enum Effect: Equatable, Sendable {
         case fade(BlackScreen.Fade, speed: Double)
-        case restarts
+        /// Game_WarmBoot
+        case ends
     }
 
     /// Q12 seconds.
@@ -15,7 +16,8 @@ struct GameOverScene: Sendable {
     private static let flashlightTips = 13...14
     private static let likelyWeight = 3
 
-    private let tip: Int
+    /// Nil on Hard, where the words are all there is.
+    private let tip: Int?
     private var steps = EventSteps()
     private var elapsed = 0
     /// Nil while the last picture of the game fades out.
@@ -28,7 +30,13 @@ struct GameOverScene: Sendable {
     /// - Parameters:
     ///   - seen: The hints that have been shown. All of them come up again once none is left.
     ///   - usesFlashlight: Whether the map lets Harry use the flashlight, or is dark.
-    init(seen: inout Set<Int>, usesFlashlight: Bool, random: inout CombatRandom) {
+    ///   - showsTip: Whether a hint follows the words.
+    init(seen: inout Set<Int>, usesFlashlight: Bool, showsTip: Bool, random: inout CombatRandom) {
+        guard showsTip else {
+            tip = nil
+            return
+        }
+
         if seen.count == Self.tipCount { seen = [] }
 
         let left = (0..<Self.tipCount).filter { !seen.contains($0) }
@@ -40,7 +48,7 @@ struct GameOverScene: Sendable {
             choice += 1
         }
         tip = left[choice]
-        seen.insert(tip)
+        seen.insert(left[choice])
     }
 
     mutating func tick(raw: Int, isPressed: Bool, screen: BlackScreen) {
@@ -59,15 +67,20 @@ struct GameOverScene: Sendable {
             wait(Self.wordsTime, raw: raw, isPressed: isPressed)
         case 4: fade(.covers, speed: Self.quickFade, screen)
         case 5:
+            guard tip != nil else {
+                effects.append(.ends)
+                return
+            }
+
             steps.increment()
             fallthrough
         case 6:
-            picture = .tip(tip)
+            picture = tip.map { .tip($0) }
             fade(.reveals, speed: Self.quickFade, screen)
             elapsed = 0
         case 7: wait(Self.tipTime, raw: raw, isPressed: isPressed)
         case 8: fade(.covers, speed: Self.quickFade, screen)
-        default: effects.append(.restarts)
+        default: effects.append(.ends)
         }
     }
 

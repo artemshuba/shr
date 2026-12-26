@@ -132,12 +132,15 @@ final class LocationSession {
     /// Some locations have no enhancements to choose.
     var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
 
+    /// Whether the player has not asked for the original picture, for the menus outside of a location.
+    static var prefersFineMenus: Bool {
+        UserDefaults.standard.string(forKey: presetKey) != GraphicsPreset.original.rawValue
+    }
+
     /// Whether the menus are drawn with more pixels than the original has. They follow the choice of the player also
     /// where nothing else can change.
     private var hasFineMenus: Bool {
-        if hasPresets { return preset != .original }
-
-        return UserDefaults.standard.string(forKey: Self.presetKey) != GraphicsPreset.original.rawValue
+        hasPresets ? preset != .original : Self.prefersFineMenus
     }
 
     /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
@@ -532,7 +535,6 @@ final class LocationSession {
         world.advance(
             seconds: seconds, controls: keys, stick: PlayerStick(tilt: gamepad.leftStick),
             running: isRunning)
-        if world.hasRestored { combatAudio.stop() }
         if !world.isSilenced, let combat = world.combat, let assets = world.combatAssets {
             combatAudio.play(combat, assets: assets)
         }
@@ -546,7 +548,10 @@ final class LocationSession {
         if world.opensSettings { onRequest(.openSettings) }
         guard !isLeaving else { return }
 
-        if let next = world.nextLocation {
+        if world.isOver {
+            isLeaving = true
+            onRequest(.endGame)
+        } else if let next = world.nextLocation {
             isLeaving = true
             onRequest(.leave(next, world.departure))
         } else if let record = world.loadedGame {
@@ -695,7 +700,7 @@ extension CGImage {
         make(width: width, height: height, data: Data(rgba))
     }
 
-    fileprivate static func make(width: Int, height: Int, data: Data) -> CGImage? {
+    static func make(width: Int, height: Int, data: Data) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
 
         return CGImage(

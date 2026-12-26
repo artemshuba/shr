@@ -48,12 +48,6 @@ final class StoryAudio {
             return
         }
 
-        // An earlier save is on.
-        if world.hasRestored {
-            stop()
-            stopVoice()
-        }
-
         if world.openingAmbience && !ambienceWasPlaying { playAmbience() }
         if !world.openingAmbience && ambienceWasPlaying { stopAmbience() }
         if world.stopsWheel { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }

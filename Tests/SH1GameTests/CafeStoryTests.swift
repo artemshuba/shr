@@ -12,10 +12,27 @@ private struct Cafe {
     var voices = [Int]()
     var lines = [String]()
 
-    init() throws {
-        world = World(map: try TestDisc.map(.cafe), combatAssets: try TestDisc.combatAssets(), isPractice: false)
+    init(difficulty: CombatDifficulty = .normal) throws {
+        world = World(
+            map: try TestDisc.map(.cafe), combatAssets: try TestDisc.combatAssets(), isPractice: false,
+            difficulty: difficulty)
         world.finishForExploration()
         run(2)
+    }
+
+    /// Goes on from a save.
+    init(_ save: SaveRecord) throws {
+        world = World(
+            map: try TestDisc.map(.cafe), combatAssets: try TestDisc.combatAssets(), isPractice: false,
+            arrival: save.story)
+    }
+
+    /// Harry dies in the middle of the fight.
+    mutating func loseFight() throws {
+        try reachAttack()
+        world.finishForExploration()
+        run(3)
+        world.encounter?.scene.injury.contact(4096 * 500, from: 0)
     }
 
     mutating func run(_ seconds: Double, controls: Set<Control> = []) {
@@ -250,7 +267,7 @@ func birdBreaksIn() throws {
     var cafe = try Cafe()
     try cafe.reachAttack()
     let place = cafe.world.player.groundPosition
-    #expect(cafe.world.autosave?.flags.contains(CafeFlag.fights) == false)
+    #expect(cafe.world.autosave?.story.flags.contains(CafeFlag.fights) == false)
     cafe.voices = []
     cafe.cues = []
     cafe.run(0.5)
@@ -403,15 +420,13 @@ func harrySpeaksOverTheBird() throws {
     #expect(town.sceneSounds.isEmpty && town.blackOpacity == 0)
 }
 
+/// The game ends with a hint, and CONTINUE of the main menu begins with the attack again.
 @Test(.needsDisc)
 func deathGoesBackToTheAutosave() throws {
     var cafe = try Cafe()
-    try cafe.reachAttack()
+    try cafe.loseFight()
     let autosave = cafe.world.autosave
     let save = try #require(autosave)
-    cafe.world.finishForExploration()
-    cafe.run(3)
-    cafe.world.encounter?.scene.injury.contact(4096 * 500, from: 0)
     let fall = cafe.run(atMost: 15) { $0.gameOver != nil }
     #expect(fall > 2 && cafe.world.inCutscene && cafe.world.gameOverPicture == nil)
 
@@ -422,30 +437,43 @@ func deathGoesBackToTheAutosave() throws {
     #expect((4.4...5).contains(tip) && cafe.world.radio.isEmpty && cafe.world.seenTips.count == 1)
     cafe.run(1)
     cafe.world.interact()
-    let restart = cafe.run(atMost: 3) { $0.hasRestored }
-    #expect((0.4...0.8).contains(restart))
+    let end = cafe.run(atMost: 3) { $0.isOver }
+    #expect((0.4...0.8).contains(end) && cafe.world.blackOpacity == 1)
+    #expect(cafe.world.autosave == save && save.location == .cafe)
 
-    #expect(cafe.world.gameOver == nil && cafe.world.events.flags == save.flags && cafe.world.seenTips.count == 1)
-    #expect(simd_distance(cafe.world.player.groundPosition, save.position) < 0.01)
-    #expect(cafe.world.combat?.injury.hp == 100 && cafe.world.combat?.carried == [.handgun, .knife])
-    #expect(cafe.bird?.gliding == true && cafe.world.parts.contains(.window))
-    cafe.run(1)
-    #expect(cafe.world.blackOpacity == 0 && cafe.world.activeEvent == nil)
+    var again = try Cafe(save)
+    #expect(again.world.gameOver == nil && again.world.events.flags == save.story.flags)
+    #expect(simd_distance(again.world.player.groundPosition, save.story.position) < 0.01)
+    #expect(again.world.combat?.injury.hp == 100 && again.world.combat?.carried == [.handgun, .knife])
+    #expect(again.bird?.gliding == true && again.world.parts.contains(.window))
+    again.run(1)
+    #expect(again.world.blackOpacity == 0 && again.world.activeEvent == nil)
 
     // The attack comes again.
-    cafe.world.interact()
-    cafe.run(0.1)
-    #expect(cafe.world.activeEvent?.row == 4)
+    again.world.interact()
+    again.run(0.1)
+    #expect(again.world.activeEvent?.row == 4)
+}
+
+/// Hard has no hints. The words are the end.
+@Test(.needsDisc)
+func deathOnHardGivesNoHint() throws {
+    var cafe = try Cafe(difficulty: .hard)
+    try cafe.loseFight()
+    #expect(cafe.world.combat?.arms.rules.difficulty == .hard && cafe.world.autosave?.story.difficulty == .hard)
+    cafe.run(atMost: 25) { $0.gameOverPicture == .words }
+    let end = cafe.run(atMost: 10) { $0.isOver }
+    #expect((4.4...5).contains(end) && cafe.world.gameOverPicture == .words && cafe.world.seenTips.isEmpty)
 }
 
 @Test
 func hintsComeUpOnceEach() {
     var seen = Set<Int>(), random = CombatRandom()
     for count in 1...15 {
-        _ = GameOverScene(seen: &seen, usesFlashlight: true, random: &random)
+        _ = GameOverScene(seen: &seen, usesFlashlight: true, showsTip: true, random: &random)
         #expect(seen.count == count)
     }
-    _ = GameOverScene(seen: &seen, usesFlashlight: true, random: &random)
+    _ = GameOverScene(seen: &seen, usesFlashlight: true, showsTip: true, random: &random)
     #expect(seen.count == 1)
 }
 
