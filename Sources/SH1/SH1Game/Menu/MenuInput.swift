@@ -2,6 +2,8 @@ import SHCore
 
 /// The buttons of the menus between two display updates.
 struct MenuInput: Sendable {
+    private static let ways: Set<MenuButton> = [.up, .down, .left, .right]
+
     /// What is down, whether a menu is open or not.
     private var held = Set<MenuButton>()
     private var directions = Set<MenuButton>()
@@ -30,6 +32,9 @@ struct MenuInput: Sendable {
         directions = Set(ways.filter { controls.contains($0.0) && !controls.contains($0.1) }.map(\.2))
         self.stick = stick.travel
     }
+
+    /// The directions that are down.
+    var ways: Set<MenuButton> { held.union(directions).intersection(Self.ways) }
 
     /// The way of the stick for the functions of a map. The four directions tilt it by 45: Joy_Update.
     var programStick: SIMD2<Int> {

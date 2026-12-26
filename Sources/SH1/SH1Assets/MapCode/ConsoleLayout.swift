@@ -57,7 +57,7 @@ enum ConsoleLayout {
         static let accept: UInt32 = 0x00, cancel: UInt32 = 0x02, skip: UInt32 = 0x04
         static let pad: UInt32 = 0x38
         /// `buttonFlags` of a pad.
-        static let held: UInt32 = 0x0c, clicked: UInt32 = 0x10
+        static let held: UInt32 = 0x0c, clicked: UInt32 = 0x10, pulsed: UInt32 = 0x18
         /// `normalizedSticks`: the left one, to the right and down.
         static let stick: UInt32 = 0x26
     }
@@ -123,6 +123,21 @@ enum ConsoleLayout {
         static let rideClip: UInt16 = 12
         /// `s_PropsPlayer.moveSpeed`
         static let walkingSpeed: UInt32 = 0x126
+    }
+
+    /// The things before the camera of the inventory.
+    enum Thing {
+        /// `g_Items_Transforms`, rows of `GsCOORD2PARAM`, and `g_Items_Coords`, rows of `GsCOORDINATE2`.
+        static let transforms: UInt32 = 0x800c_31d8, coordinates: UInt32 = 0x800c_3438
+        static let transformSize: UInt32 = 0x28, coordinateSize: UInt32 = 0x50
+        /// In a `GsCOORD2PARAM`.
+        static let scale: UInt32 = 0x00, turn: UInt32 = 0x10
+        /// `coord.t` and `param` in a `GsCOORDINATE2`.
+        static let position: UInt32 = 0x18, transform: UInt32 = 0x44
+        /// `D_800A8C58`: the record of the picture that the scenes give their own things.
+        static let picture: UInt32 = 0x800a_8c58
+        /// In a `s_FsImageDesc`.
+        static let texelX: UInt32 = 2, texelY: UInt32 = 3, paletteRow: UInt32 = 6
     }
 
     /// `s_AnimInfo`

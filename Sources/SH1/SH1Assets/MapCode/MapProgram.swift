@@ -84,6 +84,7 @@ package struct MapProgram: Sendable {
     private static let accept: UInt32 = 1 << 14, cancel: UInt32 = 1 << 12, skip: UInt32 = 1 << 3
     /// The directions of the cross and those of the stick, pressed lightly and hard.
     private static let up: UInt32 = 1 << 4 | 1 << 16 | 1 << 24, down: UInt32 = 1 << 6 | 1 << 18 | 1 << 26
+    private static let right: UInt32 = 1 << 5 | 1 << 17 | 1 << 25, left: UInt32 = 1 << 7 | 1 << 19 | 1 << 27
 
     /// The clips of every map in which he stands still or idles. SHR knows them itself.
     private static let idleClips: Set<UInt8> = [0, 1, 52, 53, 54, 55]
@@ -267,6 +268,7 @@ extension MapProgram {
         drawing = LastRoomReader()
         let table = machine.memory.word(Header.address(Header.functions))
         let ends = call(machine.memory.word(table &+ 4 * UInt32(slot)), answer: answer)
+        if let things = decoder.endPicture(in: machine.memory) { _ = answer(.things(things)) }
         directHarry(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
         let counter = Address.work &+ Work.counter
@@ -329,6 +331,7 @@ extension MapProgram {
     private mutating func beginPicture(_ state: ProgramState) {
         write(state)
         machine.memory.write(Address.packets, at: Address.packetPointer)
+        decoder.beginPicture(projection: state.view.projection)
     }
 
     private mutating func write(_ state: ProgramState) {
@@ -351,7 +354,10 @@ extension MapProgram {
         machine.memory.write(UInt32(state.fade.rawValue) | (state.isFadeWhite ? Fade.white : 0), at: Address.fade)
         machine.memory.write(UInt32(state.bars.rawValue), at: work &+ Work.bars)
         machine.memory.write(UInt32(0), at: work &+ Work.pictureFlags)
-        write(keys: state.keys, stick: state.stick)
+        write(state.keys.union(state.heldKeys), to: ConsoleLayout.Game.held)
+        write(state.keys, to: ConsoleLayout.Game.clicked)
+        write(state.repeatedKeys, to: ConsoleLayout.Game.pulsed)
+        write(stick: state.stick)
         machine.memory.write(healthAround: state.healthAround)
         state.rider.map { machine.memory.write($0) }
         machine.memory.write(state.view)
@@ -373,7 +379,8 @@ extension MapProgram {
             matrix: chest.axes, offset: chest.position, at: bone &+ Work.boneMatrix)
     }
 
-    private mutating func write(keys: Set<ProgramState.Key>, stick: SIMD2<Int>) {
+    /// - Parameter field: One of `buttonFlags`.
+    private mutating func write(_ keys: Set<ProgramState.Key>, to field: UInt32) {
         let buttons = keys.reduce(UInt32(0)) { bits, key in
             switch key {
             case .accept: bits | Self.accept
@@ -381,11 +388,15 @@ extension MapProgram {
             case .skip: bits | Self.skip
             case .up: bits | Self.up
             case .down: bits | Self.down
+            case .left: bits | Self.left
+            case .right: bits | Self.right
             }
         }
+        machine.memory.write(buttons, at: Address.game &+ ConsoleLayout.Game.pad &+ field)
+    }
+
+    private mutating func write(stick: SIMD2<Int>) {
         let pad = Address.game &+ ConsoleLayout.Game.pad
-        machine.memory.write(buttons, at: pad &+ ConsoleLayout.Game.held)
-        machine.memory.write(buttons, at: pad &+ ConsoleLayout.Game.clicked)
         machine.memory.write(UInt8(truncatingIfNeeded: stick.x), at: pad &+ ConsoleLayout.Game.stick)
         machine.memory.write(UInt8(truncatingIfNeeded: stick.y), at: pad &+ ConsoleLayout.Game.stick &+ 1)
     }

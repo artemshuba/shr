@@ -126,7 +126,11 @@ struct EventLens: Sendable {
 
     /// Bars that a scene shows, or lets go of, are there in full at once.
     mutating func jump(to bars: ProgramState.Bars) {
-        if bars == .shown || bars == .leave { shade = 1 }
+        guard bars == .shown || bars == .leave else { return }
+
+        shade = 1
+        // The world may stand still, and then nothing else tells that they are there to stay.
+        isFramed = bars == .shown
     }
 
     func fov(gameplay: Float) -> Float {

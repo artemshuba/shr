@@ -32,7 +32,7 @@ struct EnemyTurn {
             return body
         }
 
-        if let thrown = injury.thrown { return .harry(player.position, thrown: thrown.body) }
+        if let body = injury.body { return .harry(player.position, thrown: body) }
 
         return injury.pin.map { .harry(player.position, pinned: $0.body) } ?? .harry(player.position, box: box)
     }

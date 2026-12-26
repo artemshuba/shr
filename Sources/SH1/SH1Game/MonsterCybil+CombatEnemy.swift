@@ -89,7 +89,7 @@ extension MonsterCybil: HoldingEnemy {
         }
         return MonsterCybilView.Harry(
             position: CombatSpace.native(turn.player.position),
-            middle: harry.thrown?.body.middle ?? PlayerThrow.Body.standing.middle, speed: turn.player.motor?.speed ?? 0,
+            middle: harry.body?.middle ?? PlayerThrow.Body.standing.middle, speed: turn.player.motor?.speed ?? 0,
             isStruck: harry.struck, isProtected: !turn.vulnerable, isDead: harry.dead, fall: fall, grip: grip)
     }
 

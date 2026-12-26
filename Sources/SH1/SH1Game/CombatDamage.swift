@@ -65,8 +65,6 @@ struct PlayerInjury: Sendable {
 
     /// Q12.
     static let fullHealth = 100 * 4096
-    /// HARRY_BASE_ANIM_INFOS[47], Harry falls on his back and gets up again.
-    private static let fallClip = CombatClip(418...456, 20), fallLinkRate = 30
     /// Rows 61 and 62, a boss pushes him backward or from behind.
     private static let pushBackClip = CombatClip(390...412, 20), pushFrontClip = CombatClip(423...451, 20)
     /// PlayerState_DamageFeetFront, something takes the ground from under his feet.
@@ -151,8 +149,10 @@ struct PlayerInjury: Sendable {
     var hp: Int { (max(0, health) + 4095) >> 12 }
     var dead: Bool { health <= 0 }
     var reacting: Bool { animation != nil && !dead }
-    /// Whether something has thrown Harry on his back. The gasp on the ground is still to come at first.
-    private var isFalling = false, hasGasped = false
+    /// How Harry falls, from an edge or because something throws him on his back.
+    private(set) var falls: PlayerFall?
+    /// How he moves on in that. The gasp on the ground is still to come at first.
+    private var fallMomentum = InjuryMomentum.fall, hasGasped = false
     /// Harry lies still, or the jaws are done with him.
     var fallIsOver: Bool {
         if let thrown { return thrown.isOver(health: health) }
@@ -163,7 +163,7 @@ struct PlayerInjury: Sendable {
     /// What keeps Harry going while he has no control.
     var momentum: InjuryMomentum {
         if let thrown { return thrown.stage == .flies ? .knockdown(turn: throwTurn) : .none }
-        if isFalling && !dead { return .fall }
+        if falls != nil && !dead { return fallMomentum }
         if headReaction { return .stumble }
 
         return push ?? .none
@@ -196,12 +196,35 @@ struct PlayerInjury: Sendable {
         if healing > 0 { health = min(Self.fullHealth, health + delta) }
     }
 
-    mutating func fall() {
-        reelsFromAttack = false
-        thrown = nil
-        isFalling = true
+    /// Harry's inner volume while he falls or lies, or nil for the one that he always has.
+    var body: PlayerThrow.Body? {
+        if let thrown { return thrown.body }
+        guard let falls, let animation, animation.active, !dead else { return nil }
+
+        return falls.body(at: animation.key)
+    }
+
+    /// Player_ExtraStateSet. Harry falls, whatever he goes through.
+    mutating func fall(_ side: PlayerFall = .backward, momentum: InjuryMomentum = .fall) {
+        pin = nil
+        forgetReaction()
+        falls = side
+        fallMomentum = momentum
         hasGasped = false
-        animation = CombatPlayback(Self.fallClip, linkRate: Self.fallLinkRate)
+        animation = side.playback
+    }
+
+    /// Whether Harry is in the last pose of a fall, and would get up now.
+    var hasFallen: Bool { falls != nil && !dead && animation?.complete == true }
+
+    /// PlayerState_Death at the end of a fall into the depth.
+    mutating func dieOfFall() {
+        guard hasFallen else { return }
+
+        health = -1
+        cueActive = false
+        forgetReaction()
+        animation = CombatPlayback(CombatClip(Self.deathKeys, 10), linkRate: 10)
     }
 
     /// Player_DamageFeetFront. The floor has jerked under him.
@@ -222,7 +245,7 @@ struct PlayerInjury: Sendable {
 
     /// Whether Harry hits the ground with this update.
     mutating func landsFall(isGrounded: Bool) -> Bool {
-        guard isFalling, !hasGasped, isGrounded else { return false }
+        guard falls != nil, !hasGasped, isGrounded else { return false }
 
         hasGasped = true
         return true
@@ -361,7 +384,7 @@ struct PlayerInjury: Sendable {
         headReaction = false
         push = nil
         isShocked = false
-        isFalling = false
+        falls = nil
         thrown = nil
         cueActive = false
         bank = .torso
@@ -407,7 +430,7 @@ struct PlayerInjury: Sendable {
         isUnhurt = false
         if !first {
             meetAnotherHit()
-            if attacker != nil { reelsFromAttack = !headReaction && !isFalling && !isShocked }
+            if attacker != nil { reelsFromAttack = !headReaction && falls == nil && !isShocked }
         }
         let hurt = pending != 0, impact = impact
         spend()
@@ -603,7 +626,7 @@ struct PlayerInjury: Sendable {
         headReaction = false
         push = nil
         isShocked = false
-        isFalling = false
+        falls = nil
         thrown = nil
         staggersForward = nil
         shove.hasCried = false

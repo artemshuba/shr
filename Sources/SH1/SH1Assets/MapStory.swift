@@ -137,6 +137,8 @@ extension MapStory {
 
     package func item(_ item: StoryItem) -> ItemModel? { try? ItemModel(item, map: map, in: library) }
 
+    package func model(of thing: ThingPicture.Thing) -> ItemModel? { try? ItemModel(thing, in: library) }
+
     /// The picture of a file, by its number.
     package func picture(_ file: Int) -> DiscPicture? {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }

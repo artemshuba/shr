@@ -15,6 +15,9 @@ struct MapVisit: Sendable {
     /// length that changes by a tick would add up to other times.
     private static let pictureLength = 162, worldlessLength = 81
 
+    /// Player_PositionUpdate. This room of the school is flat for Harry, whatever is in its map.
+    private static let flatRoom = (map: MapName(1, 0), room: 13)
+
     let story: MapStory
     /// The functions of the map at work.
     var program: MapProgram
@@ -115,6 +118,9 @@ struct MapVisit: Sendable {
         heldItem = item
         heldModel = item.flatMap(HeldThing.init).flatMap(story.model)
     }
+
+    /// The floor that the room has everywhere, native Q12. Nil for one with the floor of its map.
+    func levelFloor(in map: MapName) -> Int? { map == Self.flatRoom.map && room == Self.flatRoom.room ? 0 : nil }
 
     /// Game_MapRoomIdxUpdate
     mutating func findRoom(at position: SIMD2<Float>) { room = story.code.room(at: position) }

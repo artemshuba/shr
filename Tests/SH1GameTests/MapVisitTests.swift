@@ -74,8 +74,9 @@ struct MapVisitTests {
             if hasStarted { world.events.clearFlag(Self.spareFlag) }
             guard step.isMultiple(of: Self.pressInterval) else { continue }
 
-            // The first answers of a choice can lead back to it, and the last one leaves. So does a riddle.
-            let leaves = world.question?.prompt.answers != nil || world.cursor != nil
+            // The first answers of a choice can lead back to it, and the last one leaves. So do a riddle and a lock.
+            let leaves =
+                world.question?.prompt.answers != nil || world.cursor != nil || StoryLock(world.picture) != nil
             if leaves { world.decline() } else { world.interact() }
         }
         return (hasStarted, false)

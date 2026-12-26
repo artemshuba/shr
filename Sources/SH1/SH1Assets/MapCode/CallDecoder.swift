@@ -68,6 +68,7 @@ struct CallDecoder: Sendable {
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
     private var pictures = [UInt32: Int]()
     private var progress: Progress?
+    private var things = ThingReader()
 
     init(file: @escaping @Sendable (Int) -> Data?) { self.file = file }
 
@@ -85,6 +86,11 @@ struct CallDecoder: Sendable {
         return min(max(share, 0), 1)
     }
 
+    mutating func beginPicture(projection: Int) { things.beginPicture(projection: projection) }
+
+    /// - Returns: Nil for a picture without things.
+    mutating func endPicture(in memory: ConsoleMemory) -> ThingPicture? { things.endPicture(in: memory) }
+
     mutating func decode(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
         switch call.function {
         case .message:
@@ -92,6 +98,8 @@ struct CallDecoder: Sendable {
         case .readPicture, .drawPicture, .drawFlatPicture, .blendPictures, .drawPaperMap, .drawMarks, .drawHarryOnMap,
             .drawFrames:
             decodePicture(call, in: &memory)
+        case .linkThing, .placeThing, .setLight, .setAmbientLight, .drawThing:
+            readThing(call, in: &memory)
         case .drawCursor: .request(.cursor(at: [Self.half(call, 0), Self.half(call, 1)]))
         case .areFilesLoaded, .isFileLoaded, .loadCharacters: .done
         case .loadCharacter: reload(call.number(1))
@@ -231,6 +239,11 @@ struct CallDecoder: Sendable {
             scroll: [half(call, index), half(call, index + 1)], scale: call.number(index + 2) & 0xffff)
     }
 
+    private mutating func readThing(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        things.read(call, texture: pictures[ConsoleLayout.Thing.picture], in: &memory)
+        return .nothing
+    }
+
     // MARK: - Camera
 
     private func decodeCamera(_ call: MapCall, in memory: ConsoleMemory) -> Reply {
@@ -316,7 +329,8 @@ struct CallDecoder: Sendable {
     }
 
     /// Fs_QueueStartRead, which SHR does not keep anybody waiting for.
-    private func load(_ number: Int, at address: UInt32, in memory: inout ConsoleMemory) -> Reply {
+    private mutating func load(_ number: Int, at address: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        things.load(number, at: address)
         if let data = file(number) { try? memory.load(data, at: Int(address)) }
         return .nothing
     }

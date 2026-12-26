@@ -296,7 +296,9 @@ package struct CombatScene: Sendable {
             StruggleInput.buttons(controls: controls, aim: arms.input.aim, run: running, action: arms.input.attack),
             poll: poll)
         injury.heal(delta: step.delta)
-        if let cue = injury.advance(delta: step.delta, control: step.control) {
+        if injury.hasFallen && player.position.y < -PlayerFall.deadlyDepth {
+            dieOfFall(&player, collision: collision)
+        } else if let cue = injury.advance(delta: step.delta, control: step.control) {
             field.play(.cue(cue), at: player.position, volume: 128)
             field.noise = 64
         }
@@ -324,7 +326,7 @@ package struct CombatScene: Sendable {
             }
             player.moveDuringInjury(
                 step, momentum: injury.momentum, jolt: jolt(step),
-                body: injury.thrown.map { .harry(player.position, thrown: $0.body) }, actors: group.obstacles,
+                body: injury.body.map { .harry(player.position, thrown: $0) }, actors: group.obstacles,
                 collision: collision)
             if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
             motorEffects(step, player)
@@ -334,6 +336,7 @@ package struct CombatScene: Sendable {
                 collision: collision, demoSeed: demoSeed)
         }
 
+        fallFromEdge(&player, collision: collision)
         injury.shove.recoil = player.recoil
         field.random.restoreDemoSeed(demoSeed)
         advanceEnemies(step, player: player, collision: collision)
@@ -721,6 +724,34 @@ package struct CombatScene: Sendable {
         captor = nil
         arms.gas.interrupt()
         beginAction(from: from)
+        player.startInjury(momentum: injury.momentum, collision: collision)
+    }
+
+    /// Player_PositionUpdate. The floor is far under his feet now, whatever he was doing.
+    private mutating func fallFromEdge(_ player: inout TownPlayer, collision: TownCollision) {
+        guard !injury.dead, injury.falls == nil else { return }
+
+        let side: PlayerFall, momentum: InjuryMomentum
+        if player.motor?.missesGround == true {
+            (side, momentum) = (.backward, .missedJump)
+        } else if let edge = player.edge, !player.changingGait, edge == .forward || player.motor?.state != .jumpBack {
+            (side, momentum) = (edge, .edge(edge))
+        } else {
+            return
+        }
+
+        arms.gas.interrupt()
+        beginAction(from: fullBody ?? player.sample)
+        captor = nil
+        injury.fall(side, momentum: momentum)
+        player.startInjury(momentum: momentum, collision: collision)
+    }
+
+    /// Harry stays where he has fallen.
+    private mutating func dieOfFall(_ player: inout TownPlayer, collision: TownCollision) {
+        beginAction(from: fullBody)
+        injury.dieOfFall()
+        arms.gas = GasWeapon()
         player.startInjury(momentum: injury.momentum, collision: collision)
     }
 

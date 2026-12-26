@@ -1,3 +1,5 @@
+import SH1Assets
+
 /// A picture of the disc that takes the place of the world.
 package struct StoryPicture: Equatable, Sendable {
     package enum Subject: Equatable, Sendable {
@@ -9,6 +11,8 @@ package struct StoryPicture: Equatable, Sendable {
         case blend(Int, over: Int, share: Double)
         /// A paper map as a scene shows it.
         case map(SceneMap)
+        /// Things that a scene turns before the camera of the inventory.
+        case things(ThingPicture)
     }
 
     /// A question stands over a paper map, which 11 of 16 parts of its light are left of.

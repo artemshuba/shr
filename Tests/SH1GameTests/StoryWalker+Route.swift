@@ -4,10 +4,11 @@ import simd
 @testable import SH1Assets
 @testable import SH1Game
 
-/// Walks a route through the story. The enemies on the way are not there, and the locks and the bosses give in at once.
+/// Walks a route through the story. The enemies on the way are not there, the locks and the bosses give in at once, and
+/// Cybil gets what heals her.
 extension StoryWalker {
-    /// Pictures that a scene may take, with its fight. The longest one has a movie.
-    private static let mostPictures = 18_000
+    /// Pictures that a scene may take, with its fight. The longest one goes on to the end of the game, with its movie.
+    private static let mostPictures = 45_000
     /// Pictures without a scene after which nothing more comes. Some scenes wait until Harry has landed.
     private static let quietPictures = 30
     /// Pictures that the map needs to see where Harry is.
@@ -57,7 +58,7 @@ extension StoryWalker {
 
     /// Goes on until Harry is free, through every map that the scenes take him to.
     private mutating func goOn() throws -> Bool {
-        while settle() {
+        while try settle() {
             guard let next = world.nextLocation, next != .opening else { return true }
             guard let departure = world.departure else { return false }
 
@@ -98,11 +99,16 @@ extension StoryWalker {
     }
 
     /// Goes on until no scene is left and no boss lives.
-    private mutating func settle() -> Bool {
+    private mutating func settle() throws -> Bool {
         var quiet = 0, height = world.player.position.y
         for _ in 0..<Self.mostPictures {
             if world.nextLocation != nil || world.resultsScreen != nil { return true }
             if world.gameOver != nil { return false }
+
+            if world.script == nil, !world.isFrozen, canRescue {
+                CybilRescueTests.approach(&world)
+                try CybilRescueTests.treat(&world)
+            }
 
             let isFighting = boss.map { $0.healthQ12 != 0 } ?? false, isRolling = world.staffRoll != nil
             hasSeenNames = hasSeenNames || isRolling

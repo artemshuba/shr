@@ -82,6 +82,10 @@ package struct TownPlayer: Sendable {
     /// The part of the last ``shove`` that a wall has taken, turned back.
     private(set) var recoil = SIMD2<Int>.zero
     private var lastFloorQ12: Int?
+    /// The floor that a room has everywhere, whatever is in its map, native Q12.
+    var levelFloorQ12: Int?
+    /// How his last step takes him over an edge.
+    private(set) var edge: PlayerFall?
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
     private(set) var motor: PlayerMotor?
@@ -291,13 +295,20 @@ package struct TownPlayer: Sendable {
         recoil = Self.recoil(from: shove, way: way, taken: [result.offset.x, result.offset.z])
         shove = .zero
         let y = GroanerMovement.q(-position.y)
-        let floor = result.material == 0 ? (lastFloorQ12 ?? y) : result.height
+        let floor = result.material == 0 ? (lastFloorQ12 ?? y) : (levelFloorQ12 ?? result.height)
         lastFloorQ12 = floor
         floorMaterial = result.material
         let dy = y + result.offset.y
         if dy > floor { fallSpeedQ12 = 0 }
         position += SIMD3(Float(result.offset.x), 0, -Float(result.offset.z)) / 4096
         position.y = -GroanerMovement.metres(min(dy, floor))
+        edge = nil
+        if floor - min(dy, floor) >= PlayerFall.drop {
+            // Player_PositionUpdate looks where he has really gone. Somebody who stands goes along the axis.
+            let way = CombatAngles.angle(result.offset.x, result.offset.z)
+            edge = PlayerFall(way: way, facing: GroanerMovement.units(yaw))
+        }
+
         return result.offset
     }
 

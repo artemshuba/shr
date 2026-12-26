@@ -99,6 +99,9 @@ extension World {
         visit?.voiceTime -= Double(raw) / 4096
         var state = programState(raw: raw)
         state.keys = Set(keys.map(\.programKey))
+        scene.pad.update(menuInput.ways)
+        state.heldKeys = Set(scene.pad.held.compactMap(\.programKey))
+        state.repeatedKeys = Set(scene.pad.pulsed.compactMap(\.programKey))
         let before = state, listener = (player: player.position, camera: eye)
         let context = ProgramScene.Context(
             story: story, raw: raw, keys: keys, items: state.situation.items,
@@ -350,6 +353,19 @@ extension PromptReader.Key {
         case .accept: .accept
         case .decline: .cancel
         case .skip: .skip
+        }
+    }
+}
+
+extension MenuButton {
+    /// Nil for a button that no scene reads while it is down.
+    fileprivate var programKey: ProgramState.Key? {
+        switch self {
+        case .up: .up
+        case .down: .down
+        case .left: .left
+        case .right: .right
+        default: nil
         }
     }
 }

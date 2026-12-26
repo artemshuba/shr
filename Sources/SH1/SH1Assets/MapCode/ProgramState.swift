@@ -1,6 +1,6 @@
 /// What the game and the functions of a map tell each other for one picture.
 package struct ProgramState: Sendable, Equatable {
-    package enum Key: Sendable, CaseIterable { case accept, cancel, skip, up, down }
+    package enum Key: Sendable, CaseIterable { case accept, cancel, skip, up, down, left, right }
 
     /// `g_Screen_FadeStatus`
     package enum Fade: Int, Sendable {
@@ -29,7 +29,10 @@ package struct ProgramState: Sendable, Equatable {
     package var isStanding = true
     /// The floor under Harry's feet, a value of `e_FloorType`.
     package var floor = 0
+    /// What went down since the last picture.
     package var keys = Set<Key>()
+    /// What is still down, and what a key that stays down repeats with this picture.
+    package var heldKeys = Set<Key>(), repeatedKeys = Set<Key>()
     /// The way of the left stick from -64 to 64, to the right and down.
     package var stick = SIMD2<Int>.zero
     package var view = ProgramView()

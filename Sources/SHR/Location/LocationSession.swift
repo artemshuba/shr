@@ -705,7 +705,7 @@ final class LocationSession {
         switch picture.subject {
         case .paperMap(let map): self.map.story?.paperMap(map)?.image
         case .file(let file): map.story?.picture(file)?.image
-        case .blend, .map:
+        case .blend, .map, .things:
             scenePainter?.picture(of: picture.subject, isFine: hasFineMenus).flatMap {
                 CGImage.make(width: $0.width, height: $0.height, data: $0.rgba)
             }

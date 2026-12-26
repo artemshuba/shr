@@ -6,8 +6,8 @@ import Testing
 /// The whole story from the town to the names of the people who have made the game, in legs that run side by side.
 @Suite(.needsDisc)
 struct StoryRouteTests {
-    /// `e_GameEnding`: Harry has neither saved Cybil nor helped Kaufmann.
-    private static let badEnding = 4
+    /// `e_GameEnding`: Harry has saved Cybil, and Kaufmann has got his bottle back.
+    private static let bestEnding = 1
 
     @Test(arguments: StoryRoute.names) func everyStepWorks(_ name: String) throws {
         let route = try StoryRoute(name)
@@ -19,9 +19,9 @@ struct StoryRouteTests {
 
         // Harry comes to the next leg with all that it begins with.
         guard let next = StoryRoute.names.firstIndex(of: name).map({ $0 + 1 }), next < StoryRoute.names.count else {
-            #expect(walker.hasSeenNames && walker.world.resultsScreen?.result.ending == .bad)
-            // The card knows the bad ending from now on.
-            #expect(walker.world.saveCard.hasSeen(ending: Self.badEnding))
+            #expect(walker.hasSeenNames && walker.world.resultsScreen?.result.ending == .goodPlus)
+            // The card knows this ending from now on.
+            #expect(walker.world.saveCard.hasSeen(ending: Self.bestEnding))
             walker.leaveResults()
             #expect(walker.world.nextLocation == .opening && walker.world.departure == nil)
             return

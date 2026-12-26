@@ -18,6 +18,7 @@ package final class ScenePainter {
     private let assets: MenuAssets?
     private var pictures = [Int: ScreenCanvas.Texture]()
     private var inks = [Int: ScreenCanvas.Texture]()
+    private var thingPainter: ThingPainter?
 
     package init(_ story: MapStory, assets: MenuAssets?) {
         self.story = story
@@ -28,6 +29,7 @@ package final class ScenePainter {
     package func forget() {
         pictures = [:]
         inks = [:]
+        thingPainter = nil
     }
 
     /// - Parameter isFine: Whether the picture has more pixels than the original.
@@ -40,6 +42,10 @@ package final class ScenePainter {
             paint(last, share: 1 - Float(share), blend: .opaque, on: &canvas)
             paint(next, share: Float(share), blend: .add, on: &canvas)
         case .map(let map): paint(map, on: &canvas)
+        case .things(let things):
+            let painter = thingPainter ?? ThingPainter(load: story.model)
+            thingPainter = painter
+            painter.paint(things, on: &canvas)
         }
         return MenuPainter.Picture(width: canvas.width, height: canvas.height, rgba: canvas.rgba)
     }

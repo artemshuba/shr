@@ -8,7 +8,9 @@ import Testing
 struct StoryBossTests {
     /// The flags that decide the ending: Kaufmann has the Aglaophotis, and Cybil lives.
     private static let bottle = 391, cybil = 449
-    static let endings: [(flags: Set<Int>, ending: Int)] = [([bottle, cybil], 1), ([bottle], 2), ([cybil], 3)]
+    static let endings: [(flags: Set<Int>, ending: Int)] = [
+        ([bottle, cybil], 1), ([bottle], 2), ([cybil], 3), ([], 4),
+    ]
 
     @Test func splitHeadWaitsForItsSceneAndOpensTheWay() throws {
         var walker = try StoryWalker(.boilerRoom, at: [19.72, 23.1])

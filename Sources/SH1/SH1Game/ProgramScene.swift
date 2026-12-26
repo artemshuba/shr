@@ -38,6 +38,8 @@ struct ProgramScene: Sendable {
     private(set) var cursor: SIMD2<Int>?
     /// What the last picture has asked for and the world has to do, in this order.
     private(set) var requests = [ProgramRequest]()
+    /// The directions for the functions of the map, which repeat while they stay down.
+    var pad = MenuPad()
     /// Whether the last picture has stopped the time of the world.
     var holdsTime = false
     /// Whether the last picture has left the world out, which makes it a short one.
@@ -77,6 +79,7 @@ struct ProgramScene: Sendable {
         case .harryOnMap(let map, _): changeMap { $0.harry = context.harry(map) }
         case .frames(let progress, let from, let to):
             changeMap { $0.frames = SceneMap.Frames(progress: progress, from: from, to: to) }
+        case .things(let things): picture = StoryPicture(.things(things))
         case .cursor(let place): cursor = place
         case .closeUp(let item): return turn(item, raw: context.raw) ? 1 : 0
         case .use(let item):

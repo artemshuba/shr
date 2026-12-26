@@ -28,6 +28,9 @@ struct StorySolver {
             hadCursor = true
             return move(from: cursor, in: &world, isDue: isDue)
         }
+        if let lock = StoryLock(world.picture), !riddle.discs.isEmpty {
+            return isDue ? lock.turn(to: riddle.discs) : []
+        }
         if hadCursor && world.page == nil && riddle.target(after: presses) != nil { return [] }
         if let question = world.question, !riddle.answers.isEmpty { return answer(question, in: &world, isDue: isDue) }
         return nil

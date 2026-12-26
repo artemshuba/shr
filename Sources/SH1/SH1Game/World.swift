@@ -1343,6 +1343,7 @@ package struct World: Sendable {
         _ step: CombatStep, controls: Set<Control>, stick: PlayerStick, heading: MoveHeading?, running: Bool
     ) {
         let ear = eye
+        player.levelFloorQ12 = visit?.levelFloor(in: map.location.name)
         encounter?.scene.tick(
             step, player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)

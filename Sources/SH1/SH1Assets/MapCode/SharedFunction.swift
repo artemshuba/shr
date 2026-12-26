@@ -64,6 +64,20 @@ package enum SharedFunction: UInt32, Sendable {
     /// The time that Harry has played, which SHR counts itself.
     case countTime = 0x8004_c194  // Game_TimerUpdate
 
+    // Things before the camera of the inventory, which ThingReader reads.
+    case setThingCamera = 0x8004_b404  // ItemScreen_CameraSet
+    case turnThingCamera = 0x8004_b4ac  // func_8004BBF4
+    case prepareThingModels = 0x8004_b574  // GameFs_TmdDataAlloc
+    case turnThing = 0x8004_b594  // ItemScreen_ItemRotate
+    case drawThing = 0x8004_b62c  // ItemScreen_ItemDraw
+    case linkThing = 0x8005_4134  // Gfx_Items_Display
+    case placeThing = 0x8005_4290  // func_8005487C
+    /// How the flat shapes around the things mix with the picture. All of them add to it.
+    case mixShapes = 0x8005_1a9c  // Gfx_Primitive2dTextureSet
+    case setLight = 0x8009_5128  // GsSetFlatLight
+    case setLightMode = 0x8009_5698  // GsSetLightMode
+    case setAmbientLight = 0x8009_5718  // GsSetAmbient
+
     // The camera.
     case cameraFlags = 0x8008_07dc  // vcWorkSetFlags
     case cameraTarget = 0x8008_0810  // vcUserWatchTarget

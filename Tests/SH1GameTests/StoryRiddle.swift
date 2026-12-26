@@ -1,7 +1,8 @@
 @testable import SH1Assets
 @testable import SH1Game
 
-/// A riddle, and what solves it: presses of a cursor over a picture, or answers to questions.
+/// A riddle, and what solves it: presses of a cursor over a picture, answers to questions, or the discs of a
+/// lock.
 struct StoryRiddle {
     /// What the cursor of the menus shows is this far from the place that the riddles compare: Gfx_CursorDraw.
     private static let cursorOffset = 8
@@ -11,6 +12,9 @@ struct StoryRiddle {
     private static let plates: [SIMD2<Int>] = [[61, -64], [61, 60], [-62, 60], [-62, -64]]
     /// The letters of ALERT on the round pad.
     private static let alert = Self([[-94, -71], [26, -18], [13, -93], [54, 27], [-69, 84]])
+
+    /// The keys 0886 of the panel at the motel, and the one below that ends the number.
+    private static let garage = Self([[-1, 75], [-1, 23], [-1, 23], [51, -30], [51, 75]])
 
     /// The marks to set on the three faces of the doors that the camera shows, for the first door and the second one:
     /// sharedFunc_800DB60C_7_s01.
@@ -33,10 +37,14 @@ struct StoryRiddle {
     let presses: [SIMD2<Int>]
     /// The places of the answers to give, in turn. Afterwards the last one leaves the riddle.
     let answers: [Int]
+    /// The numbers that the discs of a lock have to show, from the lowest one.
+    let discs: [Int]
 
-    private init(_ presses: [SIMD2<Int>]) { (self.presses, answers) = (presses, []) }
+    private init(_ presses: [SIMD2<Int>]) { (self.presses, answers, discs) = (presses, [], []) }
 
-    private init(answers: [Int]) { (presses, self.answers) = ([], answers) }
+    private init(answers: [Int]) { (presses, self.answers, discs) = ([], answers, []) }
+
+    private init(discs: [Int]) { (presses, answers, self.discs) = ([], [], discs) }
 
     /// One of the nine keys of the panel under the picture in MAP7.
     private init(key: Int) {
@@ -70,6 +78,10 @@ struct StoryRiddle {
         case (Location(MapName(1, 2)), 16): return Self(answers: [1])
         case (Location(MapName(1, 2)), 17): return Self(answers: [0, 0])
         case (Location(MapName(3, 3)), 78...81): return row.requiredItem.map { Self([plates[$0 - firstPlate]]) }
+        // func_800EBA40
+        case (Location(MapName(5, 1)), 13...14): return garage
+        // func_800EBF70
+        case (Location(MapName(5, 1)), 8): return Self(discs: [3, 7, 4, 0])
         case (Location(MapName(7, 1)), 50), (Location(MapName(7, 2)), 12): return alert
         case (Location(MapName(7, 1)), 153): return firstMarks
         case (Location(MapName(7, 1)), 156): return secondMarks

@@ -40,6 +40,11 @@ struct StoryWalker {
         world.encounter?.scene.enemies.first { $0 is any SceneBoss || $0 is SplitHead }
     }
 
+    /// Whether Harry has what heals Cybil, and she is here to fight him.
+    var canRescue: Bool {
+        boss is MonsterCybil && world.belongings.counts[.unknownLiquid, default: 0] > 0
+    }
+
     /// Goes on until something has happened.
     ///
     /// - Parameter fights: Whether it hits a boss.
@@ -119,7 +124,7 @@ struct StoryWalker {
     }
 
     private mutating func hitBoss() {
-        guard world.script == nil, let boss, boss.healthQ12 > 0 else { return }
+        guard world.script == nil, !canRescue, let boss, boss.healthQ12 > 0 else { return }
 
         let blow = EnemyDamage(amountQ12: Self.blow, attack: Self.weapon, heading: 0, impulse: .zero)
         world.encounter?.scene.direct(Twinfeeler.self) { $0.take(blow) }

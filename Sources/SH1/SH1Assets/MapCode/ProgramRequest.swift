@@ -61,6 +61,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case frames(progress: Int, from: Box, to: Box)
     /// The cursor of the menus, by its middle in a picture of 320 by 240 with its origin in the middle.
     case cursor(at: SIMD2<Int>)
+    /// Things of the scene's own in the place of the world.
+    case things(ThingPicture)
     /// A thing turns before the camera. The answer is 1 once it is there.
     case closeUp(item: Int)
 
