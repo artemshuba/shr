@@ -186,7 +186,7 @@ func openingChaseCamera() throws {
     var world = World(map: try TestDisc.map(.opening))
     world.finishForExploration()
     let eye = world.camera
-    #expect(abs(world.defaultFOV - 55.959) < 0.001)
+    #expect(abs(world.defaultFOV - 53.130) < 0.001)
     #expect(simd_distance(eye.position, [-5.551, 2.5, -155.402]) < 0.002)
     #expect(abs(eye.yaw + 2.982) < 0.002)
     #expect(abs(eye.pitch - 0.378) < 0.002)

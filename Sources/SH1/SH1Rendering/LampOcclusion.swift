@@ -105,7 +105,7 @@ struct LampOcclusion {
 
             eye = view.eye
             way = ray * (1 - Self.gap / length)
-            depth = simd_dot(way, view.forward)
+            depth = view.turn(way).z
         }
     }
 
@@ -168,7 +168,7 @@ struct LampOcclusion {
 
         var layers = bodies.flatMap { body in
             body.layers(on: ray) { bone in
-                NightBodyLight(light, lamp: lamp, origin: bone, depth: simd_dot(bone - view.eye, view.forward))
+                NightBodyLight(light, lamp: lamp, origin: bone, depth: view.depth(of: bone))
             }
         }
         layers += effects.beams?.layers(on: ray) ?? []
@@ -186,12 +186,12 @@ struct LampOcclusion {
 
         let eye = ray.eye + origin
         return crowns.sprites.contains { sprite in
-            let share = simd_dot(sprite.center - eye, view.forward) / ray.depth
+            let middle = sprite.foot + view.pictureUp * sprite.halfHeight
+            let share = view.turn(middle - eye).z / ray.depth
             guard (0...1).contains(share) else { return false }
 
-            let offset = eye + ray.way * share - sprite.center
-            let across = simd_dot(offset, view.right) / sprite.halfWidth
-            let up = simd_dot(offset, view.up) / sprite.halfHeight
+            let offset = eye + ray.way * share - middle, seen = view.turn(offset)
+            let across = seen.x / sprite.halfWidth, up = seen.y / sprite.halfHeight
             guard abs(across) + abs(up) <= 1 else { return false }
 
             // The corners point up, right, left and down.

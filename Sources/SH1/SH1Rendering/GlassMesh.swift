@@ -11,7 +11,6 @@ final class GlassMesh {
     private static let shapes: Float = 4
     /// The original draws no piece whose middle is farther from that of the picture, in pixels.
     private static let reach = SIMD2<Float>(200, 160)
-    private static let lines: Float = 255
 
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private var isEmpty = true
@@ -36,7 +35,7 @@ final class GlassMesh {
         guard !(shards.isEmpty && isEmpty) else { return }
 
         isEmpty = shards.isEmpty
-        let pixels = Self.lines / 2 / tan(fov * .pi / 360)
+        let pixels = 1 / PALCamera.pixel(fov: fov)
         var vertices = [Vertex]()
         vertices.reserveCapacity(shards.count * 6)
         for shard in shards where Self.isShown(shard, view: view, origin: origin, pixels: pixels) {
@@ -53,11 +52,11 @@ final class GlassMesh {
     }
 
     private static func isShown(_ shard: GlassShard, view: CameraView, origin: SIMD3<Float>, pixels: Float) -> Bool {
-        let middle = (shard.corners[0] + shard.corners[3]) / 2 - origin - view.eye
-        let depth = simd_dot(middle, view.forward)
-        guard depth > 0 else { return false }
+        let middle = (shard.corners[0] + shard.corners[3]) / 2 - origin
+        let seen = view.place(of: middle)
+        guard seen.z > 0 else { return false }
 
-        let place = SIMD2(simd_dot(middle, view.right), simd_dot(middle, view.up)) * pixels / depth
+        let place = SIMD2(seen.x, seen.y) * pixels / seen.z
         return abs(place.x) <= reach.x && abs(place.y) <= reach.y
     }
 }

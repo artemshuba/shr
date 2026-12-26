@@ -44,7 +44,7 @@ extension World {
         if world.combat?.injury.health ?? 0 < 30 * 4096 {
             world.encounter?.scene.injury.recover(to: 100 * 4096, healing: 0)
         }
-        world.step(tick > 120 * 60 ? [] : tick % 360 < 240 ? [.forward, .left] : [.forward], running: true)
+        world.step(tick > 120 * 60 ? [] : tick % 360 < 180 ? [.forward, .left] : [.forward], running: true)
         cues.formUnion([.cybilRide, .cybilShot].filter(world.hears))
         turned.formUnion(world.movingParts.first { $0.kind == .carouselWall }.map { [$0.rotation.vector] } ?? [])
         level = max(level, world.musicMix?.layers.max() ?? 0)

@@ -14,8 +14,6 @@ final class InsectSwarm {
     private static let stepsPerMetre: Float = 4
     /// The nearest depth in metres that the ordering table takes: anything for a moth, 1 m for the others.
     private static let nearest: [Insect.Kind: Float] = [.moth: 1.0 / 32, .crawler: 1]
-    /// The picture is this many lines high.
-    private static let logicalLines: Float = 256
     /// Sprites with this color show their picture as it is.
     private static let neutral: Float = 128
     private static let white: Float = 248
@@ -61,11 +59,11 @@ final class InsectSwarm {
         guard !insects.isEmpty else { return }
 
         material.parameters.vector0.x = light.lift / Self.white
-        let pixel = 2 * tan(fov * .pi / 360) / Self.logicalLines
+        let pixel = PALCamera.pixel(fov: fov)
         part.mesh.mutateVertices { vertices in
             for index in 0..<vertices.count / 6 {
                 let insect = index < insects.count ? insects[index] : nil
-                let depth = insect.map { simd_dot($0.position - view.eye, view.forward) } ?? 0
+                let depth = insect.map { view.depth(of: $0.position) } ?? 0
                 guard let insect, depth > Self.nearest[insect.kind] ?? 0 else {
                     for corner in 0..<6 { vertices[index * 6 + corner].position = .zero }
                     continue
@@ -75,7 +73,7 @@ final class InsectSwarm {
                 let size = Float(steps) * depth * pixel
                 // The point of the insect is the upper left corner of its sprite.
                 var corners = [SIMD2<Float>(0, 0), [1, 0], [0, 1], [1, 1]].map {
-                    insect.position + (view.right * $0.x - view.up * $0.y) * size
+                    insect.position + (view.pictureRight * $0.x - view.pictureUp * $0.y) * size
                 }
                 if insect.kind == .crawler { Self.raise(&corners, eye: view.eye) }
                 Self.write(

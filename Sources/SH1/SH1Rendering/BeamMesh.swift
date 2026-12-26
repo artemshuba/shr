@@ -95,19 +95,17 @@ final class BeamMesh {
     }
 
     private struct Projection {
-        let eye, right, up, forward, rgb: V
+        let view: CameraView
+        let rgb: V
         let pixel: Float
 
         init(_ view: CameraView, fov: Float, rgb: V) {
+            self.view = view
             self.rgb = rgb
-            eye = view.eye
-            right = view.right
-            up = view.up
-            forward = view.forward
-            pixel = 2 * tan(fov * .pi / 360) / 255
+            pixel = PALCamera.pixel(fov: fov)
         }
 
-        func depth(_ point: V) -> Float { simd_dot(point - eye, forward) }
+        func depth(_ point: V) -> Float { view.depth(of: point) }
 
         func vertex(_ point: V, _ u: Int, _ v: Int, _ intensity: Int) -> Vertex {
             let tint = rgb * (Float(intensity & 255) / 255)
@@ -117,9 +115,9 @@ final class BeamMesh {
         }
 
         func strip(_ a: V, _ b: V, z0: Float, z1: Float, bucket: Int, from: Int, to: Int) -> [Vertex] {
-            let delta = (b - eye) / z1 - (a - eye) / z0
-            let side: Float = simd_dot(delta, right) * simd_dot(delta, up) < 0 ? -1 : 1
-            let step = (right * side - up) * pixel
+            let delta = view.place(of: b) / z1 - view.place(of: a) / z0
+            let side: Float = delta.x * delta.y < 0 ? -1 : 1
+            let step = (view.pictureRight * side - view.pictureUp) * pixel
             let row = bucket >> 5
             let p = vertex(a, 10, row, from)
             let q = vertex(b, 10, row, to)
@@ -132,13 +130,13 @@ final class BeamMesh {
     static func vertices(_ cord: StarterCord, view: CameraView, origin: V, fov: Float, color: Int = cordColor)
         -> [Vertex]
     {
-        let view = Projection(view, fov: fov, rgb: [1, 1, 1])
+        let picture = Projection(view, fov: fov, rgb: [1, 1, 1])
         let a = cord.right - origin, b = cord.left - origin
-        let z0 = view.depth(a), z1 = view.depth(b)
+        let z0 = picture.depth(a), z1 = picture.depth(b)
         let bucket = Int(z0 * 32)
         // The regular daylight callback tests only the right-hand bucket.
         guard (1...158).contains(bucket), z1 > 0 else { return [] }
-        return view.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: color, to: color)
+        return picture.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: color, to: color)
     }
 
     static func vertices(_ beam: BlasterBeam, view: CameraView, origin: V, fov: Float) -> [Vertex] {
@@ -148,7 +146,7 @@ final class BeamMesh {
             case .yellow: [1, 1, 0]
             case .green: [0, 1, 0]
             }
-        let view = Projection(view, fov: fov, rgb: rgb)
+        let picture = Projection(view, fov: fov, rgb: rgb)
         // gte_stszotz reads SZ >> 2. One further shift gives 32
         // buckets per metre. Equal buckets are drawn in reverse order.
         var packets: [(depth: Int, vertices: [Vertex])] = []
@@ -156,23 +154,25 @@ final class BeamMesh {
         for i in 0..<beam.count {
             let b = beam.point(i + 1) - origin
             defer { a = b }
-            let z0 = view.depth(a), z1 = view.depth(b)
+            let z0 = picture.depth(a), z1 = picture.depth(b)
             let bucket = Int(z0 * 32)
             guard (1...254).contains(bucket), z1 > 0 else { continue }
             if (1...254).contains(Int(z1 * 32)) {
                 let level = 255 - 17 * i
-                packets.append((bucket, view.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: level, to: level - 17)))
+                let strip = picture.strip(a, b, z0: z0, z1: z1, bucket: bucket, from: level, to: level - 17)
+                packets.append((bucket, strip))
             }
             if i + 1 == beam.count {
                 // Bias the end cap towards the eye to keep it on the wall.
-                let cap = b - view.forward / 256
-                let size = 4 * view.pixel * z1
+                let cap = b - view.pictureForward / 256
+                let size = 4 * picture.pixel * z1
                 packets.append(
                     (
                         bucket,
                         [
-                            view.vertex(cap, 3, 0, 192), view.vertex(cap - view.up * size, 3, 4, 192),
-                            view.vertex(cap + view.right * size, 7, 0, 192),
+                            picture.vertex(cap, 3, 0, 192),
+                            picture.vertex(cap - view.pictureUp * size, 3, 4, 192),
+                            picture.vertex(cap + view.pictureRight * size, 7, 0, 192),
                         ]
                     ))
             }

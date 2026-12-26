@@ -15,6 +15,14 @@ struct SnowWalls: Equatable, Sendable {
     private static let garage = SnowWall([-5, 211], [15, 211])
     /// The X that parts the two rooms of MAP0_S02 with windows on one side from the one with windows all around.
     private static let singleWindowX = -120
+    /// The rooms of MAP1_S06 that show the courtyard, with the wall between the two. No other room there has snow.
+    private static let schoolWindows = [
+        9: SnowWall([55, 137], [62, 137]), 12: SnowWall([105.5, 67], [105.5, 50]),
+        13: SnowWall([145, 24], [132, 24]), schoolDoor: SnowWall([96.5, 15], [103.5, 15]),
+    ]
+    private static let schoolDoor = 14
+    /// The snow in ``schoolDoor`` has its place 256 steps of the ordering table farther away, in metres.
+    private static let doorDepth: Float = 8
 
     /// A flake behind all of them appears in front of the last one.
     private(set) var walls = [SnowWall]()
@@ -24,6 +32,13 @@ struct SnowWalls: Equatable, Sendable {
     private var roofHeight = 0
     /// The walls that the rooms of MAP0_S02 have left behind. At first none of them hides anything.
     private var houseWalls = [SnowWall](repeating: SnowWall(start: .zero, end: .zero), count: 4)
+    /// How much farther away than it is the picture sorts the snow, in metres.
+    private(set) var setback: Float = 0
+
+    /// Whether a room of the map shows any snow.
+    static func open(_ room: Int, of location: Location) -> Bool {
+        location != .schoolAfter || schoolWindows[room] != nil
+    }
 
     /// WeatherParticle_SystemUpdate as a room loads.
     mutating func enter(_ room: Int, of location: Location) {
@@ -38,6 +53,11 @@ struct SnowWalls: Equatable, Sendable {
         case (.town, 37): set([SnowWall([121, 223], [114, 223]), SnowWall([128.3, 215], [128.3, 220])])
         case (.town, 40): set(Self.box([-48, 349], [-48, 343], [-39, 343], [-39, 349]))
         case (.town, _): set([])
+        case (.schoolAfter, _):
+            guard let window = Self.schoolWindows[room] else { return }
+
+            set([window])
+            setback = room == Self.schoolDoor ? Self.doorDepth : 0
         default: break
         }
     }

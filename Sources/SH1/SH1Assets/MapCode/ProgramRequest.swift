@@ -126,6 +126,8 @@ package enum ProgramRequest: Sendable, Equatable {
     /// The answer is how much of the lamp gets to a place, in 1/128: ``LampLevel``.
     case lampLevel(at: SIMD3<Float>)
     case surfaces(on: Int, off: Int)
+    /// Other weather begins at once.
+    case weather(MapClimate.Weather)
     /// An enemy that SHR moves comes.
     case spawn(EnemySpawn)
 

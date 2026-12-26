@@ -16,10 +16,15 @@ package final class MapObjects: Sendable {
     }
 
     /// The thing as it stands in the world. Empty if the map has no such model, which the original passes over.
-    package func batches(of object: PlacedObject) -> [MapScene.Batch] {
+    package func batches(of object: PlacedObject) -> [MapScene.Batch] { batches(of: object, way: .lit) }
+
+    /// What of the thing shines by itself, such as a lamp that is on.
+    package func glows(of object: PlacedObject) -> [MapScene.Batch] { batches(of: object, way: .shining) }
+
+    private func batches(of object: PlacedObject, way: MapBuilder.Way) -> [MapScene.Batch] {
         guard let (bank, folder) = bank(with: object) else { return [] }
 
-        var builder = MapBuilder(library: library, folder: folder)
+        var builder = MapBuilder(library: library, folder: folder, way: way)
         guard (try? builder.add(object.model, in: bank, transform: object.transform)) != nil else { return [] }
 
         return builder.batches

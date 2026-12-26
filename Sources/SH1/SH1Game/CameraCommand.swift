@@ -8,6 +8,8 @@ enum CameraCommand: Equatable, Sendable {
     case shot(eye: SIMD3<Float>, target: SIMD3<Float>, cuts: Bool)
     /// The same with limits of its own for the way there.
     case slowShot(eye: SIMD3<Float>, target: SIMD3<Float>, cuts: Bool, limits: CameraLimits)
+    /// A shot of which a scene may have chosen only one end.
+    case part(SceneShot)
     /// vcReturnPreAutoCamWork. The road takes over again, from where the camera is or with a cut.
     case release(cuts: Bool)
 }

@@ -32,13 +32,12 @@ struct ScreenBox {
         for corner in 0..<8 {
             let point = SIMD3(
                 corner & 1 == 0 ? low.x : high.x, corner & 2 == 0 ? low.y : high.y, corner & 4 == 0 ? low.z : high.z)
-            let line = CombatSpace.world(point) - view.eye
-            let depth = simd_dot(line, view.forward)
-            guard Self.depths.contains(depth) else { continue }
+            let place = view.place(of: CombatSpace.world(point))
+            guard Self.depths.contains(place.z) else { continue }
 
-            let scale = min(Self.nearest, PALCamera.projection / 256 / depth) * 256
+            let scale = min(Self.nearest, PALCamera.projection / 256 / place.z) * 256
             let spot = simd_clamp(
-                SIMD2(simd_dot(line, view.right), -simd_dot(line, view.up)) * scale,
+                SIMD2(place.x, -place.y) * scale,
                 SIMD2(repeating: Self.edge.lowerBound), SIMD2(repeating: Self.edge.upperBound))
             least = simd_min(least, spot)
             most = simd_max(most, spot)

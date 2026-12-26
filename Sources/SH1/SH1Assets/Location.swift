@@ -11,6 +11,12 @@ extension Location {
     public static let cafe = Self(MapName(0, 1))
     /// The insides of a few houses of the old town.
     public static let townHouses = Self(MapName(0, 2))
+    /// The ground floor of the school with its courtyard, as Harry comes and in the nightmare.
+    package static let school = Self(MapName(1, 0)), otherSchool = Self(MapName(1, 2))
+    /// The upper floor of the nightmare, and the roof.
+    package static let otherSchoolRoof = Self(MapName(1, 3))
+    /// The school once Harry has woken up from it.
+    package static let schoolAfter = Self(MapName(1, 6))
     /// The arena of the Split Head, under the school of the nightmare. Only Combat Test goes there.
     public static let boilerRoom = Self(MapName(1, 5))
     public static let town = Self(MapName(2, 0))
@@ -105,7 +111,14 @@ extension Location {
     package var hasOwnStory: Bool { self == .opening || self == .cafe }
 
     /// Whether SHR has the snow and the rain of the map. Each map has code of its own that keeps them out of its houses.
-    package var hasWeather: Bool { Self.places.contains(self) || self == .townHouses }
+    package var hasWeather: Bool {
+        Self.places.contains(self)
+            || [.townHouses, .school, .otherSchool, .otherSchoolRoof, .schoolAfter].contains(self)
+    }
+
+    /// Whether the code of the map can draw rain and snow, among those of ``hasWeather``.
+    package var hasRain: Bool { [.opening, .otherSchool, .otherSchoolRoof].contains(self) }
+    package var hasSnow: Bool { hasWeather && ![.otherSchool, .otherSchoolRoof].contains(self) }
 
     /// The map that a door leads to, by its number in the event rows. Nil for one that the game does not have.
     package init?(mapID: Int) {

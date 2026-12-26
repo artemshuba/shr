@@ -145,6 +145,7 @@ extension HarryMotion {
     fileprivate func restarts(_ last: Self?) -> Bool {
         guard let last else { return true }
 
-        return !clip.loops && (key < last.key || share < last.share)
+        let goesBack = clip.rate < 0 ? key > last.key : key < last.key
+        return !clip.loops && (goesBack || share < last.share)
     }
 }

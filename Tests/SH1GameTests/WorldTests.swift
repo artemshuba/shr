@@ -38,7 +38,7 @@ func cameraModesAndReset() throws {
     var world = World.town(try TestDisc.map(.town))
     world.lookStyle = .free
     let spawn = try #require(world.visiblePlayer?.position)
-    #expect(abs(world.defaultFOV - 55.959) < 0.001)
+    #expect(abs(world.defaultFOV - 53.130) < 0.001)
     #expect(world.camera.position.x == 15)
     var automatic = world
     world.look(horizontal: 0.6, vertical: 0)

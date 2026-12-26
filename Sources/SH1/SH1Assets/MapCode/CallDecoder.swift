@@ -28,8 +28,10 @@ struct CallDecoder: Sendable {
     private static let wallSurface: UInt32 = 12
     /// The last `e_InventoryItemId` that is none.
     private static let noItem = 0xff
-    /// What a function hears if all particles are taken. SHR does not show those of the scenes yet.
+    /// What a function hears if all particles are taken.
     private static let noParticle = UInt32.max
+    /// The first word of a `DR_STP`, with two more after it.
+    private static let drawModeTag: UInt32 = 2 << 24
     /// The number of the last bone that carries all others.
     private static let rootBones = 1
     /// NO_VALUE of Combat_AttackPerform
@@ -153,7 +155,9 @@ struct CallDecoder: Sendable {
             fill(
                 call.arguments[0], with: UInt8(truncatingIfNeeded: call.arguments[1]), count: call.arguments[2],
                 in: &memory)
-        case .newParticle: .answer(Self.noParticle)
+        case .newParticle: .answer(Self.addParticle(call, in: &memory))
+        case .drawMode:
+            markDrawMode(at: call.arguments[0], in: &memory)
         case .spillBlood: spill(call, in: memory)
         case .beginCredits: .request(.prepareCredits(ending: call.number(0)))
         case .playCredits: .request(.startCredits)
@@ -161,6 +165,24 @@ struct CallDecoder: Sendable {
         case .drawSpaceCredits: .done
         default: .answer(MapCode.answer(to: call))
         }
+    }
+
+    /// Particle_FreeSlotGet. SHR shows only some of them, and the others hear that there is no room.
+    private static func addParticle(_ call: MapCall, in memory: inout ConsoleMemory) -> UInt32 {
+        let table = ParticleTable(in: memory)
+        guard let kind = ParticleTable.Kind(rawValue: UInt8(truncatingIfNeeded: call.number(0))),
+            let slot = table.freeSlot(in: memory)
+        else { return noParticle }
+
+        memory.write(kind.rawValue, at: table.row(slot) &+ ConsoleLayout.Particle.kind)
+        memory.write(UInt32(slot + 1), at: ConsoleLayout.Particle.next)
+        return UInt32(slot)
+    }
+
+    /// SetDrawStp gives the packet its length, by which the next one is found.
+    private func markDrawMode(at packet: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        memory.write(Self.drawModeTag, at: packet)
+        return .nothing
     }
 
     /// func_8005F6B0. The scenes know only two of its kinds of a hit.

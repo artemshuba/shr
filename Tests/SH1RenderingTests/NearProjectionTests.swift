@@ -3,11 +3,12 @@ import SHCore
 import Testing
 import simd
 
+@testable import SH1Game
 @testable import SH1Rendering
 
 struct NearProjectionTests {
-    /// PALCamera at 240 units, which gives a limit of 120 of them.
-    private static let fov = 2 * atan(Float(127.5) / 240) * 180 / .pi
+    /// PALCamera at 240 units: as high as 240 pixels that are as wide as they are high. It gives a limit of 120 of them.
+    private static let fov = 2 * atan(Float(120) / 240) * 180 / .pi
     private static let pose = CameraPose(position: [3, 1.8, -2], yaw: 0.7, pitch: 0.2, roll: 0.1)
 
     private let view = CameraView(Self.pose)
@@ -25,15 +26,14 @@ struct NearProjectionTests {
             [20, -30, 60], [-15, 10, -20], [5, 5, 119], [40, 30, 200], [-60, 8, 30], [1, 2, 3],
         ]
         var corners = points.map { point in
-            let way = (view.right * point.x + view.up * point.y + view.forward * point.z) / 256
-            return turn.inverse.act(view.eye + way - place)
+            turn.inverse.act(view.point(at: point / 256) - place)
         }
         near.apply(to: &corners)
 
         var depths = [Float]()
         for (corner, point) in zip(corners, points) {
-            let way = turn.act(corner) + place - view.eye, depth = simd_dot(way, view.forward)
-            let shown = SIMD2(simd_dot(way, view.right), simd_dot(way, view.up)) / depth * 240
+            let shownPlace = view.place(of: turn.act(corner) + place), depth = shownPlace.z
+            let shown = SIMD2(shownPlace.x, shownPlace.y) / depth * 240
             #expect(depth > 0.05 && simd_distance(shown, Self.pixel(point)) < 0.05)
             depths.append(depth)
         }
@@ -44,7 +44,7 @@ struct NearProjectionTests {
     @Test func whatIsBehindDisappears() {
         let near = NearProjection(view, fov: Self.fov, place: .zero, yaw: 0)
         var corners = [SIMD3<Float>(0, 0, -0.1), [0.1, 0, -0.2], [0, 0.1, -0.3]].map {
-            view.eye + view.right * $0.x + view.up * $0.y + view.forward * $0.z
+            view.point(at: $0)
         }
         near.apply(to: &corners)
         #expect(corners[0] == corners[1] && corners[1] == corners[2])

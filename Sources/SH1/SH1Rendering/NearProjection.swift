@@ -1,4 +1,5 @@
 import Foundation
+import SH1Game
 import SHCore
 import simd
 
@@ -8,8 +9,8 @@ import simd
 /// stops growing and looks smaller than it should, such as the head of Harry in ``SelfView``. A point moves here along
 /// the ray to the place on the screen that the original gives it.
 struct NearProjection {
-    /// Lines of a PAL picture, and units of a model in a metre.
-    private static let lines: Float = 255, unitsPerMetre: Float = 256
+    /// Units of a model in a metre.
+    private static let unitsPerMetre: Float = 256
     /// What the divider yields at most.
     private static let mostScale: Float = 131071.0 / 65536
     /// Corners are no farther than this from the joints that matter, in metres.
@@ -17,8 +18,13 @@ struct NearProjection {
     /// Closer points keep their order between the two depths, but never cross the near plane of the camera.
     private static let depths: ClosedRange<Float> = 0.06...0.12
 
+    private let view: CameraView
+    /// From the axes of the model to those of the view.
+    private let turn: simd_quatf
+    /// The origin of the model in the space of the view.
+    private let origin: SIMD3<Float>
     /// On the axes of the model.
-    private let eye, right, up, forward: SIMD3<Float>
+    private let eye: SIMD3<Float>
     /// Where the scale stops growing, in metres from the eye.
     private let limit: Float
 
@@ -27,12 +33,11 @@ struct NearProjection {
     ///   - place: The origin of the model in the space of the view.
     ///   - yaw: Of the model, as for ``CharacterMesh/place(at:yaw:)``.
     init(_ view: CameraView, fov: Float, place: SIMD3<Float>, yaw: Float) {
-        let turn = simd_quatf(angle: yaw, axis: [0, 1, 0])
-        eye = turn.act(view.eye - place)
-        right = turn.act(view.right)
-        up = turn.act(view.up)
-        forward = turn.act(view.forward)
-        limit = Self.lines / 2 / tan(fov * .pi / 360) / Self.mostScale / Self.unitsPerMetre
+        self.view = view
+        origin = place
+        turn = simd_quatf(angle: -yaw, axis: [0, 1, 0])
+        eye = turn.inverse.act(view.eye - place)
+        limit = PALCamera.squareLines / 2 / tan(fov * .pi / 360) / Self.mostScale / Self.unitsPerMetre
     }
 
     /// Whether any part of a body can be close enough.
@@ -44,7 +49,7 @@ struct NearProjection {
     func apply(to corners: inout [SIMD3<Float>]) {
         for start in stride(from: 0, to: corners.count - 2, by: 3) {
             let triangle = start..<start + 3
-            if triangle.allSatisfy({ depth(of: corners[$0]) <= 0 }) {
+            if triangle.allSatisfy({ place(of: corners[$0]).z <= 0 }) {
                 // The original leaves out what is all behind the eye.
                 for index in triangle { corners[index] = eye }
             } else {
@@ -53,15 +58,16 @@ struct NearProjection {
         }
     }
 
-    private func depth(of point: SIMD3<Float>) -> Float { simd_dot(point - eye, forward) }
+    /// Where the picture shows a point of the model.
+    private func place(of point: SIMD3<Float>) -> SIMD3<Float> { view.place(of: turn.act(point) + origin) }
 
     private func moved(_ point: SIMD3<Float>) -> SIMD3<Float> {
-        let depth = depth(of: point)
+        let place = place(of: point), depth = place.z
         guard depth < limit else { return point }
 
-        let way = point - eye, side = right * simd_dot(way, right) + up * simd_dot(way, up)
         let low = Self.depths.lowerBound, high = Self.depths.upperBound
         let shown = depth < high ? low + (high - low) * exp((depth - high) / (high - low)) : depth
-        return eye + forward * shown + side * (shown / limit)
+        let result = view.point(at: [place.x * shown / limit, place.y * shown / limit, shown])
+        return turn.inverse.act(result - origin)
     }
 }

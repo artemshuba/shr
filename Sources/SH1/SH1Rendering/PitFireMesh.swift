@@ -29,8 +29,6 @@ final class PitFireMesh {
 
     /// The shader. The fragments add up like texture page 0x6D, which the drool of the boss uses as well.
     static let id = "shr.map1_s05.fire"
-    /// The picture is this many lines high.
-    private static let logicalLines: Float = 256
     /// Sprites with this color show their picture as it is.
     private static let neutral: Float = 128
     private static let white: Float = 248
@@ -77,12 +75,12 @@ final class PitFireMesh {
         guard !particles.isEmpty else { return }
 
         material.parameters.vector0.x = lift / Self.white
-        let pixel = 2 * tan(fov * .pi / 360) / Self.logicalLines
+        let pixel = PALCamera.pixel(fov: fov)
         part.mesh.mutateVertices { vertices in
             vertices.removeAll(keepingCapacity: true)
             for particle in particles {
                 let center = particle.position - origin
-                let depth = simd_dot(center - view.eye, view.forward)
+                let depth = view.depth(of: center)
                 guard depth > 0 else { continue }
 
                 append(particle, at: center, pixel: depth * pixel, view: view, to: &vertices)
@@ -106,7 +104,7 @@ final class PitFireMesh {
         for corner in Self.triangles {
             let place = SIMD2<Float>(Float(corner % 2), Float(corner / 2))
             let offset = (place - 0.5) * side
-            let point = center + view.right * offset.x - view.up * offset.y
+            let point = center + view.pictureRight * offset.x - view.pictureUp * offset.y
             let texel = sprite.origin + (sprite.turned ? 1 - place : place) * sprite.texels
             let uv = (texel - [0, Float(FireSprites.firstLine)]) / atlasSize
             vertices.append(

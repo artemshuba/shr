@@ -5,7 +5,7 @@ import Testing
     /// The machine may not run the first instruction of a function that SHR draws in its place, and only that one.
     @Test func eachFunctionIsCutOutOfTheCode() {
         let code: Range<UInt32> = 0x800c_b370..<0x800f_6c70
-        let parts = LastRoomDrawing.cut(from: code), entries = LastRoomDrawing.allCases.map(\.rawValue)
+        let entries = LastRoomDrawing.allCases.map(\.rawValue), parts = MapCode.cut(entries, from: code)
         #expect(entries.allSatisfy { entry in !parts.contains { $0.contains(entry) } })
         #expect(entries.allSatisfy { entry in parts.contains { $0.contains(entry + 4) } })
         #expect(parts.reduce(0) { $0 + $1.count } == code.count - 4 * entries.count)

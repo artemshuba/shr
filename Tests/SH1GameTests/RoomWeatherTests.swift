@@ -1,0 +1,167 @@
+import SH1TestSupport
+import SHCore
+import Testing
+import simd
+@testable import SH1Assets
+@testable import SH1Game
+
+private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
+
+/// Particle_EnvironmentSet and WeatherParticle_SnowInit: the light kinds have half of the particles.
+@Test func eachKindOfWeatherHasItsParticles() {
+    func amounts(_ kind: MapClimate.Weather) -> [Int] {
+        let weather = StreetWeather(kind)
+        return [weather.drops, weather.flakes, weather.snowSpawns, weather.splashShift]
+    }
+
+    #expect(amounts(.none) == [0, 0, 3, 3])
+    #expect(amounts(.lightSnow) == [0, 150, 1, 3])
+    #expect(amounts(.heavySnow) == [0, 300, 3, 3])
+    #expect(amounts(.lightRain) == [150, 0, 3, 5])
+    #expect(amounts(.heavyRain) == [300, 0, 3, 5])
+}
+
+/// Particle_SoundUpdate: rain that has always been there has its full sound, and starts it at once.
+@Test func steadyRainKeepsItsSound() {
+    for (kind, level) in [(MapClimate.Weather.lightRain, 217), (.heavyRain, 179)] {
+        var weather = StreetWeather(kind), levels = [Int?]()
+        for _ in 0..<4 { weather.advance(raw: 137) { levels.append($0.rainAttenuation) } }
+        #expect(levels == [0, level, level, level])
+        #expect(weather.drops == StreetWeather(kind).drops)
+    }
+}
+
+/// It rains before Harry comes into the room, and all drops are there already.
+@Test func steadyRainIsUnderWay() {
+    let weather = StreetWeather(.lightRain)
+    var field = RainField(isUnderWay: true)
+    for _ in 0..<2 { field.step(weather, camera: still) { _ in (0, 0) } }
+
+    let drops = field.drops(at: 0)
+    #expect(drops.count > 130 && drops.count <= 150)
+    #expect(drops.contains { if case .splash = $0 { true } else { false } })
+}
+
+/// Particle_MovementUpdate over FloorType_11: a drop leaves a streak there. It stands still for a second and lasts 48
+/// pictures. Only sharedFunc_800D0690_1_s03 lets it run down after that.
+@Test func dropsRunDownWetSurfaces() {
+    func lowest(runs: Bool) -> (height: Float, step: Int) {
+        let weather = StreetWeather(.lightRain)
+        var field = RainField(hasRunningStreaks: runs), height = Float.infinity, last = 0
+        for _ in 0..<200 {
+            field.step(weather, camera: still) { _ in (3, 11) }
+            for case .streak(let from, let to, let step) in field.drops(at: 0) {
+                #expect(from.x == to.x && from.y > to.y && from.y - to.y < 0.04)
+                if step <= 31 { #expect(to.y == 3) }
+                height = min(height, to.y)
+                last = max(last, step)
+            }
+        }
+        return (height, last)
+    }
+
+    // 4 × 4 × (1 + … + 17) Q12 units.
+    let running = lowest(runs: true), standing = lowest(runs: false)
+    #expect(running.step == 48 && abs(running.height - (3 - 2448.0 / 4096)) < 0.001)
+    #expect(standing.step == 48 && standing.height == 3)
+}
+
+/// The snow of MAP1_S06 falls from 10 m in a wider area and never lies on the ground.
+@Test func theSnowOfTheSchoolLeavesNothingBehind() {
+    let weather = StreetWeather(.heavySnow)
+    var field = SnowField(manner: .school)
+    for _ in 0..<200 { field.step(weather, camera: still) { _ in 0 } }
+
+    let flakes = field.flakes
+    #expect(flakes.count > 700 && flakes.allSatisfy { $0.brightness == 1 && $0.point.y > 0 })
+    #expect(flakes.contains { $0.point.y > 9 })
+    #expect(field.reach == 12 && SnowField().reach == 10)
+
+    field.isPaused = true
+    #expect(field.flakes.isEmpty)
+}
+
+@Suite(.needsDisc) struct RoomWeatherTests {
+    /// `field_4_5` of the points behind the doors: the courtyard has weather of its own in both schools, and the way
+    /// back inside ends it.
+    @Test func doorsBringTheWeather() throws {
+        func kinds(_ location: Location) throws -> Set<MapClimate.Weather> {
+            let events = try TestDisc.map(location).events
+            return Set(events.compactMap { if case .room(let entry) = $0.target { entry.weather } else { nil } })
+        }
+
+        #expect(try kinds(.school) == [.none, .lightSnow])
+        #expect(try kinds(.otherSchool) == [.none, .lightRain])
+        #expect(try kinds(.otherSchoolRoof) == [.none, .lightRain])
+        #expect(try kinds(.schoolAfter).isEmpty)
+    }
+
+    /// GameBoot_NpcInit asks for the weather behind the door that Harry has used.
+    @Test func itSnowsInTheCourtyard() throws {
+        var world = try World(visiting: .school)
+        #expect(world.weather == StreetWeather(.none) && !world.hasSnow)
+
+        world.go(to: .lightSnow)
+        #expect(world.weather.flakes == 150 && !world.snowflakes.isEmpty)
+
+        world.go(to: .none)
+        #expect(world.snowflakes.isEmpty)
+    }
+
+    @Test func itRainsInTheCourtyardOfTheNightmare() throws {
+        var world = try World(visiting: .otherSchool)
+        #expect(world.rainColor != nil)
+
+        world.go(to: .lightRain)
+        #expect(!world.raindrops.isEmpty && world.rainMix != nil)
+
+        world.go(to: .none)
+        #expect(world.raindrops.isEmpty && world.rainMix == nil)
+    }
+
+    /// func_800DA384 and func_800DD420 make the rain heavier: Particle_EnvironmentSet(6, 127).
+    @Test func aSceneMakesTheRainHeavier() throws {
+        var world = try World(visiting: .otherSchool)
+        let row = try #require(world.map.events.first { $0.row == 11 }), slot = try #require(row.slot)
+        world.beginProgram(row, slot: slot)
+        world.advance(seconds: 0.1, controls: [], running: false)
+        #expect(world.weather.drops == 300)
+    }
+
+    /// WeatherParticle_SystemUpdate of MAP1_S06 names four rooms with a window or a door to the snow.
+    @Test func onlyFourRoomsOfTheSchoolShowItsSnow() {
+        let rooms = (0..<30).filter { SnowWalls.open($0, of: .schoolAfter) }
+        #expect(rooms == [9, 12, 13, 14])
+
+        var walls = SnowWalls()
+        walls.enter(14, of: .schoolAfter)
+        #expect(walls.setback == 8 && walls.walls.count == 1)
+        walls.enter(9, of: .schoolAfter)
+        #expect(walls.setback == 0)
+        // The snow stays on the far side of the glass.
+        let inside = walls.place(of: SIMD2(58, 136) &* 4096, height: 0), outside = SIMD2(58, 138) &* 4096
+        #expect(Set([inside, walls.place(of: outside, height: 0)]).count == 1)
+    }
+}
+
+extension World {
+    /// Harry comes into a map of the story.
+    fileprivate init(visiting location: Location) throws {
+        let map = try TestDisc.map(location), entry = try #require(try TestDisc.library().entrance(of: location.name))
+        self.init(map: map, combatAssets: try TestDisc.combatAssets(), isPractice: false)
+        restart(from: StorySave(visiting: entry))
+        for _ in 0..<50 { advance(seconds: 0.02, controls: [], running: false) }
+    }
+
+    /// Harry goes through the first door to a room with this weather.
+    fileprivate mutating func go(to weather: MapClimate.Weather) {
+        let door = map.events.first { if case .room(let entry) = $0.target { entry.weather == weather } else { false } }
+        guard let door else { return }
+
+        let row = MapEvent(
+            row: door.row, requiredFlag: 0, completeFlag: 0, transitionFlags: 0, target: door.target, trigger: .tick,
+            activation: .automatic, sound: door.sound, song: door.song)
+        play([row], flags: events.flags)
+        for _ in 0..<150 { advance(seconds: 0.02, controls: [], running: false) }
+    }
+}

@@ -35,6 +35,8 @@ extension World {
         // SHR has the sounds of the merry-go-round itself while it runs the fight there.
         if ridesCarousel { requests.removeAll(where: \.isSound) }
         requests.forEach { perform($0) }
+        // The views over Harry at a boss are SHR's own as well.
+        if !ridesCarousel && lastFight == nil { directCamera(requests) }
     }
 
     /// Those whom the functions of the map move.
@@ -126,6 +128,7 @@ extension World {
         change(from: before, to: state, picture: scene.picture)
         scene.requests.forEach { perform($0) }
         directCamera(scene.requests)
+        showGlance(in: scene.requests)
         scene.text.sound.map { playInterface($0) }
         if scene.text.stopsVoice { stopVoice() }
         if let ending = state.ending { finishGame(ending) }
@@ -190,6 +193,7 @@ extension World {
             player.place(at: new.situation.position, facing: yaw, collision: collision)
             previousStep = nil
         }
+        player.lift(to: new.keepsHeight ? new.height : nil, collision: collision)
         screen.follow(new)
         if new.bars != old.bars { lens.jump(to: new.bars) }
         framesProgram = new.bars == .appear || new.bars == .shown
@@ -210,6 +214,7 @@ extension World {
                 vibration.play(Vibration.Request(script: script, strength: strength))
             }
         case .flare(let isOn): visit?.hidesFlare = !isOn
+        case .weather(let kind): startWeather(kind, in: visit?.room ?? 0)
         case .song(let song): storyMusic?.swap(to: song)
         case .spill(let place, let isLiquid):
             encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }
@@ -232,23 +237,19 @@ extension World {
 
     /// vcUserCamTarget and vcUserWatchTarget. A scene that gives only one of them keeps the other.
     private mutating func directCamera(_ requests: [ProgramRequest]) {
-        var shot = visit?.shot ?? MapVisit.Shot(), hasChanged = false, cuts = false
+        var shot = (visit?.shot ?? SceneShot()).settled, hasChanged = false
         for request in requests {
             switch request {
             case .eye(let place, let limits, let cut):
                 shot.eye = place
                 shot.limits.move = limits
-                (hasChanged, cuts) = (true, cuts || cut)
+                (hasChanged, shot.cutsEye) = (true, shot.cutsEye || cut)
             case .target(let place, let limits, let cut):
                 shot.target = place
                 shot.limits.turn = limits
-                (hasChanged, cuts) = (true, cuts || cut)
-            case .lookFromBone(let place, let axes):
-                shot.eye = place
-                shot.target = place - axes.columns.2
-                (hasChanged, cuts) = (true, true)
+                (hasChanged, shot.cutsTarget) = (true, shot.cutsTarget || cut)
             case .releaseCamera(let cut):
-                shot = MapVisit.Shot()
+                shot = SceneShot()
                 hasChanged = false
                 visit?.projection = nil
                 roadCamera.apply(.release(cuts: cut))
@@ -256,14 +257,28 @@ extension World {
             }
         }
         visit?.shot = shot
-        guard hasChanged, let eye = shot.eye, let target = shot.target else { return }
+        guard hasChanged else { return }
 
-        roadCamera.apply(.slowShot(eye: eye, target: target, cuts: cuts, limits: shot.limits))
-        // The camera cuts even while the world stands still.
-        if cuts && isFrozen {
-            roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
-            camera = roadCamera.pose
+        roadCamera.apply(.part(shot))
+        if shot.cuts { cutWhileFrozen() }
+    }
+
+    /// Vc_SetLookAtMatFromBoneCoord counts for one picture, whatever else the scene tells the camera.
+    private mutating func showGlance(in requests: [ProgramRequest]) {
+        let glances = requests.compactMap { request -> CameraPose? in
+            guard case .lookFromBone(let place, let axes) = request else { return nil }
+
+            return CameraPose(position: place, angles: ViewAngles(rotation: simd_quatf(axes)))
         }
+        if roadCamera.glance(from: glances.last) { cutWhileFrozen() }
+    }
+
+    /// The camera cuts even while the world stands still.
+    private mutating func cutWhileFrozen() {
+        guard isFrozen else { return }
+
+        roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
+        camera = roadCamera.pose
     }
 
     /// The arrow for Harry on the paper map of a number.

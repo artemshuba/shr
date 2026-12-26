@@ -68,11 +68,6 @@ extension Comparable {
 /// vcExecCamera, for any map. A road guides the target, the eye follows the target,
 /// and framing uses the actual eye. Only a cut snaps all three at once.
 struct RoadCamera: Sendable {
-    private struct Shot: Sendable {
-        let eye, target: SIMD3<Float>
-        var limits = CameraLimits()
-    }
-
     private var roads: CameraRoads
     /// The side of Harry that the ideal camera is on.
     private var heading: Float = 0
@@ -83,9 +78,13 @@ struct RoadCamera: Sendable {
     /// The doorway to begin in with the next update.
     private var entrance: CameraDoor.Sway?
     /// The shot of a script, which overrules the road.
-    private var shot: Shot?
-    /// Whether the next update shows its shot or its road at once.
+    private var shot: SceneShot?
+    /// Whether the next update shows its road at once.
     private var cuts = false
+    /// Vc_SetLookAtMatFromBoneCoord. What a scene shows instead for a picture, while the camera goes on behind it.
+    private var glance: CameraPose?
+    /// Whether the next update shows ``glance`` for the first time, or no longer.
+    private var changesGlance = false
     private(set) var target = SIMD2<Float>.zero
     /// Whether the last update looked ahead. Fixed shots ignore the request.
     private(set) var isLookingAhead = false
@@ -95,7 +94,9 @@ struct RoadCamera: Sendable {
     private var wantedFarView = false
     /// For the shaking of ``SelfView``, which goes on from where it has stopped.
     private var shakenTime = 0.0
-    private(set) var pose = CameraPose(position: .zero, yaw: 0, pitch: 0)
+    /// Where the camera is behind a ``glance``.
+    private var framed = CameraPose(position: .zero, yaw: 0, pitch: 0)
+    var pose: CameraPose { glance ?? framed }
     /// The place of the road in the table of the map, or nil away from all of them.
     var zoneID: Int? { roads.current.flatMap { $0.isOpen ? nil : $0.id } }
     var view: CameraZone.View? { roads.current?.view }
@@ -114,11 +115,10 @@ struct RoadCamera: Sendable {
     mutating func apply(_ command: CameraCommand) {
         switch command {
         case .shot(let eye, let target, let cuts):
-            shot = Shot(eye: eye, target: target)
-            self.cuts = cuts
+            shot = SceneShot(eye: eye, target: target, cutsEye: cuts, cutsTarget: cuts)
         case .slowShot(let eye, let target, let cuts, let limits):
-            shot = Shot(eye: eye, target: target, limits: limits)
-            self.cuts = cuts
+            shot = SceneShot(eye: eye, target: target, limits: limits, cutsEye: cuts, cutsTarget: cuts)
+        case .part(let part): shot = part
         case .release(let cuts):
             shot = nil
             self.cuts = self.cuts || cuts
@@ -128,6 +128,15 @@ struct RoadCamera: Sendable {
     /// Whether the next update needs ``CameraSubject/head``.
     func followsHead(farView: Bool, mode: FarView) -> Bool {
         farView && mode == .selfView || door != nil || entrance != nil || roads.hasSelfView
+    }
+
+    /// Shows a view from elsewhere until the next call, or the camera again.
+    ///
+    /// - Returns: Whether that changes the picture.
+    mutating func glance(from pose: CameraPose?) -> Bool {
+        changesGlance = changesGlance || (pose == nil) != (glance == nil)
+        glance = pose
+        return changesGlance
     }
 
     /// Returns whether the picture has cut.
@@ -156,24 +165,90 @@ struct RoadCamera: Sendable {
         defer {
             cuts = false
             wantedFarView = farView
+            changesGlance = false
+            shot = shot?.settled
         }
         isSelfView = false
-        if let shot {
-            // A road that would cut passes unseen behind the shot.
-            show(shot, cut: cuts || isFirst, seconds: dt)
-            return cuts || isFirst
+        let requestsAhead = farView && mode == .ahead
+        guard let shot else {
+            let cut = crosses || cuts
+            let hasOptionalView = farView && mode == .selfView && lens.bottomOffset == 0
+            if hasOptionalView || looksThroughHarry(zone) {
+                let isNew = cut || hasOptionalView && isNewFarView, share = headShare(of: subject, isSelfView: true)
+                stand(in: subject, hasOption: mode != .ahead, isNew: isNew, seconds: dt)
+                lookThrough(subject, zone: zone, lens: lens, headShare: share, cut: isNew, seconds: dt)
+                return cut || !wasSelfView || changesGlance
+            }
+
+            let share = farShare(for: subject, zone: zone, requested: requestsAhead, lens: lens)
+            let turn = headShare(of: subject, isSelfView: false)
+            follow(subject, along: zone, share: share, farView: farView, cut: cut, seconds: dt)
+            look(at: subject, in: zone, share: share, headShare: turn, lens: lens, cut: cut, seconds: dt)
+            return cut || changesGlance
         }
 
-        let cut = crosses || cuts
-        let hasOptionalView = farView && mode == .selfView && lens.bottomOffset == 0
-        if hasOptionalView || looksThroughHarry(zone) {
-            let isNew = cut || hasOptionalView && isNewFarView
-            showSelfView(of: subject, zone: zone, lens: lens, hasOption: mode != .ahead, isNew: isNew, seconds: dt)
-            return cut || !wasSelfView
+        // A road that would cut passes unseen behind the shot. The option of the player does not count here.
+        let cutsEye = shot.cutsEye || cuts || isFirst, cutsView = shot.cutsTarget || cuts || isFirst
+        let isThroughHarry = looksThroughHarry(zone), turn = headShare(of: subject, isSelfView: isThroughHarry)
+        let share = shot.target == nil ? farShare(for: subject, zone: zone, requested: requestsAhead, lens: lens) : 0
+        if let eye = shot.eye {
+            isLookingAhead = false
+            target = [eye.x, eye.z]
+            motion.move(to: target, height: eye.y, limits: shot.limits, cut: cutsEye, seconds: dt)
+        } else if isThroughHarry {
+            stand(in: subject, hasOption: mode != .ahead, isNew: cutsEye, seconds: dt)
+        } else {
+            follow(subject, along: zone, share: share, farView: farView, cut: cutsEye, seconds: dt)
         }
+        if let point = shot.target {
+            framed = framing.frame(point, from: motion, limits: shot.limits, cut: cutsView, seconds: dt)
+        } else if isThroughHarry {
+            lookThrough(subject, zone: zone, lens: lens, headShare: turn, cut: cutsView, seconds: dt)
+        } else {
+            look(at: subject, in: zone, share: share, headShare: turn, lens: lens, cut: cutsView, seconds: dt)
+        }
+        return cutsEye || cutsView || changesGlance
+    }
 
+    private func looksThroughHarry(_ zone: CameraZone) -> Bool {
+        if case .shoulder = zone.view, door == nil { true } else { false }
+    }
+
+    /// vcRetSelfViewEffectRate. How much Harry's head turns the view, from where the eye has been.
+    private func headShare(of subject: CameraSubject, isSelfView: Bool) -> Float {
+        guard isSelfView || door != nil else { return 0 }
+
+        let head = subject.head ?? HeadView(above: subject)
+        return SelfView.share(of: head, from: motion.position, enemy: subject.enemy, isDoor: !isSelfView)
+    }
+
+    /// The eye goes with the head at once.
+    private mutating func stand(in subject: CameraSubject, hasOption: Bool, isNew: Bool, seconds dt: Float) {
+        let head = subject.head ?? HeadView(above: subject)
+        let eye = SelfView.eye(for: subject, head: head, isFirst: isNew, hasOption: hasOption)
+        isSelfView = true
+        isLookingAhead = false
+        exclusion = 0
+        target = [eye.x, eye.z]
+        motion.move(to: target, height: eye.y, cut: true, seconds: dt)
+    }
+
+    /// The view through Harry's eyes has inertia.
+    private mutating func lookThrough(
+        _ subject: CameraSubject, zone: CameraZone, lens: EventLens, headShare: Float, cut: Bool, seconds dt: Float
+    ) {
+        framed = framing.frame(
+            subject, from: motion, zone: zone, view: .shoulder, lens: lens, farShare: 1, headShare: headShare,
+            keepsInPicture: false, cut: cut, seconds: dt)
+        shakenTime += Double(dt)
+        framed = CameraPose(position: framed.position, angles: SelfView.shaking(framed.angles, at: shakenTime))
+    }
+
+    /// vcAutoRenewalCamTgtPos and vcRenewalCamData. The road moves the eye.
+    private mutating func follow(
+        _ subject: CameraSubject, along zone: CameraZone, share: Float, farView: Bool, cut: Bool, seconds dt: Float
+    ) {
         // Looking ahead warps the target, while the actual eye keeps moving.
-        let share = farShare(for: subject, zone: zone, requested: farView && mode == .ahead, lens: lens)
         isLookingAhead = share > 0 && farView
         let ideal = door?.idealPosition(for: subject) ?? idealPosition(for: subject, zone: zone)
         if cut || share > 0 {
@@ -181,10 +256,6 @@ struct RoadCamera: Sendable {
             target = ideal
         }
 
-        let head = subject.head ?? HeadView(above: subject)
-        let headShare =
-            door == nil
-            ? 0 : SelfView.share(of: head, from: motion.position, enemy: subject.enemy, isDoor: true)
         let distance = simd_distance(target, subject.center)
         let speed = subject.speed + 1 + abs(subject.turnRate) * 8 / (2 * .pi)
         let step = speed.clamped(2.2...6) * dt
@@ -197,40 +268,16 @@ struct RoadCamera: Sendable {
         let height = door?.eyeHeight ?? zone.cameraHeight(floor: subject.floor, distance: distance)
         target += (next - target).limited(to: step)
         motion.move(to: target, height: height, cut: cut, seconds: dt)
-        pose = framing.frame(
+    }
+
+    /// vcAutoRenewalWatchTgtPosAndAngZ and vcRenewalCamMatAng. The road turns the view.
+    private mutating func look(
+        at subject: CameraSubject, in zone: CameraZone, share: Float, headShare: Float, lens: EventLens, cut: Bool,
+        seconds dt: Float
+    ) {
+        framed = framing.frame(
             subject, from: motion, zone: zone, view: door == nil ? zone.view : .chase, lens: lens, farShare: share,
             headShare: headShare, keepsInPicture: share == 0 && door == nil, cut: cut, seconds: dt)
-        return cut
-    }
-
-    private func looksThroughHarry(_ zone: CameraZone) -> Bool {
-        if case .shoulder = zone.view, door == nil { true } else { false }
-    }
-
-    /// The eye goes with the head at once, and only the view has inertia.
-    private mutating func showSelfView(
-        of subject: CameraSubject, zone: CameraZone, lens: EventLens, hasOption: Bool, isNew: Bool, seconds dt: Float
-    ) {
-        let head = subject.head ?? HeadView(above: subject)
-        let share = SelfView.share(of: head, from: motion.position, enemy: subject.enemy, isDoor: false)
-        let eye = SelfView.eye(for: subject, head: head, isFirst: isNew, hasOption: hasOption)
-        isSelfView = true
-        isLookingAhead = false
-        exclusion = 0
-        target = [eye.x, eye.z]
-        motion.move(to: target, height: eye.y, cut: true, seconds: dt)
-        pose = framing.frame(
-            subject, from: motion, zone: zone, view: .shoulder, lens: lens, farShare: 1, headShare: share,
-            keepsInPicture: false, cut: isNew, seconds: dt)
-        shakenTime += Double(dt)
-        pose = CameraPose(position: pose.position, angles: SelfView.shaking(pose.angles, at: shakenTime))
-    }
-
-    private mutating func show(_ shot: Shot, cut: Bool, seconds dt: Float) {
-        isLookingAhead = false
-        target = [shot.eye.x, shot.eye.z]
-        motion.move(to: target, height: shot.eye.y, limits: shot.limits, cut: cut, seconds: dt)
-        pose = framing.frame(shot.target, from: motion, limits: shot.limits, cut: cut, seconds: dt)
     }
 
     /// vcPreSetDataInVC_WORK and vcRetCurCamMvType.

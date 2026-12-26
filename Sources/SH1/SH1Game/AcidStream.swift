@@ -141,10 +141,10 @@ package struct AcidStream: Equatable, Sendable {
     }
 
     private static func sees(_ point: SIMD3<Float>, _ camera: CameraView) -> Bool {
-        let ray = point - camera.eye, depth = simd_dot(ray, camera.forward)
-        guard depth > 0 else { return false }
+        let seen = camera.place(of: point)
+        guard seen.z > 0 else { return false }
 
-        let place = SIMD2(simd_dot(ray, camera.right), simd_dot(ray, camera.up)) / depth * PALCamera.projection
+        let place = SIMD2(seen.x, seen.y) / seen.z * PALCamera.projection
         return abs(place.x) <= screen.x && abs(place.y) <= screen.y
     }
 }

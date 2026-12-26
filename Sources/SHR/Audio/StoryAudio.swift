@@ -60,7 +60,7 @@ final class StoryAudio {
         case .nightmare: play(.darkness, mix: CombatMix(attenuation: 208, trim: Self.sirenTrim))
         case nil: break
         }
-        if let mix = world.rainMix { playRain(mix) }
+        if let mix = world.rainMix { playRain(mix) } else { stopRain() }
         if world.radio.isEmpty { stopRadio() } else { playRadio(world.radio) }
         for step in world.footsteps { play(step) }
         for sound in world.sceneSounds { play(sound) }
@@ -125,6 +125,10 @@ final class StoryAudio {
         } else {
             chip?.update(StorySounds.Cue.rain.rawValue, mix: mix)
         }
+    }
+
+    private func stopRain() {
+        if loops.remove(.rain) != nil { chip?.release(StorySounds.Cue.rain.rawValue) }
     }
 
     /// The loop keeps running out of earshot. SD_Call starts it at full volume, and the same frame sets its level.

@@ -18,9 +18,6 @@ final class LensFlareMesh {
     /// The share of each channel in the brightness of a color on the screen.
     private static let luma = SIMD3<Float>(0.299, 0.587, 0.114)
 
-    /// The lines of the PAL picture, as in ``BeamMesh``.
-    private static let screenHeight: Float = 255
-
     /// The original's glow is yellow around a cold light. With this it takes the color of ``StreetLights``.
     var matchesLamp = false {
         didSet {
@@ -84,11 +81,12 @@ final class LensFlareMesh {
         let cut = previous.map { isCut(from: $0.camera, to: camera, seconds: seconds) } ?? true
         previous = (camera, time)
 
-        let pixel = 2 * tan(fov * .pi / 360) / Self.screenHeight
+        let pixel = PALCamera.pixel(fov: fov)
         let axes = simd_float3x3(rows: [view.right, -view.up, view.forward])
         guard intensity > 0,
             let seen = LensFlare.View(
-                lamp: axes * (lamp.position - view.eye), beam: axes * lamp.direction, projection: 1 / pixel)
+                lamp: view.place(of: lamp.position) * [1, -1, 1], beam: axes * lamp.direction,
+                projection: 1 / pixel)
         else {
             show([])
             return
@@ -130,7 +128,7 @@ final class LensFlareMesh {
         let left = Float(picture.column) + 0.5, side = Float(picture.side) - 1
         return [0, 1, 2, 2, 1, 3].map { index in
             let corner = sprite.corners[index] * pixel * distance
-            let point = view.eye + view.forward * distance + view.right * corner.x - view.up * corner.y
+            let point = view.point(at: [corner.x, -corner.y, distance])
             // The corners run clockwise, so the engine turns the normal around.
             let normal = view.forward
             return Vertex(

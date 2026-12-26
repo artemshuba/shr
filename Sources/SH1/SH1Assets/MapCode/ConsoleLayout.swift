@@ -81,6 +81,8 @@ enum ConsoleLayout {
         static let stepData: UInt32 = 0x28, stepDataCount = 2
         static let bars: UInt32 = 0x30
         static let harry: UInt32 = 0x4c, harryExtra: UInt32 = 0x174
+        /// `s_PlayerExtra.state`, a value of `e_PlayerState`.
+        static let harryState: UInt32 = 0x190
         static let enemies: UInt32 = 0x1a0, enemyCount = 6
         /// `playerBoneCoords`, rows of `GsCOORDINATE2`.
         static let harryBones: UInt32 = 0x890, boneSize: UInt32 = 0x50, harryBoneCount = 18
@@ -96,7 +98,8 @@ enum ConsoleLayout {
         /// `lightBoneCoord`: the bone that carries the lamp. Zero for a lamp in the world.
         static let lampBone: UInt32 = 0x235c
         static let lampPosition: UInt32 = 0x2360, lampPitch: UInt32 = 0x2370, lampYaw: UInt32 = 0x2372
-        static let lampIntensity: UInt32 = 0x2378
+        /// Q12. World_Init begins with the full one.
+        static let lampIntensity: UInt32 = 0x2378, fullLamp: UInt32 = 0x1000
     }
 
     /// `s_SubCharacter`
@@ -153,6 +156,25 @@ enum ConsoleLayout {
         static let character: UInt32 = 4, yaw: UInt32 = 5, start: UInt32 = 6, difficulty: UInt32 = 7, z: UInt32 = 8
     }
 
+    /// The table of the particles, whose rows are an `s_Particle` each.
+    enum Particle {
+        static let size: UInt32 = 0x14
+        /// `field_A`: a value of `e_ParticleType`, or zero for a free row.
+        static let kind: UInt32 = 0x0a
+        /// `g_Particle_ActiveCount`: where the next free row is looked for.
+        static let next: UInt32 = 0x800c_39f8
+        /// `D_800C4414`: what else of the particles is on.
+        static let flags: UInt32 = 0x800c_3a04, waterRuns: UInt32 = 1 << 3
+        /// func_8005E89C: every picture of all particles.
+        static let update: UInt32 = 0x8005_e324, updateEnd: UInt32 = 0x8005_efe4
+        /// func_80064F04 leaves a round light, and func_80064FC0 draws it.
+        static let glow: UInt32 = 0x8006_49a4, drawGlow: UInt32 = 0x8006_4a60, glowEnd: UInt32 = 0x8006_4d94
+        /// `field_0` of the `s_func_8005E89C` in the scratchpad: the place that the points are counted from, Q8.
+        static let origin: UInt32 = 0x1f80_0000
+        /// `field_2C` in the same place: how far away the screen is, in pixels.
+        static let screenDistance: UInt32 = 0x2c
+    }
+
     /// `s_MapOverlayHdr`, from the start of the overlay.
     enum Header {
         static let room = 0x08, music = 0x14, functions = 0x24, events = 0x28, eventSize = 12
@@ -167,7 +189,15 @@ enum ConsoleLayout {
         static let characters = 0x198, characterCount = 45
         /// `weatherParticleSystemUpdate`: the rain and the snow of the map.
         static let weather = 0x16c
+        /// `particleEnviromentSet`: which of them falls.
+        static let weatherChoice = 0x170
         static let hiddenTarget = 0x10c
+        /// `particleBuffer` and `particleBufferSize`
+        static let particles = 0x50, particleCount = 0x54
+        /// `func_80` and `func_84`: a fume waits and rises.
+        static let waitFume = 0x84, drawFume = 0x88
+        /// `func_98`, `func_A4` and `func_B4`: what floats on the water, where it splashes, and a light in the sky.
+        static let drawWater = 0x9c, drawSplash = 0xa8, drawLight = 0xb8
         static let enemyGroups = 0x24c, enemies = 0x250
         static let end = 0x250 + EnemyRow.count * EnemyRow.size
 

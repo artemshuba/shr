@@ -9,8 +9,6 @@ import simd
 @MainActor
 final class DroolMesh {
     private static let triangles = [0, 1, 2, 2, 1, 3]
-    /// The picture of the original is this many lines high.
-    private static let logicalLines: Float = 256
     /// Sprites with this color show their picture as it is.
     private static let neutral: Float = 128
     /// Keeps a splat above the floor, metres.
@@ -66,8 +64,8 @@ final class DroolMesh {
             across = [extent.x, 0, 0]
             up = [0, 0, -extent.y]
         } else {
-            across = shot.view.right * extent.x
-            up = shot.view.up * extent.y
+            across = shot.view.pictureRight * extent.x
+            up = shot.view.pictureUp * extent.y
         }
         append(
             [center + up - across, center + up + across, center - up - across, center - up + across],
@@ -76,23 +74,23 @@ final class DroolMesh {
     }
 
     private func append(_ strand: DroolStrand, light: LampLevel, shot: Shot, to vertices: inout [Vertex]) {
-        let view = shot.view, pixel = 2 * tan(shot.fov * .pi / 360) / Self.logicalLines
+        let view = shot.view, pixel = PALCamera.pixel(fov: shot.fov)
         let ends = strand.ends.map { $0 - shot.origin }
-        let depths = ends.map { simd_dot($0 - view.eye, view.forward) }
+        let depths = ends.map { view.depth(of: $0) }
         guard let near = depths.min(), let far = depths.max(), near > 0 else { return }
 
         let depth = (near * 3 + far) / 4, width = max(strand.halfWidth / (depth * pixel), 1)
         // On the screen with Y down. The original swaps the parts of the way along the thread, which turns only level
         // and upright ones by a right angle.
         func place(_ end: Int) -> SIMD2<Float> {
-            let ray = ends[end] - view.eye
-            return SIMD2(simd_dot(ray, view.right), -simd_dot(ray, view.up)) / depths[end]
+            let place = view.place(of: ends[end])
+            return SIMD2(place.x, -place.y) / place.z
         }
         let way = place(1) - place(0), length = simd_length(way)
         let side = length > 0 ? SIMD2(way.y, way.x) / length * width * pixel : SIMD2(0, width * pixel)
 
         func corner(_ end: Int, _ sign: Float) -> SIMD3<Float> {
-            ends[end] + (view.right * side.x - view.up * side.y) * sign * depths[end]
+            ends[end] + (view.pictureRight * side.x - view.pictureUp * side.y) * sign * depths[end]
         }
         let line = DroolSprites.strands + strand.picture * DroolSprites.strandHeight
         append(

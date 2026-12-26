@@ -15,18 +15,16 @@ final class Rainfall {
     private static let shadedDepths = 2..<8
     /// The share of a sprite cell between its edge and the middle of its outer pixels.
     private static let inset: Float = 0.5 / 16
-    /// The drop is one column of the picture wide and three texels.
-    private static let logicalLines: Float = 256
     /// Fully shown sprites have this color, as every texture color of the PS1.
     private static let neutral: Float = 128
-    /// The fog takes up to seven levels from a drop, and nothing from a splash.
-    private static let fogShift: Float = 32
+    /// A streak gets brighter from picture to picture up to a limit, and is always this much bluer.
+    private static let streakGrowth = 31, fullStreak: Float = 32, streakBlue: Float = 24
     /// In metres. Keeps a splash above the ground it lies on.
     private static let splashLift: Float = 0.01
     /// Splashes last this many pictures.
     private static let splashSteps: Float = 16
     /// The drops shine in the light of the lighter, and their splashes turn a little red.
-    private static let litDrop = SIMD3<Float>(18, 8, 8)
+    static let litDrop = SIMD3<Float>(18, 8, 8)
     private static let litSplash = SIMD3<Float>(10, 0, 0)
 
     private struct Sprite {
@@ -72,43 +70,45 @@ final class Rainfall {
     ///   - view: On the map, where the drops are.
     ///   - origin: The renderer's origin on the map.
     ///   - splashShift: See ``StreetWeather/splashShift``.
+    ///   - color: The color of the drops, where 128 keeps the one of the picture.
     ///   - isLit: Whether Harry has the lighter.
     func update(
         _ drops: [RainDrop], view: CameraView, origin: SIMD3<Float>, fov: Float, splashShift: Int,
-        light: OpeningLight, isLit: Bool
+        color: SIMD3<Float>, isLit: Bool
     ) {
         node.isVisible = !drops.isEmpty
         guard !drops.isEmpty else { return }
 
-        let right = view.right, forward = view.forward
-        let pixel = 2 * tan(fov * .pi / 360) / Self.logicalLines
+        let right = view.pictureRight
+        let pixel = PALCamera.pixel(fov: fov)
         part.mesh.mutateVertices { vertices in
             for i in 0..<vertices.count / 6 {
                 let drop = i < drops.count ? drops[i] : nil
-                let depth = drop.map { simd_dot($0.point - view.eye, forward) } ?? 0
+                let depth = drop.map { view.depth(of: $0.point) } ?? 0
                 guard let drop, depth > Self.nearest else {
                     for k in 0..<6 { vertices[i * 6 + k].position = .zero }
                     continue
                 }
 
                 let sprite = Self.sprite(
-                    drop, depth: depth, width: right * depth * pixel, splashShift: splashShift, light: light,
-                    isLit: isLit)
+                    drop, width: right * depth * pixel, splashShift: splashShift, color: color, isLit: isLit)
                 Self.write(sprite, depth: depth, origin: origin, to: &vertices, at: i * 6)
             }
         }
     }
 
     private static func sprite(
-        _ drop: RainDrop, depth: Float, width: SIMD3<Float>, splashShift: Int, light: OpeningLight,
-        isLit: Bool
+        _ drop: RainDrop, width: SIMD3<Float>, splashShift: Int, color: SIMD3<Float>, isLit: Bool
     ) -> Sprite {
         switch drop {
         case .falling(let from, let to):
-            let fog = Float(OpeningFog.ramp[min(127, Int(depth * 8))])
-            let shade = SIMD3(repeating: max(0, light.rain - (fog / fogShift).rounded(.down)))
+            // By day the original takes a share of the fog away, but looks it up for a 64th of the depth, where there
+            // is none.
+            return Sprite(corners: [from, from + width, to, to + width], shade: color / neutral, isSplash: false)
+        case .streak(let from, let to, let step):
+            let level = step < streakGrowth ? Float(step) : fullStreak
             return Sprite(
-                corners: [from, from + width, to, to + width], shade: (isLit ? litDrop : shade) / neutral,
+                corners: [from, from + width, to, to + width], shade: [level, level, level + streakBlue] / neutral,
                 isSplash: false)
         case .splash(let center, let step):
             let size = step * Float(1 << splashShift) / 4096
@@ -141,7 +141,7 @@ private extension RainDrop {
     /// Where the original sorts the sprite.
     var point: SIMD3<Float> {
         switch self {
-        case .falling(_, let to): to
+        case .falling(_, let to), .streak(_, let to, _): to
         case .splash(let center, _): center
         }
     }

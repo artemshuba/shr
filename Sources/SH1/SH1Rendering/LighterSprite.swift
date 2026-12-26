@@ -44,7 +44,7 @@ final class LighterSprite {
         part.mesh.mutateVertices { vertices in
             for (index, corner) in Self.triangles.enumerated() {
                 let offset = flame.corners[corner]
-                let point = front + view.right * offset.x + view.up * offset.y
+                let point = front + view.pictureRight * offset.x + view.pictureUp * offset.y
                 vertices[index] = Vertex(
                     position: Vector3(point.x, point.y, point.z),
                     color: Vector3(flame.shade, flame.shade, flame.shade),

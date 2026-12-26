@@ -101,9 +101,11 @@ extension FireSprites {
         _ shape: FireParticle.Shape, tint: SIMD3<Int>, spot: SIMD2<Float>, background: Float, lift: Float = 0
     ) async throws -> SIMD3<Float> {
         let size: Float = shape == .spark ? 4.0 / 256 : 120.0 / 256
-        // The middle pixel lies half a pixel to the lower right of the axis.
+        // The middle pixel lies half a pixel to the lower right of the axis. In the world the sprite is as much lower as
+        // the console stretches everything.
         let half = Self.distance * tan(Self.fov * .pi / 360) / Float(Self.side)
-        let center = SIMD3(half + (0.5 - spot.x) * size, -half - (0.5 - spot.y) * size, -Self.distance)
+        let center = SIMD3(
+            half + (0.5 - spot.x) * size, -half - (0.5 - spot.y) * size / PALCamera.stretch, -Self.distance)
         let camera = CameraPose(position: .zero, yaw: 0, pitch: 0)
         fire.update(
             [FireParticle(shape: shape, position: center, tint: tint)], view: CameraView(camera), origin: .zero,

@@ -28,6 +28,10 @@ package final class MapStory: Sendable {
     /// The models of ``actor(_:)``.
     private let actors: [Int: CharacterModel]
 
+    /// Nil for a map without rain.
+    let rainSprites: RainSprites?
+    /// Nil for a map that draws no particles of its own.
+    package let particleSheets: ParticleSheets?
     /// Whether the map consists of rooms. See ``MapArea/isInterior``.
     package let isInterior: Bool
     private let light: MapClimate.Light
@@ -63,6 +67,8 @@ package final class MapStory: Sendable {
         sounds = try StorySounds(ambience: header.ambience, catalog: library.soundCatalog(), library: library)
         subtitleFont = try Atlas.subtitles(library.file("1ST/FONT16.TIM"))
         cursor = try library.picture("TIM/BG_ETC.TIM", origin: [0, 64], size: [32, 32])
+        rainSprites = Location(map).hasRain ? try RainSprites(library.file("TIM/BG_ETC.TIM")) : nil
+        particleSheets = code.drawsParticles ? try ParticleSheets(library) : nil
         answers = try StoryPrompt.answers(in: texts)
         tips = try library.tips(in: language)
         heroKeys = try library.heroKeys(of: map)

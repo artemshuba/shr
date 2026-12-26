@@ -47,6 +47,9 @@ public struct MapScene: Sendable {
         public let halfWidth, halfHeight: Float
         /// The point of the tree where the flashlight meets all its sprites, Gfx_BillboardDraw.
         package let anchor: SIMD3<Float>
+
+        /// Its lowest corner. The original draws the others so many pixels from there.
+        package var foot: SIMD3<Float> { center - [0, halfHeight, 0] }
     }
 
     public struct Foliage: Sendable {
@@ -125,6 +128,7 @@ extension MapScene {
     package var heroKeys: HeroKeys? { opening?.heroKeys ?? cafe?.heroKeys ?? story?.heroKeys }
     /// Harry's keys for the scene that ends a fight. Only an arena has them.
     package var finaleKeys: HeroKeys? { finale?.heroKeys ?? ending?.heroKeys }
+    package var rainSprites: RainSprites? { opening?.rainSprites ?? story?.rainSprites }
     package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? story?.sounds ?? ambientSounds }
     package var subtitleFont: Atlas? {
         opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont ?? menus?.font

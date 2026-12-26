@@ -87,8 +87,8 @@ import simd
 
         // The triangles that Stage draws, one by one.
         let expected = tree.contains { sprite in
-            let x = view.right * sprite.halfWidth, y = view.up * sprite.halfHeight
-            let corners = [y, x, -x, -y].map { sprite.center + $0 }
+            let x = view.pictureRight * sprite.halfWidth, y = view.pictureUp * sprite.halfHeight
+            let corners = [y, x, -x, -y].map { sprite.foot + y + $0 }
             return [[0, 1, 2], [2, 1, 3]].contains { triangle in
                 let points = triangle.map { corners[$0] }
                 guard let crossing = RayCrossing(points[...], from: eye, along: ray) else { return false }

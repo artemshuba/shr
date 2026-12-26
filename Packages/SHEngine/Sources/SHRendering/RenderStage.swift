@@ -23,6 +23,8 @@ public final class RenderStage {
     public let runtime: SceneRuntime
     public let scene = AtomicBase.Scene()
     public let camera: Node
+    /// Stretches what the camera sees, see ``present(camera:origin:fov:stretch:)``.
+    private let cameraSpace = Node(name: "Camera space")
     /// The size of the last picture without a window.
     private var imageSize: CGSize?
 
@@ -47,12 +49,20 @@ public final class RenderStage {
         scene.environment.background = .color(Vector3(0.165, 0.18, 0.19))
         scene.renderSettings.bloom.isEnabled = false
         camera = scene.addCamera(position: Vector3(0,0,4), lookAt: .zero, fov: 34, near: 0.01)
+        scene.root.addChild(cameraSpace)
+        cameraSpace.addChild(camera)
         runtime.setScene(scene)
     }
 
-    public func present(camera pose: CameraPose, origin: SIMD3<Float>, fov: Float) {
+    /// - Parameter stretch: How much higher the camera sees the world than it is. What lies straight ahead keeps its
+    ///   size, because the picture makes up for it.
+    public func present(camera pose: CameraPose, origin: SIMD3<Float>, fov: Float, stretch: Float = 1) {
         let view = CameraView(pose, origin: origin)
-        let p = view.eye, target = p + view.forward
+        // The renderer takes the inverse of these: the world grows, the camera turns, and its picture shrinks again.
+        cameraSpace.scale = Vector3(1, 1 / stretch, 1)
+        camera.scale = Vector3(1, stretch, 1)
+
+        let p = view.eye * [1, stretch, 1], target = p + view.forward
         if let lens = camera.getComponent(CameraComponent.self), lens.fieldOfViewDegrees != fov {
             lens.fieldOfViewDegrees = fov
         }

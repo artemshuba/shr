@@ -153,10 +153,10 @@ final class CombatParticles {
         guard visible || active else { return }
 
         active = visible
-        let eye = view.eye, right = view.right, up = view.up, forward = view.forward
+        let eye = view.eye, right = view.pictureRight, up = view.pictureUp
         var packets = [Quad]()
         func add(_ tile: CombatTile, _ corners: [V], bias: Float = 0) {
-            let distance = simd_dot(corners.reduce(.zero, +) * 0.25 - eye, forward) + bias
+            let distance = view.depth(of: corners.reduce(.zero, +) * 0.25) + bias
             packets.append(Quad(corners: corners, tile: tile, distance: distance))
         }
         func add(_ tile: CombatTile, top: V, bottom: V, across: V) {

@@ -2,12 +2,6 @@ import SH1Assets
 
 /// What the story of a map keeps while Harry is there, for the maps whose tables and functions tell it.
 struct MapVisit: Sendable {
-    /// What a scene has told the camera last.
-    struct Shot: Sendable {
-        var eye, target: SIMD3<Float>?
-        var limits = CameraLimits()
-    }
-
     /// The pictures of the original in a second. Its maps look at the world once for each. Without the world the game
     /// is done within one blank of the television instead of two.
     private static let frameRate = 25, worldlessRate = 50
@@ -29,7 +23,9 @@ struct MapVisit: Sendable {
     var isHarryDirected = false
     /// How far the light has gone over to another one, from 0 to 1.
     var lightShare: Float?
-    var shot = Shot()
+    var shot = SceneShot()
+    /// `field_2349`: what falls from the sky in the next room.
+    var weather: MapClimate.Weather
     /// The movie of the last row that has shown one.
     var movie: StoryMedia?
     /// The seconds that are left of a voice.
@@ -41,7 +37,7 @@ struct MapVisit: Sendable {
     /// The number of what Harry holds in a scene instead of his weapon, and its model if it is no weapon.
     private(set) var heldItem: Int?
     private(set) var heldModel: CharacterModel?
-    /// Whether the lamp does not shine into the camera. The picture does not have that flare yet.
+    /// Whether the lamp does not shine into the camera. A scene can ask for it.
     var hidesFlare = false
     /// The Q12 seconds of a picture of the original. Nil for a tick without a picture.
     private(set) var frame: Int?
@@ -75,9 +71,12 @@ struct MapVisit: Sendable {
 
     private let number: Int
 
-    /// - Parameter enemies: The maps without an entry still have all of theirs.
-    init(_ story: MapStory, map: MapName, enemies: [MapName: UInt32] = [:]) {
+    /// - Parameters:
+    ///   - weather: What falls as Harry comes into the map.
+    ///   - enemies: The maps without an entry still have all of theirs.
+    init(_ story: MapStory, map: MapName, weather: MapClimate.Weather, enemies: [MapName: UInt32] = [:]) {
         self.story = story
+        self.weather = weather
         program = story.program()
         self.enemies = MapName.all.map { enemies[$0] ?? .max }
         number = MapName.all.firstIndex(of: map) ?? 0
