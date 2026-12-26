@@ -36,6 +36,7 @@ package struct ProgramState: Sendable, Equatable {
     /// The way of the left stick from -64 to 64, to the right and down.
     package var stick = SIMD2<Int>.zero
     package var view = ProgramView()
+    package var viewButton = ViewButton()
     /// The bones of Harry that a scene may ask for, by `e_HarryBone`.
     package var bones = [Int: BonePlace]()
     /// The bones of Dahlia in the last room, which burn: `g_NpcBoneCoords`.

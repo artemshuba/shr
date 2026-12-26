@@ -84,8 +84,8 @@ struct RoadCamera: Sendable {
     private var entrance: CameraDoor.Sway?
     /// The shot of a script, which overrules the road.
     private var shot: Shot?
-    /// Whether the next update shows its shot or its road at once.
-    private var cuts = false
+    /// What the next update shows at once of its shot. A road takes any cut for a whole one.
+    private var cuts: CameraCut = []
     private(set) var target = SIMD2<Float>.zero
     /// Whether the last update looked ahead. Fixed shots ignore the request.
     private(set) var isLookingAhead = false
@@ -115,13 +115,13 @@ struct RoadCamera: Sendable {
         switch command {
         case .shot(let eye, let target, let cuts):
             shot = Shot(eye: eye, target: target)
-            self.cuts = cuts
+            self.cuts = cuts ? .all : []
         case .slowShot(let eye, let target, let cuts, let limits):
             shot = Shot(eye: eye, target: target, limits: limits)
             self.cuts = cuts
         case .release(let cuts):
             shot = nil
-            self.cuts = self.cuts || cuts
+            if cuts { self.cuts = .all }
         }
     }
 
@@ -154,17 +154,16 @@ struct RoadCamera: Sendable {
 
         let wasSelfView = isSelfView, isNewFarView = farView && !wantedFarView
         defer {
-            cuts = false
+            cuts = []
             wantedFarView = farView
         }
         isSelfView = false
         if let shot {
             // A road that would cut passes unseen behind the shot.
-            show(shot, cut: cuts || isFirst, seconds: dt)
-            return cuts || isFirst
+            return show(shot, cuts: isFirst ? .all : cuts, seconds: dt)
         }
 
-        let cut = crosses || cuts
+        let cut = crosses || !cuts.isEmpty
         let hasOptionalView = farView && mode == .selfView && lens.bottomOffset == 0
         if hasOptionalView || looksThroughHarry(zone) {
             let isNew = cut || hasOptionalView && isNewFarView
@@ -226,11 +225,15 @@ struct RoadCamera: Sendable {
         pose = CameraPose(position: pose.position, angles: SelfView.shaking(pose.angles, at: shakenTime))
     }
 
-    private mutating func show(_ shot: Shot, cut: Bool, seconds dt: Float) {
+    /// Returns whether the picture has jumped. A script can cut to the same place again and again.
+    private mutating func show(_ shot: Shot, cuts: CameraCut, seconds dt: Float) -> Bool {
+        let old = pose
         isLookingAhead = false
         target = [shot.eye.x, shot.eye.z]
-        motion.move(to: target, height: shot.eye.y, limits: shot.limits, cut: cut, seconds: dt)
-        pose = framing.frame(shot.target, from: motion, limits: shot.limits, cut: cut, seconds: dt)
+        motion.move(to: target, height: shot.eye.y, limits: shot.limits, cut: cuts.contains(.eye), seconds: dt)
+        pose = framing.frame(
+            shot.target, from: motion, limits: shot.limits, cut: cuts.contains(.view), seconds: dt)
+        return cuts.contains(.eye) && pose.position != old.position || cuts.contains(.view) && pose.angles != old.angles
     }
 
     /// vcPreSetDataInVC_WORK and vcRetCurCamMvType.

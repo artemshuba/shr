@@ -141,6 +141,14 @@ package enum ProgramRequest: Sendable, Equatable {
     /// The names have the screen to themselves, and the game goes on after them. White hides the picture then, or black.
     case showCredits(isWhite: Bool)
 
+    /// Whether it tells the camera what to show.
+    package var isCamera: Bool {
+        switch self {
+        case .eye, .target, .lookFromBone, .projection, .releaseCamera: true
+        default: false
+        }
+    }
+
     package var isSound: Bool {
         switch self {
         case .call, .sound, .plainSound, .adjustSound, .adjustPlacedSound, .stopSound, .step: true

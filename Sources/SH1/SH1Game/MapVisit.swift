@@ -1,11 +1,38 @@
 import SH1Assets
+import simd
 
 /// What the story of a map keeps while Harry is there, for the maps whose tables and functions tell it.
 struct MapVisit: Sendable {
-    /// What a scene has told the camera last.
+    /// What the functions have told the camera last. It holds until they release the camera or Harry leaves the room.
     struct Shot: Sendable {
         var eye, target: SIMD3<Float>?
         var limits = CameraLimits()
+
+        /// Nil until the functions have given both.
+        func command(cuts: CameraCut) -> CameraCommand? {
+            guard let eye, let target else { return nil }
+
+            return .slowShot(eye: eye, target: target, cuts: cuts, limits: limits)
+        }
+
+        /// - Returns: What cuts. Nil for a request that has nothing for the shot.
+        mutating func take(_ request: ProgramRequest) -> CameraCut? {
+            switch request {
+            case .eye(let place, let limits, let cut):
+                eye = place
+                self.limits.move = limits
+                return cut ? .eye : []
+            case .target(let place, let limits, let cut):
+                target = place
+                self.limits.turn = limits
+                return cut ? .view : []
+            case .lookFromBone(let place, let axes):
+                eye = place
+                target = place - axes.columns.2
+                return .all
+            default: return nil
+            }
+        }
     }
 
     /// The pictures of the original in a second. Its maps look at the world once for each. Without the world the game
@@ -30,6 +57,12 @@ struct MapVisit: Sendable {
     /// How far the light has gone over to another one, from 0 to 1.
     var lightShare: Float?
     var shot = Shot()
+    /// What the camera shows for a moment as Harry arrives, before the road takes over.
+    var arrivalShot: Shot?
+    /// Whether the player holds the view button in this tick.
+    var holdsViewButton = false
+    /// The same as the functions see it, once for each picture.
+    private(set) var viewButton = ViewButton()
     /// The movie of the last row that has shown one.
     var movie: StoryMedia?
     /// The seconds that are left of a voice.
@@ -100,6 +133,16 @@ struct MapVisit: Sendable {
 
     /// The same for a demo, which has a picture in every tick.
     mutating func tick(length: Int) { frame = length }
+
+    /// vcPreSetDataInVC_WORK
+    mutating func updateViewButton() { viewButton.update(isHeld: holdsViewButton) }
+
+    /// vcSetFirstCamWork. The camera of a room knows nothing of the one before.
+    mutating func resetCamera() {
+        shot = Shot()
+        viewButton = ViewButton()
+        updateViewButton()
+    }
 
     /// WorldEnv_Update: the light that the functions of the map have chosen.
     ///

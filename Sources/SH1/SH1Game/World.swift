@@ -986,6 +986,13 @@ package struct World: Sendable {
         trail = CameraTrail()
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         pursuit.command.map { roadCamera.apply($0) }
+        if let arrival = visit?.arrivalShot?.command(cuts: .all) {
+            visit?.arrivalShot = nil
+            roadCamera.apply(arrival)
+            roadCamera.update(withHead(subject), seconds: 0, lens: lens)
+            roadCamera.apply(.release(cuts: false))
+        }
+        visit?.shot.command(cuts: .all).map { roadCamera.apply($0) }
         aimCarousel(looksAhead: false, isNew: true, seconds: 0)
         roadCamera.update(withHead(subject), seconds: 0, lens: lens)
         camera = roadCamera.pose
@@ -1514,6 +1521,7 @@ package struct World: Sendable {
         let running = running != activeOptions.reversesRun
         let isShort = hidesWorld
         if demo == nil { visit?.tick(hidesWorld: isShort) } else { visit?.tick(length: raw) }
+        visit?.holdsViewButton = controls.contains(.farView)
         updateAlley(raw: raw)
         pit?.update(raw: raw)
         if isPractice {
