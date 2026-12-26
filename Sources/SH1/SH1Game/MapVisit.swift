@@ -23,7 +23,14 @@ struct MapVisit: Sendable {
     var isHarryDirected = false
     /// How far the light has gone over to another one, from 0 to 1.
     var lightShare: Float?
+    /// What the functions have told the camera last. It holds until they release the camera or Harry leaves the room.
     var shot = SceneShot()
+    /// What the camera shows for a moment as Harry arrives, before the road takes over.
+    var arrivalShot: SceneShot?
+    /// Whether the player holds the view button in this tick.
+    var holdsViewButton = false
+    /// The same as the functions see it, once for each picture.
+    private(set) var viewButton = ViewButton()
     /// `field_2349`: what falls from the sky in the next room.
     var weather: MapClimate.Weather
     /// The movie of the last row that has shown one.
@@ -99,6 +106,16 @@ struct MapVisit: Sendable {
 
     /// The same for a demo, which has a picture in every tick.
     mutating func tick(length: Int) { frame = length }
+
+    /// vcPreSetDataInVC_WORK
+    mutating func updateViewButton() { viewButton.update(isHeld: holdsViewButton) }
+
+    /// vcSetFirstCamWork. The camera of a room knows nothing of the one before.
+    mutating func resetCamera() {
+        shot = SceneShot()
+        viewButton = ViewButton()
+        updateViewButton()
+    }
 
     /// WorldEnv_Update: the light that the functions of the map have chosen.
     ///

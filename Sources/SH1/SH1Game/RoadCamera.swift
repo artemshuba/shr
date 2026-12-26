@@ -115,10 +115,10 @@ struct RoadCamera: Sendable {
     mutating func apply(_ command: CameraCommand) {
         switch command {
         case .shot(let eye, let target, let cuts):
-            shot = SceneShot(eye: eye, target: target, cutsEye: cuts, cutsTarget: cuts)
+            aim(at: SceneShot(eye: eye, target: target, cutsEye: cuts, cutsTarget: cuts))
         case .slowShot(let eye, let target, let cuts, let limits):
-            shot = SceneShot(eye: eye, target: target, limits: limits, cutsEye: cuts, cutsTarget: cuts)
-        case .part(let part): shot = part
+            aim(at: SceneShot(eye: eye, target: target, limits: limits, cutsEye: cuts, cutsTarget: cuts))
+        case .part(let part): aim(at: part)
         case .release(let cuts):
             shot = nil
             self.cuts = self.cuts || cuts
@@ -128,6 +128,12 @@ struct RoadCamera: Sendable {
     /// Whether the next update needs ``CameraSubject/head``.
     func followsHead(farView: Bool, mode: FarView) -> Bool {
         farView && mode == .selfView || door != nil || entrance != nil || roads.hasSelfView
+    }
+
+    /// The shot says itself what cuts, also after a release in the same picture.
+    private mutating func aim(at shot: SceneShot) {
+        self.shot = shot
+        cuts = false
     }
 
     /// Shows a view from elsewhere until the next call, or the camera again.
@@ -188,7 +194,7 @@ struct RoadCamera: Sendable {
         }
 
         // A road that would cut passes unseen behind the shot. The option of the player does not count here.
-        let cutsEye = shot.cutsEye || cuts || isFirst, cutsView = shot.cutsTarget || cuts || isFirst
+        let cutsEye = shot.cutsEye || isFirst, cutsView = shot.cutsTarget || isFirst, old = framed
         let isThroughHarry = looksThroughHarry(zone), turn = headShare(of: subject, isSelfView: isThroughHarry)
         let share = shot.target == nil ? farShare(for: subject, zone: zone, requested: requestsAhead, lens: lens) : 0
         if let eye = shot.eye {
@@ -207,7 +213,9 @@ struct RoadCamera: Sendable {
         } else {
             look(at: subject, in: zone, share: share, headShare: turn, lens: lens, cut: cutsView, seconds: dt)
         }
-        return cutsEye || cutsView || changesGlance
+        // A script can cut to the same place again and again.
+        let hasJumped = cutsEye && framed.position != old.position || cutsView && framed.angles != old.angles
+        return hasJumped || changesGlance
     }
 
     private func looksThroughHarry(_ zone: CameraZone) -> Bool {

@@ -17,10 +17,13 @@ extension World {
         }
         keep(state)
         requests.forEach { perform($0) }
+        let arrivalShot = Self.arrivalShot(in: requests)
+        visit?.arrivalShot = arrivalShot
     }
 
-    /// Map_WorldObjectsUpdate
+    /// Map_WorldObjectsUpdate, and func_44 behind the camera.
     mutating func updateProgram(raw: Int) {
+        if raw > 0, !isFrozen { visit?.updateViewButton() }
         var state = programState(raw: raw), requests = [ProgramRequest]()
         if isFrozen { state.worldTime = 0 }
         let lampLevel = lampLevel
@@ -35,9 +38,10 @@ extension World {
         hasCameraCut = false
         // SHR has the sounds of the merry-go-round itself while it runs the fight there.
         if ridesCarousel { requests.removeAll(where: \.isSound) }
+        // It aims the camera of that fight and of the last one as well.
+        if carousel != nil || lastFight != nil { requests.removeAll(where: \.isCamera) }
         requests.forEach { perform($0) }
-        // The views over Harry at a boss are SHR's own as well.
-        if !ridesCarousel && lastFight == nil { directCamera(requests) }
+        directCamera(requests)
     }
 
     /// Those whom the functions of the map move.
@@ -155,6 +159,9 @@ extension World {
         state.view = ProgramView(eye)
         state.view.hasCut = hasCameraCut
         state.view.projection = Int((visit?.projection ?? lens.projection).rounded())
+        state.viewButton = visit?.viewButton ?? ViewButton()
+        state.viewButton.isReversed = activeOptions.reversesView
+        state.viewButton.showsSelfView = activeOptions.usesSelfView
         writeLastBones(to: &state)
         if case .program = script {
             state.stick = menuInput.programStick
@@ -236,25 +243,17 @@ extension World {
         place(StorySpawner.Arrival(slot: slot, spawn: spawn))
     }
 
-    /// vcUserCamTarget and vcUserWatchTarget. A scene that gives only one of them keeps the other.
+    /// vcUserCamTarget and vcUserWatchTarget. Whoever gives only one of them keeps the other.
     private mutating func directCamera(_ requests: [ProgramRequest]) {
         var shot = (visit?.shot ?? SceneShot()).settled, hasChanged = false
         for request in requests {
-            switch request {
-            case .eye(let place, let limits, let cut):
-                shot.eye = place
-                shot.limits.move = limits
-                (hasChanged, shot.cutsEye) = (true, shot.cutsEye || cut)
-            case .target(let place, let limits, let cut):
-                shot.target = place
-                shot.limits.turn = limits
-                (hasChanged, shot.cutsTarget) = (true, shot.cutsTarget || cut)
-            case .releaseCamera(let cut):
-                shot = SceneShot()
+            if case .releaseCamera(let cut) = request {
+                shot = SceneShot(cutsEye: cut, cutsTarget: cut)
                 hasChanged = false
                 visit?.projection = nil
                 roadCamera.apply(.release(cuts: cut))
-            default: break
+            } else if shot.take(request) {
+                hasChanged = true
             }
         }
         visit?.shot = shot
@@ -280,6 +279,15 @@ extension World {
 
         roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
         camera = roadCamera.pose
+    }
+
+    /// func_800D6C88 of MAP1_S06 has vcExecCamera show a shot while the map loads and gives the camera back at once.
+    ///
+    /// - Returns: Where the road camera sets out from. Nil for its usual place behind Harry.
+    private static func arrivalShot(in requests: [ProgramRequest]) -> SceneShot? {
+        var shot = SceneShot()
+        requests.forEach { _ = shot.take($0) }
+        return shot.isEmpty ? nil : shot
     }
 
     /// The arrow for Harry on the paper map of a number.

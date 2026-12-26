@@ -126,6 +126,7 @@ package struct MapProgram: Sendable {
         decoder = CallDecoder(file: file)
         machine = MapMachine(memory: code.memory, code: code.running + Self.helpers)
         machine.memory.write(Address.game, at: Address.gamePointer)
+        machine.memory.write(Address.game, at: Address.constantGamePointer)
         machine.memory.write(Address.game &+ ConsoleLayout.Game.pad, at: Address.padPointer)
         machine.memory.write(UInt16(Self.accept), at: Address.game &+ ConsoleLayout.Game.accept)
         machine.memory.write(UInt16(Self.cancel), at: Address.game &+ ConsoleLayout.Game.cancel)
@@ -377,6 +378,7 @@ extension MapProgram {
         machine.memory.write(healthAround: state.healthAround)
         state.rider.map { machine.memory.write($0) }
         machine.memory.write(state.view)
+        machine.memory.write(state.viewButton)
         machine.geometry.setScreen(distance: state.view.projection)
         writeBones(state)
         decoder.isCameraSteady = !state.view.hasCut

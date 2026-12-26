@@ -79,6 +79,7 @@ extension World {
     /// GameBoot_InGameInit for a new map and GameBoot_NpcInit for a room. The enemies of the room wait for Harry, even
     /// close to him.
     private mutating func settle(isNewMap: Bool) {
+        visit?.resetCamera()
         visit?.findRoom(at: player.groundPosition)
         enterProgram(isNewMap: isNewMap)
         recallEnemies()

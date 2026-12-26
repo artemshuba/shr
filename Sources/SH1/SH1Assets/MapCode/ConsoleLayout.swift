@@ -5,7 +5,8 @@ enum ConsoleLayout {
     /// Pointers and variables by their addresses.
     enum Address {
         static let savegamePointer: UInt32 = 0x8002_5878, padPointer: UInt32 = 0x8002_587c
-        static let gamePointer: UInt32 = 0x8002_5884
+        /// `g_GameWorkPtr`, and `g_GameWorkConst` with the same value for those who only read.
+        static let gamePointer: UInt32 = 0x8002_5884, constantGamePointer: UInt32 = 0x8002_5874
         static let savegame: UInt32 = 0x800b_c024, game: UInt32 = 0x800b_bd18
         static let work: UInt32 = 0x800b_95b0
         static let eventData: UInt32 = 0x800b_c3c8
@@ -25,6 +26,8 @@ enum ConsoleLayout {
         static let harryBaseClips: UInt32 = 0x800a_e820
         /// `vcWork.watch_pos_y`: the height of the point that the camera looks at.
         static let targetHeight: UInt32 = 0x800b_95a4
+        /// `vcWork.flags`
+        static let cameraFlags: UInt32 = 0x800b_92c8
         /// `GsOUT_PACKET_P`, and `TEMP_MEMORY_ADDR`, where the shapes that a function draws by itself go. Nothing reads
         /// them there.
         static let packetPointer: UInt32 = 0x800c_6608, packets: UInt32 = 0x801a_2600
@@ -55,6 +58,8 @@ enum ConsoleLayout {
     /// `s_GameWork`
     enum Game {
         static let accept: UInt32 = 0x00, cancel: UInt32 = 0x02, skip: UInt32 = 0x04
+        /// `config.extraViewCtrl` and `config.extraViewMode`, a byte each.
+        static let reversesView: UInt32 = 0x28, usesSelfView: UInt32 = 0x29
         static let pad: UInt32 = 0x38
         /// `buttonFlags` of a pad.
         static let held: UInt32 = 0x0c, clicked: UInt32 = 0x10, pulsed: UInt32 = 0x18
@@ -73,6 +78,12 @@ enum ConsoleLayout {
         static let matrixOffset: UInt32 = 20
         /// The height in `GsIDMATRIX2`, which only European discs have.
         static let stretch: Float = 1.0625
+    }
+
+    /// `VC_FLAGS`, as far as maps read them.
+    enum CameraFlag {
+        /// `VC_PRS_F_VIEW_F` and `VC_OLD_PRS_F_VIEW_F`
+        static let viewButton: UInt32 = 1 << 9, lastViewButton: UInt32 = 1 << 10
     }
 
     /// `s_SysWork`
