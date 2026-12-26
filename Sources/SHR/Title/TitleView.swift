@@ -41,7 +41,7 @@ struct TitleView: View {
                     .resizable()
                     .aspectRatio(Self.proportions, contentMode: .fit)
             }
-            Color.black.opacity(title.blackOpacity)
+            ScreenDarkness(level: title.blackOpacity)
             // The picture stays black while a movie has the screen.
             if let movie = title.movieImage { Image(decorative: movie, scale: 1).resizable().scaledToFit() }
         }

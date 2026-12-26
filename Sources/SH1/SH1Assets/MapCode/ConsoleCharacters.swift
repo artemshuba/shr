@@ -13,15 +13,17 @@ extension ConsoleMemory {
     }
 
     /// The first place without somebody whom the functions move. The enemies of SHR make room.
-    var freeSlot: Int? {
-        let taken = Set(actorSlots)
+    ///
+    /// - Parameter guests: Enemies of SHR that a scene still writes to.
+    func freeSlot(besides guests: [SceneEnemy]) -> Int? {
+        let taken = Set(actorSlots + guests.map(\.slot))
         return (0..<Work.enemyCount).first { !taken.contains($0) }
     }
 
     /// Whether the functions of a map move somebody, by the `e_CharaId`. The enemies that SHR moves are only there as
-    /// `Character.anyEnemy`.
+    /// `Character.anyEnemy`. Only the scene of the bar brings a Mumbler, which dies there.
     static func isActor(_ kind: UInt8) -> Bool {
-        kind > Character.lastEnemy || StagedEnemy(rawValue: Int(kind)) != nil
+        kind > Character.lastEnemy || StagedEnemy(rawValue: Int(kind)) != nil || kind == Character.mumbler
     }
 
     /// `materialBlendMode` of CHARA_FILE_INFOS.
@@ -72,6 +74,23 @@ extension ConsoleMemory {
         write(UInt32(rider.isRacing ? 1 : 0), at: cybil &+ Character.cybilState)
         write(rider.rides ? Character.rideClip : 0, at: cybil &+ Character.cybilClip)
         write(UInt16(truncatingIfNeeded: rider.horse), at: cybil &+ Character.cybilHorse)
+    }
+
+    /// Whether the scene has let go of an enemy that SHR moves.
+    func isReleased(_ slot: Int) -> Bool {
+        byte(Self.character(in: slot) &+ Character.scratcherFlags) & Character.released != 0
+    }
+
+    /// How an enemy that SHR moves begins anew where the scene has put it. Nil if the scene does not want that.
+    func restart(of enemy: SceneEnemy) -> EnemySpawn? {
+        let character = Self.character(in: enemy.slot)
+        guard byte(character &+ Character.control) == 0 else { return nil }
+
+        let place = vector(at: character &+ Character.x)
+        return EnemySpawn(
+            row: enemy.row, character: enemy.character, position: [place.x, -place.z],
+            yaw: Float(signedHalf(character &+ Character.yaw)) * .pi / 2048,
+            start: Int(byte(character &+ Character.start)), difficulty: 0)
     }
 
     func isVisible(_ slot: Int) -> Bool {

@@ -19,7 +19,4 @@ enum LastRoomDrawing: UInt32, CaseIterable {
     /// What follows the drawing of all bolts at the end of func_800DC544. It only counts time.
     case boltsEnd = 0x800d_d858  // func_800DBBA0
     case snow = 0x800c_ee20  // WeatherParticle_SystemUpdate
-
-    /// The function that leaves the last picture in the new one draws with it, and nothing else in the map does.
-    static let trail = SharedFunction.drawMode
 }

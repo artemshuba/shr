@@ -31,7 +31,7 @@ private struct Facing {
     /// far below this one, in square metres.
     private static let smallestArea: Float = 1e-6
 
-    private(set) var outward = 0, inward = 0
+    var outward = 0, inward = 0
 
     var share: Double { Double(outward) / Double(max(1, outward + inward)) }
 
@@ -54,20 +54,26 @@ private func isUnit(_ normal: SIMD3<Float>) -> Bool { abs(simd_length(normal) - 
     let fixture = NormalFixture(records: [(0, 127, 0, 2), (-127, 0, 0, 0), (0, 0, -64, 1)])
     let expected: [SIMD3<Float>] = [[0, -1, 0], [0, -1, 0], [0, 0, 1]]
 
-    #expect(try MeshNormals(fixture.data(), header: 0).slots == expected)
-    #expect(try MeshNormals(fixture.data(base: 40), header: 40, base: 40).slots == expected)
+    #expect(try MeshNormals(fixture.data(), header: 0, isBody: false).slots == expected)
+    #expect(try MeshNormals(fixture.data(base: 40), header: 40, base: 40, isBody: false).slots == expected)
 }
 
 @Test func rejectsBrokenNormals() {
     let whole = NormalFixture(records: [(0, 127, 0, 1)]).data()
-    #expect(throws: FormatError.self) { try MeshNormals(whole.dropLast(), header: 0) }
+    #expect(throws: FormatError.self) { try MeshNormals(whole.dropLast(), header: 0, isBody: false) }
+}
 
+/// func_8005AA08 lights every record of a body once and reads no run.
+@Test func recordsOfBodiesFillOneSlot() throws {
+    let fixture = NormalFixture(records: [(0, 127, 0, 2), (-127, 0, 0, 0), (0, 0, -64, 1)])
+    #expect(
+        try MeshNormals(fixture.data(), header: 0, isBody: true).slots == [[0, -1, 0], [1, 0, 0], [0, 0, 1]])
 }
 
 /// Some faces of the later maps have no direction. They get light from everywhere alike.
 @Test func keepsEmptyNormals() throws {
     let empty = NormalFixture(records: [(0, 0, 0, 1)]).data()
-    #expect(try MeshNormals(empty, header: 0).slots == [.zero])
+    #expect(try MeshNormals(empty, header: 0, isBody: false).slots == [.zero])
 }
 
 @Test(.needsDisc, arguments: TestDisc.locations)
@@ -104,7 +110,30 @@ func characterNormalsFollowTheirJoints() throws {
     }
 }
 
-/// The disc has normals at Harry's waist that point into his body.
+/// A face of a body lies within one joint or between two. Those within one fit their normals in every pose.
+@Test(.needsDisc)
+func bodyNormalsFitTheirFaces() throws {
+    let library = try TestDisc.library()
+    var facing = Facing(), turnedFaces = 0, faces = 0
+    for name in library.names {
+        let points = try library.model(name).points
+        for start in stride(from: 0, to: points.count, by: 3) {
+            let triangle = points[start..<start + 3]
+            guard triangle.allSatisfy({ $0.joint == triangle[start].joint }) else { continue }
+
+            var face = Facing()
+            face.add(normals: triangle.map(\.normal), positions: triangle.map { $0.local / 256 })
+            faces += 1
+            if face.inward == 3 { turnedFaces += 1 }
+            facing.outward += face.outward
+            facing.inward += face.inward
+        }
+    }
+    // The disc smooths some of them around hems and folds.
+    #expect(facing.share > 0.98, "\(facing)")
+    #expect(turnedFaces * 100 < faces, "\(turnedFaces) of \(faces)")
+}
+
 @Test(.needsDisc)
 func skinNormalsPointOutward() throws {
     let hero = try TestDisc.library().model("HERO")
@@ -113,26 +142,18 @@ func skinNormalsPointOutward() throws {
     #expect(outward.count == hero.points.count && outward.allSatisfy(isUnit))
 
     let positions = hero.points.map { pose[$0.joint].point($0.local) }
-    let hips = 11
-    var before = 0, after = 0
     for start in stride(from: 0, to: positions.count, by: 3) {
         let side = simd_cross(positions[start + 1] - positions[start], positions[start + 2] - positions[start])
-        let isRigid = (start..<start + 3).allSatisfy { hero.points[$0].joint == hips }
         for i in start..<start + 3 {
             let basis = pose[hero.points[i].joint].basis, limit = -0.3 * simd_length(side)
             let wasInward = simd_dot(basis * hero.points[i].normal, side) < limit
-            let isInward = simd_dot(basis * outward[i], side) < limit
-            #expect(wasInward || !isInward, "Corner \(i) faced outward before.")
-            // Triangles between two joints fold with the pose.
-            if isRigid && wasInward { before += 1 }
-            if isRigid && isInward { after += 1 }
+            #expect(wasInward || simd_dot(basis * outward[i], side) >= limit, "Corner \(i) faced outward before.")
         }
     }
-    #expect(before > 20 && after * 4 < before, "\(before) → \(after)")
 }
 
-/// Under a light for every pixel, a corner that turns away from its own triangle shows as a black wedge. The disc has
-/// many of them on the sleeves, the belly and the belt of Cybil.
+/// Under a light for every pixel, a corner that turns away from its own triangle shows as a black wedge. The disc smooths
+/// some normals around hems and folds that far.
 @Test(.needsDisc)
 func litNormalsFitTheirTriangles() throws {
     let assets = try TestDisc.combatAssets()
@@ -151,21 +172,21 @@ func litNormalsFitTheirTriangles() throws {
                 if simd_dot(basis * normals[i], side) <= 0 { corrected += 1 }
             }
         }
-        #expect(authored > 100 && corrected == 0, "\(model.name): \(authored) → \(corrected)")
+        #expect(authored > 40 && corrected == 0, "\(model.name): \(authored) → \(corrected)")
     }
 }
 
-/// The disc has one normal between Harry's back pockets that points to his side.
+/// Five triangles meet between Harry's back pockets. The run of a record there, taken for one of a map, moved the normals
+/// of his hips to other corners, and a bright patch showed on the pocket.
 @Test(.needsDisc)
-func litSkinHasNoNormalsAlongItsSurface() throws {
+func hipsHaveTheirOwnNormals() throws {
     let hero = try TestDisc.library().model("HERO")
     let pose = hero.motion.pose(PoseSample(frame: 0))
     // The object of the hips: its joint, and the point in 1/256 m.
     let hips = 11, seat: SIMD3<Float> = [0, 43, 30]
-
-    func leans(_ skin: CharacterSkin) throws -> [Float] {
+    for skin in [hero.skin, hero.litSkin()] {
         let corners = try #require(skin.parts.first).corners
-        return stride(from: 0, to: corners.count, by: 3).flatMap { start -> [Float] in
+        let leans = stride(from: 0, to: corners.count, by: 3).flatMap { start -> [Float] in
             let triangle = corners[start..<start + 3], points = triangle.map { pose[$0.joint].point($0.point) }
             let side = simd_cross(points[1] - points[0], points[2] - points[0])
             guard simd_length(side) > 0 else { return [] }
@@ -174,14 +195,11 @@ func litSkinHasNoNormalsAlongItsSurface() throws {
                 simd_dot(pose[hips].basis * $0.normal, simd_normalize(side))
             }
         }
+        #expect(leans.count == 5 && leans.allSatisfy { $0 > 0.9 }, "\(leans)")
     }
-
-    let authored = try leans(hero.skin), lit = try leans(hero.litSkin())
-    #expect(authored.count == 5 && authored.allSatisfy { abs($0) < 0.15 }, "\(authored)")
-    #expect(lit.count == 5 && lit.allSatisfy { $0 > 0.9 }, "\(lit)")
 }
 
-/// The original light reads the normals as the disc has them, right or wrong.
+/// The original light reads the normals as the disc has them.
 @Test(.needsDisc)
 func skinKeepsTheNormalsOfTheDisc() throws {
     let hero = try TestDisc.library().model("HERO")

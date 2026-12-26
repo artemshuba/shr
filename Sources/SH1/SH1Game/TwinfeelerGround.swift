@@ -52,13 +52,13 @@ package struct TwinfeelerGround: Sendable {
 
     /// One PAL frame.
     /// - Parameters:
-    ///   - pose: Of the larva after its update.
-    ///   - yaw: The same.
+    ///   - joint: Where a joint of the larva is after its update, native Q12.
+    ///   - yaw: Of the larva then.
     mutating func advance(
-        _ delta: Int, pose: EnemyPose, yaw: Int, isUnderground: Bool, assets: TwinfeelerAssets,
+        _ delta: Int, joint: (Int) -> SIMD3<Int>, yaw: Int, isUnderground: Bool, assets: TwinfeelerAssets,
         random: inout CombatRandom
     ) {
-        cross(pose, isUnderground: isUnderground, assets: assets)
+        cross(joint, isUnderground: isUnderground, assets: assets)
         for slot in ways.indices {
             switch ways[slot] {
             case .down: sink(yaw: yaw, random: &random)
@@ -74,13 +74,21 @@ package struct TwinfeelerGround: Sendable {
         for index in dirt.indices { dirt[index].advance(delta) }
     }
 
+    /// func_800D1900 with the drift 3: a puff that stays where it is.
+    /// - Parameter place: Native Q12.
+    mutating func raise(at place: SIMD3<Int>) {
+        guard let slot = columns.firstIndex(where: \.isFree) else { return }
+
+        columns[slot].start(at: place, drift: .free(.zero))
+    }
+
     // MARK: - Legs
 
     /// func_800D5C3C
-    private mutating func cross(_ pose: EnemyPose, isUnderground: Bool, assets: TwinfeelerAssets) {
+    private mutating func cross(_ joint: (Int) -> SIMD3<Int>, isUnderground: Bool, assets: TwinfeelerAssets) {
         if buried.isEmpty { buried = Array(repeating: true, count: assets.crossings.count) }
         for (index, crossing) in assets.crossings.enumerated() {
-            let point = pose.joint(crossing.joint), isBuried = crossing.height < point.y >> 4
+            let point = joint(crossing.joint), isBuried = crossing.height < point.y >> 4
             guard isBuried != buried[index] else { continue }
 
             buried[index] = isBuried

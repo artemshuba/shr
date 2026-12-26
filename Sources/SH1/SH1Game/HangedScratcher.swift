@@ -27,6 +27,11 @@ package struct HangedScratcher: Sendable {
     var voice = ScratcherVoice()
     private var hurt = false, struck = false
     private var landing: (id: Int, volume: Int)?
+    /// Where the ceiling of its map ends. Nil on the street of the Combat Test.
+    var ceiling: ScratcherCeiling?
+    /// How it comes in while a scene shows it.
+    var entrance = ScratcherEntrance()
+    private(set) var entranceSounds = [ScratcherEntrance.Sound]()
 
     var control: ScratcherState { state.control }
     var yaw: Int { state.yaw }
@@ -45,20 +50,19 @@ package struct HangedScratcher: Sendable {
             random: &random)
     }
 
-    /// HangedScratcher_Init with the first state of a row in a map.
+    /// HangedScratcher_Init
     init(
-        _ start: ScratcherState, at p: Vector, yaw: Int, difficulty: CombatDifficulty,
+        _ spawn: ScratcherSpawn, at p: Vector, yaw: Int, difficulty: CombatDifficulty,
         assets: ScratcherAssets, random: inout CombatRandom
     ) {
-        let overhead = start == .overheadIdle || start == .overheadWait
         self.assets = assets
         self.difficulty = difficulty
         frontRate = assets.tracks[.fallingFront].rate
         healthQ12 = 350 * (difficulty == .hard ? 5529 : 4096)
-        positionQ12 = [p.x, overhead ? -14745 : 0, p.z]
-        roll = overhead ? 2048 : 0
-        let idle = ScratcherPlayback(overhead ? .overheadIdle : .groundIdle, tracks: assets.tracks)
-        state = ScratcherControl(control: start, clock: idle, yaw: yaw)
+        positionQ12 = [p.x, spawn.isOverhead ? -14745 : 0, p.z]
+        roll = spawn.isOverhead ? 2048 : 0
+        let idle = ScratcherPlayback(spawn.motion, tracks: assets.tracks)
+        state = ScratcherControl(control: spawn.control, clock: idle, yaw: yaw, timer: spawn.timer)
         hull = ScratcherHull(idle, assets: assets)
         pose = EnemyPose(model: assets.model, sample: idle.sample, position: positionQ12, yaw: yaw, roll: roll)
         let radii: (Int, Int)
@@ -267,7 +271,7 @@ package struct HangedScratcher: Sendable {
     mutating func animate(delta: Int) {
         let driver = ScratcherDriver(
             control: control, difficulty: difficulty, speed: state.speed,
-            turned: yaw != lastYaw, fallRate: fallRate)
+            turned: yaw != lastYaw, fallRate: fallRate, triggered: entrance.isReleased)
         if clock.active && clock.motion == .fallingFront {
             frontRate = clock.rate(driver, tracks: assets.tracks)
         }
@@ -287,8 +291,8 @@ extension HangedScratcher {
 
     mutating func advance(
         _ time: CombatStep, player: Vector, box: SIMD2<Int>, canAttack: Bool, targeted: Bool,
-        collision: TownCollision, others: [ActorCylinder], random: inout CombatRandom,
-        spill: BloodLayout.Emit = BloodLayout.ignore
+        collision: TownCollision, others: [ActorCylinder], senses: ScratcherSenses = ScratcherSenses(),
+        random: inout CombatRandom, spill: BloodLayout.Emit = BloodLayout.ignore
     ) -> Contact? {
         let surface = collision.streetSurface([positionQ12.x, positionQ12.z])
         let target = ActorCylinder.harry(CombatSpace.world(player), box: box)
@@ -296,6 +300,7 @@ extension HangedScratcher {
         let delta = time.delta
         hurt = takeDamage(player: player, material: surface.material, random: &random)
         struck = false
+        entranceSounds = []
         var contact: Contact?
         switch control {
         case .overheadStrike, .groundStrike:
@@ -314,6 +319,10 @@ extension HangedScratcher {
             recover(
                 delta: delta, gravity: time.gravityQ12, material: surface.material,
                 targeted: targeted, random: &random)
+        case .triggeredEntry:
+            entranceSounds = entrance.advance(key: clock.frame, at: positionQ12) {
+                collision.streetSurface($0).material
+            }
         default:
             let mover = cylinder
             let trace = PursuitTrace(
@@ -323,7 +332,8 @@ extension HangedScratcher {
             let blocked = control == .groundChase && trace.wallToPlayer([offset.x, offset.z])
             navigate(
                 player: player, trace: trace, blocked: blocked, canAttack: canAttack,
-                exit: false, delta: delta, random: &random)
+                exit: ceiling?.ends(at: positionQ12, material: surface.material) ?? false, senses: senses,
+                delta: delta, random: &random)
         }
         if recorded && !wasRecorded {
             spill(.scratcher, positionQ12, yaw, &random)

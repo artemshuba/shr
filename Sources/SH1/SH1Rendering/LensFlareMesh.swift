@@ -82,12 +82,7 @@ final class LensFlareMesh {
         previous = (camera, time)
 
         let pixel = PALCamera.pixel(fov: fov)
-        let axes = simd_float3x3(rows: [view.right, -view.up, view.forward])
-        guard intensity > 0,
-            let seen = LensFlare.View(
-                lamp: view.place(of: lamp.position) * [1, -1, 1], beam: axes * lamp.direction,
-                projection: 1 / pixel)
-        else {
+        guard intensity > 0, let seen = LensFlare.View(lamp, in: view, projection: 1 / pixel) else {
             show([])
             return
         }

@@ -96,7 +96,7 @@ public struct CharacterModel: Sendable {
                 let local = SIMD3(Float(d.i16(xy + i * 4)), Float(d.i16(xy + i * 4 + 2)), Float(d.i16(z + i * 2)))
                 slots[base + i] = Point(joint: joint, local: local)
             }
-            let normals = try MeshNormals(d, header: header).slots
+            let normals = try MeshNormals(d, header: header, isBody: MeshNormals.isBody(d, object: o)).slots
             guard normalBase + normals.count <= normalSlots.count else { throw FormatError("ILM normal overflow.") }
             // Later pieces reuse these across joints too, together with the vertex.
             for (i, direction) in normals.enumerated() {
@@ -141,7 +141,7 @@ public struct CharacterModel: Sendable {
     /// The mesh for the original light: the body, then each interchangeable hand on its own. It keeps the disc's normals.
     package var skin: CharacterSkin { skin(normals: points.map(\.normal)) }
 
-    /// ``skin`` for a light that the port adds, which would show the wrong normals of the disc as spots.
+    /// ``skin`` for a light that the port adds, which would show the normals that turn away from a triangle as spots.
     /// - Parameter sample: A pose of the body among those that it shows. The faces of its elbows and knees fit it best.
     package func litSkin(posed sample: PoseSample = PoseSample(frame: 0)) -> CharacterSkin {
         skin(normals: litNormals(posed: sample))

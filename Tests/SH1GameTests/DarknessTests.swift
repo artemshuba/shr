@@ -131,7 +131,7 @@ func darknessFallsInTheCourtyard() throws {
         case .splash(let point, let step):
             splashes += 1
             #expect(point.y == -0.7 && (2...16).contains(step))
-        case .streak: Issue.record("There is no wet surface.")
+        case .streak, .ripple, .darkFalling: Issue.record("There is no wet surface.")
         }
         let offset = drop.place - center, distance = abs(offset.x) + abs(offset.y)
         #expect(distance <= 6.001)
@@ -169,8 +169,8 @@ private extension RainDrop {
     var place: SIMD2<Float> {
         let point =
             switch self {
-            case .falling(_, let to), .streak(_, let to, _): to
-            case .splash(let center, _): center
+            case .falling(_, let to), .darkFalling(_, let to), .streak(_, let to, _): to
+            case .splash(let center, _), .ripple(let center, _): center
             }
         return [point.x, point.z]
     }

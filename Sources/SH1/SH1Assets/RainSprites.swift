@@ -1,19 +1,20 @@
 import Foundation
 
-/// The falling drop and its splash in BG_ETC.TIM, in every palette Particle_RainDraw chooses.
+/// The falling drop, its splash and its ring on water in BG_ETC.TIM, in every palette Particle_RainDraw chooses.
 ///
-/// PAL loads the sheet at VRAM (768, 0), and the palettes lie in the pixels of its rows 104 to 111. Both sprites
-/// are added to the picture. The result has one row of 16 pixels per palette, the drop on the left and the
-/// splash on the right.
+/// PAL loads the sheet at VRAM (768, 0), and the palettes lie in the pixels of its rows 104 to 111. The rings of
+/// MAP4_S02 take the two rows below as well, which are pixels of the sprites. The result has one row of 16 pixels per
+/// palette, with the drop, the splash and the ring from left to right.
 package struct RainSprites: Sendable {
-    package static let palettes = 8
+    package static let palettes = 10
     package static let cell = 16
+    package static let cells = 3
 
-    package let width = 2 * cell
+    package let width = cells * cell
     package let height = palettes * cell
     package let rgba: [UInt8]
 
-    /// The left of the two cells in the sheet. The drop's columns are all the same.
+    /// The first of the cells in the sheet. The drop's columns are all the same.
     private static let origin = (x: 0, y: 112)
     private static let dropColumn = 8
     private static let paletteRow = 104
@@ -38,7 +39,7 @@ package struct RainSprites: Sendable {
         var rgba = [UInt8]()
         for palette in 0..<Self.palettes {
             for y in 0..<Self.cell {
-                for x in 0..<2 * Self.cell {
+                for x in 0..<Self.cells * Self.cell {
                     let column = x < Self.cell ? Self.dropColumn : Self.origin.x + x
                     let entry = index(column, Self.origin.y + y)
                     let color = tim.u16(pixels + (Self.paletteRow + palette) * Self.stride + entry * 2)

@@ -1,25 +1,31 @@
 import SH1Assets
+import SHCore
 
 extension HangedScratcher {
-    /// sharedFunc_800D3214_5_s00 tests sewer coordinates. Combat Test
-    /// runs on the crash street, so its suspended route has no sewer exits.
-    static func ceilingExit(at p: Vector, material: Int) -> Bool {
-        guard material != 7 else { return false }
-        if p.x > -40 * 4096 { return p.z > -9 * 4096 }
-        if p.x > -80 * 4096 {
-            return (-62 * 4096 ... -57 * 4096).contains(p.x) && (p.z > -10 * 4096 || p.z < -14 * 4096)
-        }
-        return p.z <= -89 * 4096 && p.x >= -89 * 4096
-    }
+    /// Q12 metres to Harry at which a waiting one looks for him.
+    private static let nearby = 4096
+    /// Q12 metres around one on the floor. It also looks for Harry while the camera sees this box.
+    private static let screenBox = (low: SIMD3(-2048, -4096, -2048), high: SIMD3(2048, 0, 2048))
 
-    /// Steps 3 and 6 start in controls 2 and 6. Controls 1, 5, 14 and
-    /// 16 depend on other event entrances and are unreachable here.
+    /// The controls in which it goes where it wants. No spawn leads to ``ScratcherState/waiting``.
     mutating func navigate(
         player: Vector, trace: PursuitTrace, blocked: Bool, canAttack: Bool,
-        exit: Bool, delta: Int, random: inout CombatRandom
+        exit: Bool, senses: ScratcherSenses = ScratcherSenses(), delta: Int, random: inout CombatRandom
     ) {
         let prey = Prey(player &- positionQ12, yaw: yaw)
         switch control {
+        case .overheadWait:
+            if prey.distance < Self.nearby, sees(player, prey, trace: trace, senses: senses, isOverhead: true) {
+                state.control = .overheadChase
+                state.clock.link(.run)
+            }
+        case .groundPatrol:
+            if prey.distance < Self.nearby || isOnScreen(senses.camera),
+                sees(player, prey, trace: trace, senses: senses, isOverhead: false)
+            {
+                state.control = .groundChase
+                state.clock.link(.walk)
+            }
         case .overheadIdle: waitOverhead(prey, delta: delta, random: &random)
         case .overheadChase:
             turnOverhead(prey, trace: trace, delta: delta, random: &random)
@@ -41,6 +47,23 @@ extension HangedScratcher {
             }
         default: break
         }
+    }
+
+    private func isOnScreen(_ camera: CameraPose?) -> Bool {
+        guard let camera else { return false }
+
+        return ScreenBox(positionQ12 &+ Self.screenBox.low, positionQ12 &+ Self.screenBox.high).isVisible(from: camera)
+    }
+
+    private func sees(
+        _ player: Vector, _ prey: Prey, trace: PursuitTrace, senses: ScratcherSenses, isOverhead: Bool
+    ) -> Bool {
+        guard let sight = senses.sight(isOverhead: isOverhead), !trace.wallToPlayer(prey.offset),
+            sight.covers(distance: prey.distance, turn: prey.turn)
+        else { return false }
+
+        return !trace.sightBlocked(
+            to: CombatSpace.world(player), eyeHeight: hull.shape.aim, light: senses.light)
     }
 
     private mutating func waitOverhead(_ prey: Prey, delta: Int, random: inout CombatRandom) {

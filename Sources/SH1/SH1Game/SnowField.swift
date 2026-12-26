@@ -4,10 +4,6 @@ import simd
 /// The snowflakes around the camera. WeatherParticle_Update, Particle_Spawn and Particle_MovementUpdate, once per
 /// picture. ``flakes`` moves them between two pictures.
 struct SnowField: Sendable {
-    /// SHR's picture is wider than the original's, so the snow reaches twice as far, as dense as in the original.
-    private static let widening = 2
-    /// Flakes for each one of the original.
-    static let density = widening * widening
     /// A flake moves by four times its drift and by twice its speed per picture, in Q12 metres.
     private static let startSpeed = 100
     /// Pictures from the landing to the last one that shows the flake.
@@ -29,7 +25,7 @@ struct SnowField: Sendable {
 
     /// What the code of each map says for itself.
     struct Manner: Equatable, Sendable {
-        /// Metres around the middle in the original. ``SnowField/widening`` stretches it.
+        /// Metres around the middle.
         let reach: Int
         /// Where the flakes start, in Q12 metres.
         let height: Int
@@ -56,7 +52,7 @@ struct SnowField: Sendable {
 
     /// A scene that moves the ground, and the snow with it.
     struct Stream: Equatable, Sendable {
-        /// Metres around the middle in the original. ``SnowField/widening`` stretches it.
+        /// Metres around the middle.
         let reach: Int
         /// Metres a second along the Z axis.
         let speed: Float
@@ -71,7 +67,7 @@ struct SnowField: Sendable {
 
     /// Where the picture shows no snow.
     var walls = SnowWalls()
-    private var slots = [Flake?](repeating: nil, count: StreetWeather.particleCount * density)
+    private var slots = [Flake?](repeating: nil, count: StreetWeather.particleCount)
     private var last: [Flake?] = []
     private var view: WeatherView?
     private var random = CombatRandom()
@@ -90,7 +86,7 @@ struct SnowField: Sendable {
     var cover: Float? { stream.flatMap { age > $0.coverDelay ? $0.cover : nil } }
 
     /// Metres around the middle.
-    var reach: Int { (stream?.reach ?? manner.reach) * Self.widening }
+    var reach: Int { stream?.reach ?? manner.reach }
 
     /// The flakes at the current time, one picture behind it.
     var flakes: [SnowFlake] {
@@ -139,7 +135,7 @@ struct SnowField: Sendable {
         }
         view = now
         last = slots
-        let count = min(weather.flakes * Self.density, slots.count)
+        let count = min(weather.flakes, slots.count)
         for index in count..<slots.count { slots[index] = nil }
 
         // Every flake passes its last draw on to the next one.
@@ -147,11 +143,11 @@ struct SnowField: Sendable {
         var spawned = 0
         for index in 0..<count {
             guard var flake = slots[index] else {
-                guard spawned < weather.snowSpawns * Self.density else { continue }
+                guard spawned < weather.snowSpawns else { continue }
 
                 spawned += 1
                 slots[index] = Flake(
-                    place: randomPlace(in: now, shared: shared), height: manner.height,
+                    place: now.randomPlace(reach: reach, shared: shared, random: &random), height: manner.height,
                     isHeavy: weather.isChanging && weather.flakes <= Self.thinSnow)
                 continue
             }
@@ -179,20 +175,12 @@ struct SnowField: Sendable {
                 flake.jumped = true
                 flake.place =
                     scatters
-                    ? randomPlace(in: now, shared: shared) : now.mirrored(flake.place)
+                    ? now.randomPlace(reach: reach, shared: shared, random: &random) : now.mirrored(flake.place)
             }
             Self.land(&flake, on: floor)
             let isGone = flake.restStep != nil && !manner.rests
             slots[index] = isGone ? nil : flake
         }
-    }
-
-    /// The wider area of a scene is more than the draws cover, so it takes the places of the original and spreads them.
-    private mutating func randomPlace(in view: WeatherView, shared: Int) -> SIMD2<Float> {
-        guard let stream else { return view.randomPlace(reach: reach, shared: shared, random: &random) }
-
-        return view.randomPlace(
-            reach: stream.reach, scale: Float(Self.widening), shared: shared, random: &random)
     }
 
     /// The flake wanders sideways and falls a little faster with each picture.

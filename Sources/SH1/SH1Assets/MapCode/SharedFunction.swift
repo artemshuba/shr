@@ -185,12 +185,13 @@ package enum SharedFunction: UInt32, Sendable {
     case mixModel = 0x8003_cf98  // WorldGfx_CharaModelMaterialSet
 
     case spillBlood = 0x8005_f138  // func_8005F6B0
+    /// A pool of blood on the floor.
+    case splashBlood = 0x8006_2090  // func_800625F4
+    case clearParticles = 0x8005_e194  // func_8005E70C
     /// A place among the particles.
     case newParticle = 0x8005_e268  // Particle_FreeSlotGet
 
     // What SHR does not show yet.
-    case clearParticles = 0x8005_e194  // func_8005E70C
-    case splashBlood = 0x8006_2090  // func_800625F4
     /// The colour of a shape in the light of the map.
     case lightColor = 0x8005_5950  // func_80055ECC
     case fogColor = 0x8005_5914  // func_80055E90
@@ -199,7 +200,7 @@ package enum SharedFunction: UInt32, Sendable {
     case lampShare = 0x8005_57fc  // func_80055D78
     /// The parts of a character that show, by their bones.
     case shownParts = 0x8003_b898  // WorldGfx_CharaModelBoneNodesGet
-    /// The image that covers a surface of the map.
+    /// The image that covers a surface of the map. The mall asks for that of the acid, which SHR draws itself.
     case surfaceImage = 0x8004_1bc0  // WorldMap_ActiveTextureInfoGet
     /// The people who have made the game, from STF_ROLL.BIN.
     case loadCredits = 0x8009_1354  // GameFs_StfRollBinLoad
@@ -229,9 +230,7 @@ package enum SharedFunction: UInt32, Sendable {
     /// Whether the story goes on without what this one shows.
     var isMissing: Bool {
         switch self {
-        case .splashBlood, .lightColor, .fogColor, .fogDepth, .shownParts,
-            .surfaceImage, .drawSpaceCredits:
-            true
+        case .lightColor, .fogColor, .fogDepth, .shownParts, .drawSpaceCredits: true
         default: false
         }
     }

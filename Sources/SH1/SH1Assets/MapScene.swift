@@ -88,6 +88,8 @@ public struct MapScene: Sendable {
     package var objects: MapObjects?
     /// Empty for a map that is one piece.
     package var sectors: [Sector] = []
+    /// Only the sewers have some.
+    package var water: MapWater?
     /// The models that wait for a surface of their own. See ``MapBuilder/effects``.
     package var effects = Set<String>()
     /// The part of the world that the map lies in.
@@ -224,6 +226,9 @@ extension Library {
         scene.ceilings = try AirFrames.ceilings(overlay)
         scene.sectors = sectors
         scene.effects = builder.effects
+        if !builder.water.isEmpty {
+            scene.water = MapWater(corners: builder.water, zones: area.waterZones, sheet: try WaterSheet(self))
+        }
         if loadStory && !location.hasOwnStory {
             scene.story = try MapStory(
                 location.name, overlay: overlay, texts: texts, language: language, library: self)

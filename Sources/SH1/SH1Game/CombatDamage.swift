@@ -153,6 +153,8 @@ struct PlayerInjury: Sendable {
     var reacting: Bool { animation != nil && !dead }
     /// How Harry falls, from an edge or because something throws him on his back.
     private(set) var falls: PlayerFall?
+    /// How he fell the last time. A scene in the mall asks for it later. Nil before the first fall.
+    private(set) var lastWayDown: PlayerFall?
     /// How he moves on in that. The gasp on the ground is still to come at first.
     private var fallMomentum = InjuryMomentum.fall, hasGasped = false
     /// Harry lies still, or the jaws are done with him.
@@ -220,6 +222,7 @@ struct PlayerInjury: Sendable {
         pin = nil
         forgetReaction()
         falls = side
+        lastWayDown = side
         fallMomentum = momentum
         hasGasped = false
         animation = side.playback

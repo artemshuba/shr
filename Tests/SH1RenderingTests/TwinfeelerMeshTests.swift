@@ -59,6 +59,35 @@ import simd
     #expect(visible.allSatisfy { $0 > 0 }, "\(visible)")
 }
 
+/// func_800D1478 divides the size of a cell, 8 by 12, by a quarter of the depth, so that a puff is well over a metre wide.
+@Test(.needsDisc, .needsMetal)
+@MainActor func dustIsAsWideAsInTheOriginal() async throws {
+    let wall = try MarksWall(), assets = try TestDisc.combatAssets().twinfeeler
+    var ground = TwinfeelerGround(), random = CombatRandom()
+    // All legs come out of the floor in the same place.
+    for _ in 0..<12 {
+        ground.advance(
+            164, joint: { _ in [491_520, -4096, 579_584] }, yaw: 0, isUnderground: true, assets: assets, random: &random
+        )
+    }
+    let point = try #require(ground.columns.first { $0.isVisible }).point
+    var effects = CombatEffects()
+    effects.ground = ground
+
+    var width: ClosedRange<Float>?
+    for step in -20...20 {
+        let aside = Float(step) * 0.05
+        for height: Float in [0.1, 0.2, 0.3, 0.4] {
+            let eye = point + [aside, height, 1]
+            guard try await wall.changes(effects, eye: eye) else { continue }
+
+            width = min(width?.lowerBound ?? aside, aside)...max(width?.upperBound ?? aside, aside)
+        }
+    }
+    let shown = try #require(width)
+    #expect((1...1.6).contains(shown.upperBound - shown.lowerBound), "\(shown)")
+}
+
 @MainActor private struct MarksWall {
     private static let fov: Float = 20, distance: Float = 0.4, side = 32
     /// Half a pixel at that distance. The middle pixel lies that much to the lower right of the axis.
@@ -120,6 +149,14 @@ import simd
         }
         #expect(simd_reduce_max(simd_abs(shown - expected)) < 0.6, "\(picture) \(place): \(shown) \(expected)")
         return simd_reduce_max(simd_abs(expected - behind)) > 0.5 ? 1 : 0
+    }
+
+    /// Whether the effects show in the middle of the picture.
+    func changes(_ effects: CombatEffects, eye: SIMD3<Float>) async throws -> Bool {
+        let camera = CameraPose(position: .zero, yaw: 0, pitch: 0)
+        let behind = try await color(nil, camera: camera, origin: eye)
+        let shown = try await color(effects, camera: camera, origin: eye)
+        return simd_reduce_max(simd_abs(shown - behind)) > 0.5
     }
 
     /// Five bits a channel, and whether it shows at all.

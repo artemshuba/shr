@@ -14,8 +14,8 @@ struct MapStoryTests {
     }
 
     static let maps = Location.all.filter { !$0.hasOwnStory }
-    /// The rings and the ball of the boiler room move, and so belong to `MapProp`. The disc has no model for the last.
-    private static let otherModels: Set<String> = ["SPHERE_H", "WHEEL_HI", "PAD_NEAR"]
+    /// The rings and the ball of the boiler room move, and so belong to `MapProp`.
+    private static let otherModels: Set<String> = ["SPHERE_H", "WHEEL_HI"]
 
     /// Every map has a scene, a story and models for what its functions put into it.
     @Test(arguments: maps)

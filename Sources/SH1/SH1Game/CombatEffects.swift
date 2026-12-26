@@ -109,6 +109,8 @@ package struct CombatEffects: Sendable {
     private static let dropSize = 16
     /// How many drops of blood a scene spills at once.
     private static let leakDrops = 3
+    /// The kind of blood in func_8005F55C whose color no option changes.
+    private static let plainKind = 15
 
     private var slots = Array(repeating: Particle.empty, count: 200)
     private var cursor = 0
@@ -176,11 +178,12 @@ package struct CombatEffects: Sendable {
         return nil
     }
 
-    /// func_8005E70C. Nothing but acid stays.
+    /// func_8005E70C. Nothing but acid and the pools of the map stays.
     mutating func clearBlood() {
         for slot in slots.indices {
             switch slots[slot] {
             case .empty, .acid, .spray: break
+            case .pool(let pool) where pool.isOfMap: break
             default: release(slot)
             }
         }
@@ -276,8 +279,8 @@ package struct CombatEffects: Sendable {
     }
 
     mutating func hit(
-        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource? = .harry,
-        anchor: SIMD3<Float>, bullet: Wounds.Bullet? = nil, camera: CameraPose,
+        at point: SIMD3<Float>, size: Int, owner: Int?, blood: BloodSource? = .harry,
+        anchor: SIMD3<Float>, bullet: Wounds.Bullet? = nil, sprays: Bool = true, camera: CameraPose,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
     ) {
         guard let blood else { return }
@@ -287,10 +290,12 @@ package struct CombatEffects: Sendable {
         let burst = BloodBurst(size: size, random: &random)
         let source = ParticlePoint(particle: point)
         // The blood of the Split Head does not follow it.
-        let isFree = blood == .splitHead && owner >= 0
-        let index = isFree ? 24 : anchors.firstIndex { $0.flags == 0 } ?? 24
-        if index < 24 { anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor)) }
-        for _ in 0..<burst.drops {
+        let owner = blood == .splitHead && owner != -1 ? nil : owner
+        let index = owner == nil ? 24 : anchors.firstIndex { $0.flags == 0 } ?? 24
+        if index < 24, let owner {
+            anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor))
+        }
+        for _ in 0..<(sprays ? burst.drops : 0) {
             guard let slot = freeSlot() else { return }
             let p =
                 source
@@ -380,6 +385,24 @@ package struct CombatEffects: Sendable {
         }
     }
 
+    /// func_800625F4: particle type 4, a pool on the floor that is there without anybody who bleeds.
+    ///
+    /// - Parameters:
+    ///   - size: Q8 metres from the middle to a side.
+    ///   - kind: The number of a ``BloodSource``, or ``plainKind``.
+    ///   - isGrown: Whether it has its size at once.
+    mutating func pour(
+        at place: SIMD3<Float>, size: Int, kind: Int, isGrown: Bool, random: inout CombatRandom
+    ) {
+        guard let slot = freeSlot() else { return }
+
+        let source = kind == Self.plainKind ? nil : BloodSource(rawValue: kind)
+        slots[slot] = .pool(
+            Pool(
+                slot: slot, position: ParticlePoint(particle: place), pattern: random.rand16(.poolSpawn) & 3,
+                palette: source?.palette(in: bloodColor) ?? 0, limit: size, isGrown: isGrown))
+    }
+
     /// The picture of a drop and how it is turned.
     private static func sprayPattern(random: inout CombatRandom) -> Int {
         random.rand16(.blood) & 1 != 0
@@ -465,7 +488,7 @@ package struct CombatEffects: Sendable {
             switch slots[i] {
             case .empty: break
             case .pool(let pool):
-                guard pool.owner < ownerCount else {
+                guard pool.isOfMap || pool.owner < ownerCount else {
                     release(i)
                     continue
                 }

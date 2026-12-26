@@ -34,7 +34,7 @@ struct ScratcherStrike {
 
 /// PAL SLT controlState. The two strike states own the whole attack,
 /// including recovery. The animation key and timer distinguish its phases.
-/// Event entrances 1, 5, 14 and 16 are only used by rate and sound checks.
+/// ``waiting`` is only used by rate and sound checks, since no step of a spawn leads to it.
 enum ScratcherState: Int, Sendable {
     case overheadWait = 1
     case overheadIdle = 2

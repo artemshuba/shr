@@ -335,7 +335,7 @@ func combatScratcherRoutes() throws {
                         default: player = [tick < hz * 2 ? 18500 : 0, 0, z + (tick >= 4 * hz ? 70000 : 11000)]
                         }
                         let trace = PursuitTrace(origin: actor.position, collision: street, actors: [])
-                        let exit = HangedScratcher.ceilingExit(at: actor.positionQ12, material: 1)
+                        let exit = ScratcherCeiling.sewer.ends(at: actor.positionQ12, material: 1)
                         actor.navigate(
                             player: player, trace: trace, blocked: trial == 3, canAttack: trial != 2,
                             exit: exit, delta: delta, random: &random)
@@ -473,7 +473,7 @@ func combatScratcherObstacle() throws {
         #expect(actor.positionQ12.z < 4096)
     }
     #expect(actor.positionQ12.z > 0)
-    let exit = HangedScratcher.ceilingExit
+    let exit = ScratcherCeiling.sewer.ends
     #expect(exit(.zero, 1) && !exit(.zero, 7))
     #expect(exit([-62 * 4096, 0, -14 * 4096 - 1], 1))
     #expect(!exit([-62 * 4096, 0, -14 * 4096], 1))

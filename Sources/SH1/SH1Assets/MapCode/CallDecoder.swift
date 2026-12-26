@@ -3,6 +3,7 @@ import simd
 
 /// Reads the calls of a running map. It remembers what earlier ones have prepared.
 struct CallDecoder: Sendable {
+    typealias Floor = (SIMD2<Float>) -> ProgramFloor
     private typealias Work = ConsoleLayout.Work
 
     /// What a function gets back.
@@ -10,6 +11,8 @@ struct CallDecoder: Sendable {
         /// Known without the game.
         case answer(UInt32)
         case request(ProgramRequest)
+        /// The game does it, and the answer is known without it.
+        case both(ProgramRequest, UInt32)
 
         static let nothing = Self.answer(0), done = Self.answer(1)
     }
@@ -22,8 +25,8 @@ struct CallDecoder: Sendable {
 
     /// `SfxFlag_NoDistAtten` and `SfxFlag_UpdateAttribs`
     private static let staysLoud = 2, adjusts = 4
-    /// `s_CollisionSurface.floorType`
-    private static let floorKind: UInt32 = 8
+    /// `s_CollisionSurface.slopeGradientX`, `.slopeGradientZ` and `.floorType`
+    private static let floorSlope: (x: UInt32, z: UInt32) = (4, 6), floorKind: UInt32 = 8
     /// The surface in `s_CollisionResult`.
     private static let wallSurface: UInt32 = 12
     /// The last `e_InventoryItemId` that is none.
@@ -52,8 +55,6 @@ struct CallDecoder: Sendable {
 
     /// The models that the map has named, by the addresses of their records.
     var names = [UInt32: String]()
-    /// The floor under Harry's feet, and its height in metres on the axis of the original.
-    var floor = 0, floorHeight: Float = 0
     var bones = [Int: BonePlace]()
     var victimBones = [BonePlace]()
     var isCameraSteady = true
@@ -65,6 +66,8 @@ struct CallDecoder: Sendable {
     private(set) var meshes = [Int: MeshChoice]()
     /// How the characters let what is behind them through, by their `e_CharaId`.
     private(set) var blends = [Int: BlendChoice]()
+    /// Those whom the scene has brought for SHR.
+    var guests = [SceneEnemy]()
     /// Reads a file of the disc by its number.
     private let file: @Sendable (Int) -> Data?
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
@@ -93,7 +96,8 @@ struct CallDecoder: Sendable {
     /// - Returns: Nil for a picture without things.
     mutating func endPicture(in memory: ConsoleMemory) -> ThingPicture? { things.endPicture(in: memory) }
 
-    mutating func decode(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+    /// - Parameter floor: The floor at a place on the map.
+    mutating func decode(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
         switch call.function {
         case .message:
             .request(.message(call.number(0), isSilent: memory.word(Self.answerFlags) & Work.silentAnswer != 0))
@@ -136,10 +140,10 @@ struct CallDecoder: Sendable {
         case .surfacesOn: .request(.surfaces(on: call.number(0) & 0xffff, off: 0))
         case .surfacesOff: .request(.surfaces(on: 0, off: call.number(0) & 0xffff))
         case .floorSurface:
-            leaveFloor(at: call.arguments[0], in: &memory)
-        case .walls: letPass(call, in: &memory)
+            leave(floor(Self.point(call.arguments[1], call.arguments[2])), at: call.arguments[0], in: &memory)
+        case .walls: letPass(call, in: &memory, floor: floor)
         case .spawnFlags, .spawnPosition: leaveEnemy(call, in: &memory)
-        case .spawn: bring(call, in: &memory)
+        case .spawn: bring(call, in: &memory, floor: floor)
         case .removeCharacter: remove(call.arguments[0], in: &memory)
         case .moveBones: keepPose(call)
         case .scaleBone: keepScale(call)
@@ -159,6 +163,12 @@ struct CallDecoder: Sendable {
         case .drawMode:
             markDrawMode(at: call.arguments[0], in: &memory)
         case .spillBlood: spill(call, in: memory)
+        case .splashBlood:
+            .request(
+                .pool(
+                    at: Self.place(at: call.arguments[0], in: memory), size: Self.half(call, 1), kind: call.number(2),
+                    isGrown: call.number(3) != 0))
+        case .clearParticles: clearParticles(in: &memory)
         case .beginCredits: .request(.prepareCredits(ending: call.number(0)))
         case .playCredits: .request(.startCredits)
         case .endCredits: endCredits(in: &memory)
@@ -179,18 +189,30 @@ struct CallDecoder: Sendable {
         return UInt32(slot)
     }
 
+    private func clearParticles(in memory: inout ConsoleMemory) -> Reply {
+        ParticleTable.stop(in: &memory)
+        return .request(.clearBlood)
+    }
+
     /// SetDrawStp gives the packet its length, by which the next one is found.
     private func markDrawMode(at packet: UInt32, in memory: inout ConsoleMemory) -> Reply {
         memory.write(Self.drawModeTag, at: packet)
         return .nothing
     }
 
-    /// func_8005F6B0. The scenes know only two of its kinds of a hit.
+    /// func_8005F6B0
     private func spill(_ call: MapCall, in memory: ConsoleMemory) -> Reply {
-        let kind = call.number(2)
-        guard kind == Self.bleeding || kind == Self.pouring else { return .nothing }
+        let size = call.number(2), place = Self.place(at: call.arguments[1], in: memory)
+        guard size != Self.bleeding && size != Self.pouring else {
+            return .request(.spill(at: place, isLiquid: size == Self.pouring))
+        }
 
-        return .request(.spill(at: Self.place(at: call.arguments[1], in: memory), isLiquid: kind == Self.pouring))
+        let victim = call.arguments[0]
+        return .request(
+            .bleed(
+                at: place, body: Self.place(at: victim &+ ConsoleLayout.Character.x, in: memory), size: size,
+                kind: call.number(3),
+                sprays: memory.byte(victim &+ ConsoleLayout.Character.kind) != ConsoleLayout.Character.mumbler))
     }
 
     // MARK: - The end of the game
@@ -312,7 +334,9 @@ struct CallDecoder: Sendable {
                     id, balance: Self.byte(call, 1), attenuation: call.number(2) & 0xff, pitch: Self.byte(call, 3)))
         case .stopSound: return .request(.stopSound(id))
         case .soundBalance: return .request(.balance(of: Self.place(at: call.arguments[0], in: memory)))
-        case .stepSound: return .request(.step(id, volume: call.number(2), pitch: Self.byte(call, 3)))
+        case .stepSound:
+            let place = Self.place(at: call.arguments[1], in: memory)
+            return .request(.step(id, at: place, volume: call.number(2), pitch: Self.byte(call, 3)))
         case .placedSound:
             let place = Self.place(at: call.arguments[1], in: memory), flags = call.number(3)
             guard flags & Self.adjusts == 0 else {
@@ -356,19 +380,35 @@ struct CallDecoder: Sendable {
         return .request(progress == nil ? .lights(numbers) : .lightChange(numbers))
     }
 
-    private func leaveFloor(at surface: UInt32, in memory: inout ConsoleMemory) -> Reply {
-        memory.write(ConsoleMemory.fixed(floorHeight), at: surface)
-        memory.write(UInt32(0), at: surface &+ 4)
-        memory.write(UInt8(truncatingIfNeeded: floor), at: surface &+ Self.floorKind)
+    private func leave(_ floor: ProgramFloor, at surface: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        memory.write(UInt32(bitPattern: Int32(floor.height)), at: surface)
+        memory.write(UInt16(truncatingIfNeeded: floor.slope.x), at: surface &+ Self.floorSlope.x)
+        memory.write(UInt16(truncatingIfNeeded: floor.slope.y), at: surface &+ Self.floorSlope.z)
+        memory.write(UInt8(truncatingIfNeeded: floor.kind), at: surface &+ Self.floorKind)
         return .nothing
     }
 
-    /// Collision_WallDetect. The ways of the scenes lead past the walls.
-    private func letPass(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+    /// Collision_WallDetect. The ways of the scenes lead past the walls. Somebody whom nothing holds back has only his own
+    /// height for a floor: Collision_DefaultResultSet.
+    private func letPass(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
         for axis in 0..<3 as Range<UInt32> {
             memory.write(memory.word(call.arguments[1] &+ 4 * axis), at: call.arguments[0] &+ 4 * axis)
         }
-        return leaveFloor(at: call.arguments[0] &+ Self.wallSurface, in: &memory)
+
+        let character = call.arguments[2]
+        func goal(_ axis: UInt32, _ place: UInt32) -> UInt32 {
+            memory.word(character &+ place) &+ memory.word(call.arguments[1] &+ axis)
+        }
+
+        let surface = call.arguments[0] &+ Self.wallSurface
+        let collision = memory.byte(character &+ ConsoleLayout.Character.collision)
+        guard collision & ConsoleLayout.Character.collisionMask != ConsoleLayout.Character.passes else {
+            let height = memory.signedWord(character &+ ConsoleLayout.Character.y)
+            return leave(ProgramFloor(height: height, kind: 0), at: surface, in: &memory)
+        }
+
+        let point = Self.point(goal(0, ConsoleLayout.Character.x), goal(8, ConsoleLayout.Character.z))
+        return leave(floor(point), at: surface, in: &memory)
     }
 
     /// Fs_QueueStartRead, which SHR does not keep anybody waiting for.
@@ -403,21 +443,39 @@ struct CallDecoder: Sendable {
     // MARK: - Characters
 
     /// Chara_Spawn. SHR brings an enemy that it moves itself.
-    private func bring(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+    private mutating func bring(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
         guard let kind = UInt8(exactly: call.arguments[0]), ConsoleMemory.isActor(kind) else {
-            let place = SIMD2(Float(call.number(2)), -Float(call.number(3))) / 4096
-            return .request(
-                .spawn(
-                    EnemySpawn(
-                        row: call.number(1), character: call.number(0), position: place,
-                        yaw: Float(call.number(4)) * .pi / 2048, start: call.number(5), difficulty: 0)))
+            return bringGuest(call, in: &memory, floor: floor)
         }
-        guard let slot = memory.freeSlot else { return .answer(UInt32(Work.enemyCount)) }
+        guard let slot = memory.freeSlot(besides: guests) else { return .answer(UInt32(Work.enemyCount)) }
 
+        let height = floor(Self.point(call.arguments[2], call.arguments[3])).height
         memory.bring(
-            kind, to: slot, at: [call.arguments[2], call.arguments[3]], floor: ConsoleMemory.fixed(floorHeight),
+            kind, to: slot, at: [call.arguments[2], call.arguments[3]], floor: UInt32(bitPattern: Int32(height)),
             yaw: UInt16(truncatingIfNeeded: call.arguments[4]), start: UInt8(truncatingIfNeeded: call.arguments[5]))
         return .answer(UInt32(slot))
+    }
+
+    /// The scene hears where the enemy is in the memory, and can write to it there.
+    private mutating func bringGuest(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
+        let spawn = EnemySpawn(
+            row: call.number(1), character: call.number(0),
+            position: SIMD2(Float(call.number(2)), -Float(call.number(3))) / 4096,
+            yaw: Float(call.number(4)) * .pi / 2048, start: call.number(5), difficulty: 0)
+        guard let slot = memory.freeSlot(besides: guests) else {
+            return .both(.spawn(spawn), UInt32(Work.enemyCount))
+        }
+
+        memory.bring(
+            ConsoleLayout.Character.anyEnemy, to: slot, at: [call.arguments[2], call.arguments[3]],
+            floor: UInt32(bitPattern: Int32(floor(Self.point(call.arguments[2], call.arguments[3])).height)),
+            yaw: UInt16(truncatingIfNeeded: call.arguments[4]), start: UInt8(truncatingIfNeeded: call.arguments[5]),
+            row: spawn.row)
+        memory.write(
+            ConsoleLayout.Character.hasBegun,
+            at: ConsoleMemory.character(in: slot) &+ ConsoleLayout.Character.control)
+        guests.append(SceneEnemy(slot: slot, row: spawn.row, character: spawn.character))
+        return .both(.spawn(spawn), UInt32(slot))
     }
 
     /// Chara_ModelCharaIdClear
@@ -522,6 +580,11 @@ struct CallDecoder: Sendable {
     private static func place(_ arguments: [UInt32]) -> SIMD3<Float> {
         func metres(_ index: Int) -> Float { Float(Int32(bitPattern: arguments[index])) / 4096 }
         return [metres(0), -metres(1), -metres(2)]
+    }
+
+    /// A place on the map by its X and Z, Q12.
+    private static func point(_ x: UInt32, _ z: UInt32) -> SIMD2<Float> {
+        [Float(Int32(bitPattern: x)), -Float(Int32(bitPattern: z))] / 4096
     }
 
     private static func flag(_ call: MapCall, _ index: Int) -> Bool { call.number(index) & 0xff != 0 }

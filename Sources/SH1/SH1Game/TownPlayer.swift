@@ -44,8 +44,22 @@ package struct TownPlayer: Sendable {
     private var transition = PoseBlend()
     private var gaitLink = false
     var changingGait: Bool { motor?.legs.changingGait ?? (gaitLink && transition.weight < 1) }
-    package var previous: PoseSample? { locomotion == nil ? transition.previous : nil }
-    package var blend: Float { transition.weight }
+    package var previous: PoseSample? {
+        leftReaction != nil ? reactionEnd?.pose : locomotion == nil ? transition.previous : nil
+    }
+    package var blend: Float {
+        leftReaction != nil ? Float(locomotion?.alpha ?? 0) / 4096 : transition.weight
+    }
+    /// The last pose of a blow, a hold or a fall.
+    private var reactionEnd: (pose: PoseSample, bank: HarryReaction)?
+    /// The bank of that pose, as long as he still goes from it to the one that he stands in.
+    package var leftReaction: HarryReaction? {
+        guard let reactionEnd, let locomotion, locomotion.linking, locomotion.weaponTrack == nil else { return nil }
+
+        return reactionEnd.bank
+    }
+    /// How tired he was when the reaction began.
+    private var endurance = PlayerExhaustion()
     /// Weight per second of ``transition``.
     private var linkRate: Float { gaitLink ? Self.gaitLinkRate : Float(action.motion.track.blend) }
     private var scripted: PoseSample?
@@ -213,6 +227,7 @@ package struct TownPlayer: Sendable {
         if let locomotion {
             result.scripted = locomotion.presented(from: old.locomotion ?? locomotion, fraction: t)
             result.motor = motor
+            result.reactionEnd = reactionEnd
         }
         result.position += (position - old.position) * t
         result.yaw += (yaw - old.yaw) * t
@@ -275,6 +290,7 @@ package struct TownPlayer: Sendable {
         let angle = start + GroanerMovement.signed(motion.yaw - start)
         yaw = Float(angle) * .pi / 2048
         travelOffset = Float(motion.headingOffset) * .pi / 2048
+        if !motion.legs.linking { reactionEnd = nil }
         if let lift = motion.lift { fallSpeedQ12 = lift }
         motor = motion
     }
@@ -296,10 +312,21 @@ package struct TownPlayer: Sendable {
 
     mutating func startInjury(momentum: InjuryMomentum, collision: TownCollision) {
         let residual = GroanerMovement.metres(motor?.speed ?? GroanerMovement.q(speed)), heading = travelOffset
+        motor.map { endurance = $0.legs.exhaustion }
+        reactionEnd = nil
         stage(.idle, seconds: 0, speed: momentum.speed(from: residual), collision: collision)
         // The encounter shows the blend into the reaction itself.
         transition = PoseBlend()
         travelOffset = momentum.heading(from: heading)
+    }
+
+    /// Player_ExtraStateSet with PlayerState_None. He stands up straight before he can go on.
+    mutating func recover(from pose: PoseSample, in bank: HarryReaction) {
+        motor = PlayerMotor(standing: PlayerLocomotion(exhaustion: endurance))
+        reactionEnd = (pose, bank)
+        action = .idle
+        speed = 0
+        travelOffset = 0
     }
 
     mutating func moveDuringInjury(

@@ -31,6 +31,8 @@ enum ConsoleLayout {
         /// `GsOUT_PACKET_P`, and `TEMP_MEMORY_ADDR`, where the shapes that a function draws by itself go. Nothing reads
         /// them there.
         static let packetPointer: UInt32 = 0x800c_6608, packets: UInt32 = 0x801a_2600
+        /// `field_4` in `FS_BUFFER_1`: where the water of func_800D6490 splashes. Q8 metres
+        static let sprayPlace: UInt32 = 0x801e_2604
     }
 
     /// `g_Screen_FadeStatus`
@@ -92,8 +94,6 @@ enum ConsoleLayout {
         static let stepData: UInt32 = 0x28, stepDataCount = 2
         static let bars: UInt32 = 0x30
         static let harry: UInt32 = 0x4c, harryExtra: UInt32 = 0x174
-        /// `s_PlayerExtra.state`, a value of `e_PlayerState`.
-        static let harryState: UInt32 = 0x190
         static let enemies: UInt32 = 0x1a0, enemyCount = 6
         /// `playerBoneCoords`, rows of `GsCOORDINATE2`.
         static let harryBones: UInt32 = 0x890, boneSize: UInt32 = 0x50, harryBoneCount = 18
@@ -120,6 +120,8 @@ enum ConsoleLayout {
         static let kind: UInt32 = 0, control: UInt32 = 0x02, start: UInt32 = 0x03
         /// The last `e_CharaId` of an enemy.
         static let lastEnemy: UInt8 = 24, anyEnemy: UInt8 = 2
+        /// `Chara_Mumbler`
+        static let mumbler: UInt8 = 9
         /// `s_ModelAnim`
         static let clip: UInt32 = 0x04, firstMapClip: UInt32 = 0x05, clipFlags: UInt32 = 0x06
         static let clipTime: UInt32 = 0x08, clipKey: UInt32 = 0x0c, clipShare: UInt32 = 0x0e
@@ -132,9 +134,22 @@ enum ConsoleLayout {
         static let health: UInt32 = 0xb0
         /// `timer_C6`, Q12: how much of the light on the model is gone.
         static let fade: UInt32 = 0xc6
+        /// The byte whose lower half is `collision.state`, an `e_CharaCollisionState`. With `CharaCollisionState_Default`
+        /// neither walls nor the floor hold somebody back, and Harry begins with `CharaCollisionState_Npc`.
+        static let collision: UInt32 = 0xe1, collisionMask: UInt8 = 15, passes: UInt8 = 5, usualCollision: UInt8 = 3
+        /// `s_PropsPlayer.floorHeight`: the floor that Harry last stood on in play.
+        static let lastFloor: UInt32 = 0xec
         /// `s_PropsMonsterCybil`: what she is up to, the clip of her legs with ``rideClip`` on a horse, and the horse.
         static let cybilState: UInt32 = 0xe8, cybilClip: UInt32 = 0xec, cybilHorse: UInt32 = 0xfe
         static let rideClip: UInt16 = 12
+        /// The flags of `s_PropsHangedScratcher`, and HangedScratcherFlag_7: a scene lets it go.
+        static let scratcherFlags: UInt32 = 0xe8, released: UInt8 = 1 << 7
+        /// Any `controlState` but zero, with which an enemy begins anew.
+        static let hasBegun: UInt8 = 1
+        /// `s_PropsTwinfeeler.flags`
+        static let feelerFlags: UInt32 = 0x114
+        /// `s_PropsPlayer.field_10D`: 1 if Harry last fell backward.
+        static let lastFall: UInt32 = 0x10d
         /// `s_PropsPlayer.moveSpeed`
         static let walkingSpeed: UInt32 = 0x126
     }
@@ -175,7 +190,7 @@ enum ConsoleLayout {
         /// `g_Particle_ActiveCount`: where the next free row is looked for.
         static let next: UInt32 = 0x800c_39f8
         /// `D_800C4414`: what else of the particles is on.
-        static let flags: UInt32 = 0x800c_3a04, waterRuns: UInt32 = 1 << 3
+        static let flags: UInt32 = 0x800c_3a04, fireBurns: UInt32 = 1 << 0, waterRuns: UInt32 = 1 << 3
         /// func_8005E89C: every picture of all particles.
         static let update: UInt32 = 0x8005_e324, updateEnd: UInt32 = 0x8005_efe4
         /// func_80064F04 leaves a round light, and func_80064FC0 draws it.
@@ -205,8 +220,12 @@ enum ConsoleLayout {
         static let hiddenTarget = 0x10c
         /// `particleBuffer` and `particleBufferSize`
         static let particles = 0x50, particleCount = 0x54
+        /// `func_64` and `func_68`: a flame and a spark. sharedFunc_800CB040 and sharedFunc_800CB884 of fire.c.
+        static let drawFlame = 0x68, drawSpark = 0x6c
         /// `func_80` and `func_84`: a fume waits and rises.
         static let waitFume = 0x84, drawFume = 0x88
+        /// `func_90`: what shines on the water where a key lies, func_800CB25C.
+        static let drawShine = 0x94
         /// `func_98`, `func_A4` and `func_B4`: what floats on the water, where it splashes, and a light in the sky.
         static let drawWater = 0x9c, drawSplash = 0xa8, drawLight = 0xb8
         static let enemyGroups = 0x24c, enemies = 0x250

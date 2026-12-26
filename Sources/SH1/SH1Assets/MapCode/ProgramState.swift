@@ -18,6 +18,8 @@ package struct ProgramState: Sendable, Equatable {
     package var enemies: [UInt32]
     /// Metres above the ground plane.
     package var height: Float
+    /// Q12, with Y down: the floor below Harry in play. Nil where there is none.
+    package var lastFloor: Int?
     /// Harry's direction on the axes of the original, with 4096 units to a turn.
     package var yaw: Int
     /// Q12.
@@ -27,8 +29,8 @@ package struct ProgramState: Sendable, Equatable {
     /// The time that has passed for the world. A function stops it with a zero.
     package var worldTime: Int
     package var isStanding = true
-    /// The floor under Harry's feet, a value of `e_FloorType`.
-    package var floor = 0
+    /// Whether Harry went backward when he last fell from an edge.
+    package var hasFallenBackward = false
     /// What went down since the last picture.
     package var keys = Set<Key>()
     /// What is still down, and what a key that stays down repeats with this picture.
@@ -50,6 +52,8 @@ package struct ProgramState: Sendable, Equatable {
     package var restartsFade = false
     /// Q12 shares of the picture in a second, or zero for the usual speed. Only the functions change it.
     package internal(set) var fadeSpeed = 0
+    /// The speed that the update of the map gives to the fade that goes on, in shares like ``fadeSpeed``.
+    package internal(set) var changedFadeSpeed: Int?
     package var bars = Bars.hidden
     /// How far the light has gone over to that of ``ProgramRequest/lightChange(_:)``, from 0 to 1.
     package var lightShare: Float?
@@ -62,10 +66,8 @@ package struct ProgramState: Sendable, Equatable {
     package var isHarryVisible = true
     /// BgmStatusFlag_Pause: whether a function keeps the world out of this picture without a call that does.
     package internal(set) var isWorldHidden = false
-    /// Whether a scene moves Harry.
+    /// Whether a scene moves Harry. It also keeps him at ``height`` then, wherever the floor is.
     package var isHarryDirected = false
-    /// Whether Harry stays at ``height``, away from the floor.
-    package internal(set) var keepsHeight = false
     /// The ending that the player has seen, as a bit of `e_GameEndingFlags`. The game is over then.
     package internal(set) var ending: Int?
 

@@ -96,6 +96,24 @@ struct MapProgramTests {
         if let command = sample.command { #expect(player.requests.contains(.call(command))) }
     }
 
+    /// The one number that answers a function keeps all that it asks about the floor.
+    @Test func floorGoesThroughOneNumber() {
+        for height in [-32_768, -1, 0, 5000] {
+            for slope in [SIMD2(0, 0), [-1400, 2], [3000, -4096]] {
+                let floor = ProgramFloor(height: height, kind: 11, slope: slope)
+                #expect(ProgramFloor(answer: floor.answer) == floor)
+            }
+        }
+    }
+
+    /// SHR has the dust and the marks of the larva itself, so the machine may not run into their functions.
+    @Test func mallLeavesTheFloorAlone() throws {
+        let story = try #require(try TestDisc.map(.mall).story)
+        #expect(story.missingCalls.isEmpty, "\(story.missingCalls)")
+        #expect(story.televisionSheets != nil)
+        #expect(try #require(try TestDisc.map(.town).story).televisionSheets == nil)
+    }
+
     /// Every scene of the town has all that it needs.
     @Test func townHasNoGaps() throws {
         let story = try #require(try TestDisc.map(.town).story)

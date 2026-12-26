@@ -523,6 +523,32 @@ func combatParticleBuffer() throws {
     #expect(full.splats.allSatisfy { $0 < 0 })
 }
 
+/// func_800625F4 and func_80062708 with particle type 4: nobody owns such a pool, it does not wait, and func_8005E70C
+/// leaves it alone.
+@Test func poolsOfTheMapStay() throws {
+    var f = BloodFixture()
+    f.random = CombatRandom(recording: true)
+    f.effects.bloodColor = .green
+    f.effects.pour(at: .zero, size: 72, kind: 2, isGrown: true, random: &f.random)
+    f.effects.pour(at: [0, 0, 1], size: 110, kind: 15, isGrown: false, random: &f.random)
+    #expect(f.random.draws?.count == 2)
+
+    f.step()
+    let grown = try #require(f.effects.pools.first)
+    #expect(grown.isOfMap && grown.radius == 72 && grown.palette == 6 && grown.intensity == 160)
+    // The second one begins with nothing.
+    #expect(f.effects.pools.count == 1)
+
+    f.step(100)
+    let radii = f.effects.pools.map(\.radius)
+    #expect(radii.count == 2 && radii[0] == 72 && (2..<110).contains(radii[1]))
+
+    f.effects.clearBlood()
+    f.step(700)
+    // The option for the color leaves the blood of kind 15 red.
+    #expect(f.effects.pools.map(\.radius) == [72, 110] && f.effects.pools.map(\.palette) == [6, 0])
+}
+
 // Groaner_ControlDeath, groaner.c 998–1040. Only an incoming
 // death-end row with zero motion may set flag 6, even if targeted.
 @Test func combatGroanerBlood() {

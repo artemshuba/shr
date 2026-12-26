@@ -612,7 +612,8 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, rainColor: world.rainColor,
-            flakes: world.snowflakes, particles: world.particles, snowCover: world.snowCover,
+            flakes: world.snowflakes, particles: world.particles, televisions: world.televisions,
+            snowCover: world.snowCover,
             snowSetback: world.snowSetback,
             figures: world.figures, prop: world.sceneItem, parts: world.parts,
             lighter: world.lighter,
@@ -622,6 +623,7 @@ final class LocationSession {
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon, hidesFlare: world.hidesFlare,
             hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint,
             afterimage: world.afterimage, blackness: Float(world.blackOpacity),
+            isSoft: world.isSoft,
             isFreeCamera: !world.controlling && !world.inCutscene)
     }
 

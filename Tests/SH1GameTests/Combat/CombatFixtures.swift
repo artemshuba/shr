@@ -108,10 +108,10 @@ struct RangeFixture {
         scene.key(key, down: false)
     }
 
-    mutating func advance(_ ticks: Int, controls: Set<Control> = []) {
+    mutating func advance(_ ticks: Int, controls: Set<Control> = [], running: Bool = false) {
         for _ in 0..<ticks {
             scene.clearSounds()
-            scene.tick(time.next(), player: &player, controls: controls, running: false, collision: collision)
+            scene.tick(time.next(), player: &player, controls: controls, running: running, collision: collision)
         }
     }
 }

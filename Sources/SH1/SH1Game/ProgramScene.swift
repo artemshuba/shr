@@ -24,6 +24,7 @@ struct ProgramScene: Sendable {
         let balance: (SIMD3<Float>) -> Int
         /// How much of the lamp gets to a place, in 1/128.
         let lampLevel: (SIMD3<Float>) -> Int
+        let floor: (SIMD2<Float>) -> ProgramFloor
     }
 
     /// The slot of the function among those of the map.
@@ -87,6 +88,7 @@ struct ProgramScene: Sendable {
             return context.items[item, default: 0] > 0 ? 1 : 0
         case .balance(let place): return context.balance(place)
         case .lampLevel(let place): return context.lampLevel(place)
+        case .floor(let place): return context.floor(place).answer
         case .startCredits, .showCredits:
             requests.append(request)
             return 1

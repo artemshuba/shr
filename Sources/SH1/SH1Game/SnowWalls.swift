@@ -1,7 +1,7 @@
 import SH1Assets
 import simd
 
-/// `g_WeatherParticle_Box` and what each map does with it: the houses, sheds and roofs that no snow falls into.
+/// `g_WeatherParticle_Box` and what each map does with it: the houses, sheds and roofs that no snow or rain falls into.
 ///
 /// Every map has this in its own code, by the room and by where Harry stands. The last walls stay as they are in a
 /// room that says nothing.
@@ -21,11 +21,33 @@ struct SnowWalls: Equatable, Sendable {
         13: SnowWall([145, 24], [132, 24]), schoolDoor: SnowWall([96.5, 15], [103.5, 15]),
     ]
     private static let schoolDoor = 14
-    /// The snow in ``schoolDoor`` has its place 256 steps of the ordering table farther away, in metres.
+    /// The antique shop of MAP2_S02 and MAP4_S02 has neither a window nor snow or rain.
+    private static let antiqueShop = 17
+    /// The only room of MAP4_S03 under the open sky, and the wall of the mall there.
+    private static let mallYard = 20
+    private static let mallFront = SnowWall([133, 130], [133, 150])
+    /// The rooms of MAP5_S03 with a window. No other room there has snow.
+    private static let motelWindows = [
+        7: SnowWall([55.5, 63], [55.5, 58]), 8: SnowWall([100, 56.5], [104, 56.5]),
+    ]
+    /// The snow in ``schoolDoor``, behind the windows of the motel and behind most windows of the hospital has its place
+    /// 256 steps of the ordering table farther away, in metres.
     private static let doorDepth: Float = 8
+
+    /// The windows of the hospital by the rooms of MAP3_S00, S01 and S06. No other room there has snow.
+    private static let hospitalWindows = [
+        3: [SnowWall([101.5, 100], [101.5, 105])],
+        hospitalCorner: [SnowWall([17.7, 30], [17.7, 17]), SnowWall([17.5, 15], [15, 15])],
+        8: [SnowWall([63.5, 57], [63.5, 63])], 9: [SnowWall([104, 56], [104, 61.5])],
+        11: [SnowWall([143.8, 18], [143.8, 22])],
+    ]
+    /// The room with windows on two sides. Its snow has its usual place in the ordering table.
+    private static let hospitalCorner = 5
 
     /// A flake behind all of them appears in front of the last one.
     private(set) var walls = [SnowWall]()
+    /// Whether every wall sends back what is behind it, whatever the others hide.
+    private var actsAlone = false
     /// Whether the first wall is one under a roof.
     private var hasRoof = false
     /// Q12, with Y down. No room but one sets it, and it stays from then on.
@@ -35,9 +57,16 @@ struct SnowWalls: Equatable, Sendable {
     /// How much farther away than it is the picture sorts the snow, in metres.
     private(set) var setback: Float = 0
 
-    /// Whether a room of the map shows any snow.
+    /// Whether a room of the map shows any snow or rain.
     static func open(_ room: Int, of location: Location) -> Bool {
-        location != .schoolAfter || schoolWindows[room] != nil
+        switch location {
+        case _ where location.isHospitalOfFog: hospitalWindows[room] != nil
+        case .schoolAfter: schoolWindows[room] != nil
+        case .centralTown, .otherTown: room != antiqueShop
+        case .mall: room == mallYard
+        case .motel: motelWindows[room] != nil
+        default: true
+        }
     }
 
     /// WeatherParticle_SystemUpdate as a room loads.
@@ -52,12 +81,21 @@ struct SnowWalls: Equatable, Sendable {
         case (.town, 23): set([SnowWall([-186, 301], [-188, 301])], hasRoof: true)
         case (.town, 37): set([SnowWall([121, 223], [114, 223]), SnowWall([128.3, 215], [128.3, 220])])
         case (.town, 40): set(Self.box([-48, 349], [-48, 343], [-39, 343], [-39, 349]))
-        case (.town, _): set([])
+        case (.town, _), (.centralTown, _): set([])
+        case (.mall, Self.mallYard): set([Self.mallFront])
         case (.schoolAfter, _):
             guard let window = Self.schoolWindows[room] else { return }
 
             set([window])
             setback = room == Self.schoolDoor ? Self.doorDepth : 0
+        case (.motel, _):
+            setback = Self.doorDepth
+            if let window = Self.motelWindows[room] { set([window]) }
+        case _ where location.isHospitalOfFog:
+            let windows = Self.hospitalWindows[room]
+            set(windows ?? [])
+            setback = windows == nil || room == Self.hospitalCorner ? 0 : Self.doorDepth
+            actsAlone = true
         default: break
         }
     }
@@ -69,6 +107,7 @@ struct SnowWalls: Equatable, Sendable {
         switch location {
         case .town: followInTown(SIMD2<Double>(Double(harry.x), Double(harry.z)) / 4096, room: room)
         case .townHouses: followInHouses(harry, room: room)
+        case .resort: followInResort(SIMD2<Double>(Double(harry.x), Double(harry.z)) / 4096)
         default: break
         }
     }
@@ -79,6 +118,7 @@ struct SnowWalls: Equatable, Sendable {
     func place(of flake: SIMD2<Int>, height: Int) -> SIMD2<Int> {
         guard var last = walls.last else { return flake }
 
+        if actsAlone { return walls.reduce(flake) { $1.hides($0) ? $1.mirrored($0) : $0 } }
         if hasRoof && height >= roofHeight { last = last.moved(toZ: last.start.y + Self.roofDepth + height >> 2) }
         let isHidden = last.hides(flake) && walls.dropLast().allSatisfy { $0.hides(flake) }
         return isHidden ? last.mirrored(flake) : flake
@@ -146,6 +186,23 @@ struct SnowWalls: Equatable, Sendable {
         }
 
         set(harry.x < Self.singleWindowX * 4096 ? Array(houseWalls.prefix(1)) : houseWalls)
+    }
+
+    /// The two roofs of MAP5_S01 over the pavement.
+    private mutating func followInResort(_ harry: SIMD2<Double>) {
+        if Self.contains(harry, x: 13...44, z: -33 ... -20) {
+            set([
+                SnowWall([24, -19], [24, -21.5]), SnowWall([31.5, -21.5], [31.5, -19]),
+                SnowWall([24, -21.5], [31.5, -21.5]),
+            ])
+        } else if Self.contains(harry, x: 43...70, z: -82 ... -56) {
+            set([
+                SnowWall([58.7, -70.5], [58.7, -68]), SnowWall([54.5, -68], [54.5, -70.5]),
+                SnowWall([54.5, -70.5], [58.7, -70.5]),
+            ])
+        } else {
+            set([])
+        }
     }
 
     private mutating func set(_ walls: [SnowWall], hasRoof: Bool = false) {

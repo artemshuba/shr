@@ -96,6 +96,8 @@ struct StorySpawner: Sendable {
         return slot
     }
 
+    func slot(of row: Int) -> Int? { rows.firstIndex(of: row) }
+
     func row(in slot: Int) -> Int? { rows.indices.contains(slot) ? rows[slot] : nil }
 
     /// Frees a slot. Its enemy can come back.

@@ -66,13 +66,13 @@ struct CombatField: Sendable {
         }
     }
 
-    /// Spawns blood at a contact. `owner` is the slot that it follows, or -1 for Harry.
+    /// Spawns blood at a contact. `owner` is the slot that it follows, or -1 for Harry. Nil if it follows nobody.
     mutating func bleed(
-        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource?, anchor: SIMD3<Float>,
-        bullet: Wounds.Bullet? = nil, on collision: TownCollision
+        at point: SIMD3<Float>, size: Int, owner: Int?, blood: BloodSource?, anchor: SIMD3<Float>,
+        bullet: Wounds.Bullet? = nil, sprays: Bool = true, on collision: TownCollision
     ) {
         effects.hit(
-            at: point, size: size, owner: owner, blood: blood, anchor: anchor, bullet: bullet,
+            at: point, size: size, owner: owner, blood: blood, anchor: anchor, bullet: bullet, sprays: sprays,
             camera: listener.camera, surface: collision.bloodSurface, random: &random)
     }
 

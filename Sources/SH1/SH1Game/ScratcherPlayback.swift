@@ -24,7 +24,7 @@ extension EnemyPlayback where Motion == ScratcherMotion {
             case .hard: hard
             }
         }
-        if driver.control == .triggeredEntry && motion.rawValue <= 3 { return driver.triggered ? 39321 : 0 }
+        if driver.control == .triggeredEntry { return driver.triggered && motion.rawValue <= 3 ? 39321 : 0 }
         if !active { return motion == .groundStrike ? byDifficulty(8, 12, 18) << 12 : track.link }
         switch motion {
         case .overheadStrike: return driver.difficulty == .hard ? 26 << 12 : track.rate

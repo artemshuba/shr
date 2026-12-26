@@ -8,19 +8,12 @@ import simd
 @MainActor
 final class AfterimageLayer {
     private static let id = "shr.afterimage"
-    /// Just beyond the near plane.
-    private static let distance: Float = 0.052
-    /// Half the size of the layer. It covers any window from this close.
-    private static let reach: Float = 1
-    /// The corners of the layer in its two triangles.
-    private static let corners: [SIMD2<Float>] = [[-1, 1], [1, 1], [-1, -1], [-1, -1], [1, 1], [1, -1]]
     /// How long the original shows a picture, in seconds.
     private static let span = 1.0 / 25
     /// The ordering table mixes the two pictures half and half.
     private static let share: Float = 0.5
 
-    private let node = Node(name: "Afterimage")
-    private let part: MeshComponent
+    private let cover: ScreenCover
     private let material: ShaderMaterial
     private let renderer: MetalRenderer
     /// What the last picture was. Exists only while the scene needs it.
@@ -34,16 +27,9 @@ final class AfterimageLayer {
         guard Self.isSupported(by: renderer) else { return nil }
 
         self.renderer = renderer
-        let empty = Vertex(position: .zero, color: .zero, uv: .zero)
-        part = MeshComponent(mesh: Mesh(vertices: Array(repeating: empty, count: Self.corners.count)))
-        part.castsShadows = false
-        part.renderLayer = .foreground
         material = ShaderMaterial(
             shaderID: Self.id, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
-        part.material = material
-        node.addComponent(part)
-        node.isVisible = false
-        parent.addChild(node)
+        cover = ScreenCover(name: "Afterimage", parent: parent, material: material)
         ShaderWarmup.add([Self.id], to: parent)
     }
 
@@ -59,13 +45,14 @@ final class AfterimageLayer {
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "scene_afterimage", library: library))
     }
 
-    private static func isSupported(by renderer: MetalRenderer) -> Bool {
+    static func isSupported(by renderer: MetalRenderer) -> Bool {
         renderer.device.readWriteTextureSupport == .tier2
     }
 
     /// - Parameters:
     ///   - time: Of the scene, in seconds.
-    ///   - blackness: How much of the picture a fade hides. It lies over both pictures and stays in the last one.
+    ///   - blackness: What a fade takes from every pixel, from 0 to 1. It lies over both pictures and stays in the last
+    ///     one.
     ///   - size: Of the picture, in pixels.
     ///   - view: In the renderer's space.
     func update(_ afterimage: Afterimage?, time: Double, blackness: Float, size: SIMD2<Int>, view: CameraView) {
@@ -85,19 +72,8 @@ final class AfterimageLayer {
             // The steps keep their rhythm unless pictures are missing.
             self.time = afterimage == .blends && time - self.time < 2 * Self.span ? self.time + Self.span : time
         }
-        material.parameters.vector0 = [share, keeps ? 1 : 0, 1 - blackness, 0]
-        place(before: view)
-    }
-
-    private func place(before view: CameraView) {
-        node.isVisible = true
-        let center = view.point(at: [0, 0, Self.distance])
-        part.mesh.mutateVertices { vertices in
-            for (index, corner) in Self.corners.enumerated() {
-                let point = center + (view.pictureRight * corner.x + view.pictureUp * corner.y) * Self.reach
-                vertices[index].position = Vector3(point.x, point.y, point.z)
-            }
-        }
+        material.parameters.vector0 = [share, keeps ? 1 : 0, blackness, 0]
+        cover.place(before: view)
     }
 
     /// Makes room for a picture. Returns whether there is any.
@@ -124,7 +100,7 @@ final class AfterimageLayer {
     }
 
     private func clear() {
-        node.isVisible = false
+        cover.hide()
         hasPicture = false
         guard history != nil else { return }
 

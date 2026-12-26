@@ -32,6 +32,10 @@ package final class MapStory: Sendable {
     let rainSprites: RainSprites?
     /// Nil for a map that draws no particles of its own.
     package let particleSheets: ParticleSheets?
+    /// Nil for a map without televisions.
+    package let televisionSheets: TelevisionSheets?
+    /// Nil where no scene lights a fire.
+    package let fireSprites: FireSprites?
     /// Whether the map consists of rooms. See ``MapArea/isInterior``.
     package let isInterior: Bool
     private let light: MapClimate.Light
@@ -69,6 +73,8 @@ package final class MapStory: Sendable {
         cursor = try library.picture("TIM/BG_ETC.TIM", origin: [0, 64], size: [32, 32])
         rainSprites = Location(map).hasRain ? try RainSprites(library.file("TIM/BG_ETC.TIM")) : nil
         particleSheets = code.drawsParticles ? try ParticleSheets(library) : nil
+        televisionSheets = code.isMall ? try TelevisionSheets(library) : nil
+        fireSprites = code.drawsFire ? try FireSprites(library.file("TIM/FIRE.TIM")) : nil
         answers = try StoryPrompt.answers(in: texts)
         tips = try library.tips(in: language)
         heroKeys = try library.heroKeys(of: map)
@@ -164,7 +170,10 @@ extension MapStory {
     package func sounds(of door: MapEvent.MapSound) -> (opens: StorySounds.Cue?, closes: StorySounds.Cue?) {
         guard let pair = try? library.program.doorSounds(door.rawValue) else { return (nil, nil) }
 
-        func cue(_ id: Int) -> StorySounds.Cue? { id == 0 ? nil : StorySounds.Cue(rawValue: id) }
+        /// Sfx_Base, the first entry of the table, is silence: Sd_SfxPlay returns at once.
+        func cue(_ id: Int) -> StorySounds.Cue? {
+            id == 0 || id == SoundCatalog.firstEffect ? nil : StorySounds.Cue(rawValue: id)
+        }
         return (cue(pair.opens), cue(pair.closes))
     }
 

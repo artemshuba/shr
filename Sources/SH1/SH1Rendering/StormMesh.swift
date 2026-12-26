@@ -15,7 +15,7 @@ final class StormMesh {
     static let id = "shr.map7_s03.storm"
 
     /// What a packet does to the picture behind it. The shader has the same numbers.
-    enum Kind: Float { case plain, adds, covers }
+    enum Kind: Float { case plain, adds, covers, subtracts, coversPlain }
 
     /// Something in the room, which is drawn in the order of its distance.
     private struct Layer {
@@ -93,9 +93,9 @@ final class StormMesh {
     }
 
     /// Pictures of `image` that do what the ``Kind`` in the second coordinates of their corners says.
-    static func material(_ image: TextureAsset) -> ShaderMaterial {
+    static func material(_ image: TextureAsset, shader: String = id) -> ShaderMaterial {
         ShaderMaterial(
-            shaderID: id, textures: [.generated(image, colorEncoding: .linear)],
+            shaderID: shader, textures: [.generated(image, colorEncoding: .linear)],
             fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
     }
 
@@ -107,6 +107,10 @@ final class StormMesh {
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "storm_light", library: library))
+        try renderer.registerShaderMaterial(
+            MetalShaderMaterialDefinition(
+                shaderID: WaterMesh.id, fragmentFunctionName: "storm_light", vertexFunctionName: "water_vertex",
+                library: library))
     }
 
     func update(_ lightning: LightningPicture?, halo: [HaloCone], shot: Shot) {

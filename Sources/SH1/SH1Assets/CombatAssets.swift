@@ -37,6 +37,8 @@ package enum CombatCue: Int, Sendable, CaseIterable {
     case hallStep = 1557
     case feelerCry = 1558, feelerBurrow = 1559, feelerAcid = 1561, feelerRise = 1566, feelerCrawl = 1567
     case mothCry = 1569, mothHurt = 1570, mothSting = 1571, mothSpit = 1572, mothDeath = 1573
+    /// It breaks the surface of the water.
+    case clawSurface = 1577
     case clawStep = 1578, clawGround = 1579, clawHurt = 1580, clawLanding = 1581
     case clawSplash = 1582, clawCall = 1583, clawOverhead = 1584
     case carousel = 1617, cybilRide = 1618, pistolCock = 1620, pistolDrop = 1621, cybilShot = 1622, cybilStrike = 1630
@@ -91,7 +93,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case 1400...1405: .central
         case 1422, 1471...1479: .boiler
         case 1506...1519, 1525, 1527: .hospital
-        case 1424...1427, 1578...1584: .sewer
+        case 1424...1427, 1577...1584: .sewer
         case 1557...1567: .mall
         case 1569...1573: .roof
         case 1617...1632: .carousel
@@ -115,7 +117,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .nurseTriumph, .nurseMoan, .nurseGroan, .nurseCut, .nurseBruise, .nurseShot, .puppetDrag, .puppetStep: 3
         case .doctorTriumph, .doctorMoan, .doctorGroan, .doctorCut, .doctorBruise, .doctorShot: 3
         case .clawStep, .clawGround, .clawHurt, .clawCall, .clawOverhead: 2
-        case .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
+        case .clawSurface, .clawLanding, .clawSplash, .wormHum, .wormGurgle: 0
         case .splitCall, .splitGrunt, .splitHeadbutt, .splitStep, .splitKill, .splitBite, .droolDrop: 0
         case .splitRoar, .splitDeath: 0
         case .carousel, .cybilRide, .pistolCock, .pistolDrop, .cybilShot: 0
@@ -198,6 +200,7 @@ package enum CombatCue: Int, Sendable, CaseIterable {
         case .repulse, .incubusDeath, .wingBeat, .thunderClap, .thunderRoll, .boltStrike, .boltHit: rawValue - 1620
         case .clawStep: 35
         case .clawGround: 48
+        case .clawSurface: 49
         case .clawHurt: 49
         case .clawLanding: 51
         case .clawSplash: 52

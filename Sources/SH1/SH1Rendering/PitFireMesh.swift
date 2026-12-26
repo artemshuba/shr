@@ -5,7 +5,7 @@ import SH1Game
 import SHCore
 import simd
 
-/// The flames and sparks of a ``FirePit`` as the sprites of fire.c.
+/// The flames and sparks of a ``FirePit``, or of a scene with a ``ParticlePicture``, as the sprites of fire.c.
 @MainActor
 final class PitFireMesh {
     /// One sprite of the picture and its size on the screen.
@@ -33,6 +33,8 @@ final class PitFireMesh {
     private static let neutral: Float = 128
     private static let white: Float = 248
     private static let triangles = [0, 1, 2, 2, 1, 3]
+    /// From the corner of a texel to its middle.
+    private static let middle: Float = 0.5
     private static let hidden = Vertex(position: .zero, color: .zero, uv: .zero)
 
     private let node = Node(name: "Pit fire")
@@ -87,6 +89,28 @@ final class PitFireMesh {
             }
             // A mesh without vertices is no mesh.
             if vertices.isEmpty { vertices = Array(repeating: Self.hidden, count: 3) }
+        }
+    }
+
+    /// The fire of a scene, whose corners the program of the map has set itself.
+    func update(_ flames: [ParticlePicture.Flame], view: CameraView, origin: SIMD3<Float>, lift: Float) {
+        node.isVisible = !flames.isEmpty
+        guard node.isVisible else { return }
+
+        material.parameters.vector0.x = lift / Self.white
+        let vertices = flames.flatMap { vertices(of: $0, view: view, origin: origin) }
+        part.mesh.mutateVertices { $0 = vertices }
+    }
+
+    private func vertices(of flame: ParticlePicture.Flame, view: CameraView, origin: SIMD3<Float>) -> [Vertex] {
+        Self.triangles.map { index in
+            let corner = flame.corners[index], tint = corner.light / Self.neutral
+            let point =
+                corner.place - origin + view.pictureRight * corner.offset.x + view.pictureUp * corner.offset.y
+            let uv = (corner.texel + Self.middle - [0, Float(FireSprites.firstLine)]) / atlasSize
+            return Vertex(
+                position: Vector3(point.x, point.y, point.z), color: Vector3(tint.x, tint.y, tint.z),
+                uv: Vector2(uv.x, uv.y), uv1: Vector2(flame.isSpark ? 1 : 0, 0))
         }
     }
 

@@ -34,17 +34,14 @@ struct WeatherView {
     /// Particle_PositionRandomize. The sum of two draws favors the middle of the reach.
     /// - Parameters:
     ///   - reach: In metres. The draws have 15 bits, so they cover no more than 8 m evenly.
-    ///   - scale: Spreads the places over a wider area.
     ///   - shared: One of the two draws. The caller has made it before.
-    func randomPlace(
-        reach: Int, scale: Float = 1, shared: Int, random: inout CombatRandom
-    ) -> SIMD2<Float> {
+    func randomPlace(reach: Int, shared: Int, random: inout CombatRandom) -> SIMD2<Float> {
         let reach = reach * 4096
         let x = shared % reach + random.rand16(.spawn) % reach - reach
         let depth = reach - abs(x)
-        guard depth > 0 else { return center + SIMD2(Float(x) / 4096, 0) * scale }
+        guard depth > 0 else { return center + SIMD2(Float(x) / 4096, 0) }
 
         let z = shared % depth + random.rand16(.spawn) % depth - depth
-        return center + SIMD2(Float(x), -Float(z)) / 4096 * scale
+        return center + SIMD2(Float(x), -Float(z)) / 4096
     }
 }

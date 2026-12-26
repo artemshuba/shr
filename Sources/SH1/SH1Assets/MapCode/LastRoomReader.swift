@@ -1,6 +1,7 @@
 import simd
 
-/// Reads what a function of MAP7_S03 was about to draw, in the place of the function.
+/// Reads what a function of MAP7_S03 was about to draw, in the place of the function, and what scenes do with the
+/// whole picture.
 ///
 /// The variables are those of the European disc, with their names in the decompilation.
 struct LastRoomReader: Sendable {
@@ -85,6 +86,12 @@ struct LastRoomReader: Sendable {
     static let firstBoneSlot = 1000
 
     private(set) var effects = MapEffects()
+    /// Whether a function at work can draw the last picture over the new one. It does not have to do it yet.
+    var mayLeaveTrail = false
+    /// The part of the video memory that the function has emptied.
+    private var emptied: UInt32?
+    /// Whether a function has changed the mask bit of what the chip draws.
+    private var hasMasked = false
 
     // MARK: - Calls
 
@@ -106,7 +113,21 @@ struct LastRoomReader: Sendable {
         }
     }
 
-    mutating func leaveTrail() { effects.leavesTrail = true }
+    /// The calls that change where the world is drawn, and how.
+    mutating func follow(_ call: MapCall) {
+        switch call.function {
+        // Whoever draws the last picture has the new one marked first, so that it can shine through the old one. The
+        // other users of SetDrawStp begin with a picture that is not marked.
+        case .drawMode:
+            if !hasMasked { effects.leavesTrail = call.arguments[1] != 0 }
+            hasMasked = true
+        case .clearImage: emptied = call.arguments[0]
+        // func_800D0608 of MAP3_S02 and func_800D1910 of MAP4_S04 empty a buffer beside the screen for every picture,
+        // draw the world there, and lay it on the screen four times.
+        case .setDrawArea where call.arguments[1] == emptied: effects.isSoft = true
+        default: break
+        }
+    }
 
     // MARK: - Pictures
 

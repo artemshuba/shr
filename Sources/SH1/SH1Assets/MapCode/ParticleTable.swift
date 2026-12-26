@@ -3,8 +3,13 @@ struct ParticleTable {
     private typealias Header = ConsoleLayout.Header
     private typealias Particle = ConsoleLayout.Particle
 
-    /// Those of `e_ParticleType` that SHR leaves to the functions of the map. It has blood, fire, glass and drool itself.
+    /// Those of `e_ParticleType` that SHR leaves to the functions of the map. It has blood, glass and drool itself, and
+    /// the fire of the boiler room, which is the only one with smoke and dark sparks.
     enum Kind: UInt8, CaseIterable {
+        /// A flame, and what one of sixteen ends as.
+        case flame = 8, spark = 11
+        /// A flame that does not burn yet, or no more.
+        case waitingFlame = 12
         /// A fume that has not risen yet.
         case waitingFume = 13
         case fume = 14
@@ -14,28 +19,38 @@ struct ParticleTable {
         case splash = 28
         /// The round light of ``ConsoleLayout/Particle/glow``.
         case glow = 31
+        /// What shines on the water of the sewer where a key lies, ParticleType_32.
+        case shine = 32
         /// ParticleType_Ufo
         case light = 35
 
         /// The place of its function in the header of the map. Nil for one that the main program draws.
         var place: Int? {
             switch self {
+            case .flame: Header.drawFlame
+            case .spark: Header.drawSpark
+            case .waitingFlame, .glow: nil
             case .waitingFume: Header.waitFume
             case .fume: Header.drawFume
             case .water: Header.drawWater
             case .splash: Header.drawSplash
-            case .glow: nil
+            case .shine: Header.drawShine
             case .light: Header.drawLight
             }
         }
 
-        /// Nil for one that does not draw.
-        var sheet: ParticleSheets.Sheet? {
+        var isFire: Bool { self == .flame || self == .spark || self == .waitingFlame }
+
+        /// Nil for one that does not draw, and for the fire, which has a picture of its own.
+        ///
+        /// - Parameter subtracts: Whether the packet is taken out of the picture.
+        func sheet(subtracts: Bool) -> ParticleSheets.Sheet? {
             switch self {
-            case .waitingFume: nil
+            case .flame, .spark, .waitingFlame, .waitingFume: nil
             case .fume: .fumes
             case .water, .splash: .drops
             case .glow: .glow
+            case .shine: subtracts ? .stains : .puddle
             case .light: .lights
             }
         }
@@ -61,8 +76,17 @@ struct ParticleTable {
         Kind(rawValue: memory.byte(row(slot) &+ Particle.kind))
     }
 
+    /// func_8005E70C stops the fire and the water. It leaves the particles, except for those that SHR has itself.
+    static func stop(in memory: inout ConsoleMemory) {
+        memory.write(UInt8(0), at: Particle.flags)
+    }
+
+    static func isBurning(in memory: ConsoleMemory) -> Bool {
+        memory.word(Particle.flags) & Particle.fireBurns != 0
+    }
+
     func isInUse(in memory: ConsoleMemory) -> Bool {
-        memory.word(Particle.flags) & Particle.waterRuns != 0
+        memory.word(Particle.flags) & (Particle.waterRuns | Particle.fireBurns) != 0
             || (0..<count).contains { kind(of: $0, in: memory) != nil }
     }
 

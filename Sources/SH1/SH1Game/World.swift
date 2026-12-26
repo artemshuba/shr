@@ -351,21 +351,29 @@ package struct World: Sendable {
         return opening?.actor(player) ?? player
     }
     package var raindrops: [RainDrop] {
-        weather.drops > 0 ? rain.drops(at: weather.pictureFraction) : []
+        weather.drops > 0 && isUnderSky ? rain.drops(at: weather.pictureFraction) : []
     }
+    /// Whether the room lets any snow or rain in.
+    private var isUnderSky: Bool { SnowWalls.open(visit?.room ?? 0, of: map.location) }
     package var hasSnow: Bool { snow != nil }
-    package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
+    package var snowflakes: [SnowFlake] { isBlindToSnow ? [] : snow?.flakes ?? [] }
     /// The distance from the camera beyond which the flakes cover the picture. Nil where they never do.
     package var snowCover: Float? { snow?.cover }
     /// How much farther away than they are the picture sorts the flakes, in metres.
     package var snowSetback: Float { snow?.walls.setback ?? 0 }
     /// What the functions of the map draw themselves. Nil in a map without a story of its own.
     package var particles: ParticlePicture? { visit?.program.particles }
+    /// The televisions that the functions of the mall draw.
+    package var televisions: [TelevisionScreen] { visit?.program.televisions ?? [] }
     /// Whether a scene keeps the rays of the lamp out of the picture.
     package var hidesFlare: Bool { visit?.hidesFlare ?? false }
-    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet.
+    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet. Those of the sewer shine
+    /// half as bright again.
     package var rainColor: SIMD3<Int>? {
-        visit?.lights.map { encounter?.scene.night?.isOn == false ? $0.off.rain : $0.on.rain }
+        guard let lights = visit?.lights else { return nil }
+
+        let color = encounter?.scene.night?.isOn == false ? lights.off.rain : lights.on.rain
+        return map.location == .sewer ? color &* 3 / 2 : color
     }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
@@ -600,6 +608,9 @@ package struct World: Sendable {
         footsteps = []
         if let save { resume(save) }
         startVisit(from: save)
+        // The functions of the map start their loops as Harry arrives, before the first picture has a sound.
+        lateSounds = sceneSounds
+        sceneSounds = []
         // Prime the first image without committing the callback's entry flag.
         _ = events.beginTick(at: player.groundPosition, yaw: player.yaw)
         prepareSelection()
@@ -1091,11 +1102,13 @@ package struct World: Sendable {
     }
 
     private mutating func updateRain(raw: Int) {
-        let eye = eye, height = player.position.y
+        let eye = eye, height = missingGround, isUnderSky = isUnderSky
         weather.advance(raw: raw) { weather in
+            guard isUnderSky else { return }
+
             rain.step(weather, camera: eye) { (collision.ground($0) ?? height, collision.material(at: $0)) }
         }
-        rainMix = weather.rainAttenuation.map {
+        rainMix = (map.location.hasRainSound ? weather.rainAttenuation : nil).map {
             CombatMix(attenuation: $0, balance: CombatMix.pan(player.position, eye))
         }
     }
@@ -1173,14 +1186,15 @@ package struct World: Sendable {
         player.leaveEncounter(body: body, torso: torso, collision: collision)
     }
 
-    /// The enemies go on around an event. The encounter runs by itself while Harry is free.
+    /// The enemies go on around an event, but not behind a picture, a map or a riddle: GameState_InGame_Update leaves the
+    /// whole world out then. The encounter runs by itself while Harry is free.
     private mutating func updateEnemies(raw: Int) {
-        guard script != nil, encounter != nil, !isFrozen, gameOver == nil, !holdsFrames, nextLocation == nil else {
-            return
-        }
+        guard script != nil, encounter != nil, !isFrozen, !hidesWorld, gameOver == nil, !holdsFrames,
+            nextLocation == nil
+        else { return }
 
         admitEnemies()
-        let step = combatStep(raw: raw)
+        let step = combatStep(raw: paced(raw))
         collision.gatherCeilings(around: ceilingCenter)
         encounter?.scene.tickEnemies(
             step, player: player, collision: collision, camera: camera, demoSeed: demo?.seed)
@@ -1325,6 +1339,9 @@ package struct World: Sendable {
         insects.update(raw: raw, player: player.groundPosition, flame: player.lighterHand)
     }
 
+    /// The height where Collision_SurfaceGet finds no surface. The other places know their ground in the streets only.
+    private var missingGround: Float { visit == nil ? player.position.y : -8 }
+
     /// Particle_EnvironmentSet and WeatherParticle_SystemUpdate as a room loads, or in a scene that changes the weather.
     mutating func startWeather(_ kind: MapClimate.Weather, in room: Int) {
         guard map.location.hasWeather else {
@@ -1334,14 +1351,15 @@ package struct World: Sendable {
 
         weather = StreetWeather(kind)
         if let last = snow?.walls { snowWalls = last }
-        rain = RainField(isUnderWay: weather.drops > 0, hasRunningStreaks: map.location == .otherSchoolRoof)
+        // The walls of the last room stay where the new one has none.
+        snowWalls.enter(room, of: map.location)
+        rain = RainField(
+            isUnderWay: weather.drops > 0, manner: RainField.Manner(map.location), wall: snowWalls.walls.last)
         guard weather.flakes > 0 else {
             snow = nil
             return
         }
 
-        // The walls of the last room stay where the new one has none.
-        snowWalls.enter(room, of: map.location)
         snow = SnowField(walls: snowWalls, manner: map.location == .schoolAfter ? .school : .usual)
     }
 
@@ -1362,7 +1380,7 @@ package struct World: Sendable {
     }
 
     private mutating func updateSnow(seconds: Double) {
-        guard !isFrozen else { return }
+        guard !isFrozen, !hidesWorld, !isBlindToSnow else { return }
 
         if visit != nil && (snowsInLastRoom || snow?.stream != nil) {
             streamSnow(isOn: snowsInLastRoom, seconds: seconds)
@@ -1370,10 +1388,13 @@ package struct World: Sendable {
         guard snow?.stream == nil else { return }
 
         let harry = CombatSpace.native(player.position), room = visit?.room ?? 0, location = map.location
-        snow?.isPaused = !SnowWalls.open(room, of: location)
+        let isIndoors = !isUnderSky
+        snow?.isPaused = isIndoors
         snow?.walls.follow(harry, in: room, of: location)
-        let height = player.position.y
-        snow?.advance(seconds: seconds, weather: weather, camera: camera, wind: wind) {
+        let height = missingGround
+        snow?.advance(
+            seconds: seconds * (visit?.pace ?? 1), weather: weather, camera: camera, wind: wind
+        ) {
             collision.ground($0) ?? height
         }
     }
@@ -1560,7 +1581,7 @@ package struct World: Sendable {
         updateEnemies(raw: raw)
         countFight()
         updateVisit()
-        if visit != nil { updateRain(raw: isFrozen ? 0 : raw) }
+        if visit != nil { updateRain(raw: isFrozen || hidesWorld ? 0 : paced(raw)) }
     }
 
     /// Harry's native X and Z before he moves, Q12.

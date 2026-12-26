@@ -40,11 +40,13 @@ package struct MapProgram: Sendable {
         0x8005_4eb8..<0x8005_4f14,
         // Math_AngleNormalizeSigned
         0x8005_b9bc..<0x8005_b9dc,
+        // func_8005C7B0, a turn that the flames do not go beyond.
+        0x8005_c234..<0x8005_c254,
         // func_8005E89C, which prepares and draws the particles.
         ConsoleLayout.Particle.update..<ConsoleLayout.Particle.updateEnd,
         ConsoleLayout.Particle.glow..<ConsoleLayout.Particle.glowEnd,
-        // Chara_NpcIdxGet, Chara_CollisionShapeOffsetsUpdate and Chara_MovementUpdate0.
-        0x8005_c254..<0x8005_c5a4,
+        // Chara_NpcIdxGet, Chara_CollisionShapeOffsetsUpdate, Chara_MovementUpdate0 and Chara_MovementUpdate1.
+        0x8005_c254..<0x8005_c7bc,
         // Player_VariableAnimDurationGet
         0x8007_02cc..<0x8007_076c,
         // Player_FootstepSfxPlay and func_80071620.
@@ -92,10 +94,6 @@ package struct MapProgram: Sendable {
     /// The clips of every map in which he stands still or idles. SHR knows them itself.
     private static let idleClips: Set<UInt8> = [0, 1, 52, 53, 54, 55]
 
-    /// sharedFunc_800D1C38_0_s00: the values of `e_PlayerState` in which a scene keeps his height itself. He goes up and
-    /// down a ladder, and rides the clock tower down into the other school.
-    private static let climbingStates: Set<Int> = [87, 88, 106]
-
     private let code: MapCode
     private var machine: MapMachine
     private var decoder: CallDecoder
@@ -109,8 +107,16 @@ package struct MapProgram: Sendable {
     package private(set) var effects = MapEffects()
     /// The particles that the map draws itself, as of the last picture.
     package private(set) var particles = ParticlePicture()
+    /// The water that the scene has thrown up in the picture that it is at. A scene draws before the world does.
+    private var spray = [[ParticlePicture.Corner]]()
+    /// The things that the scene has placed in the picture that it is at, such as the bag of Kaufmann.
+    private var sceneObjects = [PlacedObject]()
+    /// The televisions of the mall that are in the last picture.
+    package private(set) var televisions = [TelevisionScreen]()
     /// The same as ``effects`` for the picture that they are at. A scene draws before the world does.
     private var drawing = LastRoomReader()
+    /// The last answer of ``leavesTrail(slot:)``.
+    private var trail: (slot: Int, isLeft: Bool)?
     /// How many functions have broken off, which none of the original does. The tests watch it.
     package private(set) var failures = 0
 
@@ -156,6 +162,7 @@ extension MapProgram {
     ///   Map_WorldObjectsInit, which GameBoot_InGameInit calls and GameBoot_NpcInit does not.
     package mutating func enter(_ state: inout ProgramState, isNewMap: Bool, answer: Answer) {
         write(state)
+        decoder.guests = []
         for slot in machine.memory.actorSlots {
             machine.memory.write(UInt8(0), at: ConsoleMemory.character(in: slot) &+ Character.kind)
         }
@@ -170,20 +177,27 @@ extension MapProgram {
     /// Map_WorldObjectsUpdate and what the map draws itself, once for each picture.
     package mutating func updateWorld(_ state: inout ProgramState, answer: Answer) {
         beginPicture(state)
-        surroundings.objects = []
+        surroundings.objects = sceneObjects
+        sceneObjects = []
         surroundings.turnsFlashlightOff = false
-        for header in [Header.updateObjects, Header.updateShapes] {
-            call(machine.memory.word(Header.address(header)), answer: answer)
+        let fadeSpeed = machine.memory.signedWord(Address.fadeSpeed)
+        call(machine.memory.word(Header.address(Header.updateObjects)), answer: answer)
+        draw(machine.memory.word(Header.address(Header.updateShapes)), answer: answer)
+        if code.isMall {
+            televisions = TelevisionReader.screens(machine.geometry.projections, in: machine.memory)
         }
         moveActors(answer: answer)
         drawParticles(answer: answer)
+        particles.spray = spray
+        spray = []
         surroundings.lamp = MapCode.lamp(in: machine.memory)
         let last = effects.afterimage
         effects = drawing.effects
         effects.afterimage = Afterimage(
-            after: last, isLeft: effects.leavesTrail, isNear: effects.grids.contains { $0.look == .beam })
+            after: last, isLeft: effects.leavesTrail, isNear: drawing.mayLeaveTrail)
         drawing = LastRoomReader()
         read(&state)
+        if state.fadeSpeed != fadeSpeed { state.changedFadeSpeed = state.fadeSpeed }
     }
 
     /// A row of the enemies' table that brings somebody whom the map itself moves.
@@ -191,7 +205,7 @@ extension MapProgram {
     /// - Returns: The slot. Nil if there is none left, or if the map has nothing for the character.
     package mutating func bring(_ spawn: EnemySpawn, floor: Float, to place: Int? = nil) -> Int? {
         guard moves(spawn.character), let kind = UInt8(exactly: spawn.character),
-            let slot = place ?? machine.memory.freeSlot
+            let slot = place ?? machine.memory.freeSlot(besides: decoder.guests)
         else { return nil }
 
         machine.memory.bring(
@@ -218,8 +232,10 @@ extension MapProgram {
         write(state)
         guard let slot = bring(spawn, floor: height, to: enemy.slot) else { return nil }
 
+        let floor = ProgramFloor(height: Int((-height * 4096).rounded()), kind: 0)
+        func answer(_ request: ProgramRequest) -> Int { if case .floor = request { floor.answer } else { 0 } }
         // The first call prepares it, and what it starts with has no place in a fight that is over.
-        moveActors { _ in 0 }
+        moveActors(answer: answer)
         let place = ConsoleMemory.character(in: slot), position = ConsoleMemory.fixed(spawn.position)
         machine.memory.write(position.x, at: place &+ Character.x)
         machine.memory.write(ConsoleMemory.fixed(-height), at: place &+ Character.y)
@@ -233,7 +249,7 @@ extension MapProgram {
                 machine.memory.write(UInt8(value), at: place &+ Character.control)
             }
         }
-        moveActors { _ in 0 }
+        moveActors(answer: answer)
         read(&state)
         return slot
     }
@@ -269,6 +285,38 @@ extension MapProgram {
             machine.memory.write(UInt32(0), at: work &+ Work.stepData &+ 4 * UInt32(data))
         }
         harry = nil
+        decoder.guests = []
+    }
+
+    /// What the scene has written to the enemies that it has brought.
+    private mutating func followGuests(answer: Answer) {
+        var staying = [SceneEnemy]()
+        for var guest in decoder.guests {
+            if let spawn = machine.memory.restart(of: guest) {
+                _ = answer(.restart(spawn))
+                continue
+            }
+
+            if !guest.isReleased, machine.memory.isReleased(guest.slot) {
+                guest.isReleased = true
+                _ = answer(.release(row: guest.row))
+            }
+            staying.append(guest)
+        }
+        decoder.guests = staying
+    }
+
+    /// Whether the function in a slot can draw the last picture over the new one. The scenes out of focus also call
+    /// SetDrawStp, but they draw the world beside the screen.
+    private mutating func leavesTrail(slot: Int) -> Bool {
+        if let trail, trail.slot == slot { return trail.isLeft }
+
+        let table = machine.memory.word(Header.address(Header.functions))
+        let calls = Self.calls(of: machine.memory.word(table &+ 4 * UInt32(slot)), in: code)
+        let isLeft =
+            calls.contains(SharedFunction.drawMode.rawValue) && !calls.contains(SharedFunction.setDrawArea.rawValue)
+        trail = (slot, isLeft)
+        return isLeft
     }
 
     /// One picture of a scene.
@@ -277,9 +325,21 @@ extension MapProgram {
     package mutating func runScene(slot: Int, _ state: inout ProgramState, answer: Answer) -> Bool {
         beginPicture(state)
         drawing = LastRoomReader()
+        drawing.mayLeaveTrail = leavesTrail(slot: slot)
         let table = machine.memory.word(Header.address(Header.functions))
+        machine.geometry.forgetProjections()
+        // The last picture is still there until the world draws the next one.
+        let shown = surroundings.objects
+        surroundings.objects = []
         let ends = call(machine.memory.word(table &+ 4 * UInt32(slot)), answer: answer)
+        sceneObjects = surroundings.objects
+        surroundings.objects = shown
+        if code.hasSpray {
+            spray = ParticleReader.spray(
+                machine.geometry.projections, distance: state.view.projection, from: machine.memory)
+        }
         if let things = decoder.endPicture(in: machine.memory) { _ = answer(.things(things)) }
+        followGuests(answer: answer)
         directHarry(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
         let counter = Address.work &+ Work.counter
@@ -318,14 +378,21 @@ extension MapProgram {
                 MapClimate.Weather(rawValue: call.number(0)).map { _ = answer(.weather($0)) }
                 return 0
             }
+            if code.isMall, let work = FloorWork(rawValue: call.address) {
+                _ = answer(work.request(call, in: memory))
+                return 0
+            }
             if code.range.contains(call.address) {
                 LastRoomDrawing(rawValue: call.address).map { drawing.read($0, call, in: &memory) }
                 return 0
             }
-            if call.function == LastRoomDrawing.trail { drawing.leaveTrail() }
+            drawing.follow(call)
             MapCode.note(call, in: memory, names: &decoder.names, surroundings: &notes)
-            switch decoder.decode(call, in: &memory) {
+            switch decoder.decode(call, in: &memory, floor: { ProgramFloor(answer: answer(.floor(at: $0))) }) {
             case .answer(let value): return value
+            case .both(let request, let value):
+                _ = answer(request)
+                return value
             case .request(let request):
                 let value = answer(request)
                 if case .message = request, value > ProgramRequest.MessageAnswer.goesOn.rawValue {
@@ -357,16 +424,21 @@ extension MapProgram {
         machine.memory.write(ConsoleMemory.fixed(-state.height), at: harry &+ Character.y)
         machine.memory.write(UInt16(truncatingIfNeeded: state.yaw), at: harry &+ Character.yaw)
         machine.memory.write(UInt32(bitPattern: Int32(state.health)), at: harry &+ Character.health)
+        machine.memory.write(UInt8(state.hasFallenBackward ? 1 : 0), at: harry &+ Character.lastFall)
         // A scene that lets him walk keeps his speed itself.
         if !state.isStanding || !state.isHarryDirected {
             machine.memory.write(UInt16(state.isStanding ? 0 : 1), at: harry &+ Character.walkingSpeed)
         }
         machine.memory.write(UInt8(state.isHarryDirected ? 1 : 0), at: Address.isHarryDirected)
+        // Player_PositionUpdate keeps it, which a scene that directs him replaces.
+        if !state.isHarryDirected, let floor = state.lastFloor {
+            machine.memory.write(UInt32(bitPattern: Int32(floor)), at: harry &+ Character.lastFloor)
+        }
 
         machine.memory.write(UInt32(state.elapsed), at: Address.realTime)
         machine.memory.write(UInt32(state.worldTime), at: Address.worldTime)
         machine.memory.write(UInt32(Double(state.elapsed) * Self.gravity), at: Address.gravity)
-        machine.memory.write(UInt32(state.fade.rawValue) | (state.isFadeWhite ? Fade.white : 0), at: Address.fade)
+        writeFade(state)
         machine.memory.write(UInt32(state.bars.rawValue), at: work &+ Work.bars)
         machine.memory.write(UInt32(0), at: work &+ Work.pictureFlags)
         write(state.keys.union(state.heldKeys), to: ConsoleLayout.Game.held)
@@ -380,8 +452,6 @@ extension MapProgram {
         machine.geometry.setScreen(distance: state.view.projection)
         writeBones(state)
         decoder.isCameraSteady = !state.view.hasCut
-        decoder.floor = state.floor
-        decoder.floorHeight = -state.height
         decoder.bones = state.bones
         decoder.victimBones = state.victimBones
     }
@@ -429,14 +499,20 @@ extension MapProgram {
         state.worldTime = memory.signedWord(Address.worldTime)
         state.fadeSpeed = memory.signedWord(Address.fadeSpeed)
         state.isHarryDirected = memory.byte(Address.isHarryDirected) != 0
-        state.keepsHeight =
-            state.isHarryDirected && Self.climbingStates.contains(memory.signedWord(work &+ Work.harryState))
         state.isHarryVisible = memory.half(harry &+ Character.clipFlags) & 2 != 0
         state.isWorldHidden = memory.word(work &+ Work.pictureFlags) & 1 != 0
         state.bansEnemies = memory.word(work &+ Work.sceneFlags) & Self.banBit != 0
         state.lightShare = decoder.lightShare(in: memory)
         readFade(&state)
         readBars(&state)
+    }
+
+    /// Screen_FadeReset forgets the speed once the picture is clear again.
+    private mutating func writeFade(_ state: ProgramState) {
+        let hasEnded = state.fade == .clear && Fade.reveals.contains(memoryWord(Address.fade) & Fade.states)
+        if hasEnded { machine.memory.write(UInt32(0), at: Address.fadeSpeed) }
+
+        machine.memory.write(UInt32(state.fade.rawValue) | (state.isFadeWhite ? Fade.white : 0), at: Address.fade)
     }
 
     /// Screen_FadeUpdate goes on from the state that a function has set.
@@ -476,31 +552,56 @@ extension MapProgram {
     /// Then each of them draws on its own, so that its packets and its points belong together.
     private mutating func drawParticles(answer: Answer) {
         let table = ParticleTable(in: machine.memory)
-        guard table.isInUse(in: machine.memory) else {
+        guard code.drawsParticles || code.drawsFire, table.isInUse(in: machine.memory) else {
             particles = ParticlePicture()
             return
         }
 
         var reader = ParticleReader()
-        let size = Header.address(Header.particleCount)
-        machine.memory.write(UInt16(0), at: size)
-        draw(ConsoleLayout.Particle.update, answer: answer)
-        reader.read(.stream, machine.geometry.projections, from: machine.memory)
-        machine.memory.write(UInt16(table.count), at: size)
+        if code.drawsFire, ParticleTable.isBurning(in: machine.memory) {
+            moveFire(answer: answer)
+        } else {
+            let size = Header.address(Header.particleCount)
+            machine.memory.write(UInt16(0), at: size)
+            draw(ConsoleLayout.Particle.update, answer: answer)
+            reader.readStream(machine.geometry.projections, from: machine.memory)
+            machine.memory.write(UInt16(table.count), at: size)
+        }
 
         for slot in 0..<table.count {
-            guard let kind = table.kind(of: slot, in: machine.memory) else { continue }
+            guard let kind = table.kind(of: slot, in: machine.memory), !kind.isFire || code.drawsFire,
+                kind != .waitingFlame
+            else { continue }
 
             let number = UInt32(slot), function = ParticleTable.function(of: kind, in: machine.memory)
-            guard let sheet = kind.sheet else {
+            if kind.isFire {
+                draw(function, arguments: [Address.packetPointer, number], answer: answer)
+                reader.readFire(
+                    isSpark: kind == .spark, machine.geometry.projections, from: machine.memory)
+                continue
+            }
+
+            guard kind.sheet(subtracts: false) != nil else {
                 call(function, arguments: [number], answer: answer)
                 continue
             }
 
+            // Particle_UfoUpdate leaves a trail as the light comes closer.
+            if kind == .light { drawing.mayLeaveTrail = true }
             draw(function, arguments: [Address.packetPointer, number], answer: answer)
-            reader.read(sheet, machine.geometry.projections, from: machine.memory)
+            reader.read(kind, machine.geometry.projections, from: machine.memory)
         }
         particles = reader.picture
+    }
+
+    /// The start of func_8005E89C goes through all rows and lights the flames that wait. The rest of it would draw them
+    /// at once. Without their functions it draws nothing, since the maps with a fire have no other particles.
+    private mutating func moveFire(answer: Answer) {
+        let places = [Header.drawFlame, Header.drawSpark].map(Header.address)
+        let functions = places.map { machine.memory.word($0) }
+        places.forEach { machine.memory.write(UInt32(0), at: $0) }
+        draw(ConsoleLayout.Particle.update, answer: answer)
+        for (place, function) in zip(places, functions) { machine.memory.write(function, at: place) }
     }
 
     /// Lets a function begin its packets at the usual place.
@@ -523,6 +624,7 @@ extension MapProgram {
             machine.memory.write(clips, at: model &+ Character.mapClips)
         }
         copyClips(from: clips)
+        machine.memory.write(Character.usualCollision, at: harry &+ Character.collision)
     }
 
     /// func_8007E8C0. Harry's clips are one table, which the map continues. An empty row ends its part.

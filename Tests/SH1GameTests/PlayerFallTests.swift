@@ -41,6 +41,21 @@ struct PlayerFallTests {
         #expect(fall.gasps == 1 && fall.injury?.dead == false)
     }
 
+    /// PlayerState_None starts with the link to HarryAnim_Idle, 0.2 s. The running original walks on just as late.
+    @Test func harryStandsUpBeforeHeWalksOn() throws {
+        var fall = try Fall(in: Self.centre, from: Self.ledge, yaw: Self.fromLedge)
+        fall.play(for: 5, [.forward]) { $0.injury?.falls != nil }
+        #expect(fall.play(for: 3, [.forward]) { $0.injury?.falls == nil })
+        #expect(fall.world.player.leftReaction != nil)
+        #expect(fall.world.player.previous?.frame == Self.forwardKeys.upperBound)
+
+        let place = fall.world.player.groundPosition
+        fall.play(for: 0.18, [.forward]) { _ in false }
+        #expect(fall.world.player.groundPosition == place && fall.world.player.leftReaction != nil)
+        #expect(fall.play(for: 0.2, [.forward]) { $0.world.player.groundPosition != place })
+        #expect(fall.world.player.leftReaction == nil)
+    }
+
     /// Nothing happens in the air. He falls as soon as the jump is over.
     @Test func jumpBackMissesTheGround() throws {
         var fall = try Fall(in: Self.centre, from: Self.ledge, yaw: Self.fromLedge + .pi)

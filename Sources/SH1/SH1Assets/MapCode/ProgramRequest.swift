@@ -109,8 +109,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case isMusicFading
     /// The answer is the balance of a sound at a place, from -127 to 127.
     case balance(of: SIMD3<Float>)
-    /// A foot of Harry lands.
-    case step(Int, volume: Int, pitch: Int)
+    /// A foot lands, that of Harry or of somebody else.
+    case step(Int, at: SIMD3<Float>, volume: Int, pitch: Int)
     /// The controller shakes, by the number of the script in `e_VibScriptIdx`. 128 is the usual strength.
     case shake(script: Int, strength: Int)
 
@@ -126,13 +126,44 @@ package enum ProgramRequest: Sendable, Equatable {
     /// The answer is how much of the lamp gets to a place, in 1/128: ``LampLevel``.
     case lampLevel(at: SIMD3<Float>)
     case surfaces(on: Int, off: Int)
+    /// The answer is the floor at a place on the map: ``ProgramFloor/answer``.
+    case floor(at: SIMD2<Float>)
     /// Other weather begins at once.
     case weather(MapClimate.Weather)
     /// An enemy that SHR moves comes.
     case spawn(EnemySpawn)
+    /// A scene lets the enemy of a row go, which has waited until now.
+    case release(row: Int)
+    /// The enemy of a row begins anew, somewhere else.
+    case restart(EnemySpawn)
 
     /// Somebody bleeds without a wound, or Harry pours something out.
     case spill(at: SIMD3<Float>, isLiquid: Bool)
+    /// A blow or a shot of a scene draws blood.
+    ///
+    /// - Parameters:
+    ///   - body: Where the one who bleeds is.
+    ///   - size: How much blood there is, as Combat_HitApply counts it.
+    ///   - kind: Whose blood it is, by its number there.
+    ///   - sprays: Whether it is in the air as well. The scene of the bar takes that away at once if it is skipped.
+    case bleed(at: SIMD3<Float>, body: SIMD3<Float>, size: Int, kind: Int, sprays: Bool)
+    /// A puff of dust stands on the floor.
+    case dust(at: SIMD3<Float>)
+    /// The larva begins to dig, out of the floor or into it.
+    case dig(isUp: Bool, at: SIMD3<Float>)
+    /// The dust and the marks of the larva go on, and its legs make new ones.
+    case stirFloor(isUnderground: Bool)
+    /// They all go.
+    case clearFloor
+    /// A pool of blood that is nobody's lies on the floor.
+    ///
+    /// - Parameters:
+    ///   - size: Q8 metres from the middle to a side.
+    ///   - kind: Whose blood it is, by its number in Combat_HitApply.
+    ///   - isGrown: Whether it has its size at once.
+    case pool(at: SIMD3<Float>, size: Int, kind: Int, isGrown: Bool)
+    /// The blood and the smoke go.
+    case clearBlood
 
     // MARK: The end of the game
 

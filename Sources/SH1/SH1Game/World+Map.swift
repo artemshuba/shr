@@ -80,6 +80,7 @@ extension World {
     /// close to him.
     private mutating func settle(isNewMap: Bool) {
         visit?.resetCamera()
+        if !isNewMap { encounter?.scene.clearBlood() }
         visit?.findRoom(at: player.groundPosition)
         enterProgram(isNewMap: isNewMap)
         recallEnemies()

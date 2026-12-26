@@ -13,14 +13,24 @@ struct MapBuilder {
     enum Way: Int {
         /// With the light of the place.
         case lit = 0
+        /// Water. It takes the plain colors of its texture out of the picture behind everything: func_80059E34, case 1.
+        case water = 1
         /// It adds the plain colors of its texture to the picture, without light and fog: func_80059E34, case 2.
         case shining = 2
+    }
+
+    /// The save pad of BG_ITEM.PLM has no texture of its own. GameFs_CommonItemsTextureLoad gives it a part of a sheet
+    /// that the game keeps in memory, `IMAGE_ETC`.
+    private enum SharedSheet {
+        static let name = "BG_ETC", path = "TIM/BG_ETC.TIM"
+        /// Where the part begins, in texels. The description counts four of them as one across.
+        static let corner = SIMD2(32 * 4, 64)
     }
 
     let library: Library
     /// The folder of the textures.
     var folder: String
-    /// The models that it takes. The others go to ``effects``.
+    /// The models that it takes. The others go to ``effects``, and those of water to ``water``.
     let way: Way
     var batches = [MapScene.Batch]()
     /// Which placed model each base triangle came from, by batch.
@@ -28,9 +38,9 @@ struct MapBuilder {
     var count = 0
     var corners = 0
 
-    /// The models that the original draws in a way of their own: the water of the sewer and a beam of light. SHR has
-    /// no such surface yet.
+    /// The models that the original draws in a way of their own, such as a beam of light. SHR has no such surface yet.
     private(set) var effects = Set<String>()
+    private(set) var water = [MapWater.Corner]()
     var sprites = [MapScene.Sprite]()
     /// The pictures by their names. Every sector of an area uses the same ones.
     private var atlases = [String: Atlas]()
@@ -93,7 +103,8 @@ struct MapBuilder {
     mutating func batch(_ texture: String) throws -> Int {
         if let index = batches[sectorStart...].firstIndex(where: { $0.texture == texture }) { return index }
         guard batches.count < Limit.batches else { throw FormatError("Too many background textures.") }
-        let atlas = try atlases[texture] ?? Atlas(library.file("\(folder)/\(texture).TIM"))
+        let path = texture == SharedSheet.name ? SharedSheet.path : "\(folder)/\(texture).TIM"
+        let atlas = try atlases[texture] ?? Atlas(library.file(path))
         atlases[texture] = atlas
         batches.append(MapScene.Batch(texture: texture, atlas: atlas))
         models.append([])
@@ -124,8 +135,13 @@ struct MapBuilder {
     mutating func add(_ name: String, in bank: ModelBank, transform: Transform) throws {
         guard let h = bank.headers[name] else { throw FormatError("Unknown map model \(name).") }
         // The low four bits tell how it is sorted.
-        guard bank.data.u8(h + 11) >> 4 == way.rawValue else {
-            effects.insert(name)
+        let modelWay = bank.data.u8(h + 11) >> 4
+        guard modelWay == way.rawValue else {
+            if modelWay == Way.water.rawValue {
+                try addWater(at: h, in: bank, transform: transform)
+            } else {
+                effects.insert(name)
+            }
             return
         }
 
@@ -141,21 +157,15 @@ struct MapBuilder {
         try d.check(meshes, d.u8(h + 8) * 24)
         // Some café placements are stretched. Their inverse transpose keeps normals square to the surface.
         let normalBasis = transform.basis.inverse.transpose
+        let isBody = MeshNormals.isBody(d, object: h)
         count += 1
         guard count <= Limit.models else { throw FormatError("Too many map objects.") }
         for i in 0..<d.u8(h + 8) {
             let m = meshes + 24 * i, faces = d.u8(m), vertices = d.u8(m + 1)
             let packets = bank.base + d.u32(m + 4)
-            let xy = bank.base + d.u32(m + 8), z = bank.base + d.u32(m + 12)
-            try d.check(xy, vertices * 4)
-            try d.check(z, vertices * 2)
             try d.check(packets, faces * 20)
-            var points = [SIMD3<Float>]()
-            for j in 0..<vertices {
-                let v = SIMD3(Float(d.i16(xy + j * 4)), Float(d.i16(xy + j * 4 + 2)), Float(d.i16(z + j * 2)))
-                points.append(transform.point(v / 256) * SIMD3<Float>(1, -1, -1))
-            }
-            let normals = try MeshNormals(d, header: m, base: bank.base).slots.map {
+            let points = try Self.points(ofMesh: m, count: vertices, in: bank, transform: transform)
+            let normals = try MeshNormals(d, header: m, base: bank.base, isBody: isBody).slots.map {
                 $0 == .zero ? .zero : simd_normalize(normalBasis * $0) * SIMD3<Float>(1, -1, -1)
             }
             for j in 0..<faces {
@@ -166,7 +176,8 @@ struct MapBuilder {
                 let index = try batch(texture)
                 let street = priority == 0 && (texture == "THR0001F" || texture == "THR2201F")
                 let palette = (d.u16(p + 2) >> 6) & 511
-                let order = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
+                let corner = texture == SharedSheet.name ? SharedSheet.corner : .zero
+                let order = Self.order(ofFace: p, in: d)
                 corners += order.count
                 guard corners <= Limit.corners else { throw FormatError("Too many map triangles.") }
                 let surfaces = repeatElement(MapSurface(model: name, texture: texture), count: order.count / 3)
@@ -188,13 +199,54 @@ struct MapBuilder {
                     // One strip of the wreck uses U 247...255 on the second half
                     // of a PS1 texture page. THRB502H stores only the 128 px tile.
                     let u = texture == "THRB502H" ? d.u8(uv) & 127 : d.u8(uv)
-                    let coord = try batches[index].atlas.uv(u, d.u8(uv + 1), palette)
+                    let coord = try batches[index].atlas.uv(corner.x + u, corner.y + d.u8(uv + 1), palette)
                     let position = street ? Self.streetEdge(points[v]) : points[v]
-                    let corner = MapScene.Corner(position: position, normal: normals[n], uv: coord)
-                    if overlay { batches[index].overlays.append(corner) } else { batches[index].corners.append(corner) }
+                    let point = MapScene.Corner(position: position, normal: normals[n], uv: coord)
+                    if overlay { batches[index].overlays.append(point) } else { batches[index].corners.append(point) }
                 }
             }
         }
+    }
+
+    /// - Parameter header: Of the model.
+    private mutating func addWater(at header: Int, in bank: ModelBank, transform: Transform) throws {
+        let d = bank.data, meshes = bank.base + d.u32(header + 12)
+        try d.check(meshes, d.u8(header + 8) * 24)
+        for m in (0..<d.u8(header + 8)).map({ meshes + 24 * $0 }) {
+            let faces = d.u8(m), packets = bank.base + d.u32(m + 4)
+            try d.check(packets, faces * 20)
+            let points = try Self.points(ofMesh: m, count: d.u8(m + 1), in: bank, transform: transform)
+            for p in (0..<faces).map({ packets + 20 * $0 }) {
+                for c in Self.order(ofFace: p, in: d) {
+                    let v = d.u8(p + 12 + c), uv = p + [0, 4, 8, 10][c]
+                    guard points.indices.contains(v), water.count < Limit.corners else {
+                        throw FormatError("Invalid water.")
+                    }
+
+                    let texel = SIMD2(Float(d.u8(uv)), Float(d.u8(uv + 1) - MapWater.line))
+                    water.append(MapWater.Corner(position: points[v], texel: texel))
+                }
+            }
+        }
+    }
+
+    /// The corners of a mesh on the map.
+    private static func points(
+        ofMesh mesh: Int, count: Int, in bank: ModelBank, transform: Transform
+    ) throws -> [SIMD3<Float>] {
+        let d = bank.data, xy = bank.base + d.u32(mesh + 8), z = bank.base + d.u32(mesh + 12)
+        try d.check(xy, count * 4)
+        try d.check(z, count * 2)
+        return (0..<count).map { index in
+            let point = SIMD3(
+                Float(d.i16(xy + index * 4)), Float(d.i16(xy + index * 4 + 2)), Float(d.i16(z + index * 2)))
+            return transform.point(point / 256) * SIMD3<Float>(1, -1, -1)
+        }
+    }
+
+    /// The corners of a face in the order of its triangles.
+    private static func order(ofFace packet: Int, in data: Data) -> [Int] {
+        data[packet + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
     }
 
     init(library: Library, folder: String = "BG", way: Way = .lit) {
