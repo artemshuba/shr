@@ -35,6 +35,12 @@ extension World {
         let shot = fight.camera.update(
             harry: [player.position.x, -player.position.z], yaw: player.yaw, looksAhead: looksAhead, seconds: dt)
         carousel = fight
+        guard !looksAhead || farViewMode == .ahead else {
+            // The camera leaves its circle for Harry's eyes, with a cut as the player presses the button.
+            roadCamera.apply(.release(cuts: false))
+            return
+        }
+
         roadCamera.apply(.shot(eye: shot.eye, target: shot.target, cuts: true))
     }
 

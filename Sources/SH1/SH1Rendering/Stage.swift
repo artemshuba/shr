@@ -106,6 +106,8 @@ package final class Stage {
     private var lampOcclusion: LampOcclusion?
     /// Who stands on the street in this frame. Only the lens flare asks.
     private var bodies: [LampOcclusion.Body] = []
+    /// Where the camera of this frame stands in the space of the renderer. Nil for one that the original does not have.
+    private var lens: (view: CameraView, fov: Float)?
     /// Building one smooths the normals, so keep them by model.
     private var glowSkins = [String: CharacterSkin]()
     private var skins: [String: CharacterSkin] = [:]
@@ -1407,7 +1409,13 @@ package final class Stage {
                 for index in joints.indices { joints[index].columns.3 -= SIMD4(anchor, 0) }
                 BoneOrigins.apply(joints, to: material)
             }
-            actor.pose(joints, variants: pose.variants)
+            let origin = place + simd_quatf(angle: -yaw, axis: [0, 1, 0]).act(anchor)
+            let near = lens.map { NearProjection($0.view, fov: $0.fov, place: origin, yaw: yaw) }
+            if let near, near.concerns(joints) {
+                actor.pose(joints, variants: pose.variants) { near.apply(to: &$0) }
+            } else {
+                actor.pose(joints, variants: pose.variants)
+            }
             if roomLights != nil, actor !== item, let shade = RoomShade(joints: pose.joints, place: place, yaw: yaw) {
                 roomShades.append(shade)
             }
@@ -1689,7 +1697,8 @@ package final class Stage {
         shards: [GlassShard] = [], closeUp shownItem: ItemCloseUp? = nil, pit: FirePit? = nil,
         objects: [PlacedObject] = [],
         day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
-        lostLevels: Int = 0, tint: SIMD3<Int> = .zero, afterimage: Afterimage? = nil, blackness: Float = 0
+        lostLevels: Int = 0, tint: SIMD3<Int> = .zero, afterimage: Afterimage? = nil, blackness: Float = 0,
+        isFreeCamera: Bool = false
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1700,6 +1709,8 @@ package final class Stage {
         bodies.removeAll(keepingCapacity: true)
         roomShades.removeAll(keepingCapacity: true)
         updateSector(isChanged: hasChangedSector)
+        let view = CameraView(pose, origin: renderOrigin)
+        lens = isFreeCamera ? nil : (view, fov)
         updateEnemies(combat)
         let showsWeapon = player != nil && combat?.showsWeapon == true && !hidesWeapon
         let weapon = showsWeapon ? combat?.weapon : nil
@@ -1708,7 +1719,6 @@ package final class Stage {
             item.clear()
             equipped = held
         }
-        let view = CameraView(pose, origin: renderOrigin)
         updateFigures(figures, view: view)
         let harryPose = updateHarry(player, combat: combat, weapon: weapon, prop: prop, hero: hero)
         shadeHarry(night: night)

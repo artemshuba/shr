@@ -466,6 +466,18 @@ package struct CombatScene: Sendable {
             .map { CombatSpace.native($0) &>> 4 }
     }
 
+    /// The head of Harry, for a camera that follows it.
+    func head(of player: TownPlayer) -> HeadView? {
+        guard let pose = pose(of: player), pose.joints.indices.contains(HeadView.bone) else { return nil }
+
+        let hasBody = fullBody ?? fall != nil
+        var head = HeadView(
+            BonePlace(pose.joints[HeadView.bone], origin: origin(of: player), yaw: player.yaw),
+            motion: hasBody ? nil : player.baseMotion)
+        head.falls = hasBody && injury.falls != nil
+        return head
+    }
+
     /// How Harry stands or falls, whatever has his body.
     private func pose(of player: TownPlayer) -> CharacterPose? {
         guard let assets = rig.assets else { return nil }

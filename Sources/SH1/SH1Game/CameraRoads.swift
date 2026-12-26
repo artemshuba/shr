@@ -38,11 +38,14 @@ struct CameraRoads: Sendable {
 
     private let zones: [CameraZone]
     private var hasEnemy = false
+    /// Whether one of the roads looks through Harry's eyes.
+    let hasSelfView: Bool
     /// The road for wherever Harry is. Nil until the first choice.
     private(set) var current: CameraZone?
 
     init(_ zones: [CameraZone]) {
         self.zones = zones
+        hasSelfView = zones.contains { if case .shoulder = $0.view { true } else { false } }
     }
 
     /// vcSetCurNearRoadInVC_WORK. A cut resets position and angular velocities together.

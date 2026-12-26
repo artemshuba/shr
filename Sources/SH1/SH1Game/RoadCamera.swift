@@ -10,6 +10,8 @@ struct CameraSubject: Sendable {
     let floor, yaw, speed, turnRate: Float
     let facing, travel: SIMD2<Float>
     var enemy: CameraEnemy?
+    /// Only for a camera that ``RoadCamera/followsHead(farView:mode:)``.
+    var head: HeadView?
 
     init(_ player: TownPlayer, turnRate: Float = 0) {
         self.init(
@@ -36,6 +38,7 @@ struct CameraSubject: Sendable {
         facing = .forward(yaw)
         travel = subject.travel
         enemy = subject.enemy
+        head = subject.head
     }
 
     /// The same step for a camera that has not caught up with Harry's turn. Roads still follow his travel.
@@ -86,6 +89,12 @@ struct RoadCamera: Sendable {
     private(set) var target = SIMD2<Float>.zero
     /// Whether the last update looked ahead. Fixed shots ignore the request.
     private(set) var isLookingAhead = false
+    /// Whether the last update looked through Harry's eyes.
+    private(set) var isSelfView = false
+    /// Whether the player held the view button at the last update.
+    private var wantedFarView = false
+    /// For the shaking of ``SelfView``, which goes on from where it has stopped.
+    private var shakenTime = 0.0
     private(set) var pose = CameraPose(position: .zero, yaw: 0, pitch: 0)
     /// The place of the road in the table of the map, or nil away from all of them.
     var zoneID: Int? { roads.current.flatMap { $0.isOpen ? nil : $0.id } }
@@ -116,10 +125,19 @@ struct RoadCamera: Sendable {
         }
     }
 
+    /// Whether the next update needs ``CameraSubject/head``.
+    func followsHead(farView: Bool, mode: FarView) -> Bool {
+        farView && mode == .selfView || door != nil || entrance != nil || roads.hasSelfView
+    }
+
     /// Returns whether the picture has cut.
+    ///
+    /// - Parameters:
+    ///   - farView: Whether the player holds the view button.
+    ///   - mode: What it does.
     @discardableResult
     mutating func update(
-        _ subject: CameraSubject, seconds dt: Float, farView: Bool = false,
+        _ subject: CameraSubject, seconds dt: Float, farView: Bool = false, mode: FarView = .ahead,
         lens: EventLens = EventLens()
     ) -> Bool {
         // vcSetCameraUseWarp supplies the initial distance for fixed shots.
@@ -134,7 +152,12 @@ struct RoadCamera: Sendable {
         let crosses = roads.select(at: subject.center, travel: subject.travel, hasEnemy: subject.enemy != nil)
         guard let zone = roads.current else { return false }
 
-        defer { cuts = false }
+        let wasSelfView = isSelfView, isNewFarView = farView && !wantedFarView
+        defer {
+            cuts = false
+            wantedFarView = farView
+        }
+        isSelfView = false
         if let shot {
             // A road that would cut passes unseen behind the shot.
             show(shot, cut: cuts || isFirst, seconds: dt)
@@ -142,9 +165,15 @@ struct RoadCamera: Sendable {
         }
 
         let cut = crosses || cuts
+        let hasOptionalView = farView && mode == .selfView && lens.bottomOffset == 0
+        if hasOptionalView || looksThroughHarry(zone) {
+            let isNew = cut || hasOptionalView && isNewFarView
+            showSelfView(of: subject, zone: zone, lens: lens, hasOption: mode != .ahead, isNew: isNew, seconds: dt)
+            return cut || !wasSelfView
+        }
 
         // Looking ahead warps the target, while the actual eye keeps moving.
-        let share = farShare(for: subject, zone: zone, requested: farView, lens: lens)
+        let share = farShare(for: subject, zone: zone, requested: farView && mode == .ahead, lens: lens)
         isLookingAhead = share > 0 && farView
         let ideal = door?.idealPosition(for: subject) ?? idealPosition(for: subject, zone: zone)
         if cut || share > 0 {
@@ -152,6 +181,10 @@ struct RoadCamera: Sendable {
             target = ideal
         }
 
+        let head = subject.head ?? HeadView(above: subject)
+        let headShare =
+            door == nil
+            ? 0 : SelfView.share(of: head, from: motion.position, enemy: subject.enemy, isDoor: true)
         let distance = simd_distance(target, subject.center)
         let speed = subject.speed + 1 + abs(subject.turnRate) * 8 / (2 * .pi)
         let step = speed.clamped(2.2...6) * dt
@@ -166,8 +199,31 @@ struct RoadCamera: Sendable {
         motion.move(to: target, height: height, cut: cut, seconds: dt)
         pose = framing.frame(
             subject, from: motion, zone: zone, view: door == nil ? zone.view : .chase, lens: lens, farShare: share,
-            keepsInPicture: share == 0 && door == nil, cut: cut, seconds: dt)
+            headShare: headShare, keepsInPicture: share == 0 && door == nil, cut: cut, seconds: dt)
         return cut
+    }
+
+    private func looksThroughHarry(_ zone: CameraZone) -> Bool {
+        if case .shoulder = zone.view, door == nil { true } else { false }
+    }
+
+    /// The eye goes with the head at once, and only the view has inertia.
+    private mutating func showSelfView(
+        of subject: CameraSubject, zone: CameraZone, lens: EventLens, hasOption: Bool, isNew: Bool, seconds dt: Float
+    ) {
+        let head = subject.head ?? HeadView(above: subject)
+        let share = SelfView.share(of: head, from: motion.position, enemy: subject.enemy, isDoor: false)
+        let eye = SelfView.eye(for: subject, head: head, isFirst: isNew, hasOption: hasOption)
+        isSelfView = true
+        isLookingAhead = false
+        exclusion = 0
+        target = [eye.x, eye.z]
+        motion.move(to: target, height: eye.y, cut: true, seconds: dt)
+        pose = framing.frame(
+            subject, from: motion, zone: zone, view: .shoulder, lens: lens, farShare: 1, headShare: share,
+            keepsInPicture: false, cut: isNew, seconds: dt)
+        shakenTime += Double(dt)
+        pose = CameraPose(position: pose.position, angles: SelfView.shaking(pose.angles, at: shakenTime))
     }
 
     private mutating func show(_ shot: Shot, cut: Bool, seconds dt: Float) {

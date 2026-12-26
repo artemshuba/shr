@@ -49,7 +49,7 @@ extension World {
         } else {
             return
         }
-        guard looksAhead else {
+        guard looksAhead, farViewMode == .ahead else {
             roadCamera.apply(.release(cuts: false))
             return
         }

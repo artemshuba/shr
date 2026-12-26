@@ -111,7 +111,7 @@ func savedGameIsLoadedFromItsFile() async throws {
     let old = try host.game
     host.session.openSavedGames()
     try host.run()
-    #expect(old.showsMenu && !old.canOpenSavedGames)
+    #expect(old.showsMenu && !old.world.canOpenSavedGames)
     try host.key(kVK_Return)
     for _ in 0..<20 where host.session.loading == false && host.session.game === old { try host.run(10) }
     try await host.load()

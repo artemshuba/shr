@@ -33,8 +33,9 @@ final class MenuItemPainter {
 
     /// Q8. The camera stands this far in front of the middle.
     private static let distance: Float = 10240
-    /// Where the picture has the size of the things, for pixels across and for half lines down.
-    private static let projection = SIMD2<Float>(1000, 2000)
+    /// Where the picture has the size of the things, for pixels across and for half lines down. GsIDMATRIX2 stretches
+    /// it for the lines of a European screen: 8704 of 4096 instead of two.
+    private static let projection = SIMD2<Float>(1000, 2125)
     /// Where the light goes: straight away from the camera, and from the left to the right.
     private static let lightDepth: Float = 20000, sideLight = SIMD3<Float>(1, 0, 0)
     /// What reaches every face.

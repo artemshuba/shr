@@ -12,6 +12,8 @@ final class VoiceAudio {
     private let chip: ChipAudio?
     private let output: SoundOutput
     private var player: AVAudioPlayer?
+    /// How loud the line is before ``ChipAudio/master``.
+    private var volume: Float = 1
 
     init(map: MapScene, chip: ChipAudio?, output: SoundOutput) {
         self.map = map
@@ -21,6 +23,7 @@ final class VoiceAudio {
 
     /// Plays the voice of the last simulation update.
     func play(_ world: World) {
+        defer { fade(to: world.masterVolume) }
         guard !world.isSilenced else { return }
 
         if world.stopsVoice { stop() }
@@ -39,7 +42,15 @@ final class VoiceAudio {
         let name = "voice \(command)"
         stop()
         player = output.player(for: voice, named: name)
-        player?.volume = (chip?.levels ?? SoundLevels()).volume(ofLine: command)
+        volume = (chip?.levels ?? SoundLevels()).volume(ofLine: command)
+        player?.volume = volume
         output.play(player, named: name)
+    }
+
+    private func fade(to master: MasterVolume) {
+        guard let player else { return }
+
+        let share = volume * Float(master.level) / Float(MasterVolume.full)
+        if player.volume != share { player.volume = share }
     }
 }

@@ -101,6 +101,8 @@ final class LocationSession {
     /// What covers the room. Nil while it shows.
     private(set) var screen: StoryScreen?
     private(set) var cursor: StoryCursor?
+    /// The word of a pause. Nil while it is out of sight.
+    private(set) var pauseImage: CGImage?
     /// The picture that ``screen`` shows.
     @ObservationIgnored private var shownPicture: StoryPicture?
     /// The picture of the names that shows now, by its number.
@@ -114,7 +116,6 @@ final class LocationSession {
     @ObservationIgnored private var inMenu = false
     /// Whether a menu has the picture to itself.
     private(set) var showsMenu = false
-    private(set) var canOpenSavedGames = false
     /// Set by the host while the game is not in front. The view still redraws the
     /// last frame, but neither the simulation nor its sounds advance.
     @ObservationIgnored var isPaused = false {
@@ -356,6 +357,12 @@ final class LocationSession {
     func accepts(_ action: PlayerAction) -> Bool {
         guard !world.isDemo else { return false }
 
+        if world.isPaused {
+            return switch action {
+            case .pause, .move, .run: true
+            default: false
+            }
+        }
         if inMenu {
             return switch action {
             case .menu, .move: true
@@ -364,7 +371,8 @@ final class LocationSession {
         }
 
         return switch action {
-        case .menu(.inventory), .menu(.map), .menu(.options): !inCutscene && world.hasMenus
+        case .menu(.inventory), .menu(.map): !inCutscene && world.hasMenus
+        case .menu(.options): !controlling || !inCutscene && world.hasOptions
         case .menu: false
         case .skip: inCutscene
         case .decline: world.takesPresses
@@ -375,7 +383,7 @@ final class LocationSession {
         case .flashlight: controlling && combatStatus?.flashlight != nil
         case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon:
             controlling && !inCutscene && world.canFight
-        case .pause: false
+        case .pause: !controlling || !inCutscene
         }
     }
 
@@ -388,12 +396,18 @@ final class LocationSession {
             guard !isPaused, accepts(action), !isLocked || !action.isContinuous else { return }
         }
         guard held.set(action, down: down, from: device) else { return }
+        // These buttons lead back from the free camera.
+        guard controlling || action != .pause && action != .menu(.options) else {
+            if down { controlHarry(true) }
+            return
+        }
 
         switch action {
         case .move:
             updateKeys()
             if down { steer(with: device) }
-        case .run, .pause: break
+        case .run: break
+        case .pause: world.menuKey(.pause, down: down)
         case .aim:
             if down { prepareAim(on: device) }
             world.combatKey(.aim, down: down)
@@ -569,6 +583,7 @@ final class LocationSession {
 
     func render() {
         let frame = world.presentation
+        chip?.master = world.masterVolume.level
         chip?.commit(camera: frame.camera)
         presentMovie()
         let status = world.combatStatus
@@ -577,7 +592,6 @@ final class LocationSession {
         if whiteOpacity != world.whiteOpacity { whiteOpacity = world.whiteOpacity }
         if borderOpacity != world.borderOpacity { borderOpacity = world.borderOpacity }
         if isFramed != world.isFramed { isFramed = world.isFramed }
-        if canOpenSavedGames != world.canOpenSavedGames { canOpenSavedGames = world.canOpenSavedGames }
         updateControls()
         let line = world.subtitle
         // Beyond the end of the page the length no longer matters.
@@ -588,6 +602,7 @@ final class LocationSession {
             subtitleImage = line.flatMap { makeText($0, length: length, colors: world.subtitleColors) }
         }
         updateChoice()
+        updatePause()
         updateScreen()
         updateCursor()
         guard world.movieFrame == nil else { return }
@@ -604,12 +619,14 @@ final class LocationSession {
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon,
             hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint,
-            afterimage: world.afterimage, blackness: Float(world.blackOpacity))
+            afterimage: world.afterimage, blackness: Float(world.blackOpacity),
+            isFreeCamera: !world.controlling && !world.inCutscene)
     }
 
     /// A scene takes the controls away, and a menu only some of them.
     private func updateControls() {
-        let isPlaying = world.inCutscene, isInMenu = world.isMenuOpen
+        // A pause keeps what the player holds.
+        let isPlaying = world.inCutscene && !world.isPaused, isInMenu = world.isMenuOpen && !world.isPaused
         guard isPlaying != inCutscene || isInMenu != inMenu else { return }
 
         if isInMenu != inMenu { stopActing() } else { stopMoving() }
@@ -630,6 +647,13 @@ final class LocationSession {
             }
             return makeText(choice.answers.joined(separator: "\n"), colors: colors, isCentered: false)
         }
+    }
+
+    private func updatePause() {
+        let shows = world.pauseScreen?.showsText == true
+        guard shows != (pauseImage != nil) else { return }
+
+        pauseImage = shows ? makeText(PauseScreen.text, isCentered: false) : nil
     }
 
     private func updateCursor() {

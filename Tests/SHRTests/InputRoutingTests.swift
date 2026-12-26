@@ -55,14 +55,20 @@ func pauseHoldsTheGameAndKeepsTheHeldDirection() async throws {
     let menu = GamepadState(buttons: [.up, .menu])
     host.pad(from: up, menu)
     host.pad(from: menu, up)
-    #expect(host.session.paused)
-    #expect(try host.game.isPaused && host.game.keys.isEmpty)
+    try host.run()
+    #expect(host.session.isPaused)
+    #expect(try host.game.pauseImage != nil && !host.game.isPaused && !host.game.inCutscene)
     #expect(!host.session.accepts(.attack) && host.session.accepts(.pause))
+    let time = try host.game.world.sceneTime
+    try host.run(30)
+    #expect(try host.game.world.sceneTime == time)
 
     // The keyboard can resume what the controller paused.
     host.session.press(.pause, on: .keyboard)
+    host.session.release(.pause, on: .keyboard)
     try host.run()
-    #expect(!host.session.paused)
+    #expect(!host.session.isPaused)
+    #expect(try host.game.pauseImage == nil)
     #expect(try host.game.keys == [.forward])
 }
 
@@ -92,12 +98,13 @@ func startSkipsTheSceneWithoutPausing() async throws {
     host.pad(start)
     // The opening accepts a skip on its own schedule.
     try host.run(120)
-    #expect(try !host.game.inCutscene && !host.session.paused)
+    #expect(try !host.game.inCutscene && !host.session.isPaused)
 
     // The next press belongs to gameplay.
     host.pad(from: start, GamepadState(leftStick: [0, 1]))
     host.pad(from: GamepadState(leftStick: [0, 1]), start)
-    #expect(host.session.paused)
+    try host.run()
+    #expect(host.session.isPaused)
 }
 
 @MainActor @Test(.needsDisc, .needsMetal)

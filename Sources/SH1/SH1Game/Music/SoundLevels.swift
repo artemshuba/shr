@@ -42,7 +42,7 @@ package struct SoundLevels: Equatable, Sendable {
             .play(effect, id: id, mix: mix.scaled(by: effects, isMono: isMono), slot: slot)
         case .update(let id, let mix, let pitchChange, let slot):
             .update(id, mix: mix.scaled(by: effects, isMono: isMono), pitchChange: pitchChange, slot: slot)
-        case .release, .mono: command
+        case .release, .mono, .master: command
         }
     }
 }

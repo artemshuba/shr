@@ -31,6 +31,9 @@ struct LocationView: View {
                 )
                 .allowsHitTesting(false)
             }
+            .overlay {
+                if let image = session.pauseImage { PauseView(image: image).allowsHitTesting(false) }
+            }
             .overlay { Color.black.opacity(session.blackOpacity).allowsHitTesting(false) }
             .overlay {
                 Color.white.opacity(session.whiteOpacity).blendMode(.plusLighter).allowsHitTesting(false)
@@ -48,15 +51,6 @@ struct LocationView: View {
             .screenPosition(host.options)
             .overlay(alignment: .topTrailing) {
                 if active && host.showFPS { FrameRate(runtime: runtime) }
-            }
-            .overlay {
-                if host.paused {
-                    Text("PAUSED")
-                        .font(.system(.title, design: .monospaced, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black, radius: 4)
-                        .allowsHitTesting(false)
-                }
             }
             .overlay { MapLookSurface(session: session, focus: { navigating = true }) }
             .focusable()

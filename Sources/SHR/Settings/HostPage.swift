@@ -5,6 +5,7 @@ import SH1Game
 struct HostPage {
     enum ID: String {
         case rebuild, graphics, mods
+        case developer, locations, combat, opponents
     }
 
     let id: ID

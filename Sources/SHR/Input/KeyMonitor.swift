@@ -30,6 +30,10 @@ final class KeyMonitor {
             setRunning(event, for: host)
             return event
         }
+        if let preset = KeyBindings.preset(for: event) {
+            if event.type == .keyDown, !event.isARepeat { host.choose(preset) }
+            return nil
+        }
         let actions = KeyBindings.actions(for: event.keyCode)
         guard !actions.isEmpty else { return event }
 
@@ -42,7 +46,7 @@ final class KeyMonitor {
         else { return event }
         // An unused key would beep, which a paused game should not do.
         let accepted = actions.filter(host.accepts)
-        guard !accepted.isEmpty else { return host.paused ? nil : event }
+        guard !accepted.isEmpty else { return host.isPaused ? nil : event }
 
         setRunning(event, for: host)
         if !event.isARepeat { host.press(accepted, on: .keyboard) }

@@ -21,8 +21,8 @@ package struct StaffRollScene: Sendable {
     /// The size of the picture. Its origin is in the middle.
     package static let columns = 512, rows = 480
 
-    /// Shares of the picture in a second.
-    static let fadeSpeed = 1.0
+    /// Shares of the picture in a second. The way behind black has the usual speed.
+    static let revealSpeed = 1.0
     /// Three pictures prepare the screen, and one second follows.
     private static let prelude = 53
     /// The names stay for three seconds at least, once the last one is there.

@@ -31,8 +31,8 @@ extension World {
             switch effect {
             case .stopMusic: storyMusic?.fadeOut()
             case .stopSong: stopVoice()
-            case .reveal: screen.start(.reveals, speed: StaffRollScene.fadeSpeed, isWhite: scene.isWhite)
-            case .cover: screen.start(.covers, speed: StaffRollScene.fadeSpeed)
+            case .reveal: screen.start(.reveals, speed: StaffRollScene.revealSpeed, isWhite: scene.isWhite)
+            case .cover: screen.start(.covers)
             case .end: staffRoll = nil
             }
         }

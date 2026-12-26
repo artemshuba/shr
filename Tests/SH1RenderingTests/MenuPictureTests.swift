@@ -161,7 +161,28 @@ struct MenuPictureTests {
         }
     }
 
-    /// Nobody has pixels of the original for these. The checkpoints are at the shapes that the program gives numbers.
+    /// The can of the results after 200 pictures, whose lower end shows how far the console stretches the things.
+    @Test func thingsOfTheResults() throws {
+        let assets = try #require(try TestDisc.map(.cafe).menus), playthrough = Playthrough()
+        let ending = GameResult.Ending.goodPlus.rawValue
+        let result = GameResult(
+            playthrough, ending: ending, saves: 0, seconds: 0, seenEndings: 0, hasBlaster: false)
+        var screen = ResultsScreen(
+            result, nextGame: NextGame.save(after: playthrough, flags: [], endings: 0, beam: result.beam))
+        for _ in 0..<200 { screen.tick(MenuPad(), screen: .clear) }
+
+        let painter = ResultsPainter(
+            assets, font: MenuFont(assets.font), items: MenuItemPainter { assets.model(of: $0) })
+        Self.compare(
+            [
+                .init(170, 84, [82, 0, 0]), .init(164, 90, [131, 0, 0]), .init(158, 126, [156, 0, 0]),
+                .init(150, 141, [164, 16, 0]), .init(154, 162, [115, 0, 0]), .init(142, 164, [115, 0, 0]),
+                .init(142, 170, [0, 0, 0]),
+            ], rows: InventoryPainter.rows, "results"
+        ) { painter.paint(screen, on: &$0) }
+    }
+
+    /// The checkpoints are at the shapes that the program gives numbers.
     @Test func resultsAndTheQuestion() throws {
         let assets = try #require(try TestDisc.map(.cafe).menus)
         var playthrough = Playthrough(

@@ -3,8 +3,7 @@ import simd
 
 /// VC_MV_THROUGH_DOOR. The camera stays in a doorway behind Harry until he has walked into the room.
 ///
-/// The original also turns this view with Harry's head from up close, vcMixSelfViewEffectToWatchTgtPos. That part is
-/// missing here. No door of MAP0_S00 asks for this camera.
+/// From up close Harry's head turns this view a little, see ``SelfView``. No door of MAP0_S00 asks for this camera.
 struct CameraDoor: Sendable {
     /// How far the camera moves in the doorway while Harry looks around, in metres.
     struct Sway: Sendable {

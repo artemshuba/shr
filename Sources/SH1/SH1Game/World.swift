@@ -117,6 +117,8 @@ package struct World: Sendable {
     var menuInput = MenuInput()
     /// SysFlag_MenuActive. The music comes back once the picture has.
     var hasMenuMusic = false
+    /// How loud everything is.
+    package private(set) var masterVolume = MasterVolume()
     /// What the player has chosen in the options. The host gives it to every world, and keeps what changes.
     package var options = GameOptions() { didSet { followOptions() } }
     /// The pages that the host adds to the options.
@@ -201,7 +203,7 @@ package struct World: Sendable {
     var lateSounds = [StorySound]()
     /// The picture of this tick. The player's look only turns the camera of a road.
     var eye: CameraPose {
-        roadCamera.isDirected
+        roadCamera.isDirected || roadCamera.isSelfView
             ? roadCamera.pose : manualLook.apply(to: roadCamera.pose, player: player, collision: collision)
     }
     var lens = EventLens()
@@ -390,7 +392,7 @@ package struct World: Sendable {
         let t = demo?.fraction ?? clock.fraction
         let actor = player.interpolated(from: old.player, fraction: t, step: tickLength)
         let view = old.camera.interpolated(to: roadCamera.pose, fraction: t)
-        guard !roadCamera.isDirected else { return (actor, view) }
+        guard !roadCamera.isDirected, !roadCamera.isSelfView else { return (actor, view) }
 
         return (actor, manualLook.apply(to: view, player: actor, collision: collision, fraction: t))
     }
@@ -591,7 +593,7 @@ package struct World: Sendable {
         if let opening {
             camera = opening.camera
         } else {
-            startFollowing(entrance: save?.hasDoorCamera == true ? .standard : nil)
+            startFollowing(throughDoor: save?.hasDoorCamera == true)
         }
     }
 
@@ -971,11 +973,11 @@ package struct World: Sendable {
         if enabled { startFollowing() }
     }
 
-    /// - Parameter entrance: See ``RoadCamera/init(zones:entrance:)``.
-    mutating func startFollowing(returningFromOpening: Bool = false, entrance: CameraDoor.Sway? = nil) {
+    /// - Parameter throughDoor: Whether the camera waits in the door that Harry has come through.
+    mutating func startFollowing(returningFromOpening: Bool = false, throughDoor: Bool = false) {
         lens = EventLens()
         if returningFromOpening { lens.returnFromOpening() }
-        roadCamera = RoadCamera(zones: map.cameraZones, entrance: entrance)
+        roadCamera = RoadCamera(zones: map.cameraZones, entrance: throughDoor ? doorSway : nil)
         previousStep = nil
         manualLook = CameraLook(style: manualLook.style)
         steering = CameraSteering()
@@ -985,8 +987,14 @@ package struct World: Sendable {
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         pursuit.command.map { roadCamera.apply($0) }
         aimCarousel(looksAhead: false, isNew: true, seconds: 0)
-        roadCamera.update(subject, seconds: 0, lens: lens)
+        roadCamera.update(withHead(subject), seconds: 0, lens: lens)
         camera = roadCamera.pose
+    }
+
+    /// vcMakeIdealCamPosForThroughDoorCam asks for the hospital, HP and HU, and for the last maps, ER2.
+    private var doorSway: CameraDoor.Sway {
+        let isNarrow = ["HP", "HU"].contains(map.area?.tag) || map.location.isInLastChapter
+        return isNarrow ? .narrow : .standard
     }
 
     package mutating func look(horizontal: Float, vertical: Float) {
@@ -1015,7 +1023,7 @@ package struct World: Sendable {
         door.map { changeRoom(through: $0) }
         children = []
         if NightmareScene.isCourtyard(entry.position) { spawnChildren() }
-        startFollowing(entrance: entry.hasDoorCamera ? .standard : nil)
+        startFollowing(throughDoor: entry.hasDoorCamera)
     }
 
     private mutating func updatePursuit(raw: Int, eye: CameraPose, scripted: Bool) {
@@ -1354,7 +1362,8 @@ package struct World: Sendable {
         aimAtLastBoss(looksAhead: farView)
         let pace = trailPace(brisk: farView || encounter?.scene.hasTarget == true)
         let cut = roadCamera.update(
-            trail.follow(subject, pace: pace, seconds: dt), seconds: dt, farView: farView, lens: lens)
+            trail.follow(withHead(subject, farView: farView), pace: pace, seconds: dt), seconds: dt, farView: farView,
+            mode: farViewMode, lens: lens)
         hasCameraCut = hasCameraCut || cut
         // The camera of the merry-go-round gets a new place on every update, but never leaps.
         previousStep = (player, cut && carousel == nil ? roadCamera.pose : oldView)
@@ -1490,6 +1499,7 @@ package struct World: Sendable {
             screen.advance(raw: raw)
             whiteScreen.advance(raw: raw)
             shake(raw: raw)
+            masterVolume.advance(raw: raw, isMuted: isPaused)
         }
         countTime(raw: raw)
         if menu != nil {
@@ -1885,8 +1895,9 @@ package struct World: Sendable {
             encounter?.scene.cameraSubject(player, turnRate: turnRate, elapsed: Int(dt * 4096))
             ?? CameraSubject(player, turnRate: turnRate)
         let oldView = roadCamera.pose
-        let view = trail.follow(subject, pace: scripted ? .immediate : trailPace(brisk: farView), seconds: dt)
-        let cut = roadCamera.update(view, seconds: dt, farView: farView, lens: lens)
+        let view = trail.follow(
+            withHead(subject, farView: farView), pace: scripted ? .immediate : trailPace(brisk: farView), seconds: dt)
+        let cut = roadCamera.update(view, seconds: dt, farView: farView, mode: farViewMode, lens: lens)
         hasCameraCut = hasCameraCut || cut && carousel == nil
         previousStep = (before, cut && carousel == nil ? roadCamera.pose : oldView)
         recenterLook(after: subject, from: oldView, seconds: dt)

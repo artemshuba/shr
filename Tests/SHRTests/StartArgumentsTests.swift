@@ -24,6 +24,12 @@ struct StartArgumentsTests {
         #expect(StartArguments(["SHR", "disc.bin"]).location == nil && !StartArguments(["SHR"]).isCombat)
     }
 
+    @Test func developerMode() {
+        let start = StartArguments(["SHR", "--developer", "--roof"])
+        #expect(start.isDeveloper && start.opponents == .floatstinger)
+        #expect(!StartArguments(["SHR", "--roof"]).isDeveloper)
+    }
+
     /// A number that names no map is passed over, and so is one that is missing.
     @Test(arguments: ["9_99", "1", "", "1_01_1", "school"]) func unknownMaps(_ code: String) {
         #expect(StartArguments(["SHR", "--map", code]).location == nil)

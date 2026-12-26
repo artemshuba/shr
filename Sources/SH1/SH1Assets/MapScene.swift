@@ -231,9 +231,7 @@ extension Library {
             scene.ending = try IncubatorFinale(self, overlay: overlay, texts: texts)
             scene.incubusEnding = try IncubusFinale(self, overlay: overlay)
         }
-        if loadStory || hasFinale {
-            scene.menus = try MenuAssets(location.name, texts: texts, language: language, in: self)
-        }
+        scene.menus = try MenuAssets(location.name, texts: texts, language: language, in: self)
         return scene
     }
 

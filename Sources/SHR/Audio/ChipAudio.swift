@@ -28,6 +28,8 @@ final class ChipAudio {
 
     /// Holds from the next ``commit(camera:)`` on, also for the song that is on.
     var levels = SoundLevels()
+    /// How loud everything is, up to ``MasterVolume/full``. Holds from the next ``commit(camera:)`` on as well.
+    var master = MasterVolume.full
 
     private(set) var device: (any ChipOutput)?
 
@@ -35,7 +37,7 @@ final class ChipAudio {
     private let player: ChipPlayer
     private var commands = ChipCommands()
     /// What the chip has been told. Nil after a start.
-    private var isMono: Bool?
+    private var isMono: Bool?, sentMaster: Int?
     /// Something has sounded since the start or the last ``stop()``.
     private var hasSounded = false
     /// Whether the output has to run. A positioned one can take half a second to start, so it always does.
@@ -100,6 +102,10 @@ final class ChipAudio {
             isMono = levels.isMono
             list.insert(.mono(levels.isMono), at: 0)
         }
+        if sentMaster != master {
+            sentMaster = master
+            list.insert(.master(master), at: 0)
+        }
 
         let prepared = device?.prepare(list, batch: player.nextBatch, camera: camera) ?? list
         player.send(prepared, hold: device?.hold ?? 0)
@@ -113,6 +119,7 @@ final class ChipAudio {
 
         hasSounded = false
         isMono = nil
+        sentMaster = nil
         device?.rest()
         player.rewind()
     }

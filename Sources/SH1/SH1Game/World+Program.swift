@@ -165,9 +165,9 @@ extension World {
     }
 
     /// The head and the right hand, `HarryBone_Head` and `HarryBone_RightHand`.
-    private static let sceneBones = [2, 10]
+    private static let sceneBones = [HeadView.bone, 10]
 
-    private var harryBones: [Int: BonePlace] {
+    var harryBones: [Int: BonePlace] {
         guard let hero = combatAssets?.hero else { return [:] }
 
         return hero.bones(

@@ -29,6 +29,13 @@ struct HostSetting {
         }
     }
 
+    /// Something that happens at once.
+    static func action(
+        _ id: String, _ title: String, isEnabled: Bool = true, perform: @escaping @MainActor () -> Void
+    ) -> Self {
+        Self(SettingsPage.Entry(id, title, .action, isEnabled: isEnabled)) { _ in perform() }
+    }
+
     static func link(_ title: String, to page: HostPage.ID) -> Self {
         Self(SettingsPage.Entry(page.rawValue, title, .link(page.rawValue)))
     }

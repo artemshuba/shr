@@ -27,6 +27,15 @@ package struct MapArea: Sendable {
     /// light and closer fog.
     package let isInterior: Bool
     package var runZones = RunZones.normal
+    /// Vc_IsInSelfViewRestrictedZone. A piece of the ground of either town, on the axes of the renderer, where the
+    /// camera may not look through Harry's eyes.
+    package var noSelfView: (low: SIMD2<Float>, high: SIMD2<Float>)? {
+        switch tag {
+        case "THR": ([201.8, 68], [230, 92])
+        case "SPR": ([-230, -12], [-201, 12])
+        default: nil
+        }
+    }
 
     init(tag: String, sharedModels: Int?, isInterior: Bool) {
         self.tag = tag

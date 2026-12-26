@@ -9,6 +9,8 @@ package enum ChipCommand: Sendable {
     case release(Int)
     /// Whether both sides sound the same from now on.
     case mono(Bool)
+    /// How loud everything is, up to ``MasterVolume/full``.
+    case master(Int)
 }
 
 extension SoundChip {
@@ -21,6 +23,7 @@ extension SoundChip {
             update(id, left: mix.left, right: mix.right, pitchChange: pitchChange, slot: slot)
         case .release(let id): release(id)
         case .mono(let isMono): setMono(isMono)
+        case .master(let level): master = level
         }
     }
 }

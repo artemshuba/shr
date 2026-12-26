@@ -55,7 +55,7 @@
       "run": {
         "config": "Debug",
         "environmentVariables": { "SHR_PROJECT_ROOT": "$(SRCROOT)" },
-        "commandLineArguments": { "--cafe": false, "--town": false, "--map 1_01": false, "--combat": false }
+        "commandLineArguments": { "--developer": true, "--cafe": false, "--town": false, "--map 1_01": false, "--combat": false }
       },
       "test": { "config": "Debug", "targets": ["SHRTests"] },
       "profile": { "config": "Release" },

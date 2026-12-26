@@ -22,26 +22,31 @@ struct CameraFraming: Sendable {
 
     private var base = ViewAngles.zero
     private var offset = ViewAngles.zero
+    /// How far a view through Harry's eyes leans.
+    private var headRoll: Float = 0
     private var pan = CameraAxis(), tilt = CameraAxis(), lean = CameraAxis()
 
     /// - Parameters:
     ///   - view: How to look, which differs from the zone's own way in a doorway.
     ///   - farShare: From 0 for a view of Harry to 1 for a view of what is ahead of him.
+    ///   - headShare: How much Harry's head turns the view, from 0 to 1.
     ///   - keepsInPicture: Whether Harry may not leave the picture.
     mutating func frame(
         _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone, view: CameraZone.View,
-        lens: EventLens, farShare: Float, keepsInPicture: Bool, cut: Bool, seconds dt: Float
+        lens: EventLens, farShare: Float, headShare: Float = 0, keepsInPicture: Bool, cut: Bool, seconds dt: Float
     ) -> CameraPose {
-        let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
+        let eye = motion.position
         var aim: ViewAngles
         if case .fixed(let yaw, let pitch) = view {
             rebase(to: .zero)
             aim = ViewAngles(yaw: yaw, pitch: pitch)
         } else {
-            let watched = watch(subject, from: motion, zone: zone, view: view, lens: lens, farShare: farShare)
+            let watched = watch(
+                subject, from: motion, zone: zone, view: view, lens: lens, farShare: farShare, headShare: headShare)
             rebase(to: nextBase(for: view, toward: watched, moving: subject.speed > 0, cut: cut, seconds: dt))
             let inverse = base.rotation.inverse
             aim = ViewAngles(toward: inverse.act(watched))
+            aim.roll = headRoll
             if keepsInPicture {
                 let feet = SIMD3(subject.center.x, subject.floor, subject.center.y) - eye
                 aim = keepInPicture(
@@ -53,6 +58,7 @@ struct CameraFraming: Sendable {
 
         // vcGetUseWatchAndCamMvParam
         var limits = CameraLimits()
+        limits.turn.quicken(by: headShare)
         limits.turn.pan.acceleration += min(Self.mostHaste, subject.speed)
         return turn(to: aim, eye: eye, cut: cut, limits: limits, seconds: dt)
     }
@@ -61,7 +67,7 @@ struct CameraFraming: Sendable {
     mutating func frame(
         _ point: SIMD3<Float>, from motion: CameraMotion, limits: CameraLimits, cut: Bool, seconds dt: Float
     ) -> CameraPose {
-        let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
+        let eye = motion.position
         rebase(to: .zero)
         return turn(to: ViewAngles(toward: point - eye), eye: eye, cut: cut, limits: limits, seconds: dt)
     }
@@ -137,14 +143,21 @@ struct CameraFraming: Sendable {
     }
 
     /// vcAutoRenewalWatchTgtPosAndAngZ, from the eye.
-    private func watch(
+    private mutating func watch(
         _ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone, view: CameraZone.View,
-        lens: EventLens, farShare: Float
+        lens: EventLens, farShare: Float, headShare: Float
     ) -> SIMD3<Float> {
         let near = nearWatch(subject, from: motion, zone: zone, view: view, lens: lens)
-        var result = near
+        var result = near, isSelfView = false
         if farShare > 0 { result += (farWatch(subject, from: motion, zone: zone) - near) * farShare }
-        if case .chase = zone.view, zone.limitSky {
+        if case .shoulder = view { isSelfView = true } else { headRoll = 0 }
+        if headShare > 0, let head = subject.head {
+            SelfView.turn(&result, roll: &headRoll, with: head, of: subject, share: headShare)
+        }
+
+        var limitsSky = zone.limitSky && isSelfView
+        if case .chase = zone.view { limitsSky = zone.limitSky }
+        if limitsSky {
             // vcAdjustWatchYLimitHighWhenFarView.
             let horizon = atan2(floor(PALCamera.height / 2), lens.projection)
             let minimumPitch = horizon - atan2(5 - motion.height, 13)
@@ -170,7 +183,7 @@ struct CameraFraming: Sendable {
 
     /// vcMakeFarWatchTgtPos.
     private func farWatch(_ subject: CameraSubject, from motion: CameraMotion, zone: CameraZone) -> SIMD3<Float> {
-        let eye = SIMD3(motion.eye.x, motion.height, motion.eye.y)
+        let eye = motion.position
         if let enemy = subject.enemy { return enemy.farWatch(from: subject, size: zone.size) - eye }
 
         let reach: Float = zone.size == .tiny ? 2.8 : (zone.size == .small ? 5.5 : 10)

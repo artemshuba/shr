@@ -13,10 +13,11 @@ extension World {
     // MARK: - For the picture
 
     package var isMenuOpen: Bool { menu != nil }
-    /// Whether this map and this way of playing have menus at all.
+    /// Whether this way of playing has the inventory and the paper map.
     ///
     /// Combat Test has them only on the merry-go-round, where something from the inventory can end the fight.
-    package var hasMenus: Bool { map.menus != nil && controlling && (!isPractice || carousel != nil) }
+    package var hasMenus: Bool { hasOptions && (!isPractice || carousel != nil) }
+    package var hasOptions: Bool { map.menus != nil && controlling }
     /// Whether a menu has the screen to itself.
     package var isWorldHidden: Bool { menu?.hidesWorld == true }
     package var inventoryScreen: InventoryScreen? {
@@ -47,7 +48,8 @@ extension World {
 
     // MARK: - Buttons
 
-    /// The buttons that open the inventory, the paper map and the options do so in the next tick, if Harry is free.
+    /// The buttons that open the inventory, the paper map and the options, and the one that stops the game, do so in the
+    /// next tick, if Harry is free.
     package mutating func menuKey(_ button: MenuButton, down: Bool) { menuInput.set(button, down: down) }
 
     /// A button of the pad has gone down, whatever it does.
@@ -61,13 +63,18 @@ extension World {
     /// SysState_Gameplay_Update, once no event has begun. A press at any other time is lost.
     mutating func openMenu() {
         let presses = menuInput.takePresses()
-        guard hasMenus, let menus = map.menus, script == nil, gameOver == nil,
-            encounter?.scene.injury.dead != true, encounter?.scene.isAttacking != true
-        else { return }
+        // A practice fight stays as it has ended, so the options are the way to the next one.
+        let isDead = encounter?.scene.injury.dead == true
+        guard script == nil, gameOver == nil, !isDead || isPractice else { return }
+        guard !presses.contains(.pause) else {
+            pause()
+            return
+        }
+        guard let menus = map.menus, isDead || encounter?.scene.isAttacking != true else { return }
 
-        if presses.contains(.inventory) {
+        if presses.contains(.inventory), hasMenus, !isDead {
             openInventory(menus)
-        } else if presses.contains(.map) {
+        } else if presses.contains(.map), hasMenus, !isDead {
             openPaperMap(menus)
         } else if presses.contains(.options) {
             show(.opening(.options))
@@ -146,6 +153,10 @@ extension World {
             advance(scene, before: target, raw: raw)
             return
         }
+        if case .paused(let page) = menu.page {
+            advance(page, raw: raw)
+            return
+        }
 
         // Every update of a demo is a picture.
         guard demo != nil || menu.isFrame() else {
@@ -157,7 +168,7 @@ extension World {
         menuInput.clearPresses()
         self.menu = menu
         switch menu.page {
-        case .notice: break
+        case .notice, .paused: break
         case .opening(let target): if screen.isBlack { open(target) }
         case .inventory(let page): advance(page, pad: menu.pad)
         case .map(let page, let inventory): advance(page, over: inventory, pad: menu.pad)
@@ -340,7 +351,7 @@ extension World {
         encounter?.scene.resume(with: condition, player: &player)
     }
 
-    private mutating func leaveMenu() {
+    mutating func leaveMenu() {
         menu = nil
         encounter?.scene.show()
         previousStep = nil
@@ -364,15 +375,17 @@ extension World {
 
     // MARK: - Saves
 
-    /// Whether ``openSavedGames()`` does anything now.
+    /// Whether ``openSavedGames()`` does anything now: in the options, and as soon as they could open.
     package var canOpenSavedGames: Bool {
-        hasMenus && !isDemo && !isPractice && menu == nil && movieFrame == nil && gameOver == nil && !holdsFrames
+        hasMenus && !isDemo && !isPractice && (menu == nil || optionsScreen != nil) && movieFrame == nil
+            && gameOver == nil && !holdsFrames
     }
 
     /// The list of saves to go on from. Custom: the original has it on its title screen.
     package mutating func openSavedGames() {
         guard canOpenSavedGames else { return }
 
+        closeMenu()
         previousStep = nil
         encounter?.scene.stop()
         show(.saves(SaveScreen(.load, card: saveCard)))
@@ -429,7 +442,7 @@ extension World {
         guard let menu else { return }
 
         switch menu.page {
-        case .notice, .opening: scene.holdsTime = true
+        case .notice, .opening, .paused: scene.holdsTime = true
         case .inventory(let page): scene.screen = .inventory(isClosing: page.exit != nil)
         case .map: break
         // The one that the inventory opens leaves the music as it is.

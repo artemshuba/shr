@@ -24,7 +24,7 @@ final class ThingPainter {
     private static let distance: Float = 10240
     /// Half lines are half as high as pixels are wide.
     private static let halfLines = SIMD2<Float>(1, 2)
-    /// GsIDMATRIX2: the scenes stretch the picture for the lines of a European screen. The inventory does not.
+    /// GsIDMATRIX2 stretches the picture for the lines of a European screen.
     private static let stretch = SIMD2<Float>(1, 1.0625)
     /// Q8. Things farther than this get less light, and those closer more: a wave with a quarter of the way as its
     /// angle.

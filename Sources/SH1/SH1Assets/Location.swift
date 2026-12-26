@@ -29,14 +29,6 @@ extension Location {
     /// The places whose story has a port of its own, and the town. ``MapCode`` reads the others from the disc.
     public static let places: [Self] = [.opening, .cafe, .town]
 
-    /// All the other maps, by the number that their files begin with.
-    public static var chapters: [[Self]] {
-        let others = all.filter { !places.contains($0) }
-        return Set(others.map(\.chapter)).sorted().map { chapter in others.filter { $0.chapter == chapter } }
-    }
-
-    public var chapter: Int { name.chapter }
-
     /// - Parameter code: The two numbers of a map, such as `1_02`.
     public init?(code: String) {
         let numbers = code.split(separator: "_").compactMap { Int($0) }
@@ -46,19 +38,50 @@ extension Location {
         self = location
     }
 
+    /// What people call the place. The disc has names only for the places where Harry can save, ``SaveTexts``, and one
+    /// map can have several of them or none. Some maps share a title, but no ``code``.
     public var title: String {
-        switch self {
-        case .opening: "Crash site"
-        case .cafe: "Café 5to2"
-        case .town: "Old Silent Hill"
-        case .boilerRoom: "Boiler room"
-        case .mall: "Shopping center"
-        case .roof: "Roof of the shopping center"
-        case .carousel: "Merry-go-round"
-        case .nowhere: "Nowhere"
-        default: "Map \(name.chapter)-\(name.section)"
+        switch (name.chapter, name.section) {
+        case (0, 0): "Crash site"
+        case (0, 1): "Café 5to2"
+        case (0, 2): "Bus, Store, Garage"
+        case (1, 0), (1, 6): "School"
+        case (1, 1): "School, upstairs"
+        case (1, 2): "Other School"
+        case (1, 3): "Other School, upstairs"
+        case (1, 5): "Boiler room"
+        case (2, 0): "Old Silent Hill"
+        case (2, 1): "Church"
+        case (2, 2): "Central Silent Hill"
+        case (2, 4): "Police station"
+        case (3, 0), (3, 6): "Hospital, reception"
+        case (3, 1): "Hospital"
+        case (3, 2), (3, 5): "Other Hospital"
+        case (3, 3): "Other Hospital, 302"
+        case (3, 4): "Other Hospital, office"
+        case (4, 1): "Antique shop"
+        case (4, 2): "Other Central Silent Hill"
+        case (4, 3): "Shopping center"
+        case (4, 4): "Other Hospital, reception"
+        case (4, 5): "Shopping center, roof"
+        case (5, 0): "Sewer"
+        case (5, 1): "Resort area"
+        case (5, 2): "Pool hall"
+        case (5, 3): "Motel"
+        case (6, 0): "Other Resort area"
+        case (6, 1): "Boat"
+        case (6, 2): "Lighthouse"
+        case (6, 3): "Other Sewer"
+        case (6, 4): "Merry-go-round"
+        case (7, 0), (7, 1): "Nowhere"
+        case (7, 2): "Nowhere, child's room"
+        case (7, 3): "Nowhere, last room"
+        default: "Map"
         }
     }
+
+    /// The two numbers in the name of the map, such as `3-3`.
+    public var code: String { "\(name.chapter)-\(name.section)" }
 
     /// Whether Combat Test has a fight here, in a place with no sky and no fog. See ``MapScene/isArena``.
     package var isArena: Bool { self == .boilerRoom || self == .nowhere || isDark }
@@ -74,6 +97,9 @@ extension Location {
         default: 0b001
         }
     }
+
+    /// Whether this is one of the four maps called nowhere.
+    package var isInLastChapter: Bool { name.chapter == 7 }
 
     /// Whether the story of the map is written out in SHR. See ``MapStory`` for the others.
     package var hasOwnStory: Bool { self == .opening || self == .cafe }

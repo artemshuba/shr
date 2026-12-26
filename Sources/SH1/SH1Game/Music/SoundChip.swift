@@ -18,6 +18,8 @@ package struct SoundChip: Sendable {
     private var sequencer: MusicSequencer
     private var voices = [SoundVoice](repeating: SoundVoice(), count: MusicSequencer.voiceCount)
     private var reverb: RoomReverb
+    /// `SdSetMVol`, up to ``MasterVolume/full``.
+    var master = MasterVolume.full
     /// Cycles since the next interrupt was due.
     private var clock = 0
 
@@ -119,8 +121,9 @@ package struct SoundChip: Sendable {
     /// The next sample without the sounds that have a slot. Their part of the reverb stays in it.
     /// - Parameter place: Gets the slot and the sample of each of these sounds, in the scale of the result.
     package mutating func next(placing place: (_ slot: Int, _ sample: Int) -> Void) -> (left: Int, right: Int) {
-        mix { placement, value in
-            place(placement.slot, (value * placement.level) >> 14)
+        let master = master
+        return mix { placement, value in
+            place(placement.slot, Self.mastered((value * placement.level) >> 14, by: master))
             return true
         }
     }
@@ -151,6 +154,13 @@ package struct SoundChip: Sendable {
         }
 
         let wet = reverb.next(left: reverbLeft, right: reverbRight)
-        return (Int(Int16(clamping: left + wet.left)), Int(Int16(clamping: right + wet.right)))
+        return (
+            Self.mastered(Int(Int16(clamping: left + wet.left)), by: master),
+            Self.mastered(Int(Int16(clamping: right + wet.right)), by: master)
+        )
+    }
+
+    private static func mastered(_ sample: Int, by level: Int) -> Int {
+        level == MasterVolume.full ? sample : sample * level / MasterVolume.full
     }
 }

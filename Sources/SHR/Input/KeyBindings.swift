@@ -1,5 +1,7 @@
+import AppKit
 import Carbon.HIToolbox
 import SH1Game
+import SH1Rendering
 
 /// Physical key positions, the same on every keyboard layout.
 enum KeyBindings {
@@ -28,8 +30,17 @@ enum KeyBindings {
         kVK_ANSI_0: .select(.chainsaw), kVK_ANSI_Minus: .select(.drill),
     ]
 
+    /// Together with Command.
+    private static let presets: [Int: GraphicsPreset] = [kVK_ANSI_1: .original, kVK_ANSI_2: .enhanced]
+
     /// One key can serve several moments, by ``PlayerAction/performed(of:)``.
     static func actions(for keyCode: UInt16) -> [PlayerAction] {
         (menus[Int(keyCode)] ?? []) + [shared, story, combat].compactMap { $0[Int(keyCode)] }
+    }
+
+    /// The graphics that a key chooses at any time, without the options.
+    static func preset(for event: NSEvent) -> GraphicsPreset? {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        return modifiers == .command ? presets[Int(event.keyCode)] : nil
     }
 }

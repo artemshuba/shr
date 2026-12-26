@@ -92,6 +92,12 @@ package struct TownPlayer: Sendable {
     /// What the options change about his walk.
     var habits = WalkingHabits()
     var locomotion: PlayerLocomotion? { motor?.legs }
+    /// The row of HARRY_BASE_ANIM_INFOS that his legs play. Nil in a pose of a scene and under those of a weapon.
+    var baseMotion: PlayerLocomotion.Motion? {
+        guard let locomotion else { return isStaged ? nil : action.motion }
+
+        return locomotion.weaponTrack == nil && !locomotion.changingGait ? locomotion.motion : nil
+    }
 
     init(collision: TownCollision, opening: OpeningTrack? = nil) {
         if let last = opening?.keys.last {

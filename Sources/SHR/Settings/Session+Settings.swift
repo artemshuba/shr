@@ -13,7 +13,7 @@ extension Session {
             HostPage(id: .rebuild, title: "REBUILD Options", settings: rebuildSettings),
             HostPage(id: .mods, title: "Mods", settings: EnabledMods.switches.map(setting)),
             HostPage(id: .graphics, title: "Graphics", isListed: false, settings: graphicsSettings),
-        ]
+        ] + (isDeveloper ? developerPages : [])
     }
 
     func perform(_ request: SettingsRequest) {
@@ -46,10 +46,20 @@ extension Session {
             },
             fieldOfViewSetting,
             .toggle("fps", "Show FPS", isOn: showFPS) { [weak self] in self?.showFPS = $0 },
-            HostSetting(SettingsPage.Entry("disc", "Open Disc Image", .action)) { [weak self] _ in
+            .action("disc", "Open Disc Image") { [weak self] in
                 // The panel must not hold the update that asks for it.
                 Task { self?.choose() }
             },
+        ] + (game == nil ? [] : gameSettings) + (isDeveloper ? [.link("Developer", to: .developer)] : [])
+    }
+
+    /// Ways out of a location, which only the buttons of a controller have in the original.
+    private var gameSettings: [HostSetting] {
+        [
+            .action("load", "Load Game", isEnabled: game?.world.canOpenSavedGames == true) {
+                [weak self] in self?.openSavedGames()
+            },
+            .action("title", "Main Menu") { [weak self] in self?.openTitle() },
         ]
     }
 
@@ -62,8 +72,14 @@ extension Session {
         let selected = isCustom ? presets.count : presets.firstIndex { $0.1 == current } ?? 0
         return HostSetting(SettingsPage.Entry("preset", "Graphics", .choice(words, selected: selected))) {
             [weak self] choice in
-            if presets.indices.contains(choice) { self?.graphics = GraphicsChoices(presets[choice].1) }
+            if presets.indices.contains(choice) { self?.choose(presets[choice].1) }
         }
+    }
+
+    /// Choosing the current preset takes back what differs from it.
+    func choose(_ preset: GraphicsPreset) {
+        graphics = GraphicsChoices(preset)
+        showSettings()
     }
 
     private var fieldOfViewSetting: HostSetting {
@@ -75,14 +91,6 @@ extension Session {
         ) { [weak self] choice in
             self?.fieldOfView = angles.indices.contains(choice - 1) ? Float(angles[choice - 1]) : nil
         }
-    }
-
-    /// Makes the view wider or narrower by one step.
-    func changeView(by steps: Int) {
-        guard let view = game?.fov else { return }
-
-        let angle = (Int(view.rounded()) / Self.viewStep + steps) * Self.viewStep
-        fieldOfView = Float(min(Self.widestView, max(Self.narrowestView, angle)))
     }
 
     // MARK: - Graphics

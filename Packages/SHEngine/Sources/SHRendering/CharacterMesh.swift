@@ -12,6 +12,8 @@ public final class CharacterMesh {
         let variant: Int?
         let node: Node
         let component: MeshComponent
+        /// Whether the vertex color is a way, see ``CharacterMesh/install(_:material:jointOrigins:)``.
+        let hasJointOrigins: Bool
     }
 
     /// Whether there is a character to draw.
@@ -63,7 +65,9 @@ public final class CharacterMesh {
                     material: material, name: "Part \(index)")
                 guard let component = child.getComponent(MeshComponent.self) else { continue }
                 component.castsShadows = castsShadows
-                parts.append(Part(variant: part.variant, node: child, component: component))
+                parts.append(
+                    Part(
+                        variant: part.variant, node: child, component: component, hasJointOrigins: jointOrigins))
             }
             self.animator = animator
             self.material = material
@@ -74,11 +78,16 @@ public final class CharacterMesh {
 
     /// Moves the joints: each matrix takes its joint's space to the character's, in metres with Y up.
     ///
-    /// - Parameter variants: The interchangeable parts to show.
-    public func pose(_ joints: [simd_float4x4], variants: Set<Int> = []) {
+    /// - Parameters:
+    ///   - variants: The interchangeable parts to show.
+    ///   - bend: Moves the corners of the triangles once more, three of each, in the character's space.
+    public func pose(
+        _ joints: [simd_float4x4], variants: Set<Int> = [], bend: ((inout [SIMD3<Float>]) -> Void)? = nil
+    ) {
         animator?.setModelTransforms(joints)
         for part in parts {
             part.node.isVisible = part.variant.map(variants.contains) ?? true
+            if let bend, part.node.isVisible { Self.bend(part, joints: joints, by: bend) }
         }
     }
 
@@ -86,6 +95,28 @@ public final class CharacterMesh {
     public func place(at position: SIMD3<Float>, yaw: Float = 0) {
         node.position = Vector3(position.x, position.y, position.z)
         node.orientation = Quaternion(axis: Vector3(0, 1, 0), angle: -yaw)
+    }
+
+    /// Gives a part a mesh of its own until the next pose.
+    private static func bend(_ part: Part, joints: [simd_float4x4], by bend: (inout [SIMD3<Float>]) -> Void) {
+        var vertices = part.component.mesh.deformedVertices
+        var points = vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+        bend(&points)
+        for (index, point) in points.enumerated() {
+            let vertex = vertices[index]
+            vertices[index].position = Vector3(point.x, point.y, point.z)
+            guard part.hasJointOrigins else { continue }
+
+            // The way from the joint has to grow with the point, or the shader would look for the joint elsewhere.
+            let units = 1 / simd_length(joints[Int(vertex.uv1.x)].columns.0)
+            let way = (point - SIMD3(vertex.position.x, vertex.position.y, vertex.position.z)) * units
+            let normal = SIMD3(vertex.normal.x, vertex.normal.y, vertex.normal.z), tangent = vertex.tangent.direction
+            let side = SIMD3(tangent.x, tangent.y, tangent.z)
+            vertices[index].color.x += simd_dot(way, normal)
+            vertices[index].color.y += simd_dot(way, side)
+            vertices[index].color.z += simd_dot(way, simd_cross(normal, side))
+        }
+        part.component.mesh = Mesh(vertices: vertices)
     }
 
     /// The joints without a hierarchy: the game composes them itself.

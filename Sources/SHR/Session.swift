@@ -12,7 +12,7 @@ import SHInput
 final class Session {
     /// Why the game is held. It runs only while no reason remains.
     private enum Suspension {
-        case inactive, panel, player
+        case inactive, panel
     }
 
     private static let padLayoutKey = "gamepadLayout"
@@ -109,11 +109,11 @@ final class Session {
             defaults.set(soundStyle.rawValue, forKey: Self.soundKey)
         }
     }
-    /// Set by the player. Other reasons to hold the game do not show here.
-    var paused = false {
-        didSet {
-            if paused { suspensions.insert(.player) } else { suspensions.remove(.player) }
-        }
+    let isDeveloper: Bool
+    /// What the next practice encounter starts with.
+    var practiceRules = CombatRules()
+    var hasUnlimitedAmmunition = true {
+        didSet { game?.setUnlimitedAmmunition(hasUnlimitedAmmunition) }
     }
     private var stage: Stage?
     private var hero: CharacterModel?
@@ -126,11 +126,16 @@ final class Session {
     }
     /// Whether the game plays by itself. Any button leads back to the main menu.
     var showsDemo: Bool { game?.world.isDemo == true }
-    var canPause: Bool { !loading && !showsDemo && game?.inCutscene == false }
+    /// Whether the player has stopped the game. Other reasons to hold it do not show here.
+    var isPaused: Bool { game?.world.isPaused == true }
     /// Whether there is a disc to play from, and nothing else is loading.
     var isReady: Bool { library != nil && !loading }
 
-    init(defaults: UserDefaults = .standard, isMuted: Bool = false, saveFile: SaveFile = .user) {
+    /// - Parameter isDeveloper: Whether the settings have the pages for those who work on the game.
+    init(
+        defaults: UserDefaults = .standard, isMuted: Bool = false, saveFile: SaveFile = .user, isDeveloper: Bool = false
+    ) {
+        self.isDeveloper = isDeveloper
         self.defaults = defaults
         self.isMuted = isMuted
         self.saveFile = saveFile
@@ -166,14 +171,12 @@ final class Session {
 
     // MARK: - Input
 
-    /// Whether a press has any effect now. While the player has the game paused, only pause does.
+    /// Whether a press has any effect now.
     func accepts(_ action: PlayerAction) -> Bool {
         if let title { return !loading && suspensions.isEmpty && title.accepts(action) }
-        guard let game, !loading, suspensions.isSubset(of: [.player]) else { return false }
+        guard let game, !loading, suspensions.isEmpty else { return false }
 
-        if showsDemo { return true }
-        if action == .pause { return !game.inCutscene }
-        return !paused && game.accepts(action)
+        return showsDemo || game.accepts(action)
     }
 
     func press(_ action: PlayerAction, on device: InputDevice) {
@@ -189,16 +192,11 @@ final class Session {
             return
         }
 
-        guard action == .pause else {
-            game?.input(action, down: true, from: device)
-            return
-        }
-
-        // A controller has no other way out of a finished practice fight.
-        if device == .gamepad, game?.combatStatus?.isOver == true {
+        // There is no other quick way out of a finished practice fight.
+        if action == .pause, game?.combatStatus?.isOver == true {
             restart()
         } else {
-            paused.toggle()
+            game?.input(action, down: true, from: device)
         }
     }
 
@@ -254,7 +252,6 @@ final class Session {
         game?.isPaused = true
         remember()
         game = nil
-        paused = false
         newGame?.cancel()
         newGame = nil
         dropDemo()
@@ -275,7 +272,6 @@ final class Session {
     func openSavedGames() {
         guard !loading else { return }
 
-        paused = false
         game?.openSavedGames()
     }
 
@@ -285,20 +281,8 @@ final class Session {
             return
         }
 
-        paused = false
-        game?.reset()
-    }
-
-    /// Starts the practice encounter over, in the place where its opponents fight.
-    func restartCombat(_ rules: CombatRules) {
-        guard let game, game.controlling, game.combatStatus != nil else { return }
-
-        let location = rules.opponents.location
-        if location == game.map.location {
-            game.reset(combatRules: rules)
-        } else {
-            select(location, combat: true, rules: rules)
-        }
+        game?.reset(combatRules: game?.combatStatus == nil ? nil : practiceRules)
+        showSettings()
     }
 
     func choose() {
@@ -392,8 +376,7 @@ final class Session {
         game?.stopMoving()
         title?.releaseAll()
         loading = true
-        // The choice outlives the change of the place, as it does a restart.
-        let unlimited = rules == nil ? nil : game?.combatStatus?.unlimited, language = options.language
+        let language = options.language
         Task {
             defer { loading = false }
             do {
@@ -408,7 +391,6 @@ final class Session {
                 } else {
                     play(world, hero: hero, stage: stage)
                 }
-                if let unlimited { game?.setUnlimitedAmmunition(unlimited) }
             } catch {
                 self.error = error.localizedDescription
                 loading = false
@@ -668,9 +650,12 @@ final class Session {
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
             onRequest: { [weak self] in self?.answer($0) })
         title = nil
-        paused = false
         game?.isPaused = !suspensions.isEmpty
         game?.fieldOfView = fieldOfView
+        if let status = world.combatStatus {
+            practiceRules = status.rules
+            game?.setUnlimitedAmmunition(hasUnlimitedAmmunition)
+        }
         applyGraphics()
         showSettings()
     }

@@ -11,8 +11,6 @@ package struct MapGaps: Sendable {
     package private(set) var movies = [Int]()
     /// `e_CharaId` and the first step of enemies that SHR cannot make.
     package private(set) var enemies = Set<SIMD2<Int>>()
-    /// Roads that look over Harry's shoulder.
-    package private(set) var roads = [Int]()
     /// Functions of the main program that the world of the map calls, by their addresses.
     package private(set) var calls = Set<UInt32>()
     package private(set) var weather = MapClimate.Weather.none
@@ -41,7 +39,6 @@ package struct MapGaps: Sendable {
         let spawns = story.code.enemies(in: situation).rows
         let unknown = spawns.filter { !StoryEnemyFactory.canMake($0) && !story.code.actors.contains($0.character) }
         enemies = Set(unknown.map { SIMD2($0.character, $0.start) })
-        roads = map.cameraZones.filter { if case .shoulder = $0.view { true } else { false } }.map(\.id)
         calls = story.code.missingWorldCalls
         // It snows in the last room only while Harry runs away, and the code of the map asks for that itself.
         weather = map.location.hasWeather || map.location == .nowhere ? .none : map.climate.weather
@@ -70,7 +67,6 @@ extension MapGaps {
         }
         if weather != .none { lines.append("Weather: \(weather)") }
         if !effects.isEmpty { lines.append("Surfaces with an effect: \(effects.sorted().joined(separator: ", "))") }
-        if !roads.isEmpty { lines.append("Camera over the shoulder: roads \(list(roads))") }
         if !calls.isEmpty { lines.append("Calls from the function of the world: \(addresses(calls))") }
         return lines
     }

@@ -43,6 +43,31 @@ struct CharacterMeshTests {
         #expect(parent.children.count == 1 && parent.children.first === node)
     }
 
+    /// The color still leads a shader from the moved corner to its joint, and the next pose starts afresh.
+    @Test func bendMovesCornersAndKeepsTheWayToTheJoint() throws {
+        let parent = Node(name: "Actors"), actor = CharacterMesh(parent: parent)
+        actor.install(skin, material: material, jointOrigins: true)
+        let node = try #require(parent.children.first)
+        var joint = simd_float4x4(diagonal: SIMD4(1.0 / 256, -1.0 / 256, -1.0 / 256, 1))
+        joint.columns.3 = SIMD4(1, 2, 3, 1)
+
+        actor.pose([joint, joint], variants: [17]) { corners in
+            for index in corners.indices { corners[index] *= 0.5 }
+        }
+        let bent = meshes(node)[0].component.mesh.deformedVertices
+        #expect(bent.map(\.position) == [Vector3(0.5, 1, 1.5), Vector3(1, 1, 1.5), Vector3(0.5, 0.5, 1.5)])
+        for vertex in bent {
+            let normal = SIMD3(vertex.normal.x, vertex.normal.y, vertex.normal.z), direction = vertex.tangent.direction
+            let side = SIMD3(direction.x, direction.y, direction.z)
+            let way = normal * vertex.color.x + side * vertex.color.y + simd_cross(normal, side) * vertex.color.z
+            let origin = SIMD3(vertex.position.x, vertex.position.y, vertex.position.z) - way / 256
+            #expect(simd_distance(origin, [1, 2, 3]) < 0.01)
+        }
+
+        actor.pose([joint, joint], variants: [17])
+        #expect(meshes(node)[0].component.mesh.deformedVertices[0].position == Vector3(1, 2, 3))
+    }
+
     @Test func jointsMoveTheirCornersAndOnlyTheChosenHandShows() throws {
         let parent = Node(name: "Actors")
         let actor = CharacterMesh(parent: parent)

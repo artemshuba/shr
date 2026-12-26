@@ -32,15 +32,15 @@ package enum CombatOpponents: CaseIterable, Sendable {
         allCases.first { $0.location == location } ?? .groaners
     }
 
-    /// The menu item.
+    /// The entry of the options, in letters of the disc.
     package var title: String {
         switch self {
         case .groaners: "Two Groaners"
-        case .ground: "Air Screamer — Ground"
-        case .hover: "Air Screamer — Hover"
-        case .glide: "Air Screamer — Glide"
-        case .scratcherCeiling: "Hanged Scratcher — Ceiling"
-        case .scratcherGround: "Hanged Scratcher — Ground"
+        case .ground: "Air Screamer (Ground)"
+        case .hover: "Air Screamer (Hover)"
+        case .glide: "Air Screamer (Glide)"
+        case .scratcherCeiling: "Hanged Scratcher (Ceiling)"
+        case .scratcherGround: "Hanged Scratcher (Ground)"
         case .creepers: "Creepers"
         case .rompers: "Rompers"
         case .stalkers: "Stalkers"
@@ -50,9 +50,9 @@ package enum CombatOpponents: CaseIterable, Sendable {
         case .nurses: "Puppet Nurses"
         case .doctor: "Puppet Doctor"
         case .larvalStalkers: "Larval Stalkers"
-        case .bloodsuckers: "Bloodsuckers — Hungry"
-        case .bloodPack: "Bloodsuckers — Blood Pack"
-        case .fedBloodsuckers: "Bloodsuckers — Fed"
+        case .bloodsuckers: "Bloodsuckers (Hungry)"
+        case .bloodPack: "Bloodsuckers (Blood Pack)"
+        case .fedBloodsuckers: "Bloodsuckers (Fed)"
         case .splitHead: "Split Head"
         case .twinfeeler: "Twinfeeler"
         case .floatstinger: "Floatstinger"

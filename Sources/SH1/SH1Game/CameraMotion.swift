@@ -22,6 +22,7 @@ struct CameraAxis: Sendable {
 struct CameraMotion: Sendable {
     private(set) var eye = SIMD2<Float>.zero
     private(set) var height: Float = 0
+    var position: SIMD3<Float> { [eye.x, height, eye.y] }
     private var velocity = SIMD2<Float>.zero
     private var vertical = CameraAxis()
 
