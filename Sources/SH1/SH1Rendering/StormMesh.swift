@@ -15,7 +15,7 @@ final class StormMesh {
     static let id = "shr.map7_s03.storm"
 
     /// What a packet does to the picture behind it. The shader has the same numbers.
-    enum Kind: Float { case plain, adds, covers, subtracts, coversPlain }
+    enum Kind: Float { case plain, adds, covers, subtracts, coversPlain, takesPlain }
 
     /// Something in the room, which is drawn in the order of its distance.
     private struct Layer {

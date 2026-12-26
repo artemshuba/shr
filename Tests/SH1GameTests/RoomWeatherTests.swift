@@ -282,6 +282,24 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         #expect(resort.weather.flakes == 300 && !resort.snowflakes.isEmpty)
     }
 
+    /// WeatherParticle_InitForMap of MAP6: the resort of the other world, and the sewer behind it.
+    @Test func eachMapOfTheOtherResortHasItsWeather() throws {
+        #expect(Location.otherResort.hasRain && Location.otherResort.hasSnow && !Location.otherResort.hasDrips)
+        #expect(Location.otherSewer.hasDrips && !Location.otherSewer.hasSnow)
+        #expect([Location.otherResort, .otherSewer].allSatisfy { !$0.hasRainSound })
+        for index in [1, 2, 4, 5] { #expect(!Location(MapName(6, index)).hasWeather, "\(index)") }
+
+        let sewer = try World(visiting: .otherSewer)
+        #expect(sewer.weather.drops == 150 && !sewer.raindrops.isEmpty && sewer.rainMix == nil)
+
+        // The rain begins with a scene. Whoever has seen it finds nothing else.
+        let before = try World(visiting: .otherResort)
+        #expect(before.weather.drops == 0 && before.weather.flakes > 0 && !before.snowflakes.isEmpty)
+        let after = try World(visiting: .otherResort, flags: [402, 403])
+        #expect(after.weather.drops == 300 && after.weather.flakes == 0)
+        #expect(!after.raindrops.isEmpty && after.snowflakes.isEmpty && after.rainMix == nil)
+    }
+
     /// WeatherParticle_Update of MAP5_S01 keeps the snow out from under two roofs, as long as Harry is near them.
     @Test func twoRoofsOfTheResortKeepTheSnowOut() {
         func walls(_ x: Double, _ z: Double) -> SnowWalls {
@@ -315,10 +333,14 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
 
 extension World {
     /// Harry comes into a map of the story.
-    fileprivate init(visiting location: Location) throws {
+    fileprivate init(visiting location: Location, flags: Set<Int> = []) throws {
         let map = try TestDisc.map(location), entry = try #require(try TestDisc.library().entrance(of: location.name))
         self.init(map: map, combatAssets: try TestDisc.combatAssets(), isPractice: false)
-        restart(from: StorySave(visiting: entry))
+        let save = StorySave(visiting: entry)
+        restart(
+            from: StorySave(
+                flags: save.flags.union(flags), position: save.position, yaw: save.yaw, belongings: save.belongings,
+                condition: save.condition))
         for _ in 0..<50 { advance(seconds: 0.02, controls: [], running: false) }
     }
 

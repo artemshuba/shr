@@ -6,6 +6,8 @@ import simd
 @MainActor
 package final class ScenePainter {
     private static let size = SIMD2<Float>(320, 480), middle = size / 2
+    /// The rows of the canvas for one of a picture of 320 by 240.
+    private static let pictureScale = SIMD2<Float>(1, 2)
     /// What a mark and a picture keep all of their color at.
     private static let fullShade: Float = 128
     /// PaperMap_ExpandingBoxesDraw: the frames follow each other and get darker.
@@ -33,11 +35,12 @@ package final class ScenePainter {
     }
 
     /// - Parameter isFine: Whether the picture has more pixels than the original.
-    /// - Returns: Nil for a subject that is a picture of the disc as it is.
-    package func picture(of subject: StoryPicture.Subject, isFine: Bool) -> MenuPainter.Picture? {
+    /// - Returns: Nil for a paper map as it is on the disc.
+    package func picture(of picture: StoryPicture, isFine: Bool) -> MenuPainter.Picture? {
         var canvas = ScreenCanvas(rows: MapPainter.rows, scale: isFine ? [4, 2] : [1, 1])
-        switch subject {
-        case .file, .paperMap: return nil
+        switch picture.subject {
+        case .paperMap: return nil
+        case .file(let file): paint(file, share: 1, blend: .opaque, on: &canvas)
         case .blend(let next, let last, let share):
             paint(last, share: 1 - Float(share), blend: .opaque, on: &canvas)
             paint(next, share: Float(share), blend: .add, on: &canvas)
@@ -47,7 +50,19 @@ package final class ScenePainter {
             thingPainter = painter
             painter.paint(things, on: &canvas)
         }
+        for face in picture.faces { paint(face, on: &canvas) }
         return MenuPainter.Picture(width: canvas.width, height: canvas.height, rgba: canvas.rgba)
+    }
+
+    private func paint(_ face: PictureFace, on canvas: inout ScreenCanvas) {
+        guard let texture = texture(of: face.file) else { return }
+
+        let corners = face.corners.map {
+            ScreenCanvas.Corner(
+                point: SIMD2<Float>($0.point) * Self.pictureScale, color: SIMD3<Float>(face.light),
+                texel: SIMD2<Float>($0.texel))
+        }
+        canvas.quad(corners, texture: texture)
     }
 
     /// Screen_BackgroundImgTransition

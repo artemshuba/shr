@@ -5,6 +5,7 @@ import simd
 struct CallDecoder: Sendable {
     typealias Floor = (SIMD2<Float>) -> ProgramFloor
     private typealias Work = ConsoleLayout.Work
+    private typealias Motions = ConsoleLayout.Motions
 
     /// What a function gets back.
     enum Reply {
@@ -33,10 +34,12 @@ struct CallDecoder: Sendable {
     private static let noItem = 0xff
     /// What a function hears if all particles are taken.
     private static let noParticle = UInt32.max
-    /// The first word of a `DR_STP`, with two more after it.
+    /// The command of the chip that chooses a texture page and how the shapes mix, and the bits that it takes.
+    private static let pageCommand: UInt32 = 0xe100_0000, pageBits: UInt32 = 0x9ff
+    /// The first word of a `DR_STP` or a `DR_MODE`, with two more after it.
     private static let drawModeTag: UInt32 = 2 << 24
-    /// The number of the last bone that carries all others.
-    private static let rootBones = 1
+    /// The color of a corner that keeps that of its texture.
+    private static let plainColor: UInt8 = 128
     /// NO_VALUE of Combat_AttackPerform
     private static let noHit = UInt32.max
     /// The kinds of a hit that func_8005F6B0 draws without anybody whom the blood goes with.
@@ -56,26 +59,35 @@ struct CallDecoder: Sendable {
     /// The models that the map has named, by the addresses of their records.
     var names = [UInt32: String]()
     var bones = [Int: BonePlace]()
+    /// The bones of the characters that the map moves, by their `e_CharaId`.
+    var actorBones = [Int: [BonePlace]]()
     var victimBones = [BonePlace]()
     var isCameraSteady = true
-    /// The last pose that a character has got.
-    var pose: ProgramActor.Pose?
-    /// The scale of its root.
-    var scale = SIMD3<Float>.one
+    /// The last pose that a character has got, and the last one for the upper half of its body alone.
+    var pose, torso: ProgramActor.Pose?
+    /// How large it has made its bones, by their numbers.
+    var scales = [Int: SIMD3<Float>]()
     /// The parts of the characters, by their `e_CharaId`.
     private(set) var meshes = [Int: MeshChoice]()
     /// How the characters let what is behind them through, by their `e_CharaId`.
     private(set) var blends = [Int: BlendChoice]()
+    /// The characters that a scene has loaded, by the addresses of their first bones.
+    private(set) var boneOwners = [UInt32: Int]()
     /// Those whom the scene has brought for SHR.
     var guests = [SceneEnemy]()
     /// Reads a file of the disc by its number.
     private let file: @Sendable (Int) -> Data?
+    /// Where the bones of a character rest in the space of their parents, in Q8 metres, by its `e_CharaId`.
+    private let skeletons: [Int: [SIMD3<Int>]]
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
-    private var pictures = [UInt32: Int]()
+    private(set) var pictures = [UInt32: Int]()
     private var progress: Progress?
     private var things = ThingReader()
 
-    init(file: @escaping @Sendable (Int) -> Data?) { self.file = file }
+    init(skeletons: [Int: [SIMD3<Int>]], file: @escaping @Sendable (Int) -> Data?) {
+        self.skeletons = skeletons
+        self.file = file
+    }
 
     /// A question is over, and the next one sounds again.
     static func endQuestion(in memory: inout ConsoleMemory) {
@@ -108,8 +120,8 @@ struct CallDecoder: Sendable {
             readThing(call, in: &memory)
         case .drawCursor: .request(.cursor(at: [Self.half(call, 0), Self.half(call, 1)]))
         case .areFilesLoaded, .isFileLoaded, .loadCharacters: .done
-        case .loadCharacter: reload(call.number(1))
-        case .readModel: reload(call.number(0))
+        case .loadCharacter: reload(call.number(1), bones: call.arguments[2], in: &memory)
+        case .readModel: reload(call.number(0), bones: 0, in: &memory)
         case .loadFile: load(call.number(0), at: call.arguments[1], in: &memory)
         case .turnItem: .request(.closeUp(item: call.number(0) & 0xff))
         case .addItem: .request(.give(item: call.number(0) & 0xff, count: call.number(1)))
@@ -136,6 +148,8 @@ struct CallDecoder: Sendable {
         case .lightPresets: change(call, to: nil)
         case .lightChange:
             change(call, to: Progress(address: call.arguments[3], start: call.number(4), end: call.number(5)))
+        case .lightColor:
+            leavePlainColor(at: call.arguments[0], in: &memory)
         case .lampShare: .request(.lampLevel(at: Self.place(call.arguments)))
         case .surfacesOn: .request(.surfaces(on: call.number(0) & 0xffff, off: 0))
         case .surfacesOff: .request(.surfaces(on: 0, off: call.number(0) & 0xffff))
@@ -145,9 +159,8 @@ struct CallDecoder: Sendable {
         case .spawnFlags, .spawnPosition: leaveEnemy(call, in: &memory)
         case .spawn: bring(call, in: &memory, floor: floor)
         case .removeCharacter: remove(call.arguments[0], in: &memory)
-        case .moveBones: keepPose(call)
+        case .moveBones: keepPose(call, in: memory)
         case .scaleBone: keepScale(call)
-        case .isBoxOnScreen: .done
         case .attack: .answer(Self.noHit)
         case .shownParts: .answer(Self.spareMemory)
         case .swapMesh: swapMesh(call)
@@ -162,6 +175,8 @@ struct CallDecoder: Sendable {
         case .newParticle: .answer(Self.addParticle(call, in: &memory))
         case .drawMode:
             markDrawMode(at: call.arguments[0], in: &memory)
+        case .setDrawMode: setBlendMode(call, in: &memory)
+        case .addPrimitive: link(call, in: &memory)
         case .spillBlood: spill(call, in: memory)
         case .splashBlood:
             .request(
@@ -172,7 +187,6 @@ struct CallDecoder: Sendable {
         case .beginCredits: .request(.prepareCredits(ending: call.number(0)))
         case .playCredits: .request(.startCredits)
         case .endCredits: endCredits(in: &memory)
-        case .drawSpaceCredits: .done
         default: .answer(MapCode.answer(to: call))
         }
     }
@@ -189,6 +203,12 @@ struct CallDecoder: Sendable {
         return UInt32(slot)
     }
 
+    /// The renderer knows the light of the lamp. A color that it can multiply takes its place.
+    private func leavePlainColor(at color: UInt32, in memory: inout ConsoleMemory) -> Reply {
+        for channel in 0..<UInt32(3) { memory.write(Self.plainColor, at: color &+ channel) }
+        return .nothing
+    }
+
     private func clearParticles(in memory: inout ConsoleMemory) -> Reply {
         ParticleTable.stop(in: &memory)
         return .request(.clearBlood)
@@ -197,6 +217,18 @@ struct CallDecoder: Sendable {
     /// SetDrawStp gives the packet its length, by which the next one is found.
     private func markDrawMode(at packet: UInt32, in memory: inout ConsoleMemory) -> Reply {
         memory.write(Self.drawModeTag, at: packet)
+        return .nothing
+    }
+
+    /// SetDrawMode. Only how the shapes mix matters here.
+    private func setBlendMode(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        memory.write(Self.drawModeTag, at: call.arguments[0])
+        memory.write(Self.pageCommand | call.arguments[3] & Self.pageBits, at: call.arguments[0] &+ 4)
+        return .nothing
+    }
+
+    private func link(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
+        DrawingTable.link(call.arguments[1], to: call.arguments[0], in: &memory)
         return .nothing
     }
 
@@ -415,7 +447,7 @@ struct CallDecoder: Sendable {
     private mutating func load(_ number: Int, at address: UInt32, in memory: inout ConsoleMemory) -> Reply {
         things.load(number, at: address)
         if let data = file(number) { try? memory.load(data, at: Int(address)) }
-        return .nothing
+        return address == ConsoleLayout.Address.harryKeys ? .request(.heroKeys(file: number)) : .nothing
     }
 
     private func fill(
@@ -485,28 +517,34 @@ struct CallDecoder: Sendable {
     }
 
     /// Anim_BonesUpdate
-    private mutating func keepPose(_ call: MapCall) -> Reply {
-        pose = ProgramActor.Pose(
+    private mutating func keepPose(_ call: MapCall, in memory: ConsoleMemory) -> Reply {
+        let part = ProgramActor.Pose(
             from: call.number(2), to: call.number(3), share: simd_clamp(Float(call.number(4)) / 4096, 0, 1))
+        let bones = memory.word(call.arguments[0] &+ Motions.activeBones)
+        if bones != Motions.allBones, bones & Motions.chest != 0 { torso = part } else { pose = part }
         return .nothing
     }
 
-    /// Chara_ModelBoneScaleSet, which only the small larvae of MAP4_S03 have for their first bones.
+    /// Chara_ModelBoneScaleSet: the small larvae of MAP4_S03 and the rays of the Flauros.
     private mutating func keepScale(_ call: MapCall) -> Reply {
-        if call.number(1) <= Self.rootBones {
-            scale = SIMD3(Float(call.number(2)), Float(call.number(3)), Float(call.number(4))) / 4096
-        }
+        scales[call.number(1)] = SIMD3(Float(call.number(2)), Float(call.number(3)), Float(call.number(4))) / 4096
         return .nothing
     }
 
     /// WorldGfx_CharaMeshSwap. SHR closes Harry's hands itself.
     private mutating func swapMesh(_ call: MapCall) -> Reply {
-        let character = call.number(0)
-        guard var mesh = meshes[character] ?? MeshChoice(character: character) else { return .nothing }
-
-        mesh.change(call.number(1))
-        meshes[character] = mesh
+        choose(call.number(1), for: call.number(0))
         return .nothing
+    }
+
+    /// What the last call for this character chose, when SHR has run its fight.
+    ///
+    /// - Parameter choice: The number of WorldGfx_CharaMeshSwap.
+    mutating func choose(_ choice: Int, for character: Int) {
+        guard var mesh = meshes[character] ?? MeshChoice(character: character) else { return }
+
+        mesh.change(choice)
+        meshes[character] = mesh
     }
 
     /// WorldGfx_CharaModelTransparentSet and WorldGfx_CharaModelMaterialSet
@@ -520,18 +558,40 @@ struct CallDecoder: Sendable {
         return .nothing
     }
 
-    /// WorldGfx_CharaLoad: the model and its picture come as they are on the disc.
-    private mutating func reload(_ character: Int) -> Reply {
+    /// WorldGfx_CharaLoad: the model and its picture come as they are on the disc. Anim_BonesInit lets the bones rest.
+    ///
+    /// - Parameter address: Where the bones go. Zero for the place that the game itself picks.
+    private mutating func reload(_ character: Int, bones address: UInt32, in memory: inout ConsoleMemory) -> Reply {
         blends[character] = nil
+        guard address != 0, let skeleton = skeletons[character] else { return .done }
+
+        boneOwners[address] = character
+        actorBones[character] = nil
+        for (index, place) in skeleton.enumerated() {
+            let bone = address &+ UInt32(index) * Work.boneSize &+ Work.boneOffset
+            for axis in 0..<3 {
+                memory.write(UInt32(truncatingIfNeeded: place[axis]), at: bone &+ 4 * UInt32(axis))
+            }
+        }
         return .done
     }
 
     /// Vw_CoordHierarchyMatrixCompute
     private func leaveBone(_ call: MapCall, in memory: inout ConsoleMemory) -> Reply {
-        let bone = victimBone(at: call.arguments[0]) ?? bones[Self.bone(at: call.arguments[0])]
+        let address = call.arguments[0]
+        let bone = victimBone(at: address) ?? actorBone(at: address) ?? bones[Self.bone(at: address)]
         memory.write(
             matrix: bone?.axes ?? matrix_identity_float3x3, offset: bone?.position ?? .zero, at: call.arguments[1])
         return .nothing
+    }
+
+    private func actorBone(at address: UInt32) -> BonePlace? {
+        guard let first = boneOwners.keys.filter({ $0 <= address }).max(), let owner = boneOwners[first],
+            let bones = actorBones[owner]
+        else { return nil }
+
+        let index = Int((address - first) / Work.boneSize)
+        return bones.indices.contains(index) ? bones[index] : nil
     }
 
     private func victimBone(at address: UInt32) -> BonePlace? {

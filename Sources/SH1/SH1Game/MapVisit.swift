@@ -44,6 +44,8 @@ struct MapVisit: Sendable {
     /// The number of what Harry holds in a scene instead of his weapon, and its model if it is no weapon.
     private(set) var heldItem: Int?
     private(set) var heldModel: CharacterModel?
+    /// Harry's keys that a scene has loaded. They stay until he leaves the map.
+    var heroKeys: HeroKeys?
     /// Whether the lamp does not shine into the camera. A scene can ask for it.
     var hidesFlare = false
     /// The Q12 seconds of a picture of the original. Nil for a tick without a picture.

@@ -163,15 +163,16 @@ public struct CharacterModel: Sendable {
     ///   - running: Closes both hands.
     ///   - raisesLighter: Turns the right arm and closes its hand.
     ///   - hands: The interchangeable hands to show, if a scene picks them.
+    ///   - torso: Another pose for the upper half of a person.
     package func pose(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
         style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0, running: Bool = false,
-        raisesLighter: Bool = false, hands: Set<Int>? = nil
+        raisesLighter: Bool = false, hands: Set<Int>? = nil, torso: PoseSample? = nil
     ) -> CharacterPose {
         CharacterPose(
             skeleton(
                 sample: sample, from: previous, blend: blend, style: style,
-                story: story, headYaw: headYaw, raisesLighter: raisesLighter),
+                story: story, headYaw: headYaw, raisesLighter: raisesLighter, torso: torso),
             variants: hands ?? visibleHands(running: running, raisesLighter: raisesLighter))
     }
 
@@ -209,12 +210,12 @@ public struct CharacterModel: Sendable {
     func skeleton(
         sample: PoseSample, from previous: PoseSample?, blend: Float, style: (any PoseStyle)? = nil,
         story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
-        mapBank: Data? = nil, raisesLighter: Bool = false
+        mapBank: Data? = nil, raisesLighter: Bool = false, torso: PoseSample? = nil
     ) -> [Transform] {
         motion.pose(
             sample, from: previous, blend: blend, style: style,
             story: name == "HERO" ? story : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
-            mapBank: mapBank, raisesLighter: raisesLighter)
+            mapBank: mapBank, raisesLighter: raisesLighter, torso: torso)
     }
 
     /// Where some of Harry's bones are in the world as he plays a pose there.

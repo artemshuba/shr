@@ -124,7 +124,7 @@ extension World {
             yaw: Float(boss.facing) * .pi / 2048, start: kind.start(isBeaten: !boss.isAlive), difficulty: 0)
         var state = programState(raw: visit?.frame ?? 0)
         let actor = visit?.program.stage(
-            kind, as: spawn, height: boss.position.y, health: max(boss.healthQ12, 0), &state)
+            kind, as: spawn, height: boss.position.y, health: max(boss.healthQ12, 0), meshes: boss.meshes, &state)
         visit?.brought[slot] = actor
     }
 
@@ -176,7 +176,7 @@ extension World {
 
     /// The bones that the functions of the last room ask for.
     func writeLastBones(to state: inout ProgramState) {
-        guard map.location == .nowhere, let visit else { return }
+        guard map.location == .nowhere else { return }
 
         if let fighter = encounter?.scene.enemies.lazy.compactMap({ $0 as? MonsterIncubator }).first {
             state.bossChest = BonePlace(
@@ -185,12 +185,6 @@ extension World {
             state.bossChest = boss.bone(MonsterIncubator.chestJoint)
         }
         if let victim = lastFigure(Self.endingDahlia) { state.victimBones = victim.bones }
-
-        func lastFigure(_ character: Int) -> StoryFigure? {
-            visit.program.actors.first { $0.character == character }.flatMap { actor in
-                visit.story.actor(character).map { StoryFigure(actor, model: $0) }
-            }
-        }
     }
 
     private var lastBoss: LastFight.Boss? {

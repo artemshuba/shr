@@ -85,6 +85,11 @@ struct ParticleTable {
         memory.word(Particle.flags) & Particle.fireBurns != 0
     }
 
+    /// Whether the light on the lighthouse is there, which has nothing to do with the particles.
+    static func lighthouseShines(in memory: ConsoleMemory) -> Bool {
+        memory.word(Particle.flags) & Particle.lighthouseShines != 0
+    }
+
     func isInUse(in memory: ConsoleMemory) -> Bool {
         memory.word(Particle.flags) & (Particle.waterRuns | Particle.fireBurns) != 0
             || (0..<count).contains { kind(of: $0, in: memory) != nil }

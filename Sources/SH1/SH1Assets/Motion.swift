@@ -91,6 +91,14 @@ struct Motion: Sendable {
         return Transform(basis: basis, offset: t * scale)
     }
 
+    /// Where the joints rest in the space of their parents, in 1/256 m.
+    var restingPlaces: [SIMD3<Int>] {
+        joints.map { joint in
+            let place = joint.bind * scale
+            return [Int(place.x), Int(place.y), Int(place.z)]
+        }
+    }
+
     /// The joints of a key, each in the space of its parent.
     func joints(at frame: Int) -> [Transform] {
         joints.map { local($0, at: start + frame * stride) }
@@ -111,7 +119,7 @@ struct Motion: Sendable {
     func pose(
         _ sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
         style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
-        mapBank: Data? = nil, groanerFlex: Float = 0, raisesLighter: Bool = false
+        mapBank: Data? = nil, groanerFlex: Float = 0, raisesLighter: Bool = false, torso: PoseSample? = nil
     ) -> [Transform] {
         func mix(_ a: Transform, _ b: Transform, _ t: Float) -> Transform {
             Transform(basis: a.basis + (b.basis - a.basis) * t, offset: a.offset + (b.offset - a.offset) * t)
@@ -143,7 +151,8 @@ struct Motion: Sendable {
         let previousStyled = previous.flatMap { style?.joints(at: $0) }
         let locals = joints.enumerated().map { i, j in
             // Blend in joint-local space before composing the skeleton.
-            var transform = styled?[i] ?? sampleJoint(j, sample)
+            let own = EnemyPose.Torso.joints.contains(i) ? torso ?? sample : sample
+            var transform = styled?[i] ?? sampleJoint(j, own)
             if let previous, blend < 1 {
                 transform = mix(previousStyled?[i] ?? sampleJoint(j, previous), transform, max(0, blend))
             }

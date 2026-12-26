@@ -9,6 +9,8 @@ package struct StoryFigure: Sendable {
     package let yaw: Float
     package let sample: PoseSample
     package let blend: PoseBlend
+    /// Another pose for the upper half of the body.
+    package var torso: PoseSample?
     /// The interchangeable parts of the model that show. Nil for the usual ones.
     package var hands: Set<Int>?
     package var look = BodyLook.solid
@@ -16,14 +18,16 @@ package struct StoryFigure: Sendable {
     package var fade: Float = 0
     /// Tells figures of the same model apart.
     package var id = 0
-    /// How large the model is along the axes of its root.
-    package var scale = SIMD3<Float>.one
+    /// How large its bones are along their own axes, by their numbers.
+    package var scales = [Int: SIMD3<Float>]()
+    /// How far the body leans, in units of the original with 4096 to a turn.
+    package var pitch = 0, roll = 0
 }
 
 extension StoryFigure {
     package var pose: CharacterPose {
-        let pose = model.pose(sample: sample, from: blend.previous, blend: blend.weight, hands: hands)
-        return scale == .one ? pose : pose.scaled(by: scale)
+        let pose = model.pose(sample: sample, from: blend.previous, blend: blend.weight, hands: hands, torso: torso)
+        return model.tilted(model.scaled(pose, by: scales), pitch: pitch, roll: roll)
     }
 
     /// Where its bones are in the world.
@@ -50,8 +54,10 @@ extension StoryFigure {
         self.init(
             model: model, position: actor.position, yaw: Float(actor.yaw) * .pi / 2048,
             sample: PoseSample(frame: actor.pose.from, next: actor.pose.to, fraction: actor.pose.share),
-            blend: PoseBlend(), hands: actor.parts ?? [], look: Self.look(of: actor, model: model), fade: actor.fade,
-            id: actor.slot, scale: actor.scale)
+            blend: PoseBlend(),
+            torso: actor.torso.map { PoseSample(frame: $0.from, next: $0.to, fraction: $0.share) },
+            hands: actor.parts ?? [], look: Self.look(of: actor, model: model), fade: actor.fade, id: actor.slot,
+            scales: actor.scales, pitch: actor.pitch, roll: actor.roll)
     }
 
     private static func look(of actor: ProgramActor, model: CharacterModel) -> BodyLook {

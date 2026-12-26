@@ -65,6 +65,13 @@ public struct MapScene: Sendable {
         package let batches: Range<Int>
     }
 
+    /// The parts of one sector that add their texture to the picture, such as the pattern on the lighthouse.
+    package struct Glow: Sendable {
+        /// See ``Sector/place``. Nil in a map that is one piece.
+        package let place: SIMD2<Int>?
+        package let batches: [Batch]
+    }
+
     package let opening: OpeningTrack?
     package let media: StoryMedia?
     package let cheryl: CharacterModel?
@@ -90,8 +97,8 @@ public struct MapScene: Sendable {
     package var sectors: [Sector] = []
     /// Only the sewers have some.
     package var water: MapWater?
-    /// The models that wait for a surface of their own. See ``MapBuilder/effects``.
-    package var effects = Set<String>()
+    /// What of the map shines by itself, sector by sector. Empty for most maps.
+    package var glows: [Glow] = []
     /// The part of the world that the map lies in.
     package var area: MapArea?
     /// How fast Harry runs.
@@ -160,7 +167,7 @@ extension Library {
         let area = try MapArea(overlay: overlay, program: program)
         let global = try area.sharedModels.map { try ModelBank(file(path(ofFile: $0)), base: 0) }
         var builder = MapBuilder(library: self)
-        var sectors = [MapScene.Sector](), banks = [SIMD2<Int>: ModelBank]()
+        var sectors = [MapScene.Sector](), banks = [SIMD2<Int>: ModelBank](), glows = [MapScene.Glow]()
         var grids = [IPDRayGrid]()
         var props = [MapProp]()
         let changes = loadStory && location == .opening
@@ -172,6 +179,9 @@ extension Library {
                 for tree in chunk.trees { try builder.canopy(tree) }
                 if files == nil || changes && id == SectorChange.courtyard { builder.beginSector() }
                 try builder.add(chunk, global: global)
+                if let glow = try glow(of: chunk, global: global, place: files == nil ? area.sector(named: id) : nil) {
+                    glows.append(glow)
+                }
                 if files == nil, let place = area.sector(named: id) {
                     sectors.append(.init(place: place, batches: builder.sectorStart..<builder.batches.count))
                     banks[place] = chunk.local
@@ -225,7 +235,7 @@ extension Library {
         scene.runZones = location == .opening ? .normal : area.runZones
         scene.ceilings = try AirFrames.ceilings(overlay)
         scene.sectors = sectors
-        scene.effects = builder.effects
+        scene.glows = glows
         if !builder.water.isEmpty {
             scene.water = MapWater(corners: builder.water, zones: area.waterZones, sheet: try WaterSheet(self))
         }
@@ -316,6 +326,14 @@ extension Library {
                 ambience: SoundCatalog.MapHeader(overlay: overlay).ambience, catalog: soundCatalog(), library: self)
         default: try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
         }
+    }
+
+    /// - Parameter place: Of the sector, in a map that keeps them apart.
+    /// - Returns: Nil if nothing there shines.
+    private func glow(of chunk: MapChunk, global: ModelBank?, place: SIMD2<Int>?) throws -> MapScene.Glow? {
+        var parts = MapBuilder(library: self, way: .shining)
+        try parts.add(chunk, global: global)
+        return parts.batches.isEmpty ? nil : MapScene.Glow(place: place, batches: parts.batches)
     }
 
     private func prop(_ kind: MapProp.Kind, in bank: ModelBank) throws -> MapProp {
