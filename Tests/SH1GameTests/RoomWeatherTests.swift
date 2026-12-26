@@ -111,6 +111,27 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     #expect(plain.ripples.isEmpty && !plain.isDark && plain.splashes)
 }
 
+/// WeatherParticle_RainUpdate of MAP5_S00: single drops of an eighth of a metre fall slowly from the vault.
+@Test func dropsFallFromTheVaultOfTheSewer() {
+    func field(_ manner: RainField.Manner) -> (longest: Float, count: Int) {
+        let weather = StreetWeather(.lightRain)
+        var field = RainField(manner: manner), longest: Float = 0, count = 0
+        for _ in 0..<100 {
+            field.step(weather, camera: still) { _ in (0, 0) }
+            for case .falling(let from, let to) in field.drops(at: 0) {
+                longest = max(longest, from.y - to.y)
+                count += 1
+            }
+        }
+        return (longest, count)
+    }
+
+    #expect(RainField.Manner(.sewer) == [.runningStreaks, .drips])
+    let drips = field(.drips), rain = field([])
+    #expect(abs(drips.longest - 0.125) < 0.001 && rain.longest > 2 * drips.longest)
+    #expect(drips.count > 0 && drips.count < rain.count, "\(drips.count) \(rain.count)")
+}
+
 /// The snow of MAP1_S06 falls from 10 m in a wider area and never lies on the ground.
 @Test func theSnowOfTheSchoolLeavesNothingBehind() {
     let weather = StreetWeather(.heavySnow)
@@ -247,6 +268,35 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
 
         walls.enter(4, of: hospital)
         #expect(walls.walls.isEmpty && walls.setback == 0)
+    }
+
+    /// It drips in the sewer without a sound, it snows in the resort, and two rooms of the motel have a window.
+    @Test func eachMapOfTheResortHasItsWeather() throws {
+        #expect(Location.sewer.hasRain && !Location.sewer.hasRainSound && !Location.sewer.hasSnow)
+        #expect(Location.resort.hasSnow && Location.motel.hasSnow && !Location(MapName(5, 2)).hasWeather)
+        #expect((0..<30).filter { SnowWalls.open($0, of: .motel) } == [7, 8])
+
+        let sewer = try World(visiting: .sewer)
+        #expect(sewer.weather.drops == 150 && !sewer.raindrops.isEmpty && sewer.rainMix == nil)
+        let resort = try World(visiting: .resort)
+        #expect(resort.weather.flakes == 300 && !resort.snowflakes.isEmpty)
+    }
+
+    /// WeatherParticle_Update of MAP5_S01 keeps the snow out from under two roofs, as long as Harry is near them.
+    @Test func twoRoofsOfTheResortKeepTheSnowOut() {
+        func walls(_ x: Double, _ z: Double) -> SnowWalls {
+            var walls = SnowWalls()
+            walls.follow(SIMD3(Int(x * 4096), 0, Int(z * 4096)), in: 0, of: .resort)
+            return walls
+        }
+
+        for (harry, under) in [(SIMD2(28.0, -25.0), SIMD2(28, -20)), ([56, -72], [56, -69])] {
+            let near = walls(harry.x, harry.y), flake = under &* 4096
+            #expect(near.walls.count == 3 && near.place(of: flake, height: 0) != flake)
+            let open = SIMD2(Int(harry.x), Int(harry.y)) &* 4096
+            #expect(near.place(of: open, height: 0) == open)
+        }
+        #expect(walls(0, 0).walls.isEmpty)
     }
 
     @Test func itSnowsBehindTheWindowsOfTheHospital() throws {

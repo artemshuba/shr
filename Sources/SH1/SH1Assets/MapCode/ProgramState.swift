@@ -18,6 +18,8 @@ package struct ProgramState: Sendable, Equatable {
     package var enemies: [UInt32]
     /// Metres above the ground plane.
     package var height: Float
+    /// Q12, with Y down: the floor below Harry in play. Nil where there is none.
+    package var lastFloor: Int?
     /// Harry's direction on the axes of the original, with 4096 units to a turn.
     package var yaw: Int
     /// Q12.
@@ -64,10 +66,8 @@ package struct ProgramState: Sendable, Equatable {
     package var isHarryVisible = true
     /// BgmStatusFlag_Pause: whether a function keeps the world out of this picture without a call that does.
     package internal(set) var isWorldHidden = false
-    /// Whether a scene moves Harry.
+    /// Whether a scene moves Harry. It also keeps him at ``height`` then, wherever the floor is.
     package var isHarryDirected = false
-    /// Whether Harry stays at ``height``, away from the floor.
-    package internal(set) var keepsHeight = false
     /// The ending that the player has seen, as a bit of `e_GameEndingFlags`. The game is over then.
     package internal(set) var ending: Int?
 

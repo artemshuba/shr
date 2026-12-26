@@ -28,6 +28,8 @@ extension Location {
     public static let mall = Self(MapName(4, 3))
     /// The roof over the shopping center, the arena of the Floatstinger. Its story leads there as well.
     public static let roof = Self(MapName(4, 5))
+    /// The sewer on the way to the resort area, the streets there by night, and the motel.
+    package static let sewer = Self(MapName(5, 0)), resort = Self(MapName(5, 1)), motel = Self(MapName(5, 3))
     /// The merry-go-round of the amusement park, where Cybil waits under the parasite. The arena of Combat Test is the
     /// tent around it.
     public static let carousel = Self(MapName(6, 4))
@@ -117,17 +119,20 @@ extension Location {
     /// Whether SHR has the snow and the rain of the map. Each map has code of its own that keeps them out of its houses.
     package var hasWeather: Bool {
         Self.places.contains(self)
-            || [.townHouses, .school, .schoolAfter, .centralTown].contains(self) || isHospitalOfFog || hasRain
+            || [.townHouses, .school, .schoolAfter, .centralTown, .resort, .motel].contains(self) || isHospitalOfFog
+            || hasRain
     }
 
     /// Whether this is one of the three maps of the hospital with windows to the street: MAP3_S00, S01 and S06.
     package var isHospitalOfFog: Bool { name.chapter == 3 && [0, 1, 6].contains(name.section) }
 
     /// Whether the code of the map can draw rain and snow, among those of ``hasWeather``.
-    package var hasRain: Bool { [.opening, .otherSchool, .otherSchoolRoof, .otherTown, .mall].contains(self) }
+    package var hasRain: Bool {
+        [.opening, .otherSchool, .otherSchoolRoof, .otherTown, .mall, .sewer].contains(self)
+    }
     package var hasSnow: Bool { hasWeather && (!hasRain || self == .opening) }
     /// Whether the rain can be heard: the maps that Particle_SoundUpdate names.
-    package var hasRainSound: Bool { hasRain && self != .mall }
+    package var hasRainSound: Bool { hasRain && self != .mall && self != .sewer }
 
     /// The map that a door leads to, by its number in the event rows. Nil for one that the game does not have.
     package init?(mapID: Int) {

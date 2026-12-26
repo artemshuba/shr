@@ -16,6 +16,7 @@ package struct MapCode: Sendable {
     /// The last room draws so much itself that SHR reads it there, see ``LastRoomDrawing``.
     private static let lastRoom = MapName(7, 3)
     private static let mall = MapName(4, 3)
+    private static let sewer = MapName(5, 0), bar = MapName(5, 2)
     /// SHR has the fire of this one itself.
     private static let boilerRoom = MapName(1, 5)
     /// `return 0;`
@@ -38,6 +39,10 @@ package struct MapCode: Sendable {
     let drawsFire: Bool
     /// Whether it is the mall. There func_800D7718 draws televisions, and the larva breaks the floor: ``FloorWork``.
     let isMall: Bool
+    /// Whether it is the sewer below the resort. There func_800D6414 lets the water splash as a key falls into it.
+    let hasSpray: Bool
+    /// Whether it is the bar, where Harry shoots the only Mumbler that a scene brings. SHR moves all the others.
+    let hasDyingMumbler: Bool
     let mapNumber: Int
 
     init(overlay: Data, program: GameProgram, executable: Data, map: MapName) throws {
@@ -54,6 +59,8 @@ package struct MapCode: Sendable {
             || Self.isCalled(ConsoleLayout.Particle.glow, in: range, of: memory)
         drawsFire = map != Self.boilerRoom && memory.word(Header.address(Header.drawFlame)) != 0
         isMall = map == Self.mall
+        hasSpray = map == Self.sewer
+        hasDyingMumbler = map == Self.bar
         let drawings = map == Self.lastRoom ? LastRoomDrawing.allCases.map(\.rawValue) : []
         let floorWork = isMall ? FloorWork.allCases.map(\.rawValue) : []
         running = Self.cut(drawings + floorWork + [weatherChoice], from: range)
@@ -147,7 +154,10 @@ package struct MapCode: Sendable {
 
     /// The characters that the functions of the map move and those that SHR leaves to them for a scene, by `e_CharaId`.
     package var actors: [Int] {
-        (0..<Header.characterCount).filter { ConsoleMemory.isActor(UInt8($0)) && mover(of: $0) != nil }
+        (0..<Header.characterCount).filter {
+            ConsoleMemory.isActor(UInt8($0)) && mover(of: $0) != nil
+                && ($0 != ConsoleLayout.Character.mumbler || hasDyingMumbler)
+        }
     }
 
     /// What stands around Harry.

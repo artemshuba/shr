@@ -61,6 +61,16 @@ extension World {
         }
     }
 
+    /// WeatherParticle_SystemUpdate does nothing while Harry looks at the light in the sky above the resort: function 7 of
+    /// MAP5_S01, func_800EC42C, at its step 8.
+    var isBlindToSnow: Bool {
+        /// `g_MapEventParam` and `sysStateSteps[0]`.
+        let light = (slot: 7, step: 8)
+        guard map.location == .resort, case .program(let scene) = script else { return false }
+
+        return scene.slot == light.slot && visit?.program.step == light.step
+    }
+
     /// Where the cursor of a riddle is, in a picture of 320 by 240 with its origin in the middle.
     package var cursor: SIMD2<Int>? { if case .program(let scene) = script { scene.cursor } else { nil } }
 
@@ -159,6 +169,8 @@ extension World {
             situation, enemies: visit?.enemies ?? [], height: player.position.y,
             yaw: GroanerMovement.units(player.yaw), health: encounter?.scene.condition.health ?? 100 << 12,
             elapsed: raw)
+        let floor = programFloor(player.groundPosition)
+        state.lastFloor = floor.kind == 0 ? nil : floor.height
         state.isStanding = player.speed == 0
         state.hasFallenBackward = encounter?.scene.injury.lastWayDown == .backward
         state.fade = screen.programFade
@@ -224,7 +236,7 @@ extension World {
             player.place(at: new.situation.position, facing: yaw, collision: collision)
             previousStep = nil
         }
-        player.lift(to: new.keepsHeight ? new.height : nil, collision: collision)
+        player.lift(to: new.isHarryDirected ? new.height : nil, collision: collision)
         screen.follow(new)
         if new.bars != old.bars { lens.jump(to: new.bars) }
         framesProgram = new.bars == .appear || new.bars == .shown
@@ -249,6 +261,13 @@ extension World {
         case .song(let song): storyMusic?.swap(to: song)
         case .spill(let place, let isLiquid):
             encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }
+        case .bleed(let place, let body, let size, let kind, let sprays):
+            let collision = collision
+            encounter?.scene.affect {
+                $0.bleed(
+                    at: place, size: size, owner: nil, blood: BloodSource(rawValue: kind), anchor: body,
+                    sprays: sprays, on: collision)
+            }
         case .dust, .dig, .stirFloor, .clearFloor: breakFloor(request)
         case .pool(let place, let size, let kind, let isGrown):
             encounter?.scene.affect {
@@ -256,6 +275,8 @@ extension World {
             }
         case .clearBlood: encounter?.scene.affect { $0.effects.clearBlood() }
         case .spawn(let spawn): bring(spawn)
+        case .release(let row): release(row)
+        case .restart(let spawn): restart(spawn)
         case .prepareCredits(let ending): visit?.ending = ending
         case .startCredits: playEndingSong()
         case .showCredits(let isWhite): showStaffRoll(isWhite: isWhite)
@@ -268,6 +289,20 @@ extension World {
     /// Chara_Spawn of an enemy that SHR moves.
     private mutating func bring(_ spawn: EnemySpawn) {
         guard StoryEnemyFactory.canMake(spawn), let slot = visit?.spawner.occupy(row: spawn.row) else { return }
+
+        place(StorySpawner.Arrival(slot: slot, spawn: spawn))
+    }
+
+    /// The scene lets an enemy go that has waited in the wall, in the water or on the ceiling.
+    private mutating func release(_ row: Int) {
+        guard let slot = visit?.spawner.slot(of: row) else { return }
+
+        encounter?.scene.direct(HangedScratcher.self, in: slot) { $0.entrance.isReleased = true }
+    }
+
+    /// The enemy of a row begins anew where the scene has put it.
+    private mutating func restart(_ spawn: EnemySpawn) {
+        guard StoryEnemyFactory.canMake(spawn), let slot = visit?.spawner.slot(of: spawn.row) else { return }
 
         place(StorySpawner.Arrival(slot: slot, spawn: spawn))
     }

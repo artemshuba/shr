@@ -356,7 +356,7 @@ package struct World: Sendable {
     /// Whether the room lets any snow or rain in.
     private var isUnderSky: Bool { SnowWalls.open(visit?.room ?? 0, of: map.location) }
     package var hasSnow: Bool { snow != nil }
-    package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
+    package var snowflakes: [SnowFlake] { isBlindToSnow ? [] : snow?.flakes ?? [] }
     /// The distance from the camera beyond which the flakes cover the picture. Nil where they never do.
     package var snowCover: Float? { snow?.cover }
     /// How much farther away than they are the picture sorts the flakes, in metres.
@@ -367,9 +367,13 @@ package struct World: Sendable {
     package var televisions: [TelevisionScreen] { visit?.program.televisions ?? [] }
     /// Whether a scene keeps the rays of the lamp out of the picture.
     package var hidesFlare: Bool { visit?.hidesFlare ?? false }
-    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet.
+    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet. Those of the sewer shine
+    /// half as bright again.
     package var rainColor: SIMD3<Int>? {
-        visit?.lights.map { encounter?.scene.night?.isOn == false ? $0.off.rain : $0.on.rain }
+        guard let lights = visit?.lights else { return nil }
+
+        let color = encounter?.scene.night?.isOn == false ? lights.off.rain : lights.on.rain
+        return map.location == .sewer ? color &* 3 / 2 : color
     }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
@@ -1182,11 +1186,12 @@ package struct World: Sendable {
         player.leaveEncounter(body: body, torso: torso, collision: collision)
     }
 
-    /// The enemies go on around an event. The encounter runs by itself while Harry is free.
+    /// The enemies go on around an event, but not behind a picture, a map or a riddle: GameState_InGame_Update leaves the
+    /// whole world out then. The encounter runs by itself while Harry is free.
     private mutating func updateEnemies(raw: Int) {
-        guard script != nil, encounter != nil, !isFrozen, gameOver == nil, !holdsFrames, nextLocation == nil else {
-            return
-        }
+        guard script != nil, encounter != nil, !isFrozen, !hidesWorld, gameOver == nil, !holdsFrames,
+            nextLocation == nil
+        else { return }
 
         admitEnemies()
         let step = combatStep(raw: paced(raw))
@@ -1375,7 +1380,7 @@ package struct World: Sendable {
     }
 
     private mutating func updateSnow(seconds: Double) {
-        guard !isFrozen else { return }
+        guard !isFrozen, !hidesWorld, !isBlindToSnow else { return }
 
         if visit != nil && (snowsInLastRoom || snow?.stream != nil) {
             streamSnow(isOn: snowsInLastRoom, seconds: seconds)
@@ -1576,7 +1581,7 @@ package struct World: Sendable {
         updateEnemies(raw: raw)
         countFight()
         updateVisit()
-        if visit != nil { updateRain(raw: isFrozen ? 0 : paced(raw)) }
+        if visit != nil { updateRain(raw: isFrozen || hidesWorld ? 0 : paced(raw)) }
     }
 
     /// Harry's native X and Z before he moves, Q12.

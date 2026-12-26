@@ -164,6 +164,7 @@ package final class Stage {
     private var snow: Snowfall?
     private var rain: Rainfall?
     private var mapParticles: ParticleMesh?
+    private var water: WaterMesh?
     private var televisions: TelevisionMesh?
     private var insects: InsectSwarm?
     private var glass: GlassMesh?
@@ -372,6 +373,7 @@ package final class Stage {
         draftSnow = draft.map { DraftSnow($0, map: map, parent: root) }
         rain = map.rainSprites.map { Rainfall(parent: root, sprites: $0) }
         mapParticles = map.story?.particleSheets.map { ParticleMesh(parent: root, sheets: $0) }
+        water = map.water.map { WaterMesh(parent: root, water: $0, origin: renderOrigin) }
         televisions = map.story?.televisionSheets.map { TelevisionMesh(parent: root, sheets: $0) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
@@ -1050,6 +1052,9 @@ package final class Stage {
         let brightness = Float(screenLift)
         return lightingMode == .enhanced ? max(0, brightness - NightStreet.brightness) : brightness
     }
+
+    /// What is left of ``nightBrightness`` in five bits a channel, 0 to 1: the darkest that a pixel of the night can be.
+    private var nightLevel: Float { max(0, nightBrightness - 4) / 248 }
 
     /// What no lamp of the room gives, in linear RGB.
     private var lampAmbient: SIMD3<Float> { storm == nil ? PitLights.ambient : NowhereLights.ambient }
@@ -1820,7 +1825,10 @@ package final class Stage {
             color: rainColor.map { SIMD3<Float>($0) }
                 ?? (lighter.isBurning ? Rainfall.litDrop : SIMD3(repeating: light.rain)),
             isLit: lighter.isBurning)
-        mapParticles?.update(picture, view: view, origin: renderOrigin)
+        mapParticles?.update(picture, view: view, origin: renderOrigin, brightness: nightLevel)
+        let shinesOnWater = (night?.environment.flare ?? 0) > 0 && (placedLamp == nil || night?.hasFlare == true)
+        water?.update(
+            lamp: shinesOnWater ? lamp : nil, view: view, fov: fov, time: sceneTime, brightness: nightLevel)
         televisions?.update(
             screens, origin: renderOrigin, isSmooth: lightingMode == .enhanced, brightness: nightBrightness / 255)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)

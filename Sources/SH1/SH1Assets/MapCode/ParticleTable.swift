@@ -19,6 +19,8 @@ struct ParticleTable {
         case splash = 28
         /// The round light of ``ConsoleLayout/Particle/glow``.
         case glow = 31
+        /// What shines on the water of the sewer where a key lies, ParticleType_32.
+        case shine = 32
         /// ParticleType_Ufo
         case light = 35
 
@@ -32,6 +34,7 @@ struct ParticleTable {
             case .fume: Header.drawFume
             case .water: Header.drawWater
             case .splash: Header.drawSplash
+            case .shine: Header.drawShine
             case .light: Header.drawLight
             }
         }
@@ -39,12 +42,15 @@ struct ParticleTable {
         var isFire: Bool { self == .flame || self == .spark || self == .waitingFlame }
 
         /// Nil for one that does not draw, and for the fire, which has a picture of its own.
-        var sheet: ParticleSheets.Sheet? {
+        ///
+        /// - Parameter subtracts: Whether the packet is taken out of the picture.
+        func sheet(subtracts: Bool) -> ParticleSheets.Sheet? {
             switch self {
             case .flame, .spark, .waitingFlame, .waitingFume: nil
             case .fume: .fumes
             case .water, .splash: .drops
             case .glow: .glow
+            case .shine: subtracts ? .stains : .puddle
             case .light: .lights
             }
         }

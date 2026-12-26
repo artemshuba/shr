@@ -26,8 +26,12 @@ struct SnowWalls: Equatable, Sendable {
     /// The only room of MAP4_S03 under the open sky, and the wall of the mall there.
     private static let mallYard = 20
     private static let mallFront = SnowWall([133, 130], [133, 150])
-    /// The snow in ``schoolDoor`` and behind most windows of the hospital has its place 256 steps of the ordering table
-    /// farther away, in metres.
+    /// The rooms of MAP5_S03 with a window. No other room there has snow.
+    private static let motelWindows = [
+        7: SnowWall([55.5, 63], [55.5, 58]), 8: SnowWall([100, 56.5], [104, 56.5]),
+    ]
+    /// The snow in ``schoolDoor``, behind the windows of the motel and behind most windows of the hospital has its place
+    /// 256 steps of the ordering table farther away, in metres.
     private static let doorDepth: Float = 8
 
     /// The windows of the hospital by the rooms of MAP3_S00, S01 and S06. No other room there has snow.
@@ -60,6 +64,7 @@ struct SnowWalls: Equatable, Sendable {
         case .schoolAfter: schoolWindows[room] != nil
         case .centralTown, .otherTown: room != antiqueShop
         case .mall: room == mallYard
+        case .motel: motelWindows[room] != nil
         default: true
         }
     }
@@ -83,6 +88,9 @@ struct SnowWalls: Equatable, Sendable {
 
             set([window])
             setback = room == Self.schoolDoor ? Self.doorDepth : 0
+        case (.motel, _):
+            setback = Self.doorDepth
+            if let window = Self.motelWindows[room] { set([window]) }
         case _ where location.isHospitalOfFog:
             let windows = Self.hospitalWindows[room]
             set(windows ?? [])
@@ -99,6 +107,7 @@ struct SnowWalls: Equatable, Sendable {
         switch location {
         case .town: followInTown(SIMD2<Double>(Double(harry.x), Double(harry.z)) / 4096, room: room)
         case .townHouses: followInHouses(harry, room: room)
+        case .resort: followInResort(SIMD2<Double>(Double(harry.x), Double(harry.z)) / 4096)
         default: break
         }
     }
@@ -177,6 +186,23 @@ struct SnowWalls: Equatable, Sendable {
         }
 
         set(harry.x < Self.singleWindowX * 4096 ? Array(houseWalls.prefix(1)) : houseWalls)
+    }
+
+    /// The two roofs of MAP5_S01 over the pavement.
+    private mutating func followInResort(_ harry: SIMD2<Double>) {
+        if Self.contains(harry, x: 13...44, z: -33 ... -20) {
+            set([
+                SnowWall([24, -19], [24, -21.5]), SnowWall([31.5, -21.5], [31.5, -19]),
+                SnowWall([24, -21.5], [31.5, -21.5]),
+            ])
+        } else if Self.contains(harry, x: 43...70, z: -82 ... -56) {
+            set([
+                SnowWall([58.7, -70.5], [58.7, -68]), SnowWall([54.5, -68], [54.5, -70.5]),
+                SnowWall([54.5, -70.5], [58.7, -70.5]),
+            ])
+        } else {
+            set([])
+        }
     }
 
     private mutating func set(_ walls: [SnowWall], hasRoof: Bool = false) {

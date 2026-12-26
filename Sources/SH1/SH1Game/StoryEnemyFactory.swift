@@ -13,6 +13,8 @@ struct StoryEnemyFactory {
         case bloodsucker = 21
     }
 
+    private static let ceilings: [MapName: ScratcherCeiling] = [MapName(5, 0): .sewer, MapName(6, 3): .lowerSewer]
+
     let assets: CombatAssets
     let map: MapName
     let collision: TownCollision
@@ -34,7 +36,7 @@ struct StoryEnemyFactory {
         case .groaner, .wormhead, .romper, .larvalStalker, .splitHead: true
         case .creeper: CreeperControl.steps.contains(spawn.start)
         case .stalker, .greyChild, .mumbler: StalkerControl.Spawn(step: spawn.start) != nil
-        case .hangedScratcher: ScratcherState(spawnStep: spawn.start) != nil
+        case .hangedScratcher: ScratcherSpawn(step: spawn.start) != nil
         case .puppetNurse, .puppetDoctor: PuppetControl.Spawn(step: spawn.start) != nil
         case .bloodsucker: Bloodsucker.steps.contains(spawn.start)
         }
@@ -63,9 +65,11 @@ struct StoryEnemyFactory {
         // European discs have Mumblers in the place of all Grey Children.
         case .greyChild, .mumbler: return stalker(assets.mumbler, spawn, at: point, yaw: yaw)
         case .hangedScratcher:
-            return ScratcherState(spawnStep: spawn.start).map {
-                HangedScratcher(
+            return ScratcherSpawn(step: spawn.start).map {
+                var scratcher = HangedScratcher(
                     $0, at: point, yaw: yaw, difficulty: difficulty, assets: assets.scratcher, random: &random)
+                scratcher.ceiling = Self.ceilings[map]
+                return scratcher
             }
         case .creeper:
             var creeper = Creeper(

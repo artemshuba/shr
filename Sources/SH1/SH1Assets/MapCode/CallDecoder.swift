@@ -11,6 +11,8 @@ struct CallDecoder: Sendable {
         /// Known without the game.
         case answer(UInt32)
         case request(ProgramRequest)
+        /// The game does it, and the answer is known without it.
+        case both(ProgramRequest, UInt32)
 
         static let nothing = Self.answer(0), done = Self.answer(1)
     }
@@ -64,6 +66,8 @@ struct CallDecoder: Sendable {
     private(set) var meshes = [Int: MeshChoice]()
     /// How the characters let what is behind them through, by their `e_CharaId`.
     private(set) var blends = [Int: BlendChoice]()
+    /// Those whom the scene has brought for SHR.
+    var guests = [SceneEnemy]()
     /// Reads a file of the disc by its number.
     private let file: @Sendable (Int) -> Data?
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
@@ -196,12 +200,19 @@ struct CallDecoder: Sendable {
         return .nothing
     }
 
-    /// func_8005F6B0. The scenes know only two of its kinds of a hit.
+    /// func_8005F6B0
     private func spill(_ call: MapCall, in memory: ConsoleMemory) -> Reply {
-        let kind = call.number(2)
-        guard kind == Self.bleeding || kind == Self.pouring else { return .nothing }
+        let size = call.number(2), place = Self.place(at: call.arguments[1], in: memory)
+        guard size != Self.bleeding && size != Self.pouring else {
+            return .request(.spill(at: place, isLiquid: size == Self.pouring))
+        }
 
-        return .request(.spill(at: Self.place(at: call.arguments[1], in: memory), isLiquid: kind == Self.pouring))
+        let victim = call.arguments[0]
+        return .request(
+            .bleed(
+                at: place, body: Self.place(at: victim &+ ConsoleLayout.Character.x, in: memory), size: size,
+                kind: call.number(3),
+                sprays: memory.byte(victim &+ ConsoleLayout.Character.kind) != ConsoleLayout.Character.mumbler))
     }
 
     // MARK: - The end of the game
@@ -377,7 +388,8 @@ struct CallDecoder: Sendable {
         return .nothing
     }
 
-    /// Collision_WallDetect. The ways of the scenes lead past the walls.
+    /// Collision_WallDetect. The ways of the scenes lead past the walls. Somebody whom nothing holds back has only his own
+    /// height for a floor: Collision_DefaultResultSet.
     private func letPass(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
         for axis in 0..<3 as Range<UInt32> {
             memory.write(memory.word(call.arguments[1] &+ 4 * axis), at: call.arguments[0] &+ 4 * axis)
@@ -388,8 +400,15 @@ struct CallDecoder: Sendable {
             memory.word(character &+ place) &+ memory.word(call.arguments[1] &+ axis)
         }
 
+        let surface = call.arguments[0] &+ Self.wallSurface
+        let collision = memory.byte(character &+ ConsoleLayout.Character.collision)
+        guard collision & ConsoleLayout.Character.collisionMask != ConsoleLayout.Character.passes else {
+            let height = memory.signedWord(character &+ ConsoleLayout.Character.y)
+            return leave(ProgramFloor(height: height, kind: 0), at: surface, in: &memory)
+        }
+
         let point = Self.point(goal(0, ConsoleLayout.Character.x), goal(8, ConsoleLayout.Character.z))
-        return leave(floor(point), at: call.arguments[0] &+ Self.wallSurface, in: &memory)
+        return leave(floor(point), at: surface, in: &memory)
     }
 
     /// Fs_QueueStartRead, which SHR does not keep anybody waiting for.
@@ -424,22 +443,39 @@ struct CallDecoder: Sendable {
     // MARK: - Characters
 
     /// Chara_Spawn. SHR brings an enemy that it moves itself.
-    private func bring(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
+    private mutating func bring(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
         guard let kind = UInt8(exactly: call.arguments[0]), ConsoleMemory.isActor(kind) else {
-            let place = SIMD2(Float(call.number(2)), -Float(call.number(3))) / 4096
-            return .request(
-                .spawn(
-                    EnemySpawn(
-                        row: call.number(1), character: call.number(0), position: place,
-                        yaw: Float(call.number(4)) * .pi / 2048, start: call.number(5), difficulty: 0)))
+            return bringGuest(call, in: &memory, floor: floor)
         }
-        guard let slot = memory.freeSlot else { return .answer(UInt32(Work.enemyCount)) }
+        guard let slot = memory.freeSlot(besides: guests) else { return .answer(UInt32(Work.enemyCount)) }
 
         let height = floor(Self.point(call.arguments[2], call.arguments[3])).height
         memory.bring(
             kind, to: slot, at: [call.arguments[2], call.arguments[3]], floor: UInt32(bitPattern: Int32(height)),
             yaw: UInt16(truncatingIfNeeded: call.arguments[4]), start: UInt8(truncatingIfNeeded: call.arguments[5]))
         return .answer(UInt32(slot))
+    }
+
+    /// The scene hears where the enemy is in the memory, and can write to it there.
+    private mutating func bringGuest(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
+        let spawn = EnemySpawn(
+            row: call.number(1), character: call.number(0),
+            position: SIMD2(Float(call.number(2)), -Float(call.number(3))) / 4096,
+            yaw: Float(call.number(4)) * .pi / 2048, start: call.number(5), difficulty: 0)
+        guard let slot = memory.freeSlot(besides: guests) else {
+            return .both(.spawn(spawn), UInt32(Work.enemyCount))
+        }
+
+        memory.bring(
+            ConsoleLayout.Character.anyEnemy, to: slot, at: [call.arguments[2], call.arguments[3]],
+            floor: UInt32(bitPattern: Int32(floor(Self.point(call.arguments[2], call.arguments[3])).height)),
+            yaw: UInt16(truncatingIfNeeded: call.arguments[4]), start: UInt8(truncatingIfNeeded: call.arguments[5]),
+            row: spawn.row)
+        memory.write(
+            ConsoleLayout.Character.hasBegun,
+            at: ConsoleMemory.character(in: slot) &+ ConsoleLayout.Character.control)
+        guests.append(SceneEnemy(slot: slot, row: spawn.row, character: spawn.character))
+        return .both(.spawn(spawn), UInt32(slot))
     }
 
     /// Chara_ModelCharaIdClear

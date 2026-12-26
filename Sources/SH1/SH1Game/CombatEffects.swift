@@ -279,8 +279,8 @@ package struct CombatEffects: Sendable {
     }
 
     mutating func hit(
-        at point: SIMD3<Float>, size: Int, owner: Int, blood: BloodSource? = .harry,
-        anchor: SIMD3<Float>, bullet: Wounds.Bullet? = nil, camera: CameraPose,
+        at point: SIMD3<Float>, size: Int, owner: Int?, blood: BloodSource? = .harry,
+        anchor: SIMD3<Float>, bullet: Wounds.Bullet? = nil, sprays: Bool = true, camera: CameraPose,
         surface: (SIMD2<Int>) -> BloodSurface, random: inout CombatRandom
     ) {
         guard let blood else { return }
@@ -290,10 +290,12 @@ package struct CombatEffects: Sendable {
         let burst = BloodBurst(size: size, random: &random)
         let source = ParticlePoint(particle: point)
         // The blood of the Split Head does not follow it.
-        let isFree = blood == .splitHead && owner >= 0
-        let index = isFree ? 24 : anchors.firstIndex { $0.flags == 0 } ?? 24
-        if index < 24 { anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor)) }
-        for _ in 0..<burst.drops {
+        let owner = blood == .splitHead && owner != -1 ? nil : owner
+        let index = owner == nil ? 24 : anchors.firstIndex { $0.flags == 0 } ?? 24
+        if index < 24, let owner {
+            anchors[index] = Anchor(flags: 1, owner: owner, point: ParticlePoint(particle: anchor))
+        }
+        for _ in 0..<(sprays ? burst.drops : 0) {
             guard let slot = freeSlot() else { return }
             let p =
                 source

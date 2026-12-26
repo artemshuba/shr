@@ -27,6 +27,8 @@ package struct MapArea: Sendable {
     /// light and closer fog.
     package let isInterior: Bool
     package var runZones = RunZones.normal
+    /// Where the flashlight shines on water.
+    private(set) var waterZones = [WaterZone]()
     /// Vc_IsInSelfViewRestrictedZone. A piece of the ground of either town, on the axes of the renderer, where the
     /// camera may not look through Harry's eyes.
     package var noSelfView: (low: SIMD2<Float>, high: SIMD2<Float>)? {
@@ -61,6 +63,7 @@ extension MapArea {
             tag: tag, sharedModels: file == Row.noFile ? nil : file,
             isInterior: flags & Self.interior != 0 && flags & Self.fewSectors != 0)
         runZones = try RunZones(row: row, in: program)
+        waterZones = try WaterZone.all(row: row, in: program)
     }
 
     /// The place of a sector, from the name of its file: THR00FF is the one at 0 and -1. Nil for a file of another

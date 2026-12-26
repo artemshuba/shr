@@ -4,6 +4,8 @@ package struct ParticleSheets: Sendable {
     package enum Sheet: CaseIterable, Sendable {
         /// The fumes among the effects of BLD.TIM.
         case fumes
+        /// Blood in BLD.TIM: the red light on the water where a key lies, and the dark stains in it.
+        case puddle, stains
         /// The round light of BG_ETC.TIM.
         case glow
         /// WATER.TIM: what floats on the water and splashes, and the running water itself.
@@ -13,7 +15,7 @@ package struct ParticleSheets: Sendable {
 
         fileprivate var file: String {
             switch self {
-            case .fumes: "TIM/BLD.TIM"
+            case .fumes, .puddle, .stains: "TIM/BLD.TIM"
             case .glow: "TIM/BG_ETC.TIM"
             case .drops, .stream: "TIM/WATER.TIM"
             case .lights: "TIM/ENBAN.TIM"
@@ -24,14 +26,19 @@ package struct ParticleSheets: Sendable {
         fileprivate var palette: Int {
             switch self {
             case .fumes: 4
+            case .puddle: 10
+            case .stains: 0
             case .glow: 6
             case .drops, .lights: 0
             case .stream: 1
             }
         }
 
-        fileprivate var width: Int { self == .fumes || self == .glow ? ParticleSheets.width : 128 }
-        fileprivate var height: Int { self == .fumes ? 256 : 128 }
+        /// Whether it is a part of the picture that every map has for blood.
+        private var isBlood: Bool { self == .fumes || self == .puddle || self == .stains }
+
+        fileprivate var width: Int { isBlood || self == .glow ? ParticleSheets.width : 128 }
+        fileprivate var height: Int { isBlood ? 256 : 128 }
     }
 
     package static let width = 256

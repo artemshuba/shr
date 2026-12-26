@@ -935,6 +935,11 @@ package struct CombatScene: Sendable {
         group.direct(kind, change)
     }
 
+    /// The same for the enemy in a slot.
+    mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, in slot: Int, _ change: (inout Enemy) -> Void) {
+        group.direct(kind, in: slot, change)
+    }
+
     /// A scene adds effects and sounds of its own.
     mutating func affect(_ change: (inout CombatField) -> Void) { change(&field) }
 

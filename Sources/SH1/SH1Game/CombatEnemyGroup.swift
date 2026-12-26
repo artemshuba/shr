@@ -75,6 +75,14 @@ struct CombatEnemyGroup: Sendable {
         enemies[slot] = enemy
     }
 
+    /// Changes the enemy in a slot if it is of a kind.
+    mutating func direct<Enemy: CombatEnemy>(_ kind: Enemy.Type, in slot: Int, _ change: (inout Enemy) -> Void) {
+        guard enemies.indices.contains(slot), var enemy = enemies[slot] as? Enemy else { return }
+
+        change(&enemy)
+        enemies[slot] = enemy
+    }
+
     func holder(in slot: Int) -> (any HoldingEnemy)? {
         enemies[slot] as? any HoldingEnemy
     }

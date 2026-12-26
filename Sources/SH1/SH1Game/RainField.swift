@@ -9,11 +9,6 @@ struct RainField: Sendable {
     private static let reach = 6
     /// Drops start at this height, or up to two metres lower.
     private static let height = 6 * 4096
-    /// New drops per picture.
-    private static let spawnLimit = 10
-    /// Q12 metres per picture. A drop moves by four times its speed after raising it.
-    private static let startSpeed = 150
-    private static let acceleration = 30
     /// Pictures from the first splash to the last.
     private static let splashSteps = 2...16
     /// WeatherParticle_SnowInit runs this many pictures before the first one, and lets one drop or two more fall in
@@ -34,6 +29,21 @@ struct RainField: Sendable {
     /// What a running streak gains per picture, in Q12 metres.
     private static let runningAcceleration = 4
 
+    /// How the drops come down.
+    private struct Fall {
+        /// Under the sky.
+        static let rain = Self(density: 10, startSpeed: 150, acceleration: 30, length: nil)
+        /// From the vaults of MAP5_S00.
+        static let drips = Self(density: 1, startSpeed: 37, acceleration: 3, length: 4096 / 8)
+
+        /// New drops per picture.
+        let density: Int
+        /// Q12 metres per picture. A drop moves by four times its speed after raising it.
+        let startSpeed: Int, acceleration: Int
+        /// Q12 metres from one end of a drop to the other. Nil for one that reaches back to its last place.
+        let length: Int?
+    }
+
     private enum Phase: Equatable {
         case falling(speed: Int, height: Int, tail: Int)
         case splash(step: Int, floor: Float)
@@ -47,6 +57,8 @@ struct RainField: Sendable {
         static let runningStreaks = Self(rawValue: 1)
         /// ``water`` has its own rings.
         static let ripples = Self(rawValue: 2)
+        /// Single drops fall from a vault.
+        static let drips = Self(rawValue: 4)
 
         let rawValue: Int
 
@@ -57,6 +69,7 @@ struct RainField: Sendable {
                 switch location {
                 case .otherSchoolRoof: .runningStreaks
                 case .otherTown: [.runningStreaks, .ripples]
+                case .sewer: [.runningStreaks, .drips]
                 default: []
                 }
         }
@@ -89,6 +102,7 @@ struct RainField: Sendable {
     /// The places in the buffer whose last drop has met water.
     private var isWet = [Bool](repeating: false, count: StreetWeather.particleCount)
     private let manner: Manner
+    private let fall: Fall
     /// No drop appears behind it.
     private let wall: SnowWall?
 
@@ -96,6 +110,7 @@ struct RainField: Sendable {
     init(isUnderWay: Bool = false, manner: Manner = [], wall: SnowWall? = nil) {
         self.isUnderWay = isUnderWay
         self.manner = manner
+        fall = manner.contains(.drips) ? .drips : .rain
         self.wall = wall
     }
 
@@ -124,12 +139,14 @@ struct RainField: Sendable {
         // All new places of a picture share one of their two draws.
         let shared = random.rand16(.spawn)
         let scatters = now.jumped(from: before)
-        // The drops stand still in the world, but turn around the camera together with their middle.
-        let sweep = (now.center - before.center) - (now.eye - before.eye)
+        // The drops stand still in the world, but turn around the camera together with their middle. Those of a vault
+        // do not even turn.
+        let turn = (now.center - before.center) - (now.eye - before.eye)
+        let sweep = manner.contains(.drips) ? .zero : turn
         var spawned = 0
         for index in flakes..<min(flakes + drops, slots.count) {
             guard var drop = slots[index] else {
-                guard spawned < Self.spawnLimit else { continue }
+                guard spawned < fall.density else { continue }
 
                 spawned += 1
                 slots[index] = spawn(in: now, shared: shared, isDark: isWet[index])
@@ -149,9 +166,10 @@ struct RainField: Sendable {
                         : now.mirrored(drop.place)
                 }
 
-                let faster = speed + Self.acceleration, lower = height - 4 * faster
+                let faster = speed + fall.acceleration, lower = height - 4 * faster
                 if lower > 0 {
-                    drop.phase = .falling(speed: faster, height: lower, tail: height + speed)
+                    let tail = fall.length.map { lower + $0 } ?? height + speed
+                    drop.phase = .falling(speed: faster, height: lower, tail: tail)
                 } else {
                     let floor = ground(drop.place)
                     drop.phase = landing(on: floor)
@@ -209,49 +227,54 @@ struct RainField: Sendable {
     /// - Parameter fraction: The share of the way from the last picture but one to the last.
     func drops(at fraction: Float) -> [RainDrop] {
         zip(last, slots).compactMap { old, new in
-            old.flatMap { Self.drop(from: $0, to: new, at: fraction) }
+            old.flatMap { drop(from: $0, to: new, at: fraction) }
         }
     }
 
-    private static func drop(from old: Drop, to new: Drop?, at fraction: Float) -> RainDrop? {
+    private func drop(from old: Drop, to new: Drop?, at fraction: Float) -> RainDrop? {
         switch (old.phase, new?.phase) {
         case (.falling(_, let height, let tail), .falling(_, let nextHeight, let nextTail)?):
             guard let new else { return nil }
 
             let place = new.jumped ? new.place : simd_mix(old.place, new.place, SIMD2(repeating: fraction))
             return old.falling(
-                from: point(place, mix(tail, nextTail, fraction)), to: point(place, mix(height, nextHeight, fraction)))
+                from: Self.point(place, Self.mix(tail, nextTail, fraction)),
+                to: Self.point(place, Self.mix(height, nextHeight, fraction)))
         case (.falling(let speed, let height, let tail), .splash(_, let floor)?),
             (.falling(let speed, let height, let tail), .ripple(_, let floor)?):
             guard let new else { return nil }
 
             let end = landingHeight(from: height, speed: speed, ground: Int(floor * 4096))
             return old.falling(
-                from: point(new.place, mix(tail, height, fraction)), to: point(new.place, mix(height, end, fraction)))
+                from: Self.point(new.place, Self.mix(tail, height, fraction)),
+                to: Self.point(new.place, Self.mix(height, end, fraction)))
         case (.falling(let speed, let height, let tail), .streak(_, _, let ground, _)?):
             guard let new else { return nil }
 
             let end = landingHeight(from: height, speed: speed, ground: ground)
             return old.falling(
-                from: point(new.place, mix(tail, height, fraction)), to: point(new.place, mix(height, end, fraction)))
+                from: Self.point(new.place, Self.mix(tail, height, fraction)),
+                to: Self.point(new.place, Self.mix(height, end, fraction)))
         case let (.streak(step, _, height, tail), next):
             guard case .streak(_, _, let nextHeight, let nextTail)? = next, let new else {
                 return .streak(
-                    from: point(old.place, Float(tail) / 4096), to: point(old.place, Float(height) / 4096), step: step)
+                    from: Self.point(old.place, Float(tail) / 4096), to: Self.point(old.place, Float(height) / 4096),
+                    step: step)
             }
 
             let place = simd_mix(old.place, new.place, SIMD2(repeating: fraction))
             return .streak(
-                from: point(place, mix(tail, nextTail, fraction)), to: point(place, mix(height, nextHeight, fraction)),
+                from: Self.point(place, Self.mix(tail, nextTail, fraction)),
+                to: Self.point(place, Self.mix(height, nextHeight, fraction)),
                 step: step)
         case (.splash(let step, let floor), _):
             return .splash(
                 at: [old.place.x, floor, old.place.y],
-                step: min(Float(step) + fraction, Float(splashSteps.upperBound)))
+                step: min(Float(step) + fraction, Float(Self.splashSteps.upperBound)))
         case (.ripple(let step, let floor), _):
             return .ripple(
                 at: [old.place.x, floor, old.place.y],
-                step: min(Float(step) + fraction, Float(rippleSteps.upperBound)))
+                step: min(Float(step) + fraction, Float(Self.rippleSteps.upperBound)))
         case (.falling, nil):
             return nil
         }
@@ -259,8 +282,8 @@ struct RainField: Sendable {
 
     /// Where the last way down of a drop ends. The original ends it at the height of zero, wherever the ground is, so a
     /// drop over a lower one goes no further than in any other picture.
-    private static func landingHeight(from height: Int, speed: Int, ground: Int) -> Int {
-        min(height, max(ground, height - 4 * (speed + acceleration)))
+    private func landingHeight(from height: Int, speed: Int, ground: Int) -> Int {
+        min(height, max(ground, height - 4 * (speed + fall.acceleration)))
     }
 
     private static func point(_ place: SIMD2<Float>, _ height: Float) -> SIMD3<Float> {
@@ -276,6 +299,8 @@ struct RainField: Sendable {
         let height = Self.height - random.rand16(.spawn) % 3 * 4096
         return Drop(
             place: view.randomPlace(reach: Self.reach, shared: shared, random: &random),
-            phase: .falling(speed: Self.startSpeed, height: height, tail: Self.height), isDark: isDark)
+            phase: .falling(
+                speed: fall.startSpeed, height: height, tail: fall.length.map { height + $0 } ?? Self.height),
+            isDark: isDark)
     }
 }

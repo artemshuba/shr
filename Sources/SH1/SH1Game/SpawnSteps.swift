@@ -15,18 +15,6 @@ extension StalkerControl.Spawn {
     }
 }
 
-extension ScratcherState {
-    init?(spawnStep: Int) {
-        switch spawnStep {
-        case 3: self = .overheadIdle
-        case 6: self = .groundIdle
-        case 7, 14: self = .groundPatrol
-        case 9: self = .overheadWait
-        default: return nil
-        }
-    }
-}
-
 /// Steps 1 through 27 name a walk, a head and a palette, each out of three.
 extension PuppetControl.Spawn {
     fileprivate static let looks = 9

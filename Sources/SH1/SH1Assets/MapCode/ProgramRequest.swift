@@ -132,9 +132,21 @@ package enum ProgramRequest: Sendable, Equatable {
     case weather(MapClimate.Weather)
     /// An enemy that SHR moves comes.
     case spawn(EnemySpawn)
+    /// A scene lets the enemy of a row go, which has waited until now.
+    case release(row: Int)
+    /// The enemy of a row begins anew, somewhere else.
+    case restart(EnemySpawn)
 
     /// Somebody bleeds without a wound, or Harry pours something out.
     case spill(at: SIMD3<Float>, isLiquid: Bool)
+    /// A blow or a shot of a scene draws blood.
+    ///
+    /// - Parameters:
+    ///   - body: Where the one who bleeds is.
+    ///   - size: How much blood there is, as Combat_HitApply counts it.
+    ///   - kind: Whose blood it is, by its number there.
+    ///   - sprays: Whether it is in the air as well. The scene of the bar takes that away at once if it is skipped.
+    case bleed(at: SIMD3<Float>, body: SIMD3<Float>, size: Int, kind: Int, sprays: Bool)
     /// A puff of dust stands on the floor.
     case dust(at: SIMD3<Float>)
     /// The larva begins to dig, out of the floor or into it.

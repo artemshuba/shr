@@ -2,9 +2,11 @@ import simd
 
 /// The particles that the functions of a map draw themselves in one picture. The axes are those of the renderer.
 package struct ParticlePicture: Sendable {
-    /// One picture on four corners, in the order of a `POLY_FT4`. It is added to what is behind it.
+    /// One picture on four corners, in the order of a `POLY_FT4`.
     package struct Packet: Sendable {
         package let sheet: ParticleSheets.Sheet
+        /// Whether it is taken out of what is behind it. Otherwise it is added.
+        package let subtracts: Bool
         package let corners: [Corner]
     }
 
@@ -28,6 +30,9 @@ package struct ParticlePicture: Sendable {
 
     package internal(set) var packets = [Packet]()
     package internal(set) var flames = [Flame]()
+    /// The faces of the water that a scene throws up, four corners each. They have no picture, and their light is added
+    /// to what is behind them.
+    package internal(set) var spray = [[Corner]]()
 
     package init() {}
 }
