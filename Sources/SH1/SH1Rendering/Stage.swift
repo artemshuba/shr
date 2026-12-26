@@ -1490,7 +1490,7 @@ package final class Stage {
 
         let hero = combatAssets?.hero ?? hero
         let running = player.action == .run || player.action == .runLeft || player.action == .runRight
-        let style = mods.playerStyle(for: hero)
+        let style = mods.playerStyle(for: hero)?.raised(by: player.heightOverFloor)
         let pose: CharacterPose?
         if let combat, let weapon, let arm = combatAssets?[weapon] {
             let action = combat.fullBody, fadingTorso = action == nil ? player.fadingTorso : nil

@@ -33,8 +33,8 @@ struct PlayerExhaustion: Sendable {
 /// HARRY_BASE_ANIM_INFOS. Control and sound read the incoming key.
 /// Anim_BlendLinear keeps that key until the end of the link. At the
 /// midpoint only the animation time, used by the skeleton, changes.
-struct PlayerLocomotion: Sendable {
-    enum Motion: Int {
+package struct PlayerLocomotion: Sendable {
+    package enum Motion: Int, CaseIterable, Sendable {
         case walk = 2, run, back, stepLeft, stepRight, runLeft, runRight
         case wallRight, wallLeft, stumble, turnLeft, turnRight, quickRight, quickLeft
         case jumpBack, look, stopLeft, stumbleLeft, stopRight, stumbleRight
@@ -43,7 +43,7 @@ struct PlayerLocomotion: Sendable {
         var linkStatus: Int { rawValue * 2 }
         var activeStatus: Int { linkStatus + 1 }
 
-        var track: (keys: ClosedRange<Int>, blend: Int, fps: Int) {
+        package var track: (keys: ClosedRange<Int>, blend: Int, fps: Int) {
             switch self {
             case .idle: (503...542, 5, 10)
             case .exhausted: (543...567, 5, 0)

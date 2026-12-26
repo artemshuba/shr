@@ -104,6 +104,12 @@ package struct TownPlayer: Sendable {
     private(set) var edge: PlayerFall?
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
+    /// How far the hop of a run, a jump or a fall has him over the floor, in metres. Only an encounter moves him so.
+    package var heightOverFloor: Float {
+        guard motor != nil, let lastFloorQ12 else { return 0 }
+
+        return max(0, position.y + GroanerMovement.metres(lastFloorQ12))
+    }
     private(set) var motor: PlayerMotor?
     /// What the options change about his walk.
     var habits = WalkingHabits()
@@ -230,6 +236,9 @@ package struct TownPlayer: Sendable {
             result.reactionEnd = reactionEnd
         }
         result.position += (position - old.position) * t
+        if let floor = lastFloorQ12, let oldFloor = old.lastFloorQ12 {
+            result.lastFloorQ12 = oldFloor + Int(Float(floor - oldFloor) * t)
+        }
         result.yaw += (yaw - old.yaw) * t
         result.headYaw += (headYaw - old.headYaw) * t
         result.speed += (speed - old.speed) * t

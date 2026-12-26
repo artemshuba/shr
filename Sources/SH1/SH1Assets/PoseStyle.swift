@@ -11,4 +11,13 @@ package protocol PoseStyle: Sendable {
     ///   - previous: The sample that a change of clips starts from.
     ///   - blend: How far that change has come, from 0 to 1.
     func adjust(_ skeleton: inout [Transform], at sample: PoseSample, from previous: PoseSample?, blend: Float)
+
+    /// The style for a character that is off the floor for a moment, such as in the hop of a run.
+    ///
+    /// - Parameter height: How far the origin of the character is over the floor, in metres.
+    func raised(by height: Float) -> any PoseStyle
+}
+
+extension PoseStyle {
+    package func raised(by height: Float) -> any PoseStyle { self }
 }
