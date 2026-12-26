@@ -13,26 +13,35 @@ package struct DemoRecording: Sendable {
         package static let right = Self(rawValue: 1 << 5)
         package static let down = Self(rawValue: 1 << 6)
         package static let left = Self(rawValue: 1 << 7)
+        package static let leftShoulder = Self(rawValue: 1 << 10)
+        package static let rightShoulder = Self(rawValue: 1 << 11)
     }
 
     package struct Bindings: Sendable {
-        package let action, aim, run, view, stepLeft, stepRight, map: Buttons
+        package let enter, cancel, action, aim, light, run, view, stepLeft, stepRight, inventory, map: Buttons
         package let holdAim, reverseRun: Bool
+        /// Whether Harry only turns his arms to an enemy, and not himself. The options call the opposite Auto Aiming.
+        package let extraAutoAiming: Bool
 
         // s_ControllerConfig starts at byte zero of s_OptionsConfig.
         fileprivate init(_ config: Data) {
             func mask(at offset: Int) -> Buttons {
                 Buttons(rawValue: UInt16(config.u16(offset)))
             }
+            enter = mask(at: 0x00)
+            cancel = mask(at: 0x02)
             action = mask(at: 0x06)
             aim = mask(at: 0x08)
+            light = mask(at: 0x0a)
             run = mask(at: 0x0c)
             view = mask(at: 0x0e)
             stepLeft = mask(at: 0x10)
             stepRight = mask(at: 0x12)
+            inventory = mask(at: 0x16)
             map = mask(at: 0x18)
             holdAim = config.u8(0x23) != 0
             reverseRun = config.u8(0x2b) != 0
+            extraAutoAiming = config.u8(0x2c) != 0
         }
     }
 
@@ -73,6 +82,41 @@ package struct DemoRecording: Sendable {
         }
     }
 
+    /// What the save says about the story: `s_Savegame`.
+    package struct Story: Sendable {
+        private static let toggles = 0xac, enemies = 0xb0, paperMaps = 0x164, flags = 0x168, settings = 0x260
+        private static let enemyWords = 45, flagWords = 52, wordBits = 32
+        /// Where the bits of `gameDifficulty` begin.
+        private static let difficultyShift = 28
+
+        /// The event flags that are set.
+        package let flags: Set<Int>
+        /// `mapEnemyStates`: one bit for each enemy that has not died for good, by the number of its map.
+        package let livingEnemies: [UInt32]
+        /// By `e_PaperMapIdx`.
+        package let paperMaps: Set<Int>
+        package let paperMap: Int
+        package let isRadioOn, isFlashlightOn: Bool
+        /// `e_GameDifficulty`: -1, 0 or 1.
+        package let difficulty: Int
+
+        fileprivate init(_ state: Data) {
+            func word(_ offset: Int) -> UInt32 { UInt32(state.u32(Layout.save + offset)) }
+            func bits(of word: UInt32) -> [Int] { (0..<Self.wordBits).filter { word & 1 << UInt32($0) != 0 } }
+
+            flags = Set(
+                (0..<Self.flagWords).flatMap { index in
+                    bits(of: word(Self.flags + index * 4)).map { index * Self.wordBits + $0 }
+                })
+            livingEnemies = (0..<Self.enemyWords).map { word(Self.enemies + $0 * 4) }
+            paperMaps = Set(bits(of: word(Self.paperMaps)))
+            paperMap = state.u8(Layout.save + 0xa9)
+            isRadioOn = word(Self.toggles) & 1 != 0
+            isFlashlightOn = word(Self.toggles) & 2 == 0
+            difficulty = Int(Int32(bitPattern: word(Self.settings)) >> Int32(Self.difficultyShift))
+        }
+    }
+
     // Offsets relative to s_DemoState. The save fields below use s_Savegame offsets.
     private enum Layout {
         static let size = 2048
@@ -88,6 +132,7 @@ package struct DemoRecording: Sendable {
     package let inventory: [Item: Int]
     package let healthQ12, xQ12, zQ12, heading: Int
     package let initialSeed: UInt32
+    package let story: Story
     package let frames: [Frame]
 
     init(id: Int, state: Data, playback: Data) throws {
@@ -105,6 +150,7 @@ package struct DemoRecording: Sendable {
         initialSeed = UInt32(state.u16(Layout.seed))
         bindings = Bindings(state)
         inventory = try Self.readInventory(state)
+        story = Story(state)
         map = state.i8(Layout.save + 0xa4)
         room = state.i8(Layout.save + 0xa5)
         equippedItem = Item(id: state.u8(Layout.save + 0xaa))
@@ -129,6 +175,11 @@ package struct DemoRecording: Sendable {
         }
         return counts
     }
+}
+
+extension DemoRecording {
+    /// DEMO_FILE_INFOS: the demos of the PAL title, in their order.
+    package static let titleSequence = [0xc, 0xd, 0x3, 0x5]
 }
 
 extension Library {

@@ -103,7 +103,7 @@ func combatScratcherStrike() throws {
     // headings, near and retreating targets, normal PAL and 120 Hz.
     let tracks = try ScratcherAssets(TestDisc.library()).tracks
     let expected: [UInt32] = [
-        0x2309a03e, 0x6394316e, 0x2309a03e, 0x6394316e, 0xeebea703, 0x6ba440b1,
+        0xe454e104, 0x2c96b2c8, 0xe454e104, 0x2c96b2c8, 0xbb054687, 0xcfed2e03,
         0xa7f62190, 0x087b1a10, 0xdb084f1c, 0xfdba11bf, 0xc22b9d36, 0x1c93e96a,
     ]
     var index = 0
@@ -175,7 +175,7 @@ func combatScratcherStrike() throws {
             if z == 1536 {
                 let contact = try #require(result?.contacts.first)
                 let point = CombatSpace.native(contact.point)
-                #expect(point == (overhead ? [0, -5030, 971] : [0, -3276, 2479]))
+                #expect(point == (overhead ? [0, -5030, 970] : [0, -3276, 2479]))
                 #expect(result?.impulse == .zero)
                 var random = CombatRandom()
                 let amount = random.damageQ12(kind.attack.damage)
@@ -306,8 +306,8 @@ func combatScratcherRoutes() throws {
     let assets = try ScratcherAssets(TestDisc.library())
     let street = try combatStreet()
     let expected: [UInt32] = [
-        0xf783292f, 0x3da2e0c2, 0x1ccd4925, 0x8cf45ae9, 0x17f687e5, 0xab1938ef,
-        0x807d8a89, 0x465ae06a, 0xea9f779b, 0x6896f731, 0x0d84dbf3, 0x7a22b966,
+        0xbe7eda90, 0x0876c960, 0x4c4416a7, 0xb2b91628, 0xf79b5e62, 0x1fefffa2,
+        0xc32254cc, 0x0d072311, 0x3647f27e, 0x2bdff52d, 0x592d56d6, 0xf03c78ba,
     ]
     var index = 0
     for ground in [false, true] {

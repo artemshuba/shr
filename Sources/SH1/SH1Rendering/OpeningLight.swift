@@ -1,6 +1,7 @@
 import AtomicBase
 import Foundation
 import SH1Assets
+import SH1Game
 import SHRendering
 import simd
 
@@ -10,8 +11,6 @@ struct OpeningLight: Equatable {
     /// The share of each linear channel in the brightness of a color.
     static let luminance = SIMD3<Float>(0.2126, 0.7152, 0.0722)
 
-    /// The default brightness setting of 3 as WorldEnv_Update adds it, 8 × 3 + 4.
-    private static let screenBrightness = 28
     /// The mean loss of the 4x4 dither when the PS1 truncates a pass to RGB555, and its brightest level.
     private static let ditherLoss: Float = 4
     private static let white: Float = 248
@@ -33,7 +32,9 @@ struct OpeningLight: Equatable {
     /// How much more slowly than in the street the fog grows with depth, as an offset from 1.
     let rampOffset: Float
     /// What the brightness setting adds to every pixel, in 8-bit levels.
-    let lift: Float
+    private(set) var lift: Float
+    /// The share of the brightness setting that counts in this light, Q12.
+    private let adjustment: Int
     /// The strength of the snow and rain sprites, where 128 keeps their color.
     let snow, rain: Float
     /// Set once the lighter gives light, and in the night of Combat Test.
@@ -88,10 +89,18 @@ struct OpeningLight: Equatable {
         fog = SIMD3(Float(preset.fog.x), Float(preset.fog.y), Float(preset.fog.z))
         let step = OpeningFog.rampStep(distance: preset.distance)
         rampOffset = preset.hasFog ? step / OpeningFog.rampStep(distance: EnvironmentPreset.street.distance) - 1 : -1
-        lift = max(0, Float((Self.screenBrightness * preset.brightness) >> 12) - Self.ditherLoss)
+        adjustment = preset.brightness
+        lift = Self.lift(GameOptions().screenLift, share: preset.brightness)
         snow = Float(preset.snow)
         rain = Float(preset.rain)
     }
+
+    private static func lift(_ brightness: Int, share: Int) -> Float {
+        max(0, Float((brightness * share) >> 12) - ditherLoss)
+    }
+
+    /// Takes the brightness of the options, in 8-bit levels.
+    mutating func adjust(to brightness: Int) { lift = Self.lift(brightness, share: adjustment) }
 
     /// The display color where the fog is full.
     var background: SIMD3<Float> {

@@ -27,16 +27,18 @@ package final class MapStory: Sendable {
     package let isInterior: Bool
     private let light: MapClimate.Light
 
-    private let overlay: Data
+    private let texts: MapMessages
     private let map: MapName
     private let library: Library
 
     /// The movies count back from this file: SysState_Fmv_Update.
     private static let lastMovie = 2308
 
-    init(_ map: MapName, overlay: Data, library: Library) throws {
+    init(
+        _ map: MapName, overlay: Data, texts: MapMessages, language: TextLanguage, library: Library
+    ) throws {
         self.map = map
-        self.overlay = overlay
+        self.texts = texts
         self.library = library
         let code = try MapCode(
             overlay: overlay, program: library.program, executable: library.executable, map: map)
@@ -55,8 +57,8 @@ package final class MapStory: Sendable {
         song = header.song
         sounds = try StorySounds(ambience: header.ambience, catalog: library.soundCatalog(), library: library)
         subtitleFont = try Atlas.subtitles(library.file("1ST/FONT16.TIM"))
-        answers = try StoryPrompt.answers(in: overlay)
-        tips = try library.tips()
+        answers = try StoryPrompt.answers(in: texts)
+        tips = try library.tips(in: language)
         heroKeys = try library.heroKeys(of: map)
     }
 
@@ -118,10 +120,10 @@ package final class MapStory: Sendable {
 extension MapStory {
     /// Empty for a message that is none.
     package func pages(from message: Int) -> [StoryPage] {
-        (try? StoryPage.group(from: message, in: overlay)) ?? []
+        (try? StoryPage.group(from: message, in: texts)) ?? []
     }
 
-    package func question(_ message: Int) -> StoryPrompt? { try? StoryPrompt(message, in: overlay) }
+    package func question(_ message: Int) -> StoryPrompt? { try? StoryPrompt(message, in: texts) }
 
     package func item(_ item: StoryItem) -> ItemModel? { try? ItemModel(item, map: map, in: library) }
 

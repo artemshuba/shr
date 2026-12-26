@@ -1,3 +1,5 @@
+import SH1Assets
+
 /// How much of a page Gfx_MapMsg_Draw shows. The European version types 60 characters per second.
 struct TextRollout: Sendable {
     private static let charactersPerSecond = 60
@@ -14,7 +16,7 @@ struct TextRollout: Sendable {
     var isComplete: Bool { length > count }
 
     init(_ text: String) {
-        count = text.utf8.count { !Self.isBlank($0) }
+        count = text.consoleBytes.count { !Self.isBlank($0) }
     }
 
     static func isBlank(_ character: UInt8) -> Bool {

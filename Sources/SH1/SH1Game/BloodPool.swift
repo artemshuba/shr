@@ -63,18 +63,23 @@ extension CombatEffects {
         let layout: BloodLayout
         let position: ParticlePoint
         let pattern: Int
+        let palette: Int
         private(set) var limit: Int
         private(set) var time: Int
         private(set) var waiting = true
         private(set) var sample = 0
         private(set) var radius = 0
 
-        init(slot: Int, owner: Int, layout: BloodLayout, position: ParticlePoint, pattern: Int, limit: Int, time: Int) {
+        init(
+            slot: Int, owner: Int, layout: BloodLayout, position: ParticlePoint, pattern: Int, palette: Int = 0,
+            limit: Int, time: Int
+        ) {
             self.slot = slot
             self.owner = owner
             self.layout = layout
             self.position = position
             self.pattern = pattern
+            self.palette = palette
             self.limit = limit
             self.time = time
         }
@@ -132,7 +137,7 @@ extension CombatEffects {
         package func tile(_ x: Int, _ z: Int) -> CombatTile {
             CombatTile(
                 kind: .stain, column: 28 + x, row: pattern * 4 + z,
-                orientation: 0, intensity: intensity, palette: layout.source.palette, side: 8)
+                orientation: 0, intensity: intensity, palette: palette, side: 8)
         }
     }
 }

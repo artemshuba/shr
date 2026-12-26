@@ -8,14 +8,31 @@ struct MenuPad: Sendable {
     private(set) var clicked = Set<MenuButton>()
     /// The same, and again and again while nothing else changes.
     private(set) var pulsed = Set<MenuButton>()
+    /// The same for the buttons of the pad itself, whatever they do.
+    private(set) var clickedPad = Set<PadButton>()
     /// The left stick or the directions, from -64 to 64 with Y down: `normalizedSticks`.
     private(set) var stick = SIMD2<Int>.zero
     private var ticks = 0
 
+    /// `pulsedGui`: a direction, of which up and down come first and opposite ones cancel each other.
+    var pulsedWay: MenuButton? {
+        for (first, second) in [(.up, .down), (.left, .right)] as [(MenuButton, MenuButton)]
+        where pulsed.contains(first) != pulsed.contains(second) {
+            return pulsed.contains(first) ? first : second
+        }
+        return nil
+    }
+    /// Whether one of the four buttons on the upper side of the pad has gone down.
+    var hasClickedShoulder: Bool {
+        !clicked.isDisjoint(with: [.leftShoulder, .rightShoulder, .leftTrigger, .rightTrigger])
+    }
+
     /// - Parameters:
     ///   - held: What is down now, or was at any time since the last picture.
+    ///   - pressed: The buttons of the pad that have gone down since the last picture.
     ///   - stick: How far the stick is out of its middle.
-    mutating func update(_ held: Set<MenuButton>, stick: SIMD2<Int> = .zero) {
+    mutating func update(_ held: Set<MenuButton>, pressed: Set<PadButton> = [], stick: SIMD2<Int> = .zero) {
+        clickedPad = pressed
         let way = SIMD2(
             Self.axis(held.contains(.left), held.contains(.right)),
             Self.axis(held.contains(.up), held.contains(.down)))

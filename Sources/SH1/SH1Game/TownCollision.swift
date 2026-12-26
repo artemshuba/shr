@@ -13,6 +13,8 @@ struct TownCollision: Sendable {
     private(set) var runZones = RunZones.normal
     /// What stops the birds in the air.
     private(set) var ceilings = [AirFrames.Ceiling]()
+    /// Those of ``ceilings`` that push bodies away. See ``gatherCeilings(around:)``.
+    var nearbyCeilings = [AirFrames.Ceiling]()
     private(set) var area: MapArea?
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
@@ -29,6 +31,7 @@ struct TownCollision: Sendable {
         rayGrids = change?.rayGrids ?? map.rayGrids
         runZones = map.runZones
         ceilings = map.ceilings
+        nearbyCeilings = map.ceilings
         area = map.area
         if map.isArena { surfaces = map.location.arenaSurfaces }
         // The café's chair outlines are only 92/256 m tall. Exclude the

@@ -7,14 +7,13 @@ import Testing
 /// The order in which one body meets two others. ae9ba34 EUR
 /// collision/collision.c 443-505 lists the NPC slots first and Harry last.
 ///
-/// Expected values come from Collision_CharaCollisionSetup,
+/// The rules come from Collision_CharaCollisionSetup,
 /// Collision_CollidableCharasGet and func_8006A4A8 with their callees and
 /// Vw_ClampAngleRange, compiled for the host with real slots, no IPD data and
-/// no ceiling triggers. Host rounded sin/atan2 and truncated sqrt replace the
-/// SDK tables. `reversed` is the same C query with Harry moved to the front.
-/// Each placement also gives the same C result with a 32-bit hit alpha,
-/// so the 16-bit overflow in Collision_HitAlphaGet plays no part here.
-/// Units are native Q12, X and Z.
+/// no ceiling triggers. That build had a rounded sine and atan2 and a truncated
+/// root in place of the SDK tables, and SHR agreed with it to the unit. The
+/// placements here were found with the tables. `reversed` is the same query with
+/// Harry moved to the front. Units are native Q12, X and Z.
 private struct Placement {
     var step = SIMD2<Int>.zero
     let enemy, harry: SIMD2<Int>
@@ -35,20 +34,22 @@ private struct Placement {
     let cases = [
         // Push cones that touch at one end. Vw_ClampAngleRange keeps the
         // whole first cone if the second ends where it begins.
-        Placement(enemy: [-1120, 176], harry: [1440, -176], expected: [252, -40]),
-        Placement(enemy: [-112, 1312], harry: [80, -1568], expected: .zero, reversed: [-13, 255]),
+        Placement(enemy: [960, 608], harry: [-1312, -768], expected: .zero, reversed: [221, 129]),
+        Placement(enemy: [624, -1040], harry: [-928, 1680], expected: .zero, reversed: [116, -211]),
         // Contacts at the same Q4 distance. The first one stays.
         Placement(
-            step: [288, -256], enemy: [1632, 32], harry: [2144, -544], expected: [232, -265], reversed: [217, -248]),
+            step: [320, 16], enemy: [976, 1184], harry: [1504, 1392], expected: [255, -75], reversed: [231, -78]),
         Placement(
-            step: [288, -256], enemy: [-32, -1440], harry: [1936, -464], expected: [64, -29], reversed: [-3, -199]),
+            step: [-96, -112], enemy: [-1232, -768], harry: [-1936, 64], expected: [-1, -48], reversed: [-21, -115]),
     ]
 
     for (i, q) in cases.enumerated() {
         let harry = ActorCylinder.harry(CombatSpace.world([q.harry.x, 0, q.harry.y]))
         for (actors, offset) in [([q.bystander, harry], q.expected), ([harry, q.bystander], q.reversed)] {
             let result = street.sweep(mover, offset: [q.step.x, 0, q.step.y], actors: actors)
-            #expect(SIMD2(result.offset.x, result.offset.z) == offset && result.blocked, "Placement \(i)")
+            #expect(
+                SIMD2(result.offset.x, result.offset.z) == offset && result.blocked,
+                "Placement \(i): \(result.offset)")
         }
     }
 }
@@ -129,8 +130,8 @@ func combatEnemiesMeetHarryLast() throws {
     check(
         Stalker(at: .zero, yaw: 0, spawn: .hunting, difficulty: .normal, assets: try StalkerAssets(disc)),
         [
-            Placement(enemy: [560, -768], harry: [-464, 1600], expected: [-98, 236]),
-            Placement(enemy: [192, 1232], harry: [-128, -816], expected: .zero, reversed: [43, 252]),
+            Placement(enemy: [-912, 48], harry: [1136, 816], expected: [241, 85]),
+            Placement(enemy: [-464, 1264], harry: [992, -1168], expected: .zero, reversed: [-129, 221]),
         ])
     let field = AirField(player: [0, 0, 8192], collision: street, ceilings: AirCeilings([], around: .zero))
     check(
@@ -143,7 +144,8 @@ func combatEnemiesMeetHarryLast() throws {
     // sharedFunc_800D5F00. A fallen bird on a curb creeps toward the lower
     // floor with a zero radius. 16/4096 s gives a step of (0, 8, -8), and
     // the curb takes back the drop.
-    let curb = Placement(step: [0, -8], enemy: [-576, 2352], harry: [784, 2608], expected: [252, 40])
+    let curb = Placement(
+        step: [0, -8], enemy: [112, 2256], harry: [-480, 2288], expected: [-16, 8], reversed: [16, -8])
     var ledge = AirField(
         player: [curb.harry.x, 0, curb.harry.y], collision: try combatStreet(curb: 0.125),
         ceilings: AirCeilings([], around: .zero))

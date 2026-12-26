@@ -12,13 +12,19 @@ import SHInput
 final class Session {
     /// Why the game is held. It runs only while no reason remains.
     private enum Suspension {
-        case inactive, panel, player, settings
+        case inactive, panel, player
     }
 
     private static let padLayoutKey = "gamepadLayout"
     private static let movementKey = "movementStyle"
     private static let lookKey = "cameraLook"
     private static let soundKey = "soundStyle"
+    private static let optionsKey = "gameOptions"
+    private static let graphicsKey = "graphics"
+    /// Holds what ``graphicsKey`` has not replaced yet.
+    private static let presetKey = "graphicsPreset"
+    private static let viewKey = "fieldOfView"
+    private static let frameRateKey = "showFPS"
 
     private let defaults: UserDefaults
     private let isMuted: Bool
@@ -34,6 +40,8 @@ final class Session {
     @ObservationIgnored private var titleAssets: TitleAssets?
     /// The first map of a new game, which loads while its movie is on.
     @ObservationIgnored private var newGame: Task<World, any Error>?
+    /// The demo that loads behind the main menu.
+    @ObservationIgnored private var demo: Task<World?, any Error>?
     @ObservationIgnored private var resetButtons = ResetButtons()
     private var library: Library?
     private(set) var game: LocationSession?
@@ -41,25 +49,44 @@ final class Session {
     private(set) var title: TitleSession?
     private(set) var loading = false
     var error: String?
-    var showFPS = false
-    /// Holds the game while the settings are open.
-    var showsSettings = false {
+    var showFPS: Bool {
+        didSet { defaults.set(showFPS, forKey: Self.frameRateKey) }
+    }
+    /// The options of the original.
+    private(set) var options: GameOptions {
+        didSet { keepOptions(since: oldValue) }
+    }
+    /// Applies to every location, and is kept as well.
+    var graphics: GraphicsChoices {
         didSet {
-            if showsSettings { suspensions.insert(.settings) } else { suspensions.remove(.settings) }
+            guard graphics != oldValue else { return }
+
+            write(graphics, forKey: Self.graphicsKey)
+            title?.isFine = prefersFineMenus
+            applyGraphics()
         }
     }
+    /// Degrees. Nil for the view of the original.
+    var fieldOfView: Float? {
+        didSet {
+            game?.fieldOfView = fieldOfView
+            defaults.set(fieldOfView, forKey: Self.viewKey)
+        }
+    }
+    /// Whether the player has not asked for the original picture.
+    private var prefersFineMenus: Bool { graphics.preset != .original }
     let gamepad = GamepadMonitor()
     /// The device that the player used last. The HUD names its buttons.
     private(set) var device = InputDevice.keyboard
     /// Chosen by the player and kept between launches.
     var padLayout: PadLayout {
         didSet {
-            // A button held during the change would never release its old action.
-            for button in gamepad.state.buttons { release(button, in: oldValue) }
-            game?.padLayout = padLayout
+            changePadMap(from: PadMap(oldValue, bindings: options.bindings))
             defaults.set(padLayout.rawValue, forKey: Self.padLayoutKey)
         }
     }
+    /// What the buttons of the controller do.
+    var padMap: PadMap { PadMap(padLayout, bindings: options.bindings) }
     /// How far the right stick and the mouse move the camera. Also kept.
     var lookStyle: LookStyle {
         didSet {
@@ -94,8 +121,12 @@ final class Session {
         didSet {
             game?.isPaused = !suspensions.isEmpty
             title?.isPaused = !suspensions.isEmpty
+            updateVibration()
         }
     }
+    /// Whether the game plays by itself. Any button leads back to the main menu.
+    var showsDemo: Bool { game?.world.isDemo == true }
+    var canPause: Bool { !loading && !showsDemo && game?.inCutscene == false }
     /// Whether there is a disc to play from, and nothing else is loading.
     var isReady: Bool { library != nil && !loading }
 
@@ -107,6 +138,12 @@ final class Session {
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
         soundStyle = defaults.string(forKey: Self.soundKey).flatMap(SoundStyle.init) ?? .original
+        showFPS = defaults.object(forKey: Self.frameRateKey) as? Bool ?? false
+        fieldOfView = defaults.object(forKey: Self.viewKey) as? Float
+        options = Self.read(forKey: Self.optionsKey, from: defaults) ?? GameOptions()
+        graphics =
+            Self.read(forKey: Self.graphicsKey, from: defaults)
+            ?? GraphicsChoices(defaults.string(forKey: Self.presetKey).flatMap(GraphicsPreset.init))
         gamepad.onChange = { [weak self] in self?.gamepadChanged(from: $0, to: $1) }
         do {
             saveCard = try saveFile.read()
@@ -133,6 +170,7 @@ final class Session {
         if let title { return !loading && suspensions.isEmpty && title.accepts(action) }
         guard let game, !loading, suspensions.isSubset(of: [.player]) else { return false }
 
+        if showsDemo { return true }
         if action == .pause { return !game.inCutscene }
         return !paused && game.accepts(action)
     }
@@ -145,6 +183,11 @@ final class Session {
             title.input(action, down: true, from: device)
             return
         }
+        if showsDemo {
+            openTitle()
+            return
+        }
+
         guard action == .pause else {
             game?.input(action, down: true, from: device)
             return
@@ -163,36 +206,41 @@ final class Session {
         title?.input(action, down: false, from: device)
     }
 
-    private func release(_ button: GamepadButton, in layout: PadLayout) {
-        for action in layout.actions(for: button) { release(action, on: .gamepad) }
+    /// Presses what one button does now, by ``PlayerAction/performed(of:)``.
+    func press(_ actions: [PlayerAction], on device: InputDevice) {
+        for action in PlayerAction.performed(of: actions) { press(action, on: device) }
+    }
+
+    private func release(_ button: GamepadButton, in map: PadMap) {
+        for action in map.actions(for: button) { release(action, on: .gamepad) }
+    }
+
+    /// A button held during the change would never release its old action.
+    private func changePadMap(from old: PadMap) {
+        for button in gamepad.state.buttons { release(button, in: old) }
+        game?.padMap = padMap
     }
 
     private func gamepadChanged(from previous: GamepadState, to current: GamepadState) {
-        // A press can depend on where the stick is now.
-        game?.gamepad = current
-        title?.gamepad = current
-        if showsSettings {
-            // The controller has no other way out of the settings.
-            if current.pressed(since: previous).contains(where: closesSettings) { showsSettings = false }
+        // Demo_ControllerDataUpdate looks at the buttons, whatever they do, and not at the sticks.
+        if showsDemo {
+            if !loading, suspensions.isEmpty, !current.pressed(since: previous).isEmpty { openTitle() }
             return
         }
 
-        for button in current.released(since: previous) { release(button, in: padLayout) }
+        // A press can depend on where the stick is now.
+        game?.gamepad = current
+        title?.gamepad = current
+        for button in current.released(since: previous) { release(button, in: padMap) }
         for button in current.pressed(since: previous) {
-            // Skipping a scene must not go on to pause the game behind it.
-            let actions = padLayout.actions(for: button).filter(accepts)
-            guard let action = actions.first else { continue }
-
-            press(action, on: .gamepad)
-            // The original reads one button for things in reach and for an attack.
-            if action == .interact, actions.contains(.attack) { press(.attack, on: .gamepad) }
+            if !loading, suspensions.isEmpty {
+                game?.padPress(PadButton(button))
+                title?.padPress(PadButton(button))
+            }
+            press(padMap.actions(for: button).filter(accepts), on: .gamepad)
         }
 
         if PlayerStick(tilt: current.leftStick).isEngaged && device != .gamepad { device = .gamepad }
-    }
-
-    private func closesSettings(_ button: GamepadButton) -> Bool {
-        padLayout.actions(for: button).contains(.menu(.cancel))
     }
 
     // MARK: - Commands
@@ -210,9 +258,12 @@ final class Session {
         paused = false
         newGame?.cancel()
         newGame = nil
-        let front = FrontEnd(boots: boots, choices: titleChoices, card: saveCard, autosave: autosave)
+        dropDemo()
+        let front = FrontEnd(
+            boots: boots, choices: titleChoices, card: saveCard, autosave: autosave, options: options,
+            pages: settingsPages.map(\.page))
         let title = TitleSession(
-            front, assets: titleAssets, isFine: LocationSession.prefersFineMenus, soundStyle: soundStyle,
+            front, assets: titleAssets, isFine: prefersFineMenus, soundStyle: soundStyle,
             isMuted: isMuted,
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
             onRequest: { [weak self] in self?.answer($0) })
@@ -230,6 +281,11 @@ final class Session {
     }
 
     func restart() {
+        guard !showsDemo else {
+            openTitle()
+            return
+        }
+
         paused = false
         game?.reset()
     }
@@ -261,7 +317,7 @@ final class Session {
     func open(_ url: URL, initial: Location? = nil, combat: Bool = false) {
         guard !loading else { return }
 
-        let start = initial ?? (combat ? .opening : nil)
+        let start = initial ?? (combat ? .opening : nil), language = options.language
         game?.stopMoving()
         title?.isPaused = true
         loading = true
@@ -270,7 +326,7 @@ final class Session {
                 let (disc, hero, assets, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)
                     var world: World?
-                    if let start { world = try await Self.load(disc, start, combat: combat) }
+                    if let start { world = try await Self.load(disc, start, combat: combat, language: language) }
                     return (disc, try disc.model("HERO"), try TitleAssets(disc), world)
                 }.value
                 let stage =
@@ -302,12 +358,14 @@ final class Session {
     ///   - rules: The settings of the practice encounter.
     ///   - difficulty: For a new game.
     ///   - arrival: What Harry brings from the location before this one.
+    ///   - language: What the texts are written in. It cannot change before the next map.
     private nonisolated static func load(
         _ disc: Library, _ location: Location, combat: Bool, rules: CombatRules? = nil,
-        difficulty: CombatDifficulty = .normal, arrival: StorySave? = nil
+        difficulty: CombatDifficulty = .normal, arrival: StorySave? = nil, language: TextLanguage
     ) async throws -> World {
         let practice = combat && (location == .opening || location.isArena)
-        async let map = disc.map(location, loadStory: !practice, after: arrival?.flags ?? [])
+        async let map = disc.map(
+            location, loadStory: !practice, after: arrival?.flags ?? [], language: language)
         // The story of the opening ends in a nightmare with enemies, and Harry walks among them in the later maps.
         async let combatAssets = CombatAssets(disc)
         let start = try arrival ?? (practice ? nil : disc.visit(to: location))
@@ -331,13 +389,13 @@ final class Session {
         title?.releaseAll()
         loading = true
         // The choice outlives the change of the place, as it does a restart.
-        let unlimited = rules == nil ? nil : game?.combatStatus?.unlimited
+        let unlimited = rules == nil ? nil : game?.combatStatus?.unlimited, language = options.language
         Task {
             defer { loading = false }
             do {
                 let world = try await Task.detached(priority: .userInitiated) {
                     var world = try await Self.load(
-                        library, location, combat: combat, rules: rules, arrival: arrival)
+                        library, location, combat: combat, rules: rules, arrival: arrival, language: language)
                     if fadesIn { world.fadeIn() }
                     return world
                 }.value
@@ -372,10 +430,16 @@ final class Session {
 
     private func answer(_ request: LocationRequest) {
         switch request {
+        case .leave(let location, let story?) where showsDemo: continueDemo(in: location, with: story)
         case .leave(let location, let story): select(location, fadesIn: true, arrival: story)
         case .save(let card): keep(card)
         case .load(let record): load(record)
-        case .openSettings: showsSettings = true
+        case .keepOptions(let options): self.options = options
+        case .change(let request): perform(request)
+        case .endDemo:
+            // Demo_GameGlobalsRestore sets the volumes anew.
+            options.heardMusicVolume = nil
+            openTitle()
         case .endGame:
             // MainMenu_SelectedOptionIdxReset
             titleChoices.entry = .resume
@@ -388,7 +452,10 @@ final class Session {
         case .prepare(let difficulty): prepareNewGame(difficulty)
         case .start(let difficulty): startNewGame(difficulty)
         case .load(let record): load(record)
-        case .openSettings: showsSettings = true
+        case .keepOptions(let options): self.options = options
+        case .change(let request): perform(request)
+        case .prepareDemo(let id): prepareDemo(id)
+        case .dropDemo: dropDemo()
         }
     }
 
@@ -396,8 +463,10 @@ final class Session {
         guard let library else { return }
 
         newGame?.cancel()
+        let language = options.language
         newGame = Task.detached(priority: .userInitiated) {
-            var world = try await Self.load(library, .opening, combat: false, difficulty: difficulty)
+            var world = try await Self.load(
+                library, .opening, combat: false, difficulty: difficulty, language: language)
             world.fadeIn()
             return world
         }
@@ -424,12 +493,120 @@ final class Session {
         }
     }
 
+    // MARK: - Demos
+
+    /// The menu stays until the demo has loaded.
+    private func prepareDemo(_ id: Int) {
+        guard let library else { return }
+
+        demo?.cancel()
+        let language = options.language
+        let demo = Task.detached(priority: .userInitiated) {
+            let recording = try library.demoRecording(id)
+            guard let location = Location(mapID: recording.map) else { return World?.none }
+
+            var world = try await Self.load(
+                library, location, combat: false, arrival: StorySave(recording), language: language)
+            world.fadeIn()
+            world.play(recording)
+            return world
+        }
+        self.demo = demo
+        Task {
+            // One that cannot be read leaves its turn to the next.
+            let world = try? await demo.value
+            guard !demo.isCancelled, let title, let hero, let stage else { return }
+
+            guard let world else {
+                title.skipDemo()
+                return
+            }
+            guard title.startDemo() else { return }
+
+            remember()
+            show(world, hero: hero, stage: stage)
+        }
+    }
+
+    private func dropDemo() {
+        demo?.cancel()
+        demo = nil
+    }
+
+    /// The recording goes on in another map.
+    private func continueDemo(in location: Location, with story: StorySave) {
+        guard let library, let hero, let stage, let departed = game?.world else { return }
+
+        let language = options.language
+
+        loading = true
+        Task {
+            do {
+                let world = try await Task.detached(priority: .userInitiated) {
+                    var world = try await Self.load(
+                        library, location, combat: false, arrival: story, language: language)
+                    world.fadeIn()
+                    world.continueDemo(of: departed)
+                    return world
+                }.value
+                loading = false
+                show(world, hero: hero, stage: stage)
+            } catch {
+                loading = false
+                self.error = error.localizedDescription
+                openTitle()
+            }
+        }
+    }
+
+    // MARK: - Settings
+
+    /// Tells the options what the pages of SHR show now.
+    func showSettings() {
+        let pages = settingsPages.map(\.page)
+        game?.world.updateSettings(pages)
+        title?.updateSettings(pages)
+    }
+
+    private func applyGraphics() {
+        guard let game else { return }
+
+        game.prefersFineMenus = prefersFineMenus
+        do { try game.setGraphics(game.stage.settings(for: graphics)) } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func keepOptions(since old: GameOptions) {
+        guard options != old else { return }
+
+        write(options, forKey: Self.optionsKey)
+        guard options.bindings != old.bindings else { return }
+
+        // The buttons that the player gives out are those of the original.
+        changePadMap(from: PadMap(padLayout, bindings: old.bindings))
+        if padLayout != .original {
+            padLayout = .original
+            showSettings()
+        }
+    }
+
+    private static func read<Value: Decodable>(forKey key: String, from defaults: UserDefaults) -> Value? {
+        defaults.string(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: Data($0.utf8)) }
+    }
+
+    private func write(_ value: some Encodable, forKey key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: key)
+    }
+
     // MARK: - Memory
 
     /// Keeps what outlives a map.
     private func remember() {
         if let title { titleChoices = title.front.choices }
-        guard let game else { return }
+        guard let game, !showsDemo else { return }
 
         seenTips = game.world.seenTips
         if !game.world.isPractice { autosave = game.world.autosave }
@@ -467,29 +644,49 @@ final class Session {
         world.saveCard = saveCard
         world.autosave = autosave
         world.seenTips = seenTips
+        world.options = options
         newGame = nil
+        show(world, hero: hero, stage: stage)
+        game?.padMap = padMap
+        game?.movement = movement
+        game?.lookStyle = lookStyle
+        game?.gamepad = gamepad.state
+    }
+
+    /// Goes on with the world, as the original plays it. A demo needs nothing else.
+    private func show(_ world: World, hero: CharacterModel, stage: Stage) {
+        demo = nil
         game = LocationSession(
             world: world, hero: hero, stage: stage, after: game, soundStyle: soundStyle, isMuted: isMuted,
             onSoundFailure: { [weak self] in self?.error = $0.localizedDescription },
             onRequest: { [weak self] in self?.answer($0) })
         title = nil
         paused = false
-        game?.padLayout = padLayout
-        game?.movement = movement
-        game?.lookStyle = lookStyle
-        game?.gamepad = gamepad.state
         game?.isPaused = !suspensions.isEmpty
-        do { try game?.restorePreset() } catch { self.error = error.localizedDescription }
+        game?.fieldOfView = fieldOfView
+        applyGraphics()
+        showSettings()
     }
 
     private func tick(seconds: Double) {
-        guard !loading else { return }
+        guard !loading else {
+            updateVibration()
+            return
+        }
 
         if resetButtons.update(gamepad.state.buttons, seconds: seconds), game?.world.canBeLeft == true {
             openTitle()
             return
         }
         game?.tick(seconds: seconds)
+        updateVibration()
+    }
+
+    /// The controller only shakes in the hands of the player, and while the game goes on.
+    private func updateVibration() {
+        let isFelt = suspensions.isEmpty && device == .gamepad && !loading
+        let motors = isFelt ? game?.world.motors ?? .off : .off
+        gamepad.vibrate(heavy: Float(motors.large) / Float(MotorLevels.full), light: motors.isSmallOn ? 1 : 0)
     }
 
     /// Saves the frame shown when the command was chosen, however long the panel stays open.

@@ -149,6 +149,10 @@ extension World {
         case .showWeapon(let isShown): hidesWeapon = !isShown
         case .keepAutosave: keepAutosave()
         case .flashlight(let isOn): encounter?.scene.isFlashlightOn = isOn
+        case .shake(let script, let strength):
+            if let script = VibrationScript(rawValue: script) {
+                vibration.play(Vibration.Request(script: script, strength: strength))
+            }
         case .call, .sound, .plainSound, .adjustSound, .adjustPlacedSound, .stopSound, .step: play(request)
         // The rest belongs to the scene, the camera or the light of the map.
         default: break

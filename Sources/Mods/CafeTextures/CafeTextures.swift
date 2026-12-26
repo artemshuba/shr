@@ -14,6 +14,8 @@ struct CafeTextures: RoomMod {
     /// Lets the bright scuffs of a pattern brighten the texture up to three times.
     private static let strength: Float = 3
 
+    let switches = [ModSwitch(title, isShownFirst: true)]
+
     func detail(of location: Location, pictures directory: URL?) -> RoomDetail? {
         guard location == .cafe, let file = directory?.appending(path: Self.sheetName), let sheet = Sheet(file) else {
             return nil

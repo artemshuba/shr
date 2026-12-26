@@ -7,6 +7,8 @@ struct MenuInput: Sendable {
     private var directions = Set<MenuButton>()
     /// What has gone down since the last picture. A short press is over before the next one.
     private var pressed = Set<MenuButton>()
+    /// The buttons of the pad that have gone down since the last picture.
+    private(set) var pressedPad = Set<PadButton>()
     /// From -64 to 64 with Y down.
     private(set) var stick = SIMD2<Int>.zero
 
@@ -21,6 +23,8 @@ struct MenuInput: Sendable {
         }
     }
 
+    mutating func press(_ button: PadButton) { pressedPad.insert(button) }
+
     /// The directions are those that Harry walks with. Two opposite ones cancel each other.
     mutating func point(_ controls: Set<Control>, stick: PlayerStick) {
         let controls = stick.steer(controls)
@@ -31,11 +35,14 @@ struct MenuInput: Sendable {
         self.stick = stick.travel
     }
 
-    mutating func clearPresses() { pressed = [] }
+    mutating func clearPresses() {
+        pressed = []
+        pressedPad = []
+    }
 
     /// Takes the presses since the last call.
     mutating func takePresses() -> Set<MenuButton> {
-        defer { pressed = [] }
+        defer { clearPresses() }
         return pressed
     }
 }

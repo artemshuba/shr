@@ -10,7 +10,7 @@ struct CombatHUD: View {
     let status: CombatStatus
     /// The controller to name buttons after, or nil to show keys.
     let gamepad: GamepadMonitor?
-    let padLayout: PadLayout
+    let padMap: PadMap
 
     private var controls: Text {
         var hints: [Text]
@@ -27,7 +27,7 @@ struct CombatHUD: View {
         default: hints = [hint(.aim, "Aim"), hint(.attack, "Attack"), hint(.reload, "Reload")]
         }
         if let isOn = status.flashlight { hints.append(hint(.flashlight, isOn ? "Light off" : "Light on")) }
-        if gamepad != nil && padLayout == .modern { hints.append(Text("Right stick  Switch target")) }
+        if gamepad != nil && padMap.layout == .modern { hints.append(Text("Right stick  Switch target")) }
         // On a controller the pause button restarts only once the fight is over.
         if gamepad == nil { hints.append(restart) }
         return joined(hints)
@@ -93,7 +93,7 @@ struct CombatHUD: View {
 
     private func hint(_ action: PlayerAction, _ title: String) -> Text {
         guard let gamepad else { return Text("\(KeyBindings.label(for: action) ?? "")  \(title)") }
-        guard let symbol = padLayout.button(for: action).flatMap(gamepad.symbolName) else { return Text(title) }
+        guard let symbol = padMap.button(for: action).flatMap(gamepad.symbolName) else { return Text(title) }
 
         return Text("\(Image(systemName: symbol))  \(title)")
     }

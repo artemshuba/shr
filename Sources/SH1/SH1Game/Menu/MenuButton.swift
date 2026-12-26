@@ -9,6 +9,10 @@ package enum MenuButton: Hashable, CaseIterable, Sendable {
     case cancel
     /// The buttons that open the inventory and the paper map also close them.
     case inventory, map
-    /// The shoulder buttons, which hide where Harry is on the paper map.
+    /// Opens the options from the game, and closes them.
+    case options
+    /// The shoulder buttons, which hide where Harry is on the paper map and turn the page of the options.
     case leftShoulder, rightShoulder
+    /// L2 and R2 of the original pad, which only turn the page of the options.
+    case leftTrigger, rightTrigger
 }

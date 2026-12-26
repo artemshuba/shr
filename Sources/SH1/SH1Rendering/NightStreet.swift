@@ -61,7 +61,7 @@ final class NightStreet {
         let parameters: ShaderMaterialParameters
     }
 
-    /// The default of the brightness screen. Preset 1 leaves the screen quad out, both night presets draw it.
+    /// The default of the brightness screen, 8 × 3 + 4. Preset 1 leaves the screen quad out, both night presets draw it.
     static let brightness: Float = 28
 
     private var originals: [Original] = []
@@ -128,7 +128,9 @@ final class NightStreet {
         originals.removeAll()
     }
 
-    func update(_ light: LightEnvironment, lamp: Lamp, fog: Bool) {
-        for original in originals { Self.light(original.material, light, lamp: lamp, fog: fog) }
+    func update(_ light: LightEnvironment, lamp: Lamp, fog: Bool, brightness: Float) {
+        for original in originals {
+            Self.light(original.material, light, lamp: lamp, fog: fog, brightness: brightness)
+        }
     }
 }

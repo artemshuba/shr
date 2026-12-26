@@ -32,7 +32,7 @@ struct HoldReplay {
         Self(difficulty: .hard, press: 5, opening: 212992, drain: (50, 23, 40960), yaw: 300, captor: 3372, gap: 1556),
         Self(press: 5, drain: (30, 30, 40960), hit: (18, 20480, 48), yaw: -700, captor: 1400, gap: 2170),
         Self(press: 3, hit: (45, 20480, 43), yaw: 77, captor: 177, gap: 1556),
-        Self(captor: 2048, gap: 3277),
+        Self(captor: 2048, gap: 3279),
         Self(leaves: 60, captor: 2048, gap: 3276),
         Self(difficulty: .easy, press: 1, hit: (24, 409600, 43), yaw: 900, captor: -1100, gap: 2170),
         Self(press: 1, hit: (6, 409600, 43), yaw: -1500, captor: -700, gap: 1556),

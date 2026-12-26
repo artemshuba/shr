@@ -147,7 +147,7 @@ struct FootstepMotion: Sendable {
     private static func scaled(_ perFrame: Int) -> Int { perFrame * tick / 136 }
 
     private static func bearing(_ offset: SIMD2<Float>) -> Int {
-        Int((atan2(Double(offset.x), -Double(offset.y)) * (2048 / Double.pi)).rounded()) & 4095
+        CombatAngles.angle(Int((offset.x * 4096).rounded()), Int((-offset.y * 4096).rounded())) & 4095
     }
 
     private func turnTo(_ target: Int) -> Int {
@@ -235,8 +235,8 @@ struct FootstepMotion: Sendable {
         case .acquire, .steer:
             // Measure progress against this point, but steer toward the next.
             let offset = current.position - route[index]
-            let x = floor(offset.x * 256), z = floor(-offset.y * 256)
-            let distance = Int(sqrt(x * x + z * z))
+            let x = Int(floor(offset.x * 256)), z = Int(floor(-offset.y * 256))
+            let distance = CombatRoot.whole(x * x + z * z)
             let aim = route[min(index + 1, route.count - 1)] - current.position
             var delta = turnTo(Self.bearing(aim))
             if case let .steer(last) = phase {

@@ -52,37 +52,37 @@ package final class CafeTrack: Sendable {
         static let attack = talk + 88, attackCount = 3
     }
 
-    init(_ library: Library, overlay: Data) throws {
+    init(_ library: Library, overlay: Data, texts: MapMessages, language: TextLanguage) throws {
         talk = try SceneTrack(library.file("ANIM/CAFE.DMS"))
         attack = try SceneTrack(library.file("ANIM/CAFE2.DMS"))
         heroKeys = try HeroKeys(bank: library.file("ANIM/HB_M0S01.ANM"), story: [HeroKeys.first...Self.lastHeroKey])
         cybil = try library.model("SIBYL")
         let events = try MapEvent.decodeCafe(overlay)
         self.events = events
-        messages = try StoryMessage.timed(Self.firstMessage...Self.lastMessage, in: overlay)
+        messages = try StoryMessage.timed(Self.firstMessage...Self.lastMessage, in: texts)
         sounds = try StorySounds(
             map: library.file("SND/MAP001.VAB"), base: library.file("1ST/BASE.VAB"), cues: StorySounds.Cue.cafe)
         subtitleFont = try Atlas.subtitles(library.file("1ST/FONT16.TIM"))
 
         var notes = [Int: [String]]()
         for case .message(let id) in events.map(\.target) where notes[id] == nil {
-            notes[id] = try StoryMessage.pages(from: id, in: overlay)
+            notes[id] = try StoryMessage.pages(from: id, in: texts)
         }
         self.notes = notes
 
         prompts = try Dictionary(
-            uniqueKeysWithValues: Prompt.allCases.map { ($0, try StoryPrompt($0.rawValue, in: overlay)) })
-        answers = try StoryPrompt.answers(in: overlay)
+            uniqueKeysWithValues: Prompt.allCases.map { ($0, try StoryPrompt($0.rawValue, in: texts)) })
+        answers = try StoryPrompt.answers(in: texts)
         items = try Dictionary(
             uniqueKeysWithValues: StoryItem.cafe.map {
                 ($0, try ItemModel($0, map: Location.cafe.name, in: library))
             })
         townMap = try library.picture("TIM/MP_0TOWN.TIM", origin: .zero, size: Self.townMapSize)
         glass = try library.picture("TIM/GLASS.TIM", origin: .zero, size: Self.glassSize)
-        tips = try library.tips()
+        tips = try library.tips(in: language)
         let lines = Array(Self.attackMessages) + [Self.aftermathMessage]
         shouts = try Dictionary(
-            uniqueKeysWithValues: lines.map { ($0, try StoryMessage.timed($0...$0, in: overlay)[0]) })
+            uniqueKeysWithValues: lines.map { ($0, try StoryMessage.timed($0...$0, in: texts)[0]) })
     }
 
     /// A voiced line outside the talk. Nil for a message that is none.

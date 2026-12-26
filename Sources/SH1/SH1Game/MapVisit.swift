@@ -78,6 +78,9 @@ struct MapVisit: Sendable {
         frame = hidesWorld ? Self.worldlessLength : Self.pictureLength
     }
 
+    /// The same for a demo, which has a picture in every tick.
+    mutating func tick(length: Int) { frame = length }
+
     /// WorldEnv_Update: the light that the functions of the map have chosen.
     ///
     /// - Returns: Nil as long as it stays the same.

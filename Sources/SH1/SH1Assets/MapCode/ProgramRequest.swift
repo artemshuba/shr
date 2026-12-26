@@ -92,6 +92,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case balance(of: SIMD3<Float>)
     /// A foot of Harry lands.
     case step(Int, volume: Int, pitch: Int)
+    /// The controller shakes, by the number of the script in `e_VibScriptIdx`. 128 is the usual strength.
+    case shake(script: Int, strength: Int)
 
     // MARK: Light and world
 

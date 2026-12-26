@@ -126,10 +126,10 @@ import Testing
 }
 
 @Test func combatGroupSpacing() {
-    // The two Q6 distances adjacent to Q12(1.2) in Groaner_ControlRunForward.
+    // Q12(1.2) in Groaner_ControlRunForward lies between Q6 76 and 77. The table takes the root of 77 squared for 76.
     let f = RangeFixture(distance: 1)
     var time = NativeSteps()
-    for units in [76, 77] {
+    for units in [77, 78] {
         var dog = f.scene.dogs[0]
         var random = CombatRandom()
         for _ in 0..<2 {
@@ -137,7 +137,7 @@ import Testing
                 time.next(), towards: dog.position - [0, 0, Float(units) / 64], awake: true, canAttack: false,
                 collision: f.collision, random: &random)
         }
-        #expect(dog.phase == (units == 76 ? .circle : .chase))
+        #expect(dog.phase == (units == 77 ? .circle : .chase))
     }
 }
 

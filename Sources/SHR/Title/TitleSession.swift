@@ -14,7 +14,7 @@ final class TitleSession {
     /// Whether the picture goes on in white beside its edges, as behind the logos.
     private(set) var isWhite = false
     @ObservationIgnored private(set) var front: FrontEnd
-    /// Set by the host while the window is not in front or the settings are open.
+    /// Set by the host while the window is not in front.
     @ObservationIgnored var isPaused = false {
         didSet {
             guard isPaused != oldValue else { return }
@@ -32,7 +32,7 @@ final class TitleSession {
     @ObservationIgnored private let painter: TitlePainter
     @ObservationIgnored private let audio: TitleAudio
     /// Whether the pictures have more pixels than those of the original.
-    @ObservationIgnored private let isFine: Bool
+    @ObservationIgnored var isFine: Bool
     @ObservationIgnored private let onRequest: (TitleRequest) -> Void
     @ObservationIgnored private var held = HeldInputs<InputDevice, PlayerAction>()
     @ObservationIgnored private var reset = ResetButtons()
@@ -40,6 +40,10 @@ final class TitleSession {
     @ObservationIgnored private var reel: MovieReel?
     @ObservationIgnored private var movieTask: Task<Void, Never>?
     @ObservationIgnored private var displayedFrame: Int?
+    /// The options that the host knows.
+    @ObservationIgnored private var options: GameOptions
+    /// The demo that the host has been asked for.
+    @ObservationIgnored private var awaitedDemo: Int?
     /// Whether the host goes on without this session.
     @ObservationIgnored private var isOver = false
 
@@ -52,9 +56,11 @@ final class TitleSession {
         self.isFine = isFine
         self.soundStyle = soundStyle
         self.onRequest = onRequest
+        options = front.options
         painter = TitlePainter(assets)
         audio = TitleAudio(
             assets.sounds, style: soundStyle, output: SoundOutput(isMuted: isMuted, onFailure: onSoundFailure))
+        audio.levels = SoundLevels(options)
         render()
     }
 
@@ -80,6 +86,10 @@ final class TitleSession {
         }
     }
 
+    func padPress(_ button: PadButton) { front.padPress(button) }
+
+    func updateSettings(_ pages: [SettingsPage]) { front.updateSettings(pages) }
+
     func releaseAll() {
         held.removeAll()
         front.releaseKeys()
@@ -103,7 +113,33 @@ final class TitleSession {
         askHost()
     }
 
+    /// The awaited demo has loaded.
+    ///
+    /// - Returns: Whether it can start. The player may have touched a button by now.
+    func startDemo() -> Bool {
+        guard !isOver, front.awaitedDemo != nil else { return false }
+
+        front.startDemo()
+        isOver = true
+        return true
+    }
+
+    func skipDemo() {
+        front.skipDemo()
+        awaitedDemo = nil
+    }
+
     private func askHost() {
+        if awaitedDemo != front.awaitedDemo {
+            awaitedDemo = front.awaitedDemo
+            onRequest(awaitedDemo.map(TitleRequest.prepareDemo) ?? .dropDemo)
+        }
+        if options != front.options {
+            options = front.options
+            audio.levels = SoundLevels(options)
+            onRequest(.keepOptions(options))
+        }
+        for request in front.settingsRequests { onRequest(.change(request)) }
         switch front.outcome {
         case .prepare(let difficulty): onRequest(.prepare(difficulty))
         case .newGame(let difficulty):
@@ -112,7 +148,6 @@ final class TitleSession {
         case .load(let record):
             isOver = true
             onRequest(.load(record))
-        case .options: onRequest(.openSettings)
         case nil: break
         }
     }

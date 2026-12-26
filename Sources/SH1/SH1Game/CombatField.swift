@@ -11,6 +11,8 @@ struct CombatField: Sendable {
     var effects = CombatEffects()
     var strayShots = StrayShots()
     var sounds: [CombatSound] = []
+    /// What makes the controller shake on this update.
+    var shakes: [Vibration.Request] = []
     /// Lasting sounds, which keep their volumes until the enemy sets new ones or stops them.
     private(set) var loops: [CombatLoop] = []
     var listener = CombatListener(player: .zero, camera: CameraPose(position: .zero, yaw: 0, pitch: 0))

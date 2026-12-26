@@ -9,7 +9,20 @@ package enum CombatKey: Sendable {
 struct WeaponInput: Sendable {
     typealias Phase = WeaponPhase
 
+    /// "Switch" in the options: a press readies the weapon, and the next one lowers it.
+    var switchesAim = false {
+        didSet {
+            guard switchesAim != oldValue else { return }
+
+            aim = !switchesAim && isAimHeld
+            hasAimPress = false
+        }
+    }
+    /// Whether the weapon is to be ready.
     private(set) var aim = false
+    /// The aim button as it is held now.
+    private(set) var isAimHeld = false
+    private var hasAimPress = false
     /// The attack button as it is held now, whatever the trigger makes of it.
     private(set) var attack = false
     private(set) var selection: Weapon?
@@ -20,13 +33,40 @@ struct WeaponInput: Sendable {
         switch key {
         case .select(let value):
             if down && !reacting { selection = value }
-        case .aim: aim = down
+        case .aim:
+            if switchesAim {
+                hasAimPress = hasAimPress || down && !isAimHeld
+            } else {
+                aim = down
+            }
+            isAimHeld = down
         case .attack:
             attack = down
             trigger.set(down, queue: !reacting && !finishing && phase != .swing && phase != .reload)
         case .reload:
             if down && !reacting { reload = true }
         }
+    }
+
+    /// Lets go of every button.
+    mutating func release() {
+        let keepsPresses = trigger.keepsPresses, switchesAim = switchesAim
+        self = WeaponInput()
+        trigger.keepsPresses = keepsPresses
+        self.switchesAim = switchesAim
+    }
+
+    /// `g_Player_IsAiming` holds a press for one poll, and only a hanging or a ready weapon looks at it.
+    mutating func sampleAim(poll: Bool, isHeeded: Bool) {
+        guard switchesAim, poll else { return }
+
+        if hasAimPress && isHeeded { aim.toggle() }
+        hasAimPress = false
+    }
+
+    /// `isAiming` ends with an injury or another weapon. A button that is still held readies the weapon again.
+    mutating func dropAim() {
+        if switchesAim { aim = false }
     }
 
     mutating func interrupt() {
@@ -48,10 +88,10 @@ struct WeaponInput: Sendable {
         _ phase: Phase, weapon: Weapon, track: WeaponTrack?, ammunition: CombatAmmunition
     ) -> Phase? {
         defer { reload = false }
-        let wantsAttack = trigger.requested
-        if phase == .aiming && !aim && !wantsAttack && !reload { return .lowering }
+        let wantsAttack = trigger.requested, raises = aim || (wantsAttack && trigger.keepsPresses)
+        if phase == .aiming && !raises && !reload { return .lowering }
         if reload && ammunition.canReload(weapon) { return .reload }
-        if phase == .lowered { return aim || wantsAttack ? .raising : nil }
+        if phase == .lowered { return raises ? .raising : nil }
         guard wantsAttack, track?.finished == true || (weapon.isGasPowered && track?.linking == false) else {
             return nil
         }
@@ -223,6 +263,9 @@ struct AttackHistory: Sendable {
 /// Keep that request through the raise, but never queue a second swing
 /// outside the key window. A tap between samples gets one held sample.
 struct CombatTrigger: Sendable {
+    /// Whether a press raises the weapon and waits until Harry is ready. The recordings of the demos need the
+    /// original, which only knows what the last polls have read.
+    var keepsPresses = true
     private var history = AttackHistory()
     private var unpolled = false
     private var down = false
@@ -230,14 +273,14 @@ struct CombatTrigger: Sendable {
     private var buffered: AttackHistory.Choice?
     private var consumedTap = false
     private(set) var pulse: AttackHistory.Choice?
-    var requested: Bool { queued || down }
+    var requested: Bool { keepsPresses ? queued || down : pulse != nil }
     var shooting: Bool { history.shooting != 0 }
     var choice: AttackHistory.Choice? { buffered ?? pulse }
 
     mutating func set(_ pressed: Bool, queue: Bool) {
         if pressed && !down {
             unpolled = true
-            if queue { queued = true }
+            if queue && keepsPresses { queued = true }
         }
         down = pressed
     }
@@ -249,7 +292,7 @@ struct CombatTrigger: Sendable {
         // The carried tap normally falls on the first attack link.
         // At 120 Hz the link can finish before that poll. Preserve
         // the original shift register without counting one tap twice.
-        if consumedTap && history.shooting == 2 { pulse = nil }
+        if keepsPresses && consumedTap && history.shooting == 2 { pulse = nil }
         consumedTap = false
         unpolled = false
         if queued && buffered == nil { buffered = pulse }

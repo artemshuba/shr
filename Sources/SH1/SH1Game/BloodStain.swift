@@ -27,7 +27,7 @@ extension TownCollision {
 }
 
 // Combat_HitApply supplies the character type to both spray and
-// falling drops. func_8005F55C resolves it against extraBloodColor = 0.
+// falling drops.
 package enum BloodSource: Int, Sendable {
     case harry = 1, air = 2, mumbler = 3, stalker = 4, creeper = 5, groaner = 6, splitHead = 7, scratcher = 8, romper =
         9
@@ -39,12 +39,25 @@ package enum BloodSource: Int, Sendable {
     /// The Incubator has blood of the default kind.
     case monsterIncubator
 
-    var palette: Int {
+    /// The palette with the original color.
+    private var palette: Int {
         switch self {
         case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet, .monsterCybil, .monsterIncubator: 0
         case .creeper, .scratcher, .bloodsucker: 6
         case .twinfeeler, .floatstinger: 7
         case .stalker: 9
+        }
+    }
+
+    /// func_8005F55C: the options change only the color of red blood.
+    func palette(in color: GameOptions.BloodColor) -> Int {
+        guard palette == 0 else { return palette }
+
+        return switch color {
+        case .normal: 0
+        case .green: 6
+        case .violet: 7
+        case .black: 4
         }
     }
 
@@ -73,6 +86,7 @@ extension CombatEffects {
         var velocity: Int
         let floor, pattern, size, anchor: Int
         var blood: BloodSource = .harry
+        var palette = 0
 
         // func_800611C0 adds the velocity directly once per poll. A
         // landing exactly on the plane still spends a poll in the air.
@@ -95,6 +109,7 @@ extension CombatEffects {
         enum Phase: Sendable { case growing, settled, retiring }
         let slot: Int
         let blood: BloodSource
+        let palette: Int
         let position: ParticlePoint
         package let pattern: Int
         let size: Int
@@ -104,8 +119,12 @@ extension CombatEffects {
         private var strength = 128
         package private(set) var intensity = 0
 
-        init(slot: Int, position: ParticlePoint, pattern: Int, size: Int, time: Int, blood: BloodSource = .harry) {
+        init(
+            slot: Int, position: ParticlePoint, pattern: Int, size: Int, time: Int, blood: BloodSource = .harry,
+            palette: Int = 0
+        ) {
             self.blood = blood
+            self.palette = palette
             self.slot = slot
             self.position = position
             self.pattern = pattern

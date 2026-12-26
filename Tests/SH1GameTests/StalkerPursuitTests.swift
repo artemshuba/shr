@@ -152,18 +152,18 @@ func combatStalkerPursuit() throws {
     let assets = try StalkerAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [
-            0x2ea3c897, 0x13fcf0e9, 0x1a6c005e, 0xa1df6356, 0x6d5c1242, 0xf9654fa7,
-            0x74be5f64, 0x9aa6de1b, 0xa3d27bf7, 0x7f92dba7, 0x42c68643, 0x76fe9d8c,
-            0xc93d15a1, 0x394990cd, 0x12579b91, 0xc4dd9ac0, 0x3acfa119, 0x890b4c8e,
-            0x2fbf6403, 0x4e3c2337, 0x3151b7aa, 0xd93e7b2f, 0xa35d0865, 0xb9acea55,
-            0x105c13ce, 0x7fd9d159, 0x5f7f44e2,
+            0x08f1c45b, 0x8bb337ee, 0x265848ef, 0x235cc06f, 0x6b958b44, 0x11c71863,
+            0xb1ca178a, 0xfbd754ba, 0x3e580a7d, 0xa28e4494, 0x629ff115, 0x6551f2fd,
+            0x3c8e6470, 0xaf71aebf, 0x12579b91, 0xec96adc6, 0xfbf7a87d, 0x9d0d558b,
+            0x13b7ffcf, 0xc0f13886, 0x9db74e00, 0xd93e7b2f, 0x6ed4b674, 0xb9acea55,
+            0x054a711a, 0x7fd9d159, 0x8a16b1bb,
         ],
         120: [
-            0x3da78f5a, 0x77c0eeed, 0xd242a244, 0x10dad0d2, 0xdc35fc3a, 0x8ee62940,
-            0x67a0b508, 0x40a13fce, 0xe0244b44, 0x8d8a46d6, 0x7ce05943, 0xade82ceb,
-            0x190f3bce, 0xf712dc38, 0xbc68e974, 0x37e40f12, 0x7e15a512, 0xbbc66dd4,
-            0x2a3fb814, 0x1517788d, 0x66b5ed6d, 0xb55e26ce, 0x9614e854, 0xc9af635d,
-            0x7ef74ec3, 0x33c9d3f9, 0xf0d8601d,
+            0xa73181d0, 0x8938d6e9, 0xb4b5c299, 0xda306bc6, 0x07607fca, 0xc02249e3,
+            0xa1a14fc2, 0x40a13fce, 0xb57f6cdc, 0x2a15a57b, 0xb0dc8de7, 0xea3b881f,
+            0x3833f5e4, 0x9cd245c2, 0xbc68e974, 0xe5dac84f, 0x1e2d6611, 0xbfa3a621,
+            0x8c3f9774, 0xbcd1882f, 0x8670b29b, 0x80907e1e, 0xf41966bd, 0xc9af635d,
+            0xa4da8673, 0x33c9d3f9, 0x499ac102,
         ],
     ]
     for hz in [25, 120] {
@@ -198,8 +198,8 @@ func combatStalkerSenses() throws {
 
     // The last distance that is seen ahead, to the side and behind.
     let sights: [(StalkerControl.State, EnemyLight, [Int])] = [
-        (.chase, .day, [61440, 46080, 30720]), (.wander, .day, [61440, 46080, 30720]),
-        (.chase, .lamp, [65536, 49152, 32768]), (.wander, .lamp, [65536, 65536, 65536]),
+        (.chase, .day, [61568, 46144, 30784]), (.wander, .day, [61568, 46144, 30784]),
+        (.chase, .lamp, [65984, 49280, 32960]), (.wander, .lamp, [65984, 65984, 65984]),
         (.chase, .dark, [3264, 1984, 1600]), (.wander, .dark, [3264, 1984, 1600]),
     ]
     for (state, light, limits) in sights {
@@ -211,7 +211,7 @@ func combatStalkerSenses() throws {
     }
 
     // Harry's noise reaches through a wall, 4 m or 3.2 m at 64.
-    for (state, limit) in [(StalkerControl.State.chase, 16384), (.wander, 13056)] {
+    for (state, limit) in [(StalkerControl.State.chase, 16384), (.wander, 13120)] {
         #expect(notices(state, limit - 64, noise: 64, hidden: true))
         #expect(!notices(state, limit, noise: 64, hidden: true))
     }
@@ -240,8 +240,8 @@ func combatStalkerStrike() throws {
     }
 
     // A grab reaches from 0.5 m to 1 m and 60 degrees to either side.
-    #expect(strikes(2112).state == .grab && strikes(4032).state == .grab)
-    #expect(strikes(2048).state == .wander && strikes(4096).state == .chase)
+    #expect(strikes(2176).state == .grab && strikes(4032).state == .grab)
+    #expect(strikes(2112).state == .wander && strikes(4096).state == .chase)
     #expect(strikes(3200, yaw: 681).state == .grab && strikes(3200, yaw: 682).state == .chase)
     #expect(strikes(3200, yaw: -681).state == .grab && strikes(3200, yaw: -682).state == .chase)
     #expect(strikes(3200, facing: 1024).clock.playback.motion == .grabBehind)
@@ -250,8 +250,8 @@ func combatStalkerStrike() throws {
     // While another enemy holds Harry, or 0.3 m higher, it swipes at 0.7 m
     // to 0.9 m and 90 degrees.
     #expect(strikes(3200, height: 1228).state == .grab && strikes(3200, height: 1229).state == .swipe)
-    #expect(strikes(2880, held: true).state == .swipe && strikes(3648, held: true).state == .swipe)
-    #expect(strikes(2816, held: true).state == .wander && strikes(3712, held: true).state == .chase)
+    #expect(strikes(2944, held: true).state == .swipe && strikes(3712, held: true).state == .swipe)
+    #expect(strikes(2880, held: true).state == .wander && strikes(3776, held: true).state == .chase)
     #expect(strikes(3200, yaw: 1023, held: true).state == .swipe)
     #expect(strikes(3200, yaw: 1024, held: true).state == .chase)
 
@@ -283,7 +283,7 @@ func combatStalkerSurrender() throws {
 
     // The last distance to Harry that it still follows, and the first
     // distance to the spot that it still walks to.
-    let limits: [(EnemyLight, Int, Int)] = [(.day, 122880, 11264), (.lamp, 131072, 12288), (.dark, 6528, 2496)]
+    let limits: [(EnemyLight, Int, Int)] = [(.day, 123136, 11264), (.lamp, 132032, 12288), (.dark, 6592, 2560)]
     for (light, far, near) in limits {
         #expect(!surrenders(far, light: light) && surrenders(far + 64, light: light))
         #expect(surrenders(far + 64, spot: near - 64, light: light) && !surrenders(far + 64, spot: near, light: light))

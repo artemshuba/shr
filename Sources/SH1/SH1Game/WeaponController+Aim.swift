@@ -20,7 +20,8 @@ extension WeaponController {
             return
         }
 
-        let heading = GroanerMovement.units(player.yaw)
+        // The turn towards the target takes the place of the one by the controls.
+        let heading = GroanerMovement.units(player.yaw) - (player.motor?.steering ?? 0)
         var state = action.raise ?? AimSteering(body: heading, aim: heading)
         state.step(
             from: heading, to: GroanerMovement.units(player.direction(to: body).yaw),
@@ -44,11 +45,25 @@ extension WeaponController {
         }
     }
 
+    /// Player_CombatAnimUpdate 2927–2958. A swing turns Harry to the target that it finds again.
+    mutating func swingTowardsTarget(
+        _ step: CombatStep, _ player: inout TownPlayer, origin: SIMD3<Float>, trace: CombatTrace
+    ) {
+        guard phase.isSwing, !action.isEntering, !rules.aim.extraAutoAiming, step.control > 0,
+            let target = aim.target, let body = trace.bodies[target],
+            trace.lock(from: origin, yaw: player.yaw, previous: target, search: rules.aim.attack(weapon))?.index
+                == target
+        else { return }
+
+        let bearing = GroanerMovement.units(player.direction(to: body).yaw) & 4095
+        player.faceInCombat(
+            AimSteering.pipe(body: GroanerMovement.units(player.yaw), target: bearing, delta: step.control))
+    }
+
     /// Returns the Q12 yaw of the blaster's beam. `wasTurning` is the state before
     /// ``followTarget(_:_:origin:controls:isRaising:trace:enemies:)``.
     mutating func alignTorso(
-        _ step: CombatStep, _ player: inout TownPlayer, origin: SIMD3<Float>,
-        wasTurning: Bool, trace: CombatTrace
+        _ step: CombatStep, _ player: TownPlayer, origin: SIMD3<Float>, wasTurning: Bool, trace: CombatTrace
     ) -> Int {
         guard let target = aim.target, let body = trace.bodies[target] else {
             aim.flex.lower(delta: step.control)
@@ -57,14 +72,6 @@ extension WeaponController {
 
         let bearing = GroanerMovement.units(player.direction(to: body).yaw) & 4095
         var beamYaw = GroanerMovement.units(player.yaw)
-        if phase.isSwing && !action.isEntering && !rules.aim.extraAutoAiming && step.control > 0,
-            trace.lock(from: origin, yaw: player.yaw, previous: target, search: rules.aim.attack(weapon))?.index
-                == target
-        {
-            player.faceInCombat(
-                AimSteering.pipe(body: GroanerMovement.units(player.yaw), target: bearing, delta: step.control))
-        }
-
         let turn = action.turn
         let angle = turn.flatMap { $0.stage == .attack ? nil : $0.aim } ?? action.raise?.aim ?? bearing
         if weapon == .blaster {

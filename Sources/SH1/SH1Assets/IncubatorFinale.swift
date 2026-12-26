@@ -30,11 +30,11 @@ package struct IncubatorFinale: Sendable {
     /// What the staff roll follows in the original. The first movie is the one of the map.
     package let lastMovie: StoryMedia
 
-    init(_ library: Library, overlay: Data) throws {
+    init(_ library: Library, overlay: Data, texts: MapMessages) throws {
         track = try SceneTrack(library.file("ANIM/LAST5.DMS"))
         heroKeys = try HeroKeys(
             bank: library.file("ANIM/HB_M7S03.ANM"), story: [Self.waiting, Self.mourning])
-        speech = try StoryMessage.timed(Self.messages, in: overlay)
+        speech = try StoryMessage.timed(Self.messages, in: texts)
         lastMovie = try Self.movie(after: Self.movieFlags.last, voices: [], in: library, overlay: overlay)
     }
 

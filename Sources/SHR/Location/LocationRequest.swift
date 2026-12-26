@@ -11,6 +11,10 @@ enum LocationRequest {
     case load(SaveRecord)
     /// Harry is dead, and the main menu follows. The picture is black.
     case endGame
-    /// "Option" in the inventory.
-    case openSettings
+    /// The demo is over.
+    case endDemo
+    /// The player has changed something in the options.
+    case keepOptions(GameOptions)
+    /// The player has chosen something on a page of the host.
+    case change(SettingsRequest)
 }

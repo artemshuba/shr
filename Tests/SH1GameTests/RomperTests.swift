@@ -206,10 +206,10 @@ func combatRomperGrabChecks(hz: Int, checks: ClosedRange<Int>) throws {
 func combatRomperJump() throws {
     let assets = try RomperAssets(TestDisc.library())
     let expected: [UInt32] = [
-        0x00919126, 0x26e486a0, 0x6c847827, 0xc90b55d6, 0x78a7d18e,
-        0xb84e14ef, 0xb84e14ef, 0x78a7d18e, 0x475e8b55, 0xc9d2e8fa,
-        0x7064a149, 0x3d1ae529, 0xb96a1a57, 0xe166e9e7, 0x6a2397f2,
-        0xc2555f44, 0xc2555f44, 0x6a2397f2, 0xc59c9176, 0xd739aba6,
+        0x75f75411, 0xf494485c, 0xe795dfc7, 0xa7b8c034, 0xed6d509f,
+        0xb781b057, 0xb781b057, 0xed6d509f, 0xe8ef4669, 0xb62609d7,
+        0x950c6182, 0x0ef3fd95, 0x649d8d98, 0x5536fd56, 0x820274a3,
+        0x63d8b984, 0x63d8b984, 0x820274a3, 0xd3a055e3, 0xe4edd467,
     ]
     for hz in [25, 120] {
         for i in 0..<10 {

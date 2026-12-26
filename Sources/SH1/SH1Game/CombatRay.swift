@@ -97,8 +97,7 @@ struct CombatRay {
     init?(from start: SIMD3<Float>, along offset: SIMD3<Float>) {
         from = Self.position(start)
         delta = Self.position(offset)
-        // Host integer root in place of the SDK SquareRoot0 lookup.
-        length = Int(sqrt(Double(delta.x * delta.x + delta.z * delta.z)))
+        length = CombatRoot.whole(delta.x * delta.x + delta.z * delta.z)
         guard length > 0 else { return nil }
         dx = delta.x * 4096 / length
         dz = delta.z * 4096 / length
@@ -139,7 +138,7 @@ struct CombatRay {
             guard low > start.y else { return }
             let p = project(start)
             guard p.along >= 0, p.along < length + radius, abs(p.side) < radius else { return }
-            let distance = p.along - Int(sqrt(Double(radius * radius - p.side * p.side)))
+            let distance = p.along - CombatRoot.whole(radius * radius - p.side * p.side)
             guard distance <= length, distance < nearest else { return }
             let contact = sample(distance * 4096 / length)
             if contact.y >= start.y {
@@ -190,7 +189,7 @@ struct CombatRay {
         let beyond = max(0, -p.along, p.along - length)
         let chord = radius * radius - p.side * p.side
         guard radius > 0, beyond * beyond < chord else { return }
-        let entry = p.along - Int(sqrt(Double(chord)))
+        let entry = p.along - CombatRoot.whole(chord)
         let alpha = HitFraction.along(entry: entry, length: length)
         let distance = (length * alpha) >> 12
         guard distance < nearest else { return }

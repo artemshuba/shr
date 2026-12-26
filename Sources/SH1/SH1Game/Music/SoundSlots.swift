@@ -43,7 +43,7 @@ package struct SoundSlots: Sendable {
         var places = [Int: SIMD3<Float>]()
         let placed = commands.map { command -> ChipCommand in
             switch command {
-            case .song: return command
+            case .song, .mono: return command
             case .play(let effect, let id, let mix, _):
                 disown(id)
                 let slot = mix.source.flatMap { _ in take(for: id, batch: batch, at: time) }

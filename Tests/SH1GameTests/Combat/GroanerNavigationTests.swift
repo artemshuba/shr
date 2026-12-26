@@ -259,7 +259,8 @@ private func contactStreet() throws -> TownCollision {
 // ae9ba34 EUR collision.c:534–690. Isolated func_8006A4A8 using
 // s_CharaCollisionRecord, state 3, map trigger only, no ceiling triggers.
 // GTE MAC12 sign-extends the high half of the negated packed word.
-// Rounded host sin/atan2 and truncated sqrt replace the PS1 math calls.
+// The reference had a rounded sine and atan2 and a truncated root. The last
+// row is from SHR with the tables of the SDK, which move no earlier one.
 // Each row applies Harry, dog 0, dog 1 in order. Units are Q12.
 @Test func combatPinnedActors() throws {
     let street = try contactStreet()
@@ -269,7 +270,7 @@ private func contactStreet() throws -> TownCollision {
         [[0, 0], [199, -102], [143, 67]],
         [[-31, 114], [-105, 45], [36, -5]],
         [[8, 50], [-20, -11], [-5, -28]],
-        [[5, -32], [-5, -18], [11, -20]],
+        [[-6, 40], [-23, -15], [55, -15]],
     ]
     func body(_ i: Int) -> ActorCylinder {
         let p = positions[i]
@@ -344,10 +345,14 @@ func combatStreetSurfaces() throws {
     let slope = street.sweep(.harry([-2060.0 / 256, 0, -37080.0 / 256]), offset: [160, 8, 0], actors: [])
     #expect(slope.offset == SIMD3(88, 8, 0))
     #expect(slope.height == -352 && slope.material == 1)
-    for (z, dx, dz) in [(37380, 30, 160), (37390, 30, 144), (37400, 30, -16), (37410, 22, -193), (37420, 20, -257)] {
+    for (z, dx, dz) in [(37380, 30, 160), (37390, 30, 144), (37400, 24, -49), (37410, 22, -193), (37420, 20, -257)] {
         let body = ActorCylinder.harry([-2427.0 / 256, 608.0 / 4096, -Float(z) / 256])
         let r = street.sweep(body, offset: [30, 8, 160], actors: [])
         #expect(r.offset == SIMD3(dx, 8, dz))
         #expect(r.height == -608 && r.material == 3)
     }
+
+    // Monster Cybil slides off her horse with a radius below zero, and nothing stops her then.
+    let slider = ActorCylinder(point: [-2427.0 / 256, -37400.0 / 256], bottom: 0, top: 1, radius: -0.5)
+    #expect(street.sweep(slider, offset: [30, 8, 160], actors: []).offset == SIMD3(30, 8, 160))
 }

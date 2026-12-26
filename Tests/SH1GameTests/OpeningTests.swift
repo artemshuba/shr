@@ -403,9 +403,10 @@ func cherylCameraAndWait() throws {
     #expect(seen == Set(0...12))
 }
 
-/// Sampled from the decompiled Player_PathWaypointExecute with a 164/4096 tick,
-/// host trig/sqrt and the flat-ground RunForward / Turn / Reset displacement.
+/// Sampled from the decompiled Player_PathWaypointExecute with a 164/4096 tick
+/// and the flat-ground RunForward / Turn / Reset displacement.
 /// Tick 1 starts the run. Coordinates are in metres with PS1 Z negated.
+/// With the exact trig and roots that the sample had, SHR agreed with it. These points come from the tables.
 @Test(.needsDisc)
 func footstepsSteering() throws {
     let map = try TestDisc.map(.opening)
@@ -417,26 +418,26 @@ func footstepsSteering() throws {
             .west, -10,
             [
                 (30, [-10.83179, -140.54956], 187.2070, -20.3906),
-                (100, [-12.20093, -130.31860], 249.5215, 12.1289),
-                (138, [-18.11646, -129.50879], 270, 0),
+                (100, [-12.19995, -130.31787], 249.5215, 12.1289),
+                (138, [-18.11548, -129.50903], 270, 0),
             ]
         ),
         (
             .center, -6,
             [
-                (66, [-6.73584, -134.72437], 184.0430, 0),
-                (70, [-6.83716, -134.09253], 194.0625, 19.8633),
-                (100, [-9.90039, -130.55884], 252.3340, 9.4922),
-                (148, [-17.48633, -129.51489], 268.6816, -28.125),
-                (149, [-17.56909, -129.51489], 270, 0),
+                (66, [-6.73706, -134.72437], 184.0430, 0),
+                (70, [-6.83838, -134.09253], 194.0625, 19.8633),
+                (100, [-9.90161, -130.55884], 252.3340, 9.4922),
+                (148, [-17.48755, -129.51490], 268.6816, -28.1250),
+                (149, [-17.57031, -129.51490], 270, 0),
             ]
         ),
         (
             .east, 21,
             [
-                (50, [14.48853, -140.83472], 237.9199, 0),
-                (145, [1.57227, -132.77173], 244.6875, 15.4688),
-                (267, [-17.59521, -129.51123], 270, 0),
+                (50, [14.48852, -140.83472], 237.9199, 0),
+                (145, [1.58032, -132.75635], 241.3477, 18.8086),
+                (267, [-17.57398, -129.51465], 270, 0),
             ]
         ),
     ]

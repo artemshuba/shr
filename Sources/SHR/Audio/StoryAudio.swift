@@ -20,6 +20,8 @@ final class StoryAudio {
     private let chip: ChipAudio?
     private let sounds: StorySounds?
     private let voices: [Data]
+    /// The numbers of ``voices`` for SD_Call.
+    private let commands: [Int]
     /// Has the lines that the functions of the map play.
     private let story: MapStory?
     private var voice: AVAudioPlayer?
@@ -32,6 +34,7 @@ final class StoryAudio {
         self.chip = chip
         sounds = map.sounds
         voices = map.media?.voices ?? []
+        commands = map.media?.commands ?? []
         story = map.story
     }
 
@@ -53,8 +56,8 @@ final class StoryAudio {
         if world.stopsWheel { stopWheel() } else if let mix = world.wheelMix { playLoop(.wheel, mix: mix) }
         if let mix = world.pitMix { playLoop(.pit, mix: mix) }
         if world.stopsVoice { stopVoice() }
-        if let cue = world.voiceCue, voices.indices.contains(cue) { speak(voices[cue], named: "voice \(cue)") }
-        if let command = world.voiceCommand, let line = story?.voice(command) { speak(line, named: "voice \(command)") }
+        if let cue = world.voiceCue, voices.indices.contains(cue) { speak(voices[cue], command: commands[cue]) }
+        if let command = world.voiceCommand, let line = story?.voice(command) { speak(line, command: command) }
         if let mix = world.alleyCue { play(.alley, mix: mix) }
         switch world.doorCue {
         case .opens: play(.alley, mix: Self.doorMix)
@@ -156,9 +159,11 @@ final class StoryAudio {
         }
     }
 
-    private func speak(_ line: Data, named name: String) {
+    private func speak(_ line: Data, command: Int) {
+        let name = "voice \(command)"
         output.stop(voice)
         voice = output.player(for: line, named: name)
+        voice?.volume = (chip?.levels ?? SoundLevels()).volume(ofLine: command)
         output.play(voice, named: name)
     }
 

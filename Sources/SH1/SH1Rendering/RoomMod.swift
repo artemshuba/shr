@@ -6,6 +6,9 @@ import SH1Assets
 /// An interior has ``LightingMode/enhanced`` only if a mod describes its light. For each addition, the first mod in the
 /// list that has one for the location wins.
 package protocol RoomMod: Sendable {
+    /// The titles of ``draft(in:)`` and ``detail(of:pictures:)``, wherever they are.
+    var switches: [ModSwitch] { get }
+
     /// The light of a location, or `nil` for one that the mod does not know.
     func lighting(of location: Location) -> RoomLighting?
 
@@ -19,6 +22,8 @@ package protocol RoomMod: Sendable {
 }
 
 extension RoomMod {
+    package var switches: [ModSwitch] { [] }
+
     package func lighting(of location: Location) -> RoomLighting? { nil }
 
     package func draft(in location: Location) -> RoomDraft? { nil }

@@ -46,7 +46,7 @@ struct SHRApp: App {
             }
             CommandMenu("Game") {
                 Toggle("Pause", isOn: $session.paused)
-                    .disabled(session.game == nil || session.loading || session.game?.inCutscene == true)
+                    .disabled(!session.canPause)
                 Button("Saved Games…") { session.openSavedGames() }
                     .keyboardShortcut("l")
                     .disabled(session.loading || session.game?.canOpenSavedGames != true)
@@ -84,7 +84,6 @@ struct SHRApp: App {
                             Text("Green").tag(BlasterColor.green)
                         }
                         Toggle("Later Town Speed", isOn: restartOption(\.laterTown, in: status.rules))
-                        Toggle("Extra Auto Aiming", isOn: restartOption(\.extraAutoAiming, in: status.rules))
                     }
                     .disabled(session.loading || !game.controlling)
                     Toggle(
@@ -141,7 +140,7 @@ struct SHRApp: App {
                             Divider()
                         }
                         if game.stage.hasFog {
-                            Picker("Fog", selection: graphicsBinding(\.fog, in: game)) {
+                            Picker("Fog", selection: graphicsBinding(\.fog, \.fog, in: game)) {
                                 Text(game.graphics.lighting == .enhanced ? "Distance" : "Original").tag(
                                     FogMode.original)
                                 if game.stage.supportsLayeredFog { Text("Layered").tag(FogMode.layered) }
@@ -149,12 +148,12 @@ struct SHRApp: App {
                             }.pickerStyle(.menu)
                         }
                         if game.stage.supportsEnhancedLighting {
-                            Picker("Lighting", selection: graphicsBinding(\.lighting, in: game)) {
+                            Picker("Lighting", selection: graphicsBinding(\.lighting, \.lighting, in: game)) {
                                 Text("Original").tag(LightingMode.original)
                                 if game.stage.supportsDynamicLighting { Text("Dynamic").tag(LightingMode.dynamic) }
                                 Text("Enhanced").tag(LightingMode.enhanced)
                             }.pickerStyle(.menu)
-                            Picker("Shadows", selection: graphicsBinding(\.shadows, in: game)) {
+                            Picker("Shadows", selection: graphicsBinding(\.shadows, \.shadows, in: game)) {
                                 Text("Soft").tag(ShadowStyle.soft)
                                 Text("Hard").tag(ShadowStyle.hard)
                             }
@@ -162,20 +161,20 @@ struct SHRApp: App {
                             .disabled(game.graphics.lighting == .original)
                         }
                         ForEach(game.stage.surfaceNames, id: \.self) { name in
-                            Picker(name, selection: graphicsBinding(\.[surface: name], in: game)) {
+                            Picker(name, selection: surfaceBinding(name, in: game)) {
                                 Text("Original").tag(String?.none)
                                 ForEach(looks(of: name, in: game), id: \.self) { Text($0).tag(Optional($0)) }
                             }.pickerStyle(.menu)
                         }
                         ForEach(game.stage.modTitles, id: \.self) { title in
-                            Toggle(title, isOn: graphicsBinding(\.[mod: title], in: game))
+                            Toggle(title, isOn: modBinding(title, in: game))
                                 .disabled(
                                     game.stage.modNeedsEnhancedLighting(title) && game.graphics.lighting != .enhanced)
                         }
                     }
                     Menu("Field of View") {
-                        Button("Wider") { game.adjustFOV(by: 5) }.disabled(game.fov >= 90)
-                        Button("Narrower") { game.adjustFOV(by: -5) }.disabled(game.fov <= 35)
+                        Button("Wider") { session.changeView(by: 1) }.disabled(game.fov >= 90)
+                        Button("Narrower") { session.changeView(by: -1) }.disabled(game.fov <= 35)
                     }.disabled(game.inCutscene)
                     Divider()
                 }
@@ -235,25 +234,24 @@ struct SHRApp: App {
             })
     }
 
-    private func graphicsBinding<Value>(
-        _ option: WritableKeyPath<GraphicsSettings, Value>, in game: LocationSession
+    private func graphicsBinding<Value: Equatable>(
+        _ option: WritableKeyPath<GraphicsChoices, Value?>, _ setting: KeyPath<GraphicsSettings, Value>,
+        in game: LocationSession
     ) -> Binding<Value> {
-        Binding(
-            get: { game.graphics[keyPath: option] },
-            set: { value in
-                var settings = game.graphics
-                settings[keyPath: option] = value
-                do { try game.setGraphics(settings) } catch { session.error = error.localizedDescription }
-            })
+        Binding(get: { game.graphics[keyPath: setting] }, set: { session.choose(option, setting, $0) })
+    }
+
+    private func surfaceBinding(_ name: String, in game: LocationSession) -> Binding<String?> {
+        Binding(get: { game.graphics[surface: name] }, set: { session.graphics[surface: name] = $0 ?? "" })
+    }
+
+    private func modBinding(_ title: String, in game: LocationSession) -> Binding<Bool> {
+        Binding(get: { game.graphics[mod: title] }, set: { session.setMod(title, isOn: $0) })
     }
 
     /// Checked while every option matches the preset. Choosing a checked preset changes nothing.
     private func presetBinding(_ preset: GraphicsPreset, in game: LocationSession) -> Binding<Bool> {
-        Binding(
-            get: { game.preset == preset },
-            set: { _ in
-                do { try game.setPreset(preset) } catch { session.error = error.localizedDescription }
-            })
+        Binding(get: { game.preset == preset }, set: { _ in session.graphics = GraphicsChoices(preset) })
     }
 
     /// Choosing the checked style changes nothing.

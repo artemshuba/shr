@@ -20,7 +20,7 @@ struct GroanerNavigation: Sendable {
     static func range(_ offset: SIMD2<Float>) -> Float {
         let x = GroanerMovement.q(offset.x) >> 6
         let z = GroanerMovement.q(-offset.y) >> 6
-        return Float(Int(sqrt(Double(x * x + z * z)))) / 64
+        return Float(CombatRoot.whole(x * x + z * z)) / 64
     }
 
     mutating func sense(

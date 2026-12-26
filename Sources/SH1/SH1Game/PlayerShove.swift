@@ -77,6 +77,6 @@ struct PlayerShove: Sendable {
     }
 
     private static func size(_ force: SIMD2<Int>) -> Int {
-        Int(Double(force.x * force.x + force.y * force.y).squareRoot())
+        CombatRoot.whole(force.x * force.x + force.y * force.y)
     }
 }

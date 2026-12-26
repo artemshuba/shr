@@ -216,6 +216,8 @@ package enum Weapon: Int, CaseIterable, Sendable {
 
     package var isGasPowered: Bool { self == .chainsaw || self == .drill }
     package var isMelee: Bool { isGasPowered || fuelTones != nil }
+    /// Player_CombatStateUpdate 4532–4541. Harry stops walking to swing one of these.
+    package var stopsToStrike: Bool { self == .pipe || self == .hammer || self == .drill || self == .katana }
     package var hasMagazine: Bool { !isMelee && self != .blaster }
 }
 

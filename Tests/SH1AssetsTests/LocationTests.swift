@@ -13,11 +13,11 @@ import Testing
 
 @Test func invalidOpeningMessagePointers() {
     var overlay = AssetBytes(count: 160)
-    #expect(throws: FormatError.self) { try StoryMessage.timed(16...24, in: overlay.data) }
+    #expect(throws: FormatError.self) { try StoryMessage.timed(16...24, in: MapMessages(overlay.data)) }
     // The table is in bounds but its first subtitle points outside the map.
     overlay.write(UInt32(0x800cb3b0), at: 0x34)
     overlay.write(UInt32.max, at: 0x80)
-    #expect(throws: FormatError.self) { try StoryMessage.timed(16...24, in: overlay.data) }
+    #expect(throws: FormatError.self) { try StoryMessage.timed(16...24, in: MapMessages(overlay.data)) }
 }
 
 @Test(.needsDisc)
@@ -288,15 +288,16 @@ private func checkBachmanSign(_ map: MapScene) throws {
 @Test func openingRejectsTruncatedTracks() {
     #expect(throws: FormatError.self) {
         try OpeningTrack(
-            dms: Data(), animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data(),
-            sprites: Data(), flame: Data())
+            dms: Data(), animation: Data(), overlay: Data(), texts: MapMessages(Data()), font: Data(), bank: Data(),
+            baseBank: Data(), sprites: Data(), flame: Data())
     }
     var header = AssetBytes(count: 44)
     header.write(UInt32(255), at: 24)  // HERO track points beyond the file
     #expect(throws: FormatError.self) {
         try OpeningTrack(
-            dms: header.data, animation: Data(), overlay: Data(), font: Data(), bank: Data(), baseBank: Data(),
-            sprites: Data(), flame: Data())
+            dms: header.data, animation: Data(), overlay: Data(), texts: MapMessages(Data()), font: Data(),
+            bank: Data(),
+            baseBank: Data(), sprites: Data(), flame: Data())
     }
 }
 

@@ -141,3 +141,10 @@ func litterUsesThePapersOfTheDisc() throws {
     #expect(stage.modTitles.isEmpty)
     #expect(throws: StreetMods.ModError.self) { try stage.setMod(StreetLitter().title, enabled: true) }
 }
+
+/// The curbs of the first demo's street rise a little beyond the level that the map of the silt covers.
+@Test(.needsDisc) func siltFollowsSlopingCurbs() throws {
+    let location = try #require(Location(code: "2_00"))
+    let gutters = StreetGutters(try TestDisc.map(location).batches), image = gutters.image()
+    #expect(image.width == gutters.columns && image.height == gutters.rows)
+}

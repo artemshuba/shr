@@ -55,7 +55,7 @@ package struct DiscPicture: Sendable {
         return SIMD2(data.u16(block + 8) * (data.u32(4) == 9 ? 2 : 4), data.u16(block + 10))
     }
 
-    private init(width: Int, height: Int, rgba: [UInt8]) {
+    init(width: Int, height: Int, rgba: [UInt8]) {
         self.width = width
         self.height = height
         self.rgba = rgba
@@ -69,14 +69,15 @@ package struct DiscPicture: Sendable {
 }
 
 extension Library {
-    /// The files TIPS_E01.TIM to TIPS_E15.TIM.
+    /// The files TIPS_E01.TIM to TIPS_E15.TIM, and those with the letters of the other languages.
     private static let tipCount = 15
     private static let tipSize = SIMD2(320, 240)
 
     /// The hints after Harry's death, in the order of the files.
-    func tips() throws -> [DiscPicture] {
+    func tips(in language: TextLanguage) throws -> [DiscPicture] {
         try (1...Self.tipCount).map {
-            try picture("TIM/TIPS_E\($0 < 10 ? "0" : "")\($0).TIM", origin: .zero, size: Self.tipSize)
+            try picture(
+                "TIM/TIPS_\(language.tipLetter)\($0 < 10 ? "0" : "")\($0).TIM", origin: .zero, size: Self.tipSize)
         }
     }
 

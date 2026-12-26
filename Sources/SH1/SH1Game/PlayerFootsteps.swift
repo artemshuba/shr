@@ -29,6 +29,9 @@ struct PlayerFootsteps: Sendable {
         let pitch: Int?
         let noise: UInt8
 
+        /// Whether he bumps into something, which the controller shakes for.
+        var isStumble: Bool { cue == .stumble || cue == .stumbleMetal }
+
         init(_ cue: CombatCue, _ gain: Int, _ pitch: Int?, _ noise: Int) {
             self.cue = cue
             self.gain = gain

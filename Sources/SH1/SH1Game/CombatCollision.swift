@@ -13,7 +13,7 @@ struct CombatMove: Equatable, Sendable {
 private typealias Pair = SIMD2<Int>
 
 private extension Pair {
-    var length: Int { Int(Double(x * x + y * y).squareRoot()) }
+    var length: Int { CombatRoot.whole(x * x + y * y) }
     var heading: Int { CombatAngles.angle(y, x) }
     static func unit(_ heading: Int) -> Self {
         [CombatAngles.sine(heading + 1024), CombatAngles.sine(heading)]
@@ -142,7 +142,7 @@ private struct Sweep {
         let overhang = p.x - min(max(0, p.x), distance)
         guard Pair(overhang, p.y).length < radius else { return nil }
         guard distance > 0 else { return 0 }
-        let chord = Int(Double(radius * radius - p.y * p.y).squareRoot())
+        let chord = CombatRoot.whole(radius * radius - p.y * p.y)
         return HitFraction.along(entry: p.x - chord, length: distance)
     }
 
@@ -339,13 +339,15 @@ private extension Sweep {
         record(id, alpha: alpha, normal: diff &+ delta.scaled(alpha))
     }
 
-    mutating func visit(_ grid: IPDRayGrid, chunk: Int, triggers: Int, sampleOnly: Bool) {
+    /// - Parameter staysOnFloor: Whether the edges of a missing floor hold the body, whatever their height.
+    mutating func visit(_ grid: IPDRayGrid, chunk: Int, triggers: Int, sampleOnly: Bool, staysOnFloor: Bool = false) {
         guard grid.width > 0, grid.depth > 0 else { return }
         let local = from &- grid.base, target = to &- grid.base
         let size = grid.cellSize, width = size * grid.width, depth = size * grid.depth
         let x0 = min(local.x, target.x) - radius, x1 = max(local.x, target.x) + radius
         let z0 = min(local.y, target.y) - radius, z1 = max(local.y, target.y) + radius
-        guard x0 <= width, x1 >= 0, z0 <= depth, z1 >= 0 else { return }
+        // Monster Cybil has a radius below zero while she slides off the horse. The source then finds no cell to look at.
+        guard x0 <= width, x1 >= 0, z0 <= depth, z1 >= 0, x0 <= x1, z0 <= z1 else { return }
         let xs = (max(0, min(width - 1, x0)) / size)...(min(width - 1, x1) / size)
         let zs = (max(0, min(depth - 1, z0)) / size)...(min(depth - 1, z1) / size)
         let x = local.x / size, z = local.y / size
@@ -378,14 +380,14 @@ private extension Sweep {
                     }
                     guard !sampleOnly, shape.surfaceSides != 3, first || distance != 0 else { continue }
                     var y0 = shape.end.y, y1 = shape.start.y
-                    if split.left != 255 {
+                    if staysOnFloor, split.left != 255 {
                         let side = grid.floors[split.left]
                         if side.disabled || side.material == 12 {
                             y0 -= 4096
                             y1 -= 4096
                         }
                     }
-                    if split.right != 255 {
+                    if staysOnFloor, split.right != 255 {
                         let side = grid.floors[split.right]
                         if side.disabled || side.material == 12 {
                             y0 = -4096
@@ -444,18 +446,26 @@ extension TownCollision {
     /// The caller supplies the other enemies in slot order, then Harry. The
     /// first one wins where two push cones touch at one end and where two
     /// contacts are equally far.
+    ///
+    /// The source holds Harry, Groaners, Wormheads and Rompers at the edges of a missing floor. Any other body flies
+    /// or falls past them.
     func sweep(
         _ body: ActorCylinder, offset: SIMD3<Int>, actors: [ActorCylinder],
-        player: (position: SIMD3<Int>, yaw: Int)? = nil
+        player: (position: SIMD3<Int>, yaw: Int)? = nil, staysOnFloor: Bool = false
     ) -> CombatMove {
         let actors = actors.filter(body.meets)
         let cylinder = CylinderBounds(body, moving: true)
-        var request = body.slowed([offset.x, offset.z], by: actors)
+        let slowed = body.slowed([offset.x, offset.z], by: actors)
+        let offset = deflected(
+            [slowed.x, offset.y, slowed.y],
+            center: [GroanerMovement.q(body.point.x), GroanerMovement.q(-body.point.y)],
+            top: GroanerMovement.q(-body.top) - ActorCylinder.lift, radius: GroanerMovement.q(body.radius))
+        var request = Pair(offset.x, offset.z)
         var pass = Sweep(cylinder, from: cylinder.point, request: request)
         var total = Pair.zero
         while true {
             for (chunk, grid) in rayGrids.enumerated() {
-                pass.visit(grid, chunk: chunk, triggers: surfaces, sampleOnly: false)
+                pass.visit(grid, chunk: chunk, triggers: surfaces, sampleOnly: false, staysOnFloor: staysOnFloor)
             }
             for (slot, other) in actors.enumerated() { pass.visit(other, slot: slot) }
             let (step, residual) = pass.resolve(request, vertical: offset.y >> 4)
@@ -503,11 +513,13 @@ extension TownCollision {
     /// have no IPD cells and keep the triangle floor and wall map.
     func combatMove(
         _ body: ActorCylinder, at position: SIMD3<Float>, offset: SIMD3<Int>,
-        actors: [ActorCylinder], playerYaw: Int? = nil
+        actors: [ActorCylinder], playerYaw: Int? = nil, staysOnFloor: Bool = false
     ) -> CombatMove {
         let origin = SIMD3(
             GroanerMovement.q(position.x), GroanerMovement.q(-position.y), GroanerMovement.q(-position.z))
-        var result = sweep(body, offset: offset, actors: actors, player: playerYaw.map { (origin, $0) })
+        var result = sweep(
+            body, offset: offset, actors: actors, player: playerYaw.map { (origin, $0) },
+            staysOnFloor: staysOnFloor || playerYaw != nil)
         if rayGrids.isEmpty {
             let start = SIMD2(position.x, position.z)
             let step = SIMD2<Float>(Float(result.offset.x), -Float(result.offset.z)) / 4096

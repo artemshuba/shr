@@ -39,8 +39,8 @@ public struct OpeningTrack: Sendable {
     package static let darkerMessage = 26, lighterMessage = 31
 
     init(
-        dms: Data, animation: Data, overlay: Data, font: Data, bank: Data, baseBank: Data, sprites: Data,
-        flame: Data
+        dms: Data, animation: Data, overlay: Data, texts: MapMessages, font: Data, bank: Data, baseBank: Data,
+        sprites: Data, flame: Data
     ) throws {
         let scene = try SceneTrack(dms)
         keys = try Self.pictures.map { picture in
@@ -56,13 +56,13 @@ public struct OpeningTrack: Sendable {
         heroKeys = try HeroKeys(bank: animation, story: [Self.searchFrames, Self.lighterFrames])
         subtitleFont = try .subtitles(font)
         events = try MapEvent.decodeCrashSite(overlay)
-        messages = try StoryMessage.timed(16...24, in: overlay)
-        nightmareMessages = try StoryMessage.timed(28...29, in: overlay)
+        messages = try StoryMessage.timed(16...24, in: texts)
+        nightmareMessages = try StoryMessage.timed(28...29, in: texts)
         // PAL 25 is an untimed page. It waits for the action button.
-        let prompt = try StoryMessage.raw(25, in: overlay)
+        let prompt = try texts.text(at: texts[25])
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }
         redirectText = String(prompt.dropLast(3))
-        notes = try Self.notes(for: events, in: overlay)
+        notes = try Self.notes(for: events, in: texts)
         sounds = try StorySounds(map: bank, base: baseBank, cues: StorySounds.Cue.crashSite)
         darknessPath = try DarknessPath(overlay: overlay)
         rainSprites = try RainSprites(sprites)
@@ -86,13 +86,13 @@ extension OpeningTrack {
         return [sighting, sighting + 2, sighting + 4, nightmare, nightmare + 2].map { overlay.u16($0) }
     }
 
-    private static func notes(for events: [MapEvent], in overlay: Data) throws -> [Int: [String]] {
+    private static func notes(for events: [MapEvent], in texts: MapMessages) throws -> [Int: [String]] {
         var notes = [Int: [String]]()
         for id in [deadEndMessage, darkerMessage, lighterMessage] {
-            notes[id] = try StoryMessage.pages(from: id, in: overlay)
+            notes[id] = try StoryMessage.pages(from: id, in: texts)
         }
         for case .message(let id) in events.map(\.target) where notes[id] == nil {
-            notes[id] = try StoryMessage.pages(from: id, in: overlay)
+            notes[id] = try StoryMessage.pages(from: id, in: texts)
         }
         return notes
     }

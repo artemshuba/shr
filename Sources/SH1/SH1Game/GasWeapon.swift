@@ -47,12 +47,17 @@ struct GasWeapon: Sendable {
         if cutting { contact = Self.level(128) }
     }
 
-    mutating func advance(_ delta: Int, weapon: Weapon, attackID: Int) {
-        guard delta > 0 else { return }
+    /// - Returns: Whether the running motor makes the controller shake.
+    @discardableResult
+    mutating func advance(_ delta: Int, weapon: Weapon, attackID: Int) -> Bool {
+        guard delta > 0 else { return false }
+
         remaining = max(0, remaining - delta)
         // The controller tests the exact tap ID. During a saw hold
         // or follow-up only the Q12 clock advances.
-        guard attackID == 2 || attackID == 5 else { return }
+        guard attackID == 2 || attackID == 5 else { return false }
+
+        let runs = powered
         if powered {
             engine = Self.level(volume)
             if weapon == .drill { drill = Self.level(volume) }
@@ -66,6 +71,7 @@ struct GasWeapon: Sendable {
         // NO_VALUE fades the contact layer. Its muted tail retains
         // the voice until the level reaches zero.
         contact = max(0, contact - delta * 512)
+        return runs
     }
 }
 

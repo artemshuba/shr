@@ -143,6 +143,7 @@ extension World {
             CombatScene(
                 enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: difficulty,
                 location: map.location, condition: condition))
+        followOptions()
     }
 
     /// Cybil's pistol. He has it in his pocket, with nothing but what is in it.

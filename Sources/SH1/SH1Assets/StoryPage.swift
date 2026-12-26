@@ -19,7 +19,7 @@ package struct StoryPage: Sendable, Equatable {
     /// A white page with every line in the middle, which waits for a button.
     package init(_ text: String) {
         self.text = text
-        colors = Array(repeating: .white, count: text.utf8.count)
+        colors = Array(repeating: .white, count: text.consoleBytes.count)
         isCentered = true
         duration = nil
         isSkippable = true
@@ -27,9 +27,9 @@ package struct StoryPage: Sendable, Equatable {
         endsGroup = false
     }
 
-    /// - Parameter id: The index of a message without a question.
-    init(_ id: Int, in overlay: Data) throws {
-        let message = try MarkedText(StoryMessage.raw(id, in: overlay))
+    /// - Parameter raw: The text of a message without a question, with its codes.
+    init(marked raw: String) throws {
+        let message = try MarkedText(raw)
         var isCentered = false, duration: Double?, timing: MarkedText.Timing?, endsGroup = false
         for code in message.codes {
             switch code {
@@ -38,7 +38,7 @@ package struct StoryPage: Sendable, Equatable {
             case .end: endsGroup = true
             // Sizes and places that the renderer gives every page.
             case .halfHeight, .line, .all: break
-            case .question: throw FormatError("Message \(id) is a question.")
+            case .question: throw FormatError("A page is a question.")
             }
         }
 
@@ -52,12 +52,13 @@ package struct StoryPage: Sendable, Equatable {
     }
 
     /// The pages of a message, up to the one that ends it.
-    static func group(from id: Int, in overlay: Data) throws -> [Self] {
+    static func group(from id: Int, in messages: MapMessages) throws -> [Self] {
         /// More than any message has.
         let longest = 16
+        let first = messages[id]
         var pages = [Self]()
         while pages.count < longest {
-            let page = try Self(id + pages.count, in: overlay)
+            let page = try Self(marked: messages.text(at: first + pages.count))
             pages.append(page)
             if page.endsGroup { return pages }
         }

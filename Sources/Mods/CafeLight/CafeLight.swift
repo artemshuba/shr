@@ -5,6 +5,7 @@ import simd
 /// The light of the Café 5to2: a cold day behind the shop front. The original paints the tubes over the counter gray, so
 /// they are off here too.
 package struct CafeLight: RoomMod {
+    private static let draftTitle = "Snow Through Windows"
     /// Metres in front of the frames, so that they do not shade the room from their own window.
     private static let sill: Float = 1.08
     private static let daylight = SIMD3<Float>(0.62, 0.78, 1)
@@ -34,12 +35,14 @@ package struct CafeLight: RoomMod {
             outside: ["THR0001F"], unpainting: 0.1, finishes: Self.finishes)
     }
 
+    package let switches = [ModSwitch(draftTitle, needsEnhancedLighting: true)]
+
     package func draft(in location: Location) -> RoomDraft? {
         guard location == .cafe else { return nil }
 
         // The Air Screamer comes through one of them, and both are open afterwards.
         return RoomDraft(
-            title: "Snow Through Windows",
+            title: Self.draftTitle,
             openings: [
                 RoomDraft.Opening(from: [0.9, 1.05, -274.85], to: [0.9, 2.05, -273.5]),
                 RoomDraft.Opening(from: [0.9, 1.05, -268.35], to: [0.9, 2.05, -267]),

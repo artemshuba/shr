@@ -162,16 +162,16 @@ func combatStalkerGrab() throws {
     let collision = try combatStreet()
     let expected: [Int: [UInt32]] = [
         25: [
-            0x7e297728, 0x281f5b0f, 0x794aa8bb, 0xacb20a91, 0x5eae606a, 0xf82965a3,
-            0xff1317bd, 0x5892aa6a, 0x8fa47e2a, 0x47cab40f, 0x47cab40f, 0x7e297728,
-            0xe994d29a, 0xe6444635, 0x06e04160, 0xc5ee91d7, 0x460bbe35, 0xf82965a3,
-            0x93be9818, 0x4ffab954, 0x512cbb9b, 0xdbb4a775, 0x985b6a9b, 0xc26207d9,
+            0x30df1e60, 0x7ff32dfc, 0x2a1d239d, 0xacb20a91, 0x5eae606a, 0xf82965a3,
+            0xff1317bd, 0x7cfbcb54, 0x6e217e94, 0x21cca0b4, 0x21cca0b4, 0x30df1e60,
+            0x3ba86912, 0xe6444635, 0xd617998e, 0x2a5dcc77, 0xb16ca835, 0xf82965a3,
+            0x94bf7096, 0xed59a2bc, 0xf21bf5a5, 0x5bfd26e3, 0x985b6a9b, 0xee2d6731,
         ],
         120: [
-            0xc5050987, 0x745492da, 0x2efc9dd5, 0xf811da0f, 0x59c770f5, 0xe8b205e3,
-            0x1721e824, 0x1d7793b2, 0x796684bf, 0x978dbb82, 0x978dbb82, 0xc5050987,
-            0x15fc5cf9, 0x95c34282, 0xf36a1230, 0xee857a7e, 0x4bd99b7e, 0xe8b205e3,
-            0x540fb64f, 0xac359cfd, 0x79f3b1e8, 0xc05d00fd, 0x1d1686fc, 0x78894bcb,
+            0x2e8e595a, 0xc1c930a6, 0x449a3e29, 0x03f7efdb, 0xcc46f121, 0xe8b205e3,
+            0x44300f90, 0x7b92fff4, 0x003b5a0b, 0xd85b349a, 0xd85b349a, 0x2bf6fda7,
+            0x2fbaedd5, 0x95c34282, 0x3ec9fcd9, 0x946be76d, 0xebb6618e, 0xe8b205e3,
+            0x540fb64f, 0xdfea20d8, 0xf2ac8447, 0x1c8c97af, 0x1d1686fc, 0x9c8cae9f,
         ],
     ]
     var tally = GrabReplay.Tally()
@@ -186,11 +186,11 @@ func combatStalkerGrab() throws {
 
     // Every hold that Harry breaks ends in shakenOff, and so does a hit by
     // someone else that passed for a catch.
-    #expect(tally.updates == 176224)
-    #expect(tally.caught == 688 && tally.shaken == 346 && tally.missed == 270)
+    #expect(tally.updates == 195768)
+    #expect(tally.caught == 688 && tally.shaken == 344 && tally.missed == 270)
 
     // 85 to 116 percent of 12 HP.
-    #expect(tally.drains.count == 1452)
+    #expect(tally.drains.count == 1448)
     #expect(tally.drains.min() == 41779 && tally.drains.max() == 57016)
 }
 

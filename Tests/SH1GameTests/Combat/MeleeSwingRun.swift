@@ -89,9 +89,8 @@ struct MeleeSwingRun {
                 aim = index
                 return
             }
-            _ = arms.attack(
-                step, &player, controls: [], collision: street, raiseTrace: nil, rig: rig, enemies: &enemies,
-                field: &field)
+            arms.attackInPlace(
+                step, &player, collision: street, rig: rig, enemies: &enemies, field: &field)
             if !setup.takesCutsOnPoll || step.control > 0 { enemies.deliverCuts() }
 
             let draws = (field.random.draws ?? []).dropFirst(drawn)

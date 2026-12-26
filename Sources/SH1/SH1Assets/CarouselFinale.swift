@@ -18,7 +18,7 @@ package struct CarouselFinale: Sendable {
     init(_ library: Library, overlay: Data) throws {
         track = try SceneTrack(library.file("ANIM/PARK.DMS"))
         heroKeys = try HeroKeys(bank: library.file("ANIM/HBM6_S4B.ANM"), story: [Self.heroFrames])
-        guard let last = try StoryMessage.timed(Self.message...Self.message, in: overlay).first else {
+        guard let last = try StoryMessage.timed(Self.message...Self.message, in: MapMessages(overlay)).first else {
             throw FormatError("Missing the end of the fight in MAP6_S04.")
         }
 

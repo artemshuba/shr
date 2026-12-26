@@ -15,11 +15,13 @@ package struct StoryMedia: Sendable {
     package let soundtrack: Data?
     /// In the order of the commands of the map.
     package let voices: [Data]
+    package let commands: [Int]
 
     /// - Parameters:
     ///   - movie: The first sector of the movie and its pictures.
     ///   - voices: What the map says, as WAVE files.
-    init(movie: (sector: Int, frames: Int), voices: [Data], read: (Int) throws -> Data) throws {
+    ///   - commands: The commands that play them.
+    init(movie: (sector: Int, frames: Int), voices: [Data], commands: [Int], read: (Int) throws -> Data) throws {
         var pictures = [Data](), sound = StereoXA()
         for frame in 0..<movie.frames {
             var bytes = Data()
@@ -51,6 +53,7 @@ package struct StoryMedia: Sendable {
         frames = pictures
         soundtrack = sound.isSilent ? nil : sound.wave
         self.voices = voices
+        self.commands = commands
     }
 
     private static func isSoundtrack(_ sector: Data) -> Bool {

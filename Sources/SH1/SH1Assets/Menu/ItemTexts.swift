@@ -1,6 +1,6 @@
 import Foundation
 
-/// The names and descriptions of the things, `VIN/ITEM_ENG.BIN`.
+/// The names and descriptions of the things, such as `VIN/ITEM_ENG.BIN`.
 package struct ItemTexts: Sendable {
     package struct Text: Sendable {
         package let name, description: String
@@ -21,7 +21,7 @@ package struct ItemTexts: Sendable {
                 throw FormatError("Invalid text of an item.")
             }
 
-            return String(decoding: data[start..<end], as: UTF8.self)
+            return String(consoleBytes: data[start..<end])
         }
 
         var texts = [StoryItem: Text]()
@@ -37,5 +37,5 @@ package struct ItemTexts: Sendable {
     }
 
     /// How many letters a text has. Spaces take no time to roll out.
-    package static func letters(in text: String) -> Int { text.utf8.count { $0 > 32 && $0 != 95 } }
+    package static func letters(in text: String) -> Int { text.consoleBytes.count { $0 > 32 && $0 != 95 } }
 }

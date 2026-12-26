@@ -249,7 +249,8 @@ struct EventDispatcher: Sendable {
     private func isActive(
         _ event: MapEvent, at position: SIMD2<Float>, yaw: Float, action: Bool, worldLit: Bool
     ) -> Bool {
-        guard !(event.endsWithFlag && flags.contains(event.completeFlag)),
+        // Row flag 0 means none, although the save of a demo has that bit set.
+        guard !(event.completeFlag != 0 && event.endsWithFlag && flags.contains(event.completeFlag)),
             event.requiredFlag == 0 || flags.contains(event.requiredFlag)
         else { return false }
 

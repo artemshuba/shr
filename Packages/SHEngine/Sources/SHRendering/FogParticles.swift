@@ -5,7 +5,7 @@ import Foundation
 import Metal
 import simd
 
-public enum FogMode: Hashable {
+public enum FogMode: String, Codable, Sendable {
     case original, layered, off
 }
 

@@ -3,6 +3,7 @@ struct GameMenu: Sendable {
     /// What follows the last picture of the game once that is black.
     enum Target: Sendable, Equatable {
         case map
+        case options
         /// - Parameter place: `e_SaveLocationId`
         case save(place: Int)
     }
@@ -16,6 +17,8 @@ struct GameMenu: Sendable {
         /// - Parameter inventory: Where the player comes from. Nil for the game.
         case map(PaperMapScreen, inventory: InventoryScreen?)
         case saves(SaveScreen)
+        /// - Parameter inventory: Where the player comes from. Nil for the game.
+        case options(OptionsScreen, inventory: InventoryScreen?)
     }
 
     /// Pictures in a second.
@@ -30,7 +33,7 @@ struct GameMenu: Sendable {
     var hidesWorld: Bool {
         switch page {
         case .notice, .opening: false
-        case .inventory, .map, .saves: true
+        case .inventory, .map, .saves, .options: true
         }
     }
 
@@ -49,5 +52,7 @@ struct GameMenu: Sendable {
         return true
     }
 
-    mutating func read(_ held: Set<MenuButton>, stick: SIMD2<Int>) { pad.update(held, stick: stick) }
+    mutating func read(_ input: MenuInput) {
+        pad.update(input.buttons, pressed: input.pressedPad, stick: input.stick)
+    }
 }

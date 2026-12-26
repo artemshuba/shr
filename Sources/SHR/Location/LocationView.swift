@@ -42,11 +42,12 @@ struct LocationView: View {
                     }.allowsHitTesting(false)
                 }
             }
+            .screenPosition(host.options)
             .overlay(alignment: .bottomLeading) {
                 if let status = session.combatStatus, session.controlling, !session.showsMenu {
                     CombatHUD(
                         status: status, gamepad: host.device == .gamepad ? host.gamepad : nil,
-                        padLayout: host.padLayout
+                        padMap: host.padMap
                     )
                     .allowsHitTesting(false)
                 }

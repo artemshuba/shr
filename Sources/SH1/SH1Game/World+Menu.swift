@@ -1,7 +1,7 @@
 import SH1Assets
 
-/// The inventory, the paper map and the list of saves: SysState_StatusMenu_Update, SysState_MapScreen_Update and
-/// SysState_SaveMenu_Update.
+/// The inventory, the paper map, the list of saves and the options: SysState_StatusMenu_Update,
+/// SysState_MapScreen_Update, SysState_SaveMenu_Update and SysState_OptionsMenu_Update.
 extension World {
     /// EventFlag_SeenSaveScreen. The words before the first save come only once.
     private static let savedOnceFlag = 186
@@ -33,6 +33,10 @@ extension World {
         if case .saves(let screen) = menu?.page { return screen }
         return nil
     }
+    package var optionsScreen: OptionsScreen? {
+        if case .options(let screen, _) = menu?.page { return screen }
+        return nil
+    }
     /// The text over the world.
     var notice: MessageScene? {
         if case .notice(let scene, _) = menu?.page { return scene }
@@ -41,17 +45,11 @@ extension World {
 
     // MARK: - Buttons
 
-    /// The buttons that open the inventory and the paper map do so in the next tick, if Harry is free.
-    ///
-    /// Two buttons of the original have a second meaning: Cross does what Start does, and Triangle cancels.
-    package mutating func menuKey(_ button: MenuButton, down: Bool) {
-        menuInput.set(button, down: down)
-        switch button {
-        case .action: menuInput.set(.enter, down: down)
-        case .map: menuInput.set(.cancel, down: down)
-        default: break
-        }
-    }
+    /// The buttons that open the inventory, the paper map and the options do so in the next tick, if Harry is free.
+    package mutating func menuKey(_ button: MenuButton, down: Bool) { menuInput.set(button, down: down) }
+
+    /// A button of the pad has gone down, whatever it does.
+    package mutating func padPress(_ button: PadButton) { menuInput.press(button) }
 
     /// Lets go of every button, also of those whose release will never come.
     package mutating func releaseMenuKeys() {
@@ -69,6 +67,9 @@ extension World {
             openInventory(menus)
         } else if presses.contains(.map) {
             openPaperMap(menus)
+        } else if presses.contains(.options) {
+            show(.opening(.options))
+            screen.start(.covers)
         } else {
             return
         }
@@ -133,12 +134,13 @@ extension World {
             return
         }
 
-        guard menu.isFrame() else {
+        // Every update of a demo is a picture.
+        guard demo != nil || menu.isFrame() else {
             self.menu = menu
             return
         }
 
-        menu.read(menuInput.buttons, stick: menuInput.stick)
+        menu.read(menuInput)
         menuInput.clearPresses()
         self.menu = menu
         switch menu.page {
@@ -147,6 +149,7 @@ extension World {
         case .inventory(let page): advance(page, pad: menu.pad)
         case .map(let page, let inventory): advance(page, over: inventory, pad: menu.pad)
         case .saves(let page): advance(page, pad: menu.pad)
+        case .options(let page, let inventory): advance(page, over: inventory, pad: menu.pad)
         }
     }
 
@@ -173,6 +176,8 @@ extension World {
         case .map:
             let page = paperMapScreen(isFromInventory: false)
             menu?.page = .map(page, inventory: nil)
+        case .options:
+            menu?.page = .options(OptionsScreen(options, pages: settingsPages, from: .game), inventory: nil)
         case .save(let place):
             let story = saveStory(at: player.groundPosition, facing: player.yaw)
             let record = SaveRecord(story, in: map.location.name, at: place)
@@ -203,10 +208,8 @@ extension World {
             let map = paperMapScreen(isFromInventory: true)
             menu?.page = .map(map, inventory: page)
         case .options:
-            opensSettings = true
-            page.reopen(from: .options)
-            menu?.page = .inventory(page)
-            reveal()
+            let options = OptionsScreen(options, pages: settingsPages, from: .inventory)
+            menu?.page = .options(options, inventory: page)
         case .game, nil:
             finish(page)
         }
@@ -225,6 +228,33 @@ extension World {
             leaveMenu()
         }
         reveal()
+    }
+
+    /// What the player changes takes effect at once.
+    private mutating func advance(_ incoming: OptionsScreen, over inventory: InventoryScreen?, pad: MenuPad) {
+        var page = incoming
+        page.tick(pad, screen: screen)
+        options = page.options
+        if let request = page.request { settingsRequests.append(request) }
+        menu?.page = .options(page, inventory: inventory)
+        guard apply(page.effects) else { return }
+
+        if var inventory {
+            inventory.reopen(from: .options)
+            menu?.page = .inventory(inventory)
+        } else {
+            leaveMenu()
+        }
+        reveal()
+    }
+
+    /// The host has other pages now, or other values on them.
+    package mutating func updateSettings(_ pages: [SettingsPage]) {
+        settingsPages = pages
+        guard case .options(var page, let inventory) = menu?.page else { return }
+
+        page.update(pages)
+        menu?.page = .options(page, inventory: inventory)
     }
 
     private mutating func advance(_ incoming: SaveScreen, pad: MenuPad) {
@@ -300,7 +330,10 @@ extension World {
     /// The host takes the controls away.
     mutating func closeMenu() {
         if let page = inventoryScreen { keep(page) }
-        if case .map(_, let inventory?) = menu?.page { keep(inventory) }
+        switch menu?.page {
+        case .map(_, let inventory?), .options(_, let inventory?): keep(inventory)
+        default: break
+        }
         guard menu != nil else { return }
 
         leaveMenu()
@@ -311,7 +344,7 @@ extension World {
 
     /// Whether ``openSavedGames()`` does anything now.
     package var canOpenSavedGames: Bool {
-        hasMenus && menu == nil && movieFrame == nil && gameOver == nil && !holdsFrames
+        hasMenus && !isDemo && menu == nil && movieFrame == nil && gameOver == nil && !holdsFrames
     }
 
     /// The list of saves to go on from. Custom: the original has it on its title screen.
@@ -375,6 +408,8 @@ extension World {
         case .notice, .opening: scene.holdsTime = true
         case .inventory(let page): scene.screen = .inventory(isClosing: page.exit != nil)
         case .map: break
+        // The one that the inventory opens leaves the music as it is.
+        case .options(_, let inventory): scene.holdsTime = inventory != nil
         case .saves(let page): scene.screen = .save(isFadingOut: page.isFadingOut)
         }
     }

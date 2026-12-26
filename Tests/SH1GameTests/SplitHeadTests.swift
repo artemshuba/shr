@@ -34,11 +34,11 @@ struct SplitHeadReplay {
     ]
     /// The reference run at 25 Hz, one checksum for each case and one for each part of the grid.
     static let expected: [UInt32] = [
-        0x9aca_4256, 0xa10d_4e6e, 0x3781_2976, 0x4425_4d42, 0x4800_8a68, 0xb3c4_bfe4, 0xe781_d639, 0x9e0e_e9b4,
-        0x03f7_0f30, 0x559b_ae4c, 0x14c8_f527, 0xa45e_4c8e,
+        0x5f439067, 0xa69c69e0, 0x73ecaac9, 0xa4e2740b, 0x41763671, 0x76ffa31e, 0x36aac495, 0x957d26e4,
+        0xcd476884, 0x18caf9eb, 0xba026b1a, 0x8ae5b74c,
     ]
     static let expectedGrid: [UInt32] = [
-        0x8d33_8ced, 0x6843_6d08, 0x42c5_6cc2, 0xc4b6_7895, 0x2a51_9103, 0x59de_cc80, 0xceb9_7f2c, 0x3af4_0005,
+        0x015ed61b, 0xbd999993, 0x1ca54d4a, 0x6196b82a, 0x7d6fdb97, 0x79046545, 0x5ef82fbe, 0xe9fee64f,
     ]
 
     var player: SIMD2<Int>

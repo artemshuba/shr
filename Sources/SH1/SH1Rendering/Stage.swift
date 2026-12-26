@@ -91,6 +91,8 @@ package final class Stage {
     /// The sky of a mod, while it is drawn.
     private var sky: StreetSky?
     private var mapBackground: SceneBackground?
+    /// The light behind the end of an arena. Nil in any other map.
+    private var arenaLight: OpeningLight?
     private var lights: StreetLights?
     private var roomLights: RoomLights?
     /// The lights that belong to the map, in ``LightingMode/enhanced``.
@@ -121,6 +123,10 @@ package final class Stage {
     private var hasLitStreet = false
     private var hasLitRoom = false
     private var hasDetailShader = false
+    /// What the brightness of the options adds to the picture, in 8-bit levels. The next frame shows it.
+    package var screenLift = Int(NightStreet.brightness) {
+        didSet { if screenLift != oldValue, arenaLight != nil, lightingMode != .enhanced { setMapBackground() } }
+    }
     /// The wind of the mods in the last frame, for the snow of ``World``.
     package var wind: AirFlow? { mods.wind }
     /// The mods that the current location can use, by title.
@@ -367,12 +373,18 @@ package final class Stage {
         if arena != nil { ShaderWarmup.add([PitSurface.id], to: root, blending: .fallbackSurface) }
         scene.root.addChild(root)
         mapNode = root
-        // Nothing hides the end of an arena, and the grey of the brightness screen lies over the emptiness around it.
-        let night = map.lamp?.environment ?? .fire
-        let background = arena != nil ? OpeningLight(night: night).background : OpeningFog.background
-        mapBackground = .color(Vector3(background.x, background.y, background.z))
-        if let mapBackground { scene.environment.background = mapBackground }
+        arenaLight = arena == nil ? nil : OpeningLight(night: map.lamp?.environment ?? .fire)
+        setMapBackground()
         scene.renderSettings.fog = MapEnvironment.openingFog(enabled: false)
+    }
+
+    /// Nothing hides the end of an arena, and the grey of the brightness screen lies over the emptiness around it.
+    private func setMapBackground() {
+        arenaLight?.adjust(to: screenLift)
+        let color = arenaLight?.background ?? OpeningFog.background
+        let background = SceneBackground.color(Vector3(color.x, color.y, color.z))
+        mapBackground = background
+        scene.environment.background = background
     }
 
     private struct SurfaceGroup {
@@ -974,6 +986,12 @@ package final class Stage {
         if light != .street { applyLight() }
     }
 
+    /// What the brightness screen adds at night. Enhanced is darker than what the default setting leaves.
+    private var nightBrightness: Float {
+        let brightness = Float(screenLift)
+        return lightingMode == .enhanced ? max(0, brightness - NightStreet.brightness) : brightness
+    }
+
     /// What no lamp of the room gives, in linear RGB.
     private var lampAmbient: SIMD3<Float> { storm == nil ? PitLights.ambient : NowhereLights.ambient }
 
@@ -1000,6 +1018,7 @@ package final class Stage {
             ?? day.map { dayLight($0, pose: pose, placement: placement) }
             ?? OpeningLight(darkness: darkness, lighter: lighter.light)
         // The other modes have a light for the flashlight, and their materials do not ask where it is.
+        next.adjust(to: screenLift)
         if let pose, night == nil || isOriginal { next.lamp?.follow(pose, placement: placement) }
         guard next != light else { return }
 
@@ -1199,9 +1218,8 @@ package final class Stage {
     private func lightNight(_ light: NightLight, lamp: NightStreet.Lamp) {
         let environment = light.environment
         let hasFog = fogMode != .off
-        // Enhanced is darker than what the brightness screen leaves.
-        let brightness = lightingMode == .enhanced ? 0 : NightStreet.brightness
-        night?.update(environment, lamp: lamp, fog: hasFog)
+        let brightness = nightBrightness
+        night?.update(environment, lamp: lamp, fog: hasFog, brightness: brightness)
         for body in [harry, item] + enemies + glows.values {
             guard let material = body.material as? ShaderMaterial, NightStreet.draws(material) else { continue }
             NightStreet.light(material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
@@ -1443,7 +1461,7 @@ package final class Stage {
             lightning, halo: halo,
             shot: StormMesh.Shot(
                 view: view, origin: renderOrigin, fov: fov, isSmooth: isEnhanced,
-                brightness: isEnhanced ? 0 : NightStreet.brightness / 255))
+                brightness: nightBrightness / 255))
         if let lamp, let night {
             nowhereLights?.update(
                 night.steady, lamp: lamp, lightning: lightning, halo: halo, origin: renderOrigin)
@@ -1627,7 +1645,7 @@ package final class Stage {
                         lamp: MapLamp(
                             position: lamp.position + renderOrigin, direction: lamp.direction,
                             environment: night.environment),
-                        brightness: lightingMode == .enhanced ? 0 : NightStreet.brightness / 255)
+                        brightness: nightBrightness / 255)
                 }
             })
         if let (layer, part) = foliage, lastAngles != pose.angles {

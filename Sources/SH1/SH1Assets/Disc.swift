@@ -148,7 +148,7 @@ public struct Library: Sendable {
         // The size counts ten sectors as one block of 256 bytes.
         let frames = movie.size / 256 - missing
         return try StoryMedia(
-            movie: (movie.lba, frames), voices: commands.map(voice),
+            movie: (movie.lba, frames), voices: commands.map(voice), commands: commands,
             read: sectors.xaReader(through: movie.lba + frames * 10 - 1))
     }
 

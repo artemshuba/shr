@@ -6,14 +6,14 @@ import Testing
 // DEFAULT_CONTROLLER_CONFIGS[0], settings_reset.c 43–58, PAL branch.
 @Test func padFollowsTheOriginalLayout() {
     let layout: [(GamepadButton, [PlayerAction])] = [
-        (.south, [.menu(.action), .interact, .attack]), (.west, [.menu(.cancel), .run]),
-        (.east, [.menu(.cancel), .decline, .flashlight]), (.north, [.menu(.map)]),
-        (.rightTrigger, [.aim]), (.leftTrigger, [.move(.farView)]),
+        (.south, [.menu(.enter), .menu(.action), .interact, .attack]), (.west, [.menu(.cancel), .decline, .run]),
+        (.east, [.menu(.cancel), .decline, .flashlight]), (.north, [.menu(.cancel), .decline, .menu(.map)]),
+        (.rightTrigger, [.menu(.rightTrigger), .aim]), (.leftTrigger, [.menu(.leftTrigger), .move(.farView)]),
         (.leftShoulder, [.menu(.leftShoulder), .move(.stepLeft)]),
         (.rightShoulder, [.menu(.rightShoulder), .move(.stepRight)]),
         (.menu, [.menu(.enter), .skip, .pause]), (.options, [.menu(.inventory), .nextWeapon]),
     ]
-    let pad = PadLayout.original
+    let pad = PadMap(.original)
     for (button, actions) in layout { #expect(pad.actions(for: button) == actions) }
 
     #expect(pad.button(for: .aim) == .rightTrigger && pad.button(for: .select(.pipe)) == nil)
@@ -21,18 +21,18 @@ import Testing
 
 @Test func onlyContinuousActionsAreHeld() {
     let state = GamepadState(buttons: [.south, .west, .up, .menu, .rightTrigger])
-    #expect(PadLayout.original.heldActions(in: state) == [.run, .aim, .move(.forward)])
-    #expect(PadLayout.modern.heldActions(in: state).isEmpty)
-    #expect(PadLayout.original.continuousActions.count == 9)
+    #expect(PadMap(.original).heldActions(in: state) == [.run, .aim, .move(.forward)])
+    #expect(PadMap(.modern).heldActions(in: state).isEmpty)
+    #expect(PadMap(.original).continuousActions.count == 9)
 }
 
 @Test func modernLayoutKeepsEveryAction() {
-    let pad = PadLayout.modern
+    let pad = PadMap(.modern)
     #expect(pad.button(for: .aim) == .leftTrigger && pad.button(for: .attack) == .rightTrigger)
 
     // The left stick covers the four directions that the D-pad gives up.
     let directions: Set<PlayerAction> = [.move(.forward), .move(.backward), .move(.left), .move(.right)]
-    let original = Set(GamepadButton.allCases.flatMap { PadLayout.original.actions(for: $0) })
+    let original = Set(GamepadButton.allCases.flatMap { PadMap(.original).actions(for: $0) })
     let modern = Set(GamepadButton.allCases.flatMap { pad.actions(for: $0) })
     #expect(original.subtracting(modern) == directions)
     // It is also the pad of the menus there, which the original layout has as its directions.
@@ -61,4 +61,25 @@ import Testing
     #expect(pending() == .drill)
     range.scene.cycleWeapon(by: 1)
     #expect(pending() == .handgun)
+}
+
+@Test func boundButtonsFollowTheirActions() {
+    let type = PadMap(.original, bindings: PadBindings.presets[1])
+    #expect(type.button(for: .aim) == .rightShoulder && type.button(for: .move(.stepRight)) == .rightTrigger)
+
+    // A button of the game gives up its old action, and one of the menus keeps both.
+    var map = PadMap(.original)
+    #expect(map.bindings.toggle(.triangle, for: .option) == .accepted)
+    #expect(map.actions(for: .north) == [.menu(.cancel), .decline, .menu(.options)])
+    #expect(map.bindings.toggle(.cross, for: .run) == .refused(by: .action))
+    #expect(map.actions(for: .south).contains(.interact))
+}
+
+/// A menu looks at one button under all of its names.
+@Test func buttonsDoWhatTheMomentAsksFor() {
+    #expect(
+        PlayerAction.performed(of: [.menu(.enter), .menu(.action), .interact]) == [.menu(.enter), .menu(.action)])
+    #expect(PlayerAction.performed(of: [.menu(.up), .menu(.map)]) == [.menu(.up)])
+    #expect(PlayerAction.performed(of: [.interact, .attack]) == [.interact, .attack])
+    #expect(PlayerAction.performed(of: [.skip, .pause]) == [.skip] && PlayerAction.performed(of: []).isEmpty)
 }

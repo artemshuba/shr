@@ -28,21 +28,36 @@ struct MenuFont {
     ) -> SIMD2<Int> {
         var place = place, left = length
         let start = place.x
-        for byte in text.utf8 where left > 0 {
+        for byte in text.consoleBytes where left > 0 {
             switch byte {
-            case 10: place = [start, place.y + GlyphMetrics.height]
+            case 10, 13: place = [start, place.y + GlyphMetrics.height]
             case 32, 95: place.x += GlyphMetrics.space
             case Self.wideSpace.code: place.x += Self.wideSpace.width
             case Self.backspace: place.x -= 1
             default:
                 guard let cell = GlyphMetrics.cell(of: byte) else { continue }
 
+                if let accent = GlyphMetrics.accent(of: byte) {
+                    draw(accent.cell, at: place &- [0, accent.rise], color: color, on: &canvas)
+                }
                 draw(cell, at: place, color: color, on: &canvas)
                 place.x += GlyphMetrics.advance(of: cell)
                 left -= 1
             }
         }
         return place
+    }
+
+    /// How far a text of one line goes.
+    func width(of text: String) -> Int {
+        text.consoleBytes.reduce(0) { width, byte in
+            switch byte {
+            case 32, 95: width + GlyphMetrics.space
+            case Self.wideSpace.code: width + Self.wideSpace.width
+            case Self.backspace: width - 1
+            default: width + (GlyphMetrics.cell(of: byte).map(GlyphMetrics.advance) ?? 0)
+            }
+        }
     }
 
     /// Gfx_StringDrawInt, which has no use for its least number of digits.

@@ -21,6 +21,7 @@ public final class GamepadMonitor {
     @ObservationIgnored public private(set) var state = GamepadState()
     @ObservationIgnored public var onChange: ChangeHandler?
     @ObservationIgnored private var controller: GCController?
+    @ObservationIgnored private var motors: GamepadMotors?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var lastActivity: ContinuousClock.Instant?
     @ObservationIgnored private var activityID = IOPMAssertionID(0)
@@ -50,6 +51,15 @@ public final class GamepadMonitor {
         update(to: GamepadState())
     }
 
+    /// Makes the controller vibrate until the next call.
+    ///
+    /// - Parameters:
+    ///   - heavy: The motor of the left handle, from 0 to 1.
+    ///   - light: The one of the right handle.
+    public func vibrate(heavy: Float, light: Float) {
+        motors?.run(heavy: heavy, light: light)
+    }
+
     /// The SF Symbol for a button as it is printed on the controller in use.
     public func symbolName(for button: GamepadButton) -> String? {
         // Reading the observed name refreshes views when the controller changes.
@@ -69,7 +79,9 @@ public final class GamepadMonitor {
 
         controller?.extendedGamepad?.valueChangedHandler = nil
         release()
+        motors?.run(heavy: 0, light: 0)
         controller = next
+        motors = next.map(GamepadMotors.init)
         name = next.map { $0.vendorName ?? $0.productCategory }
 
         guard let pad = next?.extendedGamepad else { return }

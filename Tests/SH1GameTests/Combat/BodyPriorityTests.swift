@@ -8,9 +8,10 @@ import Testing
 // Collision_CharaCollisionSetup, Collision_CollidableCharasGet,
 // Collision_MoveOffsetDampen and func_8006A4A8 with their callees, real slots,
 // no IPD data and no ceiling triggers. Rays use Ray_TraceSetup, func_8006EE0C
-// and func_8006EEB8. Host rounded sin/atan2 and truncated sqrt replace the SDK
-// tables. Units are native Q12 unless a line says otherwise. The same build
-// agrees with SHR on 60,000 random moves with one to four other bodies in
+// and func_8006EEB8. That build had a rounded sine and atan2 and a truncated
+// root in place of the SDK tables, and SHR agreed with it to the unit. The
+// values here follow from the same rules with the tables. Units are native Q12 unless a line says otherwise. The same build
+// agreed with SHR on 60,000 random moves with one to four other bodies in
 // states 2, 3 and 4, and on 60,000 random rays.
 
 /// A body as the source describes it: state, position, topExtent and outerRadius.
@@ -58,7 +59,9 @@ private struct Move {
 
     func check(on street: TownCollision, _ name: String) {
         let result = street.sweep(mover.cylinder, offset: step, actors: others.map(\.cylinder))
-        #expect(result.offset == SIMD3(expected.x, step.y, expected.y) && result.blocked == blocked, "\(name)")
+        #expect(
+            result.offset == SIMD3(expected.x, step.y, expected.y) && result.blocked == blocked,
+            "\(name): \(result.offset)")
     }
 }
 
@@ -72,7 +75,7 @@ private struct Move {
     #expect(HitFraction.along(entry: -200, length: 13) == 2521)
 
     let street = try combatStreet()
-    for (step, expected) in [(192, 256), (208, 144), (224, 240), (384, 400), (400, 400)] {
+    for (step, expected) in [(192, 256), (208, 144), (224, 240), (384, 400), (400, 416)] {
         Move(.harry, [0, 0, step], [Body.groaner.at(0, -1280)], [0, expected], blocked: true)
             .check(on: street, "Step \(step)")
     }
@@ -82,7 +85,7 @@ private struct Move {
 // are Q8. Rays of 16 units and more keep zero, shorter ones can wrap.
 @Test func combatShortRayWraps() throws {
     let body = BodyVolume(center: [0, 0, 1008.0 / 4096], bottom: 0, top: 2944.0 / 4096, radius: 0.25)
-    for (length, distance) in [(272, 0), (256, 0), (240, 15), (192, 12), (128, 1), (96, 0), (48, 3)] {
+    for (length, distance) in [(288, 0), (256, 0), (240, 15), (192, 12), (128, 1), (96, 0), (48, 3)] {
         let start = CombatSpace.world([0, -1000, 0]), along = CombatSpace.world([0, 0, length])
         var ray = try #require(CombatRay(from: start, along: along))
         ray.test(body, index: 0)
@@ -90,6 +93,12 @@ private struct Move {
         #expect(hit.distance == distance, "Length \(length)")
         #expect(hit.point == [0, 63, -Float(distance)] / 256, "Length \(length)")
     }
+
+    // The table takes the root of 17 squared for 16. The ray then points too far, and the centre is out of its reach.
+    var stretched = try #require(
+        CombatRay(from: CombatSpace.world([0, -1000, 0]), along: CombatSpace.world([0, 0, 272])))
+    stretched.test(body, index: 0)
+    #expect(stretched.hit == nil)
 }
 
 @Test func combatLowerBodiesSlowTheMover() throws {
@@ -102,40 +111,41 @@ private struct Move {
             "Equal state",
             Move(
                 harry, step, [Body(priority: .normal, top: -942, radius: 532, at: [0, 0, 1824])],
-                [0, 63], blocked: true)
+                [0, 84], blocked: true)
         ),
         ("At 60 degrees", Move(harry, step, [.creeper.at(1600, 928)], [0, 240])),
         ("Beside", Move(harry, step, [.creeper.at(1824, 0)], [0, 400])),
         ("Behind", Move(harry, step, [.creeper.at(0, -1824)], [0, 400])),
-        // The reach is both radii and Q12(0.1), inclusive.
-        ("In reach", Move(harry, [0, 0, 100], [.creeper.at(0, 2169)], [0, 60])),
-        ("Out of reach", Move(harry, [0, 0, 100], [.creeper.at(0, 2170)], [0, 100])),
+        // The reach is both radii and Q12(0.1), inclusive. The root of the
+        // distance is short by up to 3 units there.
+        ("In reach", Move(harry, [0, 0, 100], [.creeper.at(0, 2172)], [0, 60])),
+        ("Out of reach", Move(harry, [0, 0, 100], [.creeper.at(0, 2173)], [0, 100])),
         // Two slowdowns of 0.4 leave less than the minimum of 0.4.
         ("Two Creepers", Move(harry, step, [.creeper.at(-1400, 1400), .creeper.at(1400, 1400)], [0, 159])),
         ("Scratcher", Move(harry, step, [.scratcher.at(0, 2768)], [0, 160])),
         // The heights count in Q12 after the lift of 81. One unit higher
         // Harry is no longer slowed but still touches in Q8.
         ("Just in height", Move(harry.at(0, 0, y: -861), step, [.creeper.at(0, 1824)], [0, 240])),
-        ("Just above", Move(harry.at(0, 0, y: -862), step, [.creeper.at(0, 1824)], [0, 303], blocked: true)),
-        ("Creeper moves", Move(.creeper, step, [harry.at(0, 1824)], [0, 63], blocked: true)),
+        ("Just above", Move(harry.at(0, 0, y: -862), step, [.creeper.at(0, 1824)], [0, 334], blocked: true)),
+        ("Creeper moves", Move(.creeper, step, [harry.at(0, 1824)], [0, 84], blocked: true)),
     ]
     for (name, move) in cases { move.check(on: street, name) }
 }
 
 @Test func combatBodiesPressIntoLowerOnes() throws {
     let street = try combatStreet()
-    // The radii add up to 1744. Harry presses in to 1504, 15 Q8 units deeper.
-    for distance in [1504, 1696, 1744] {
+    // The radii add up to 1744. Harry presses in to 1520, 14 Q8 units deeper.
+    for distance in [1520, 1696, 1744] {
         Move(.harry, .zero, [.creeper.at(0, distance)], .zero).check(on: street, "Harry at \(distance)")
     }
-    Move(.harry, .zero, [.creeper.at(0, 1488)], [0, -48], blocked: true).check(on: street, "Harry too deep")
-    for (distance, push) in [(1520, -256), (1696, -80)] {
+    Move(.harry, .zero, [.creeper.at(0, 1504)], [0, -48], blocked: true).check(on: street, "Harry too deep")
+    for (distance, push) in [(1520, -256), (1696, -96)] {
         Move(.creeper, .zero, [.harry.at(0, distance)], [0, push], blocked: true)
             .check(on: street, "Creeper at \(distance)")
     }
 
     let cases: [(String, Move)] = [
-        ("Groaner", Move(.groaner, [0, 0, 400], [.creeper.at(0, 1200)], [0, 191], blocked: true)),
+        ("Groaner", Move(.groaner, [0, 0, 400], [.creeper.at(0, 1200)], [0, 207], blocked: true)),
         (
             "Romper",
             Move(
@@ -162,7 +172,7 @@ private struct Move {
         ("Drop", Move(high, fall, [harry], [0, 200])),
         ("State 2", Move(.scratcher.at(0, 0, y: -2000), fall, [harry], [0, -256], blocked: true)),
         ("Two drops", Move(high, fall, [.droppingScratcher.at(0, 2600, y: -2000), harry], [0, -256], blocked: true)),
-        ("Harry", Move(.harry, [0, 0, 400], [.droppingScratcher.at(0, 2768, y: -2000)], [0, 63], blocked: true)),
+        ("Harry", Move(.harry, [0, 0, 400], [.droppingScratcher.at(0, 2768, y: -2000)], [0, 84], blocked: true)),
     ]
     for (name, move) in cases { move.check(on: street, name) }
 }
@@ -185,7 +195,7 @@ func combatEnemyPriorities() throws {
 
     // Harry walks into the real volumes, 40 and 860 units off their origins.
     let walk: [(ActorCylinder, SIMD2<Int>, SIMD2<Int>, Bool)] = [
-        (creeper.cylinder, [40, -1744], [0, 240], false), (creeper.cylinder, [40, -1600], [0, 79], true),
+        (creeper.cylinder, [40, -1744], [0, 224], true), (creeper.cylinder, [40, -1600], [0, 95], true),
         (scratcher.cylinder, [0, -1860], [0, 160], false), (scratcher.cylinder, [1500, -1500], [0, 160], false),
     ]
     for (enemy, start, expected, blocked) in walk {

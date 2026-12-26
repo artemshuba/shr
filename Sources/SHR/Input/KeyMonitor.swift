@@ -41,10 +41,11 @@ final class KeyMonitor {
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else { return event }
         // An unused key would beep, which a paused game should not do.
-        guard let action = actions.first(where: host.accepts) else { return host.paused ? nil : event }
+        let accepted = actions.filter(host.accepts)
+        guard !accepted.isEmpty else { return host.paused ? nil : event }
 
         setRunning(event, for: host)
-        if !event.isARepeat { host.press(action, on: .keyboard) }
+        if !event.isARepeat { host.press(accepted, on: .keyboard) }
         return nil
     }
 

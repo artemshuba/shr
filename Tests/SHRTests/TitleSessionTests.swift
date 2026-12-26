@@ -3,7 +3,9 @@ import Foundation
 import SH1Assets
 import SH1TestSupport
 import SHCore
+import Mods
 import Testing
+import simd
 @testable import SH1Game
 @testable import SHR
 
@@ -30,13 +32,15 @@ import Testing
         while session.loading { try await Task.sleep(for: .milliseconds(10)) }
     }
 
-    func run(_ updates: Int = 100) throws {
-        for _ in 0..<updates { session.title?.tick(seconds: 1 / 60) }
+    func run(_ updates: Int = 100, seconds: Double = 1 / 60) throws {
+        for _ in 0..<updates { session.title?.tick(seconds: seconds) }
     }
 
     func key(_ code: Int) throws {
         let actions = KeyBindings.actions(for: UInt16(code))
-        session.press(try #require(actions.first(where: session.accepts)), on: .keyboard)
+        let accepted = actions.filter(session.accepts)
+        try #require(!accepted.isEmpty)
+        session.press(accepted, on: .keyboard)
         try run(2)
         for action in actions { session.release(action, on: .keyboard) }
         try run()
@@ -57,6 +61,15 @@ import Testing
         guard case .title = try title.front.page else {
             Issue.record("No main menu after the movie.")
             return
+        }
+    }
+
+    /// The menu goes on while the demo loads.
+    func waitForDemo() async throws {
+        try run(210, seconds: 0.1)
+        for _ in 0..<3000 where session.title != nil {
+            try await Task.sleep(for: .milliseconds(10))
+            try run(1)
         }
     }
 
@@ -136,7 +149,7 @@ func deathLeadsToTheMainMenu() async throws {
 
     // CONTINUE goes back to where Harry has started.
     for _ in 0..<60 { title.tick(seconds: 1 / 60) }
-    session.press(.menu(.action), on: .keyboard)
+    session.press([.menu(.enter), .menu(.action)], on: .keyboard)
     for _ in 0..<60 where session.title != nil && !session.loading { title.tick(seconds: 1 / 60) }
     while session.loading { try await Task.sleep(for: .milliseconds(10)) }
     let isBack = session.title == nil && session.game?.map.location == school, tips = session.game?.world.seenTips
@@ -170,17 +183,36 @@ func savesAreLoadedFromTheMainMenu() async throws {
 }
 
 @MainActor @Test(.needsDisc, .needsMetal)
-func optionsOpenTheSettings() async throws {
+func optionsAreAPageOfTheMenu() async throws {
     let host = try await TitleHost()
     try await host.openMenu()
     try host.key(kVK_UpArrow)
     try host.key(kVK_Return)
-    let isOpen = host.session.showsSettings, isPaused = try host.title.isPaused
-    #expect(isOpen && isPaused)
+    func options() throws -> OptionsScreen? {
+        if case .options(let screen) = try host.title.front.page { screen } else { nil }
+    }
+
+    let opened = try options(), size = try host.title.picture.map { SIMD2($0.width, $0.height) }
+    #expect(opened?.page == .main && opened?.listedPages.map(\.title) == ["REBUILD Options", "Mods"])
+    #expect(size == [1280, 1024])
+
+    // Up to the mods, and the first of them.
+    try host.key(kVK_UpArrow)
+    try host.key(kVK_Return)
+    let titles = try options()?.pages[1].entries.map(\.title)
+    #expect(try options()?.page == .settings(1) && titles == EnabledMods.switches.map(\.title))
+    let mod = try #require(EnabledMods.switches.first { !$0.needsEnhancedLighting })
+    let row = try #require(EnabledMods.switches.firstIndex(of: mod))
+    for _ in 0..<row where try options()?.cursor.selected != row { try host.key(kVK_DownArrow) }
+    try host.key(kVK_RightArrow)
+    let isOn = host.session.graphics[mod: mod.title], kind = try options()?.pages[1].entries[row].kind
+    #expect(isOn == true && kind == .choice(["Off", "On"], selected: 1))
+
     try host.pad([.east])
-    try host.run()
-    let isStillOpen = host.session.showsSettings, black = try host.title.blackOpacity
-    #expect(!isStillOpen && black == 0)
+    try host.pad([.east])
+    try host.pad([.east])
+    let isOver = try options() == nil, black = try host.title.blackOpacity
+    #expect(isOver && black == 0)
 }
 
 /// MainLoop_ShouldWarmReset
@@ -195,4 +227,41 @@ func optionsOpenTheSettings() async throws {
     ]
     let answers = steps.map { pressed.update($0, seconds: 0.1) }
     #expect(answers == [false, true, false, false])
+}
+
+/// An idle menu plays a demo by itself, and any button leads back to the menu, where the next demo waits its turn.
+@MainActor @Test(.needsDisc, .needsMetal)
+func idleMenuPlaysDemos() async throws {
+    let host = try await TitleHost()
+    try await host.openMenu()
+
+    for demo in [0xc, 0xd] {
+        try await host.waitForDemo()
+        let started = host.session.game, hasTitle = host.session.title != nil
+        let game = try #require(started), location = game.map.location, black = game.blackOpacity
+        #expect(!hasTitle && location == Location(code: "2_00") && black == 1 && game.world.musicMix == nil)
+
+        // The recording moves Harry, and the player cannot.
+        let place = game.world.player.position
+        for _ in 0..<30 { game.tick(seconds: 0.1) }
+        let walked = simd_distance(place, game.world.player.position), blackLater = game.blackOpacity
+        #expect(walked > 0.3 && blackLater == 0, "Demo \(demo)")
+        game.input(.move(.forward), down: true, from: .keyboard)
+        let keys = game.keys.count
+        #expect(keys == 0)
+
+        if demo == 0xc {
+            host.session.press(.interact, on: .keyboard)
+        } else {
+            host.session.gamepad.onChange?(GamepadState(), GamepadState(buttons: [.north]))
+        }
+        let isBack = host.session.title != nil && host.session.game == nil
+        #expect(isBack)
+        try host.run()
+    }
+
+    // Twenty-nine seconds after two demos, the first movie is on again.
+    try host.run(300, seconds: 0.1)
+    let hasMovie = try host.title.front.movieFrame != nil
+    #expect(hasMovie)
 }

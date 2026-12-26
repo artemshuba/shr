@@ -10,8 +10,6 @@ import simd
 
 @MainActor @Observable
 final class LocationSession {
-    private static let presetKey = "graphicsPreset"
-
     let stage: Stage
     let map: MapScene
     private let hero: CharacterModel
@@ -44,6 +42,8 @@ final class LocationSession {
 
     /// Called for everything that only the host can do.
     private let onRequest: (LocationRequest) -> Void
+    /// The options that the host knows.
+    @ObservationIgnored private var options = GameOptions()
     /// Whether the host has been asked to go on in another world.
     @ObservationIgnored private var isLeaving = false
 
@@ -55,9 +55,9 @@ final class LocationSession {
     @ObservationIgnored var gamepad = GamepadState() {
         didSet { gamepadChanged() }
     }
-    @ObservationIgnored var padLayout = PadLayout.original {
+    @ObservationIgnored var padMap = PadMap(.original) {
         didSet {
-            world.assist.promptGait = padLayout == .modern
+            world.assist.promptGait = padMap.layout == .modern
             world.assist.steersFreely = false
         }
     }
@@ -132,16 +132,9 @@ final class LocationSession {
     /// Some locations have no enhancements to choose.
     var hasPresets: Bool { stage.settings(for: .original) != stage.settings(for: .enhanced) }
 
-    /// Whether the player has not asked for the original picture, for the menus outside of a location.
-    static var prefersFineMenus: Bool {
-        UserDefaults.standard.string(forKey: presetKey) != GraphicsPreset.original.rawValue
-    }
-
-    /// Whether the menus are drawn with more pixels than the original has. They follow the choice of the player also
-    /// where nothing else can change.
-    private var hasFineMenus: Bool {
-        hasPresets ? preset != .original : Self.prefersFineMenus
-    }
+    /// Whether the player wants more pixels in the menus than the original has, where the graphics cannot change.
+    @ObservationIgnored var prefersFineMenus = true
+    private var hasFineMenus: Bool { hasPresets ? preset != .original : prefersFineMenus }
 
     /// Applies the options in turn. After an error, ``graphics`` tells which of them took effect.
     func setGraphics(_ settings: GraphicsSettings) throws {
@@ -172,26 +165,13 @@ final class LocationSession {
         }
     }
 
-    /// Chooses every option at once, here and in the locations and launches to come.
-    func setPreset(_ preset: GraphicsPreset) throws {
-        UserDefaults.standard.set(preset.rawValue, forKey: Self.presetKey)
-        try setGraphics(stage.settings(for: preset))
+    /// Degrees. Nil for the view of the original.
+    var fieldOfView: Float? {
+        didSet {
+            if fieldOfView != oldValue { render() }
+        }
     }
-
-    /// Applies the preset chosen last. Without one, a location keeps its own defaults.
-    func restorePreset() throws {
-        guard let name = UserDefaults.standard.string(forKey: Self.presetKey),
-            let preset = GraphicsPreset(rawValue: name)
-        else { return }
-        try setGraphics(stage.settings(for: preset))
-    }
-
-    private(set) var fov: Float
-
-    func adjustFOV(by delta: Float) {
-        fov = min(90, max(35, fov + delta))
-        render()
-    }
+    var fov: Float { fieldOfView ?? world.defaultFOV }
 
     init(
         world: World, hero: CharacterModel, stage: Stage, after last: LocationSession? = nil,
@@ -199,6 +179,8 @@ final class LocationSession {
         onSoundFailure: @escaping (SoundFailure) -> Void, onRequest: @escaping (LocationRequest) -> Void
     ) {
         self.world = world
+        // What shakes on the way out of a map goes on in the next one.
+        if let last, last.world.nextLocation != nil { self.world.vibration = last.world.vibration }
         self.onRequest = onRequest
         menuPainter = world.map.menus.map(MenuPainter.init)
         scenePainter = world.map.story.map { ScenePainter($0, assets: world.map.menus) }
@@ -213,13 +195,14 @@ final class LocationSession {
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
         combatAudio = CombatAudio(chip: chip, output: sound)
         controlling = world.controlling
-        fov = world.defaultFOV
         // The art lives next to the game's folder, not in it.
         let art = map.location.isOutdoors ? "Art/Street/Local" : "Art/Rooms/Local"
         let materials = SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: art) }
             .first { FileManager.default.fileExists(atPath: $0.path) }
         stage.install(world, materialDirectory: materials)
         for title in stage.shownModTitles { graphics[mod: title] = true }
+        options = world.options
+        chip?.levels = world.isDemo ? .demo(options) : SoundLevels(options)
         if world.openingAmbience { storyAudio.playAmbience() }
         prepareMovie()
         render()
@@ -307,21 +290,20 @@ final class LocationSession {
         world.reset(combatRules: combatRules)
         combatStatus = world.combatStatus
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
-        fov = world.defaultFOV
         gate.restart()
         render()
         if controlling { prepareMovie() }
     }
 
     func controlHarry(_ enabled: Bool) {
-        guard enabled != controlling else { return }
+        guard enabled != controlling, !world.isDemo else { return }
+
         stopMoving()
         storyAudio.stopVoice()
         combatAudio.stop()
         world.controlHarry(enabled)
         if world.spottedCheryl { discardMovie() }
         controlling = world.controlling
-        fov = world.defaultFOV
         gate.restart()
         render()
     }
@@ -350,6 +332,8 @@ final class LocationSession {
     }
 
     func look(horizontal: Float, vertical: Float) {
+        guard !world.isDemo else { return }
+
         dragTilt = simd_clamp(dragTilt - SIMD2(horizontal, vertical), SIMD2(repeating: -1), SIMD2(repeating: 1))
         world.look(horizontal: horizontal, vertical: vertical)
         render()
@@ -363,6 +347,8 @@ final class LocationSession {
 
     /// Whether the action has a use right now, so that one button can serve several.
     func accepts(_ action: PlayerAction) -> Bool {
+        guard !world.isDemo else { return false }
+
         if inMenu {
             return switch action {
             case .menu, .move: true
@@ -371,7 +357,7 @@ final class LocationSession {
         }
 
         return switch action {
-        case .menu(.inventory), .menu(.map): !inCutscene && world.hasMenus
+        case .menu(.inventory), .menu(.map), .menu(.options): !inCutscene && world.hasMenus
         case .menu: false
         case .skip: inCutscene
         case .decline: world.takesPresses
@@ -419,15 +405,20 @@ final class LocationSession {
         }
     }
 
+    /// A button of the controller has gone down, whatever it does.
+    func padPress(_ button: PadButton) {
+        if inMenu { world.padPress(button) }
+    }
+
     /// The keyboard has no stick to switch targets with, so it keeps the original aim.
     private func prepareAim(on device: InputDevice) {
-        world.assist.tracksTargets = padLayout == .modern && device == .gamepad
+        world.assist.tracksTargets = padMap.layout == .modern && device == .gamepad
         if world.assist.tracksTargets { runningOn = false }
     }
 
     /// The keyboard keeps the original turning speed and camera, whatever the layout.
     private func steer(with device: InputDevice) {
-        world.assist.steersFreely = padLayout == .modern && device == .gamepad
+        world.assist.steersFreely = padMap.layout == .modern && device == .gamepad
     }
 
     private func updateKeys() {
@@ -445,7 +436,7 @@ final class LocationSession {
         let used =
             stick.isEngaged
             || gamepad.rightStick.pastDeadZone(Self.lookDeadZone) != .zero
-            || !padLayout.heldActions(in: gamepad).isEmpty
+            || !padMap.heldActions(in: gamepad).isEmpty
         guard used != usesGamepad else { return }
 
         if !continuous { gate.restart() }
@@ -460,8 +451,8 @@ final class LocationSession {
         runGap = PlayerStick(tilt: gamepad.leftStick).sustainsRun(movement) ? 0 : runGap + seconds
         if runGap > Self.runGrace { runningOn = false }
 
-        let pressed = padLayout.heldActions(in: gamepad)
-        for action in padLayout.continuousActions {
+        let pressed = padMap.heldActions(in: gamepad)
+        for action in padMap.continuousActions {
             input(action, down: pressed.contains(action), from: .gamepad)
         }
 
@@ -545,10 +536,18 @@ final class LocationSession {
 
     private func askHost() {
         if let card = world.savedCard { onRequest(.save(card)) }
-        if world.opensSettings { onRequest(.openSettings) }
+        if options != world.options {
+            options = world.options
+            chip?.levels = SoundLevels(options)
+            onRequest(.keepOptions(options))
+        }
+        for request in world.settingsRequests { onRequest(.change(request)) }
         guard !isLeaving else { return }
 
-        if world.isOver {
+        if world.isDemoOver {
+            isLeaving = true
+            onRequest(.endDemo)
+        } else if world.isOver {
             isLeaving = true
             onRequest(.endGame)
         } else if let next = world.nextLocation {
@@ -574,7 +573,7 @@ final class LocationSession {
         updateControls()
         let line = world.subtitle
         // Beyond the end of the page the length no longer matters.
-        let length = min(world.subtitleLength, line?.utf8.count ?? 0)
+        let length = min(world.subtitleLength, line?.consoleBytes.count ?? 0)
         if subtitle != line || subtitleLength != length {
             subtitle = line
             subtitleLength = length
@@ -583,6 +582,8 @@ final class LocationSession {
         updateChoice()
         updateScreen()
         guard world.movieFrame == nil else { return }
+
+        stage.screenLift = world.activeOptions.screenLift
         stage.render(
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
@@ -613,7 +614,8 @@ final class LocationSession {
         choiceImage = next.flatMap { choice in
             let colors = choice.answers.enumerated().flatMap { index, answer in
                 // The break after the line has a color as well.
-                Array(repeating: index == choice.selection ? choice.color : .white, count: answer.utf8.count + 1)
+                Array(
+                    repeating: index == choice.selection ? choice.color : .white, count: answer.consoleBytes.count + 1)
             }
             return makeText(choice.answers.joined(separator: "\n"), colors: colors, isCentered: false)
         }

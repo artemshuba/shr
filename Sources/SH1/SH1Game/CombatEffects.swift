@@ -61,6 +61,7 @@ package struct CombatEffects: Sendable {
         var expansion = 0
         var rifleSmoke = false
         var blood: BloodSource = .harry
+        var palette = 0
         /// How much closer than it is the ordering table takes the blood, metres. The wings of the Floatstinger would
         /// hide its own.
         package var pull: Float { blood == .floatstinger ? 96.0 / 256 : 32.0 / 256 }
@@ -96,6 +97,9 @@ package struct CombatEffects: Sendable {
         var point = ParticlePoint.zero
         var shift = ParticlePoint.zero
     }
+
+    /// What the options make of red blood. It counts for the blood that comes from now on.
+    var bloodColor = GameOptions.BloodColor.normal
 
     private var slots = Array(repeating: Particle.empty, count: 200)
     private var cursor = 0
@@ -267,7 +271,7 @@ package struct CombatEffects: Sendable {
     ) {
         guard let blood else { return }
 
-        let size = blood.size(ofHit: size)
+        let size = blood.size(ofHit: size), palette = blood.palette(in: bloodColor)
         wounds.add(at: point, body: anchor, size: size, blood: blood, bullet: bullet)
         let burst = BloodBurst(size: size, random: &random)
         let source = ParticlePoint(particle: point)
@@ -289,7 +293,7 @@ package struct CombatEffects: Sendable {
             slots[slot] = .sprite(
                 Sprite(
                     position: p, pattern: pattern, size: 6 * size, anchor: index,
-                    elapsed: random.rand16(.blood) & 255, blood: blood))
+                    elapsed: random.rand16(.blood) & 255, blood: blood, palette: palette))
         }
 
         guard burst.stains > 0 else { return }
@@ -319,7 +323,7 @@ package struct CombatEffects: Sendable {
                 Drop(
                     position: p, velocity: -(random.rand16(.drop) & 2048), floor: floor.height,
                     pattern: random.rand16(.drop) & 15, size: 6 + (random.rand16(.drop) & 15),
-                    anchor: index, blood: blood))
+                    anchor: index, blood: blood, palette: palette))
             splats[j] = slot
             added = true
         }
@@ -349,7 +353,8 @@ package struct CombatEffects: Sendable {
             slots[slot] = .pool(
                 Pool(
                     slot: slot, owner: owner, layout: layout,
-                    position: [x, p.y, z], pattern: pattern, limit: size, time: time))
+                    position: [x, p.y, z], pattern: pattern, palette: layout.source.palette(in: bloodColor),
+                    limit: size, time: time))
         }
     }
 
@@ -462,7 +467,8 @@ package struct CombatEffects: Sendable {
         slots[slot] = .stain(
             Stain(
                 slot: slot, position: drop.position, pattern: drop.pattern,
-                size: drop.size, time: random.rand16(.landing) & 255, blood: drop.blood))
+                size: drop.size, time: random.rand16(.landing) & 255, blood: drop.blood,
+                palette: drop.palette))
     }
 
     private mutating func advance(

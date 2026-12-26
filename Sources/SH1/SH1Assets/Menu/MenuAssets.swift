@@ -30,23 +30,26 @@ package final class MenuAssets: Sendable {
     package let saveTexts: SaveTexts
     /// Behind the list of saves.
     package let saveBackground: DiscPicture
+    package let options: OptionAssets
     private let words: [MenuWord: String]
     private let map: MapName
     private let library: Library
 
-    init(_ map: MapName, overlay: Data, in library: Library) throws {
+    init(_ map: MapName, texts messages: MapMessages, language: TextLanguage, in library: Library) throws {
         self.map = map
         self.library = library
         font = try Atlas.subtitles(library.file("1ST/FONT16.TIM"))
         portrait = try library.picture(Self.portraitFile, origin: Self.portraitOrigin, size: Self.portraitSize)
-        texts = try ItemTexts(library.file("VIN/ITEM_ENG.BIN")).texts
+        texts = try ItemTexts(library.file(language.itemFile)).texts
         saveTexts = try SaveTexts(library.file("VIN/SAVELOAD.BIN"))
         saveBackground = try library.picture("TIM/SAVELOAD.TIM")
+        options = try OptionAssets(library)
         paperMaps = try PaperMapTables(library.program)
         notices = try Dictionary(
-            uniqueKeysWithValues: Notice.allCases.map { ($0, try StoryPage.group(from: $0.rawValue, in: overlay)) })
+            uniqueKeysWithValues: Notice.allCases.map { ($0, try StoryPage.group(from: $0.rawValue, in: messages)) })
         words = try Dictionary(
-            uniqueKeysWithValues: MenuWord.allCases.map { ($0, try library.program.text(at: $0.rawValue)) })
+            uniqueKeysWithValues: MenuWord.allCases.map { ($0, try library.program.text(at: $0.address(in: language))) }
+        )
     }
 
     package subscript(word: MenuWord) -> String { words[word] ?? "" }

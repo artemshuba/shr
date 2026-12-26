@@ -72,6 +72,16 @@ func alleyRows() throws {
     #expect(events.current == nil)
 }
 
+/// The save of a demo has set flag 0, which stands for no flag in a row.
+@Test func rowWithoutAFlagIsNeverDone() {
+    let row = MapEvent(
+        row: 15, requiredFlag: 0, completeFlag: 0, transitionFlags: 0, target: .room(.fixture), trigger: .tick,
+        activation: .automatic)
+    var events = EventDispatcher([row], flags: [0])
+    _ = events.beginTick(at: .zero, yaw: 0)
+    #expect(events.current?.row == 15)
+}
+
 @Test(.needsDisc)
 func messagesAndLockedDoors() throws {
     let collision = TownCollision(map: try TestDisc.map(.opening))

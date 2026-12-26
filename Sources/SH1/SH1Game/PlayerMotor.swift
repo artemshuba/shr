@@ -19,6 +19,10 @@ struct PlayerMotor: Sendable {
         var promptGait = false
         /// Custom. Sidesteps stay available with a target, where the original switches targets.
         var strafes = false
+        /// The turn that is held. A lock on a target keeps it from turning Harry, but not from ending a slide sideways.
+        var holdsTurn = false
+        /// Whether the update before has cleared what the polls remember.
+        var forgetsInput = false
         var armed: Bool { phase != .lowered && phase != .lowering }
         var ready: Bool {
             phase == .lowered || phase == .aiming || phase == .reload || phase == .firing
@@ -32,16 +36,19 @@ struct PlayerMotor: Sendable {
         var forward: Bool { up != 0 }
         var chord: Bool { leftTap != 0 && rightTap != 0 }
         var back = false, run = false
+        /// A jump backward takes the button itself, whichever way the options read it.
+        var jumps = false
         /// Strength and direction of steering, -64...64.
         var turn = 0
         var side = 0
         /// The direction on this poll, without the forward history.
         private(set) var vertical = 0
 
-        mutating func read(_ controls: Set<Control>, turnStrength: Int, running: Bool, linking: Bool) {
+        mutating func read(_ controls: Set<Control>, turnStrength: Int, running: Bool, reversesRun: Bool, forgets: Bool)
+        {
             // Forward survives two polls. The quick-turn chord remembers each
             // sidestep edge for six polls. A gait link clears both histories.
-            if linking {
+            if forgets {
                 up = 0
                 leftTap = 0
                 rightTap = 0
@@ -58,6 +65,7 @@ struct PlayerMotor: Sendable {
             turn = Int(controls.axis(.right, .left)) * turnStrength
             side = Int(controls.axis(.stepRight, .stepLeft))
             run = running
+            jumps = running != reversesRun
         }
     }
 
@@ -69,6 +77,8 @@ struct PlayerMotor: Sendable {
     private static let katanaHoldLungeKey = 587
 
     private var input = Input()
+    /// `extraRetreatTurn`
+    private var turnsAlikeBackward = false
     private var pace = StickPace()
     private var starting = false
     private var stopping = false
@@ -84,6 +94,8 @@ struct PlayerMotor: Sendable {
     private(set) var runDistance = 0
     private(set) var headingOffset = 0
     private(set) var yaw = 0
+    /// D_800C454C, how far the controls turned Harry on this update. A weapon that turns him replaces it.
+    private(set) var steering = 0
     var heading: Int { (yaw + headingOffset) & 4095 }
     private(set) var lift: Int?
     private(set) var skipFirstContact = false
@@ -124,6 +136,11 @@ struct PlayerMotor: Sendable {
         self = PlayerMotor(standing: standing)
     }
 
+    /// Something other than the controls turned Harry.
+    mutating func face(_ heading: Int) {
+        yaw = heading & 4095
+    }
+
     /// Whether Harry turns around or jumps back.
     var isCommitted: Bool { [.quickLeft, .quickRight, .jumpBack].contains(state) }
 
@@ -155,7 +172,7 @@ struct PlayerMotor: Sendable {
     /// walk/run links, the new animation starts on the next update.
     mutating func update(
         _ step: CombatStep, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool, stance: Stance,
-        position: SIMD3<Float>, facing: Int, grounded: Bool, health: Int,
+        habits: WalkingHabits = WalkingHabits(), position: SIMD3<Float>, facing: Int, grounded: Bool, health: Int,
         contacts: Int, collision: TownCollision
     ) {
         let dt = step.delta
@@ -164,10 +181,13 @@ struct PlayerMotor: Sendable {
         lift = nil
         skipFirstContact = false
         skipSecondContact = false
-        input.read(controls, turnStrength: stick.turnStrength, running: running, linking: legs.changingGait)
+        input.read(
+            controls, turnStrength: stick.turnStrength, running: running, reversesRun: habits.reversesRun,
+            forgets: legs.changingGait || stance.forgetsInput)
+        turnsAlikeBackward = habits.reversesRetreat
         pace.stick = stick
         let obstacle = wall.probe(at: position, heading: heading, speed: speed, in: collision)
-        if stance.phase.isSwing && stance.weapon != .chainsaw && state != .idle {
+        if stance.phase.isSwing && stance.weapon.stopsToStrike && state != .idle {
             state = .idle
             starting = false
             stopping = false
@@ -249,7 +269,8 @@ struct PlayerMotor: Sendable {
         }
 
         // Player_CharaRotate divides by the full strength of 64, then 2520 by 16.
-        yaw = (yaw + ((turnRate * input.turn * dt) >> 10)) & 4095
+        steering = (turnRate * input.turn * dt) >> 10
+        yaw = (yaw + steering) & 4095
         starting = state != prior && !legs.changingGait
         if state != prior {
             jumpStarted = false
@@ -262,7 +283,18 @@ struct PlayerMotor: Sendable {
             from: prior, to: soundMotion, delta: dt, health: health, phase: stance.phase, pace: pace,
             contactStatus: contactStatus)
         torso.follow(legs, prior: torsoMotion, delta: dt, health: health, pace: pace)
-        torsoMotion = soundMotion
+        torsoMotion = nextTorsoMotion(stance)
+    }
+
+    /// Player_UpperBodyStateUpdate without a weapon in the hands. The torso turns at once, while the legs first
+    /// finish their link to the idle pose.
+    private func nextTorsoMotion(_ stance: Stance) -> Motion {
+        guard state == .idle else { return state }
+        guard stance.phase == .lowered, input.turn != 0 else { return .idle }
+
+        // A torso that comes from another state stands for one update before it turns.
+        let stands = torsoMotion == .idle || torsoMotion.turning
+        return stands ? (input.turn > 0 ? .turnRight : .turnLeft) : .idle
     }
 
     private mutating func advanceIdle(
@@ -290,7 +322,7 @@ struct PlayerMotor: Sendable {
                 state = input.run && !stance.armed && obstacle == .clear ? .run : .walk
             } else if input.back {
                 if !(stance.attacking || stance.phase == .reload) || speed == 0 {
-                    state = input.run && !stance.armed ? .jumpBack : .back
+                    state = input.jumps && !stance.armed ? .jumpBack : .back
                 }
             } else if input.side != 0 && (!stance.locked || stance.strafes) {
                 let right = input.side > 0
@@ -312,7 +344,7 @@ struct PlayerMotor: Sendable {
         var turnRate = stance.attacking || stance.phase == .reload ? 0 : (input.run ? 10 : 7)
         // Player_CharaRotate observes the newly selected state even
         // on the first update, before the backward link begins.
-        if state == .back { turnRate = -turnRate }
+        if state == .back && !turnsAlikeBackward { turnRate = -turnRate }
         if stance.phase == .aiming && !stance.locked && input.turn != 0 {
             let rotation = (turnRate * input.turn * dt) >> 6
             let scaled =
@@ -324,7 +356,7 @@ struct PlayerMotor: Sendable {
                 }
             speed = Int(Int16(truncatingIfNeeded: scaled)) * Self.referenceStep / dt
         }
-        if speed == 0 || input.turn != 0 { headingOffset = 0 }
+        if speed == 0 || input.turn != 0 || stance.holdsTurn { headingOffset = 0 }
         return turnRate
     }
 
@@ -346,24 +378,24 @@ struct PlayerMotor: Sendable {
         let second = key == right || key == right + 1
         if stopping {
             if !coast || first || second { state = .idle }
+        } else if !forward {
+            if input.jumps && !stance.armed && !coast && (second || key == 46 || key == 47) { state = .jumpBack }
         } else if input.run && !stance.armed {
-            if forward && obstacle == .clear && (first || second) {
+            if obstacle == .clear && (first || second) {
                 state = .run
                 legs.select(.run, gaitKey: first ? 36 : 26)
                 skipFirstContact = first
-            } else if forward && obstacle == .clear && stance.promptGait && !legs.linking && !legs.changingGait {
+            } else if obstacle == .clear && stance.promptGait && !legs.linking && !legs.changingGait {
                 state = .run
                 legs.select(.run, gaitKey: GaitLink.runKey(fromWalk: key))
                 skipFirstContact = GaitLink.walkStride.contains(key)
-            } else if !forward && (second || key == 46 || key == 47) && !coast {
-                state = .jumpBack
             }
         }
         if state == prior && input.chord && !stance.locked && !stance.attacking && !legs.changingGait {
             state = input.turn < 0 ? .quickLeft : .quickRight
         }
         var turnRate = (forward || stance.locked) ? 5 : 4
-        if state == .back { turnRate = -turnRate }
+        if state == .back && !turnsAlikeBackward { turnRate = -turnRate }
         headingOffset = forward ? 0 : 2048
         return turnRate
     }
@@ -485,6 +517,8 @@ struct PlayerMotor: Sendable {
             legs.equip(row, weapon: stance.weapon, restart: stance.restart, copy: stance.follow)
             guard !legs.linking, stance.upperLinked else { return false }
             if stance.phase.isSwing {
+                // Legs that only stand ready under the swing of the torso can walk on.
+                if legs.weaponTrack?.row == .ready { return legs.weaponTrack?.finished == true }
                 // A chainsaw can keep cutting while Harry walks.
                 return stance.weapon == .chainsaw
                     && (legs.status >= WeaponTrack.firstActionLink || legs.weaponTrack?.finished == true)
@@ -501,7 +535,8 @@ struct PlayerMotor: Sendable {
             let tired = !stance.armed && legs.exhaustion.tired(health: health)
             legs.select(tired ? .exhausted : .idle, restart: true)
         }
-        return stance.ready && (!legs.linking || stance.armed)
+        let isSettled = !legs.linking && (!torso.linking || stance.promptGait)
+        return stance.ready && (isSettled || stance.armed)
     }
 
     private mutating func reduce(_ value: Int) {
@@ -521,14 +556,14 @@ struct PlayerMotor: Sendable {
             return (((value * c) >> 12) * c) >> 12
         }
         let x = adjust(v.x, slope.x), z = adjust(v.y, slope.y)
-        let magnitude = Int(Double(x * x + z * z).squareRoot())
+        let magnitude = CombatRoot.whole(x * x + z * z)
         return speed < 0 ? -magnitude : magnitude
     }
 
     mutating func record(_ offset: SIMD3<Int>) {
         if state.running {
             let x = offset.x, y = offset.y, z = offset.z
-            runDistance += Int(Double(x * x + y * y + z * z).squareRoot())
+            runDistance += CombatRoot.whole(x * x + y * y + z * z)
         } else {
             runDistance = 0
         }

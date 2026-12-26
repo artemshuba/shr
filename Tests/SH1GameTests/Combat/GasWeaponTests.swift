@@ -484,8 +484,12 @@ func combatStreetGas() throws {
     // Shared smoke draws alter the attack jump timing. With the
     // same input schedule the downward thrust passes under the first
     // Groaner. Keep both paths as integration regressions.
-    let runs: [(Weapon, Set<Control>)] = [(.chainsaw, []), (.drill, []), (.drill, [.forward]), (.drill, [.backward])]
-    for (weapon, direction) in runs {
+    // The last run begins a little later, because the motor draws random numbers for the controller too. The attack
+    // starts after a delay in thirtieths of a second.
+    let runs: [(Weapon, Set<Control>, delay: Int)] = [
+        (.chainsaw, [], 45), (.drill, [], 45), (.drill, [.forward], 45), (.drill, [.backward], 50),
+    ]
+    for (weapon, direction, delay) in runs {
         var prior: [[Int]]?
         for hz in [120, 30] {
             var frames: [[Int]] = []
@@ -498,8 +502,9 @@ func combatStreetGas() throws {
             world.combatKey(.select(weapon), down: true)
             world.combatKey(.aim, down: true)
             for i in 0..<(hz * 5) {
-                if i == hz * 3 / 2 { world.combatKey(.attack, down: true) }
-                let buttons: Set<Control> = i >= hz * 3 / 2 ? direction : []
+                let start = hz * delay / 30
+                if i == start { world.combatKey(.attack, down: true) }
+                let buttons: Set<Control> = i >= start ? direction : []
                 world.advance(seconds: 1.0 / Double(hz), controls: buttons, running: false)
                 guard let scene = world.combat else { break }
                 if let attack = scene.gasAttack { attacks.insert(attack.rawValue) }
@@ -734,9 +739,8 @@ private struct GasBloodRun {
             if let cut = arms.gasAttack { arms.gas.advance(step.delta, weapon: weapon, attackID: cut.rawValue) }
             arms.input.trigger.sample(poll: poll, aimedGun: false)
             arms.update(step, player: &player, field: &field)
-            _ = arms.attack(
-                step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
-                enemies: &enemies, field: &field)
+            arms.attackInPlace(
+                step, &player, collision: street, rig: RangeFixture.rig(), enemies: &enemies, field: &field)
             enemies.deliverCuts()
 
             let draws = (field.random.draws ?? []).dropFirst(drawn)

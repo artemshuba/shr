@@ -78,7 +78,7 @@ struct AirStreetArrival {
     /// The other side of the triangle to a point ``distance`` away. Nil if the first one is longer already.
     private static func leg(_ offset: Int) -> Int? {
         let square = (distance * distance << 12) - (offset * offset) >> 12
-        return square < 0 ? nil : Int(Double(square << 12).squareRoot())
+        return square < 0 ? nil : CombatRoot.q12(square)
     }
 
     private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {

@@ -55,7 +55,8 @@ package struct World: Sendable {
     package private(set) var lighterCue: CombatMix?
     var storyMusic: StoryMusic?
     /// The volumes of ``MapScene/songs``. Nil while the map has not started it.
-    package var musicMix: MusicMix? { storyMusic?.mix }
+    /// A demo has no music: its recording leaves the volume of the song at nothing.
+    package var musicMix: MusicMix? { isDemo ? nil : storyMusic?.mix }
     var events = EventDispatcher([])
     var activeEvent: MapEvent? { events.current }
     package var opening: OpeningScene? {
@@ -112,8 +113,12 @@ package struct World: Sendable {
     var menuInput = MenuInput()
     /// SysFlag_MenuActive. The music comes back once the picture has.
     var hasMenuMusic = false
-    /// Whether the player has asked for the settings since the last display update.
-    package internal(set) var opensSettings = false
+    /// What the player has chosen in the options. The host gives it to every world, and keeps what changes.
+    package var options = GameOptions() { didSet { followOptions() } }
+    /// The pages that the host adds to the options.
+    var settingsPages = [SettingsPage]()
+    /// What the player has chosen there since the last display update.
+    package internal(set) var settingsRequests = [SettingsRequest]()
     /// How hard the story is. The practice encounter has rules of its own.
     let difficulty: CombatDifficulty
     /// What this map has started from.
@@ -175,6 +180,8 @@ package struct World: Sendable {
     }
     var lens = EventLens()
     var combatClock = CombatClock()
+    /// What shakes the controller. It goes on in the next map.
+    package var vibration = Vibration()
     private var eventClock = EventClock(hz: World.hz)
     var skipRequested = false
     var screen = BlackScreen.clear
@@ -318,6 +325,11 @@ package struct World: Sendable {
         return PALCamera.fov()
     }
 
+    /// Plays instead of the player: ``World/play(_:)``.
+    var demo: DemoPlayback?
+    /// The seconds of the last tick.
+    private var tickLength: Double { demo.map { Double($0.step.seconds) } ?? clock.step }
+
     var collision: TownCollision
     var player: TownPlayer
     var roadCamera: RoadCamera
@@ -342,8 +354,8 @@ package struct World: Sendable {
         guard controlling, !isStaged, let old = previousStep else {
             return (visiblePlayer, camera)
         }
-        let t = clock.fraction
-        let actor = player.interpolated(from: old.player, fraction: t, step: clock.step)
+        let t = demo?.fraction ?? clock.fraction
+        let actor = player.interpolated(from: old.player, fraction: t, step: tickLength)
         let view = old.camera.interpolated(to: roadCamera.pose, fraction: t)
         guard !roadCamera.isDirected else { return (actor, view) }
 
@@ -481,6 +493,8 @@ package struct World: Sendable {
             )
         }
         if isPractice { encounter?.scene.arms.ammunition.unlimited = unlimited }
+        let options = activeOptions
+        encounter?.scene.follow(options)
         cafe = map.cafe == nil ? nil : CafeStory()
         visit = nil
         belongings = Belongings()
@@ -875,6 +889,7 @@ package struct World: Sendable {
                 collision = TownCollision(map: map)
             }
             player = TownPlayer(collision: collision, opening: map.opening)
+            player.habits = WalkingHabits(activeOptions)
             restart(rules: combatRules)
         } else {
             camera =
@@ -1024,6 +1039,7 @@ package struct World: Sendable {
             CombatScene(
                 enemies: children, rig: CombatRig(combatAssets),
                 light: isLit ? .lamp : .dark, random: random, difficulty: difficulty, location: map.location))
+        followOptions()
     }
 
     /// The rooms that the town of SHR covers have no rule of their own, so the scene leaves their number out.
@@ -1072,7 +1088,11 @@ package struct World: Sendable {
             return
         }
 
-        encounter?.scene.tickEnemies(combatClock.next(raw: raw), player: player, collision: collision, camera: camera)
+        admitEnemies()
+        let step = combatStep(raw: raw)
+        collision.gatherCeilings(around: ceilingCenter)
+        encounter?.scene.tickEnemies(
+            step, player: player, collision: collision, camera: camera, demoSeed: demo?.seed)
     }
 
     /// Harry among the children. His own controls stay, but now others stand in his way.
@@ -1080,9 +1100,14 @@ package struct World: Sendable {
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool
     ) {
         let heading = heading(controls: controls, stick: stick, running: running, seconds: dt), ear = eye
-        encounter?.scene.tick(
-            combatClock.next(raw: raw), player: &player, controls: stick.steer(controls), stick: stick,
-            heading: heading, running: running, collision: collision, camera: ear, assist: assist)
+        let step = combatStep(raw: raw)
+        collision.gatherCeilings(around: ceilingCenter)
+        encounter?.scene.tickHarry(
+            step, player: &player, controls: stick.steer(controls), stick: stick,
+            heading: heading, running: running, collision: collision, camera: ear, assist: assist,
+            demoSeed: demo?.seed)
+        admitEnemies()
+        encounter?.scene.tickOthers(step, player: player, collision: collision)
         guard encounter?.scene.injury.dead == true else { return }
 
         guard map.location == .opening else {
@@ -1246,7 +1271,7 @@ package struct World: Sendable {
         let turn = (player.yaw - (previousStep?.player.yaw ?? player.yaw)).wrapped / dt
         guard let subject = encounter?.scene.cameraSubject(player, turnRate: turn, elapsed: raw) else { return }
         let oldView = roadCamera.pose
-        let farView = controls.contains(.farView)
+        let farView = looksAhead(controls)
         aimCarousel(looksAhead: farView, isNew: false, seconds: dt)
         aimIncubator(looksAhead: farView)
         let pace = trailPace(brisk: farView || encounter?.scene.hasTarget == true)
@@ -1256,7 +1281,8 @@ package struct World: Sendable {
         previousStep = (player, cut && carousel == nil ? roadCamera.pose : oldView)
         if lens.shade > 0 { lens.advance(active: false, seconds: Double(dt)) }
         let heading = heading(controls: controls, stick: stick, running: running, seconds: dt)
-        let ear = eye, step = combatClock.next(raw: raw)
+        let ear = eye, step = combatStep(raw: raw)
+        collision.gatherCeilings(around: ceilingCenter)
         encounter?.scene.tick(
             step, player: &player, controls: stick.steer(controls), stick: stick,
             heading: heading, running: running, collision: collision, camera: ear, assist: assist)
@@ -1327,7 +1353,7 @@ package struct World: Sendable {
         darknessCue = nil
         stopsVoice = false
         sceneSounds = []
-        opensSettings = false
+        settingsRequests = []
         savedCard = nil
         encounter?.scene.clearSounds()
         playDoor(closingDoor)
@@ -1340,32 +1366,15 @@ package struct World: Sendable {
         let dt = Float(clock.step)
         if nextLocation != nil || loadedGame != nil { return }
         if controlling {
-            let locked = inCutscene
-            for _ in 0..<clock.steps(for: delta) {
-                let raw = eventClock.tick()
-                defer {
-                    screen.advance(raw: raw)
-                    whiteScreen.advance(raw: raw)
+            if demo != nil {
+                advanceDemo(seconds: delta)
+            } else {
+                let locked = inCutscene
+                for _ in 0..<clock.steps(for: delta) {
+                    tick(
+                        raw: eventClock.tick(), dt: dt, controls: controls, stick: stick, running: running,
+                        locked: locked)
                 }
-                countTime(raw: raw)
-                if menu != nil {
-                    advanceMenu(raw: raw)
-                    continue
-                }
-
-                let isShort = hidesWorld
-                visit?.tick(hidesWorld: isShort)
-                updateAlley(raw: raw)
-                pit?.update(raw: raw)
-                if isPractice {
-                    advanceCombat(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
-                    continue
-                }
-                advanceStory(
-                    raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
-                updateCafe(raw: raw)
-                updateEnemies(raw: raw)
-                updateVisit()
             }
             if !isStaged { camera = eye }
         } else {
@@ -1373,6 +1382,48 @@ package struct World: Sendable {
         }
         updateSnow(seconds: delta)
     }
+
+    /// - Parameters:
+    ///   - raw: The length of the tick in Q12 seconds.
+    ///   - dt: The same in seconds.
+    ///   - locked: Whether a scene had the controls before this display update.
+    mutating func tick(
+        raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool, locked: Bool
+    ) {
+        defer {
+            screen.advance(raw: raw)
+            whiteScreen.advance(raw: raw)
+            shake(raw: raw)
+        }
+        countTime(raw: raw)
+        if menu != nil {
+            advanceMenu(raw: raw)
+            return
+        }
+
+        let running = running != activeOptions.reversesRun
+        let isShort = hidesWorld
+        if demo == nil { visit?.tick(hidesWorld: isShort) } else { visit?.tick(length: raw) }
+        updateAlley(raw: raw)
+        pit?.update(raw: raw)
+        if isPractice {
+            advanceCombat(raw: raw, dt: dt, controls: controls, stick: stick, running: running)
+            return
+        }
+
+        advanceStory(raw: raw, dt: dt, controls: controls, stick: stick, running: running, locked: locked)
+        updateCafe(raw: raw)
+        updateEnemies(raw: raw)
+        updateVisit()
+    }
+
+    /// Harry's native X and Z before he moves, Q12.
+    private var ceilingCenter: SIMD2<Int> {
+        [GroanerMovement.q(player.position.x), GroanerMovement.q(-player.position.z)]
+    }
+
+    /// A demo has recorded the length of each update. Everything else is on the clock of the encounter.
+    mutating func combatStep(raw: Int) -> CombatStep { demo?.step ?? combatClock.next(raw: raw) }
 
     /// Event selection reads the previous pose. A movie or a scripted camera
     /// can own the entire tick, including the frame that releases control.
@@ -1394,7 +1445,7 @@ package struct World: Sendable {
                 worldLit: isLit) != nil
         assert(scripted == (script != nil))
         if !holdsFrames { tickMusic(isDead: encounter?.scene.injury.dead == true) }
-        let farView = !locked && !inCutscene && lens.shade == 0 && controls.contains(.farView)
+        let farView = !locked && !inCutscene && lens.shade == 0 && looksAhead(controls)
         let pace = darknessPace, moved = isScripted
         if isFrozen {
             advanceFrozen(raw: raw)
@@ -1434,6 +1485,7 @@ package struct World: Sendable {
         case .collapse:
             cinematic = false
             silence()
+            vibration.play(Vibration.Request(script: .clearAll))
             completeEvent()
         case .room(let change):
             advanceRoom(change, raw: raw)
@@ -1489,7 +1541,7 @@ package struct World: Sendable {
         }
         // The bars wait behind a picture of the disc.
         if picture == nil {
-            lens.advance(active: scripted && cinematic, seconds: clock.step, effective: effective)
+            lens.advance(active: scripted && cinematic, seconds: tickLength, effective: effective)
         }
         followPlayer(from: before, scripted: scripted, farView: farView, dt: dt)
     }
@@ -1523,6 +1575,7 @@ package struct World: Sendable {
             player.footing(scripted: scripted), material: collision.material(at: player.groundPosition),
             in: map.location, at: player.groundPosition, random: &random)
         for step in steps {
+            if step.isStumble { vibration.play(.stumble) }
             footsteps.append(
                 StoryFootstep(
                     .harry(step.cue), at: player.position, volume: step.gain, pitch: step.pitch,
@@ -1590,7 +1643,7 @@ package struct World: Sendable {
     }
 
     /// Two answers stand above each other. A press counts once, however long it lasts.
-    private mutating func readDirections(_ controls: Set<Control>) {
+    mutating func readDirections(_ controls: Set<Control>) {
         let held = controls.intersection([.forward, .backward])
         if takesPresses {
             let pressed = held.subtracting(heldDirections)
@@ -1654,6 +1707,7 @@ package struct World: Sendable {
             screen = .black
             screen.start(.reveals)
             enter(change)
+            demo?.arrive()
         } else {
             script = .room(change)
         }

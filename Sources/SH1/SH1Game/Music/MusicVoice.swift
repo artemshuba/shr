@@ -34,13 +34,14 @@ struct MusicVoice: Sendable {
     private(set) var right = 0
 
     /// `volume_calc`. Every step rounds down.
-    mutating func updateVolume(_ channel: MusicChannel, bank: SoundBank) {
+    mutating func updateVolume(_ channel: MusicChannel, bank: SoundBank, isMono: Bool) {
         guard let program, let tone else { return }
 
         // `midi_master_vol_538` stays at 127.
         var level = (bank.volume * 127 * channel.expression * channel.volume) >> 14
         level = (level * program.volume * tone.volume) >> 14
-        let pan = min(Self.farRight, max(0, bank.pan + program.pan + tone.pan + channel.pan - Self.panOffset))
+        let position = isMono ? Self.center : bank.pan + program.pan + tone.pan + channel.pan - Self.panOffset
+        let pan = min(Self.farRight, max(0, position))
         left = level
         right = level
         if pan > Self.center {

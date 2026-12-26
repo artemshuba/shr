@@ -85,13 +85,13 @@ struct GroanerMovement: Sendable {
         }
     }
 
-    /// sharedFunc_800E33DC_2_s00. Zero shock uses the player's yaw.
+    /// sharedFunc_800E33DC_2_s00. Zero shock uses the player's yaw, which the source keeps within one positive turn.
     /// The velocity divisions truncate toward zero, even on upward hits.
     mutating func hit(from source: Float, impulse: SIMD3<Float>, prone: Bool) -> Groaner.Side {
         let horizontal = SIMD2(impulse.x, impulse.z)
         let magnitude = Self.q(GroanerNavigation.range(horizontal))
         let x = Self.q(impulse.x), z = Self.q(-impulse.z)
-        heading = x == 0 && z == 0 ? Self.units(source) : CombatAngles.angle(x, z)
+        heading = x == 0 && z == 0 ? Self.units(source) & 4095 : CombatAngles.angle(x, z)
         turnRate = prone ? 0 : max(1024, magnitude >> 2)
         reacting = true
         speed = (magnitude * 4096) / 4915

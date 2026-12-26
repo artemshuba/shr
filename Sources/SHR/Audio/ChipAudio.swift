@@ -26,11 +26,16 @@ final class ChipAudio {
         }
     }
 
+    /// Holds from the next ``commit(camera:)`` on, also for the song that is on.
+    var levels = SoundLevels()
+
     private(set) var device: (any ChipOutput)?
 
     private let output: SoundOutput
     private let player: ChipPlayer
     private var commands = ChipCommands()
+    /// What the chip has been told. Nil after a start.
+    private var isMono: Bool?
     /// Something has sounded since the start or the last ``stop()``.
     private var hasSounded = false
     /// Whether the output has to run. A positioned one can take half a second to start, so it always does.
@@ -89,8 +94,12 @@ final class ChipAudio {
     /// Hands the commands of an update to the chip.
     /// - Parameter camera: Where the picture is seen from.
     func commit(camera: CameraPose) {
-        let list = commands.list
+        var list = commands.list.map(levels.applied)
         commands = ChipCommands()
+        if isMono != levels.isMono {
+            isMono = levels.isMono
+            list.insert(.mono(levels.isMono), at: 0)
+        }
 
         let prepared = device?.prepare(list, batch: player.nextBatch, camera: camera) ?? list
         player.send(prepared, hold: device?.hold ?? 0)
@@ -103,6 +112,7 @@ final class ChipAudio {
         guard hasSounded else { return }
 
         hasSounded = false
+        isMono = nil
         device?.rest()
         player.rewind()
     }

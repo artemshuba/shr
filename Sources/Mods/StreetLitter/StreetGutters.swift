@@ -77,7 +77,8 @@ struct StreetGutters {
         let base = Self.level.lowerBound, range = Self.level.upperBound - base
         for index in distances.indices {
             bytes[index * 4] = UInt8(distances[index] / Self.reach * 255)
-            bytes[index * 4 + 1] = UInt8((heights[index] - base) / range * 255)
+            // Only the lower end of a foot is sure to lie within the level.
+            bytes[index * 4 + 1] = UInt8(simd_clamp((heights[index] - base) / range, 0, 1) * 255)
             bytes[index * 4 + 2] = UInt8(catches[index] * 255)
         }
         return TextureAsset(width: columns, height: rows, bytes: bytes)

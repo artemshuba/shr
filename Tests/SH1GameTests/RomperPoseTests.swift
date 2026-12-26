@@ -123,10 +123,10 @@ func combatRomperPose() throws {
     let assets = try RomperAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [
-            0xf58643d4, 0xf82701cd, 0xa87847af, 0x5fc2fa6d, 0x6d94204b, 0x5dcdbcba, 0x00e4b28d,
+            0x579dbb74, 0xf82701cd, 0x8ea4effd, 0x5fc2fa6d, 0x6d94204b, 0x5dcdbcba, 0x00e4b28d,
         ],
         120: [
-            0x6ab24d77, 0xbde2f205, 0x692375da, 0x712e8194, 0xef64ef5e, 0x0866bb36, 0x7a318d97,
+            0x99c4a5cf, 0x71b10d4b, 0x9bf9763c, 0x712e8194, 0x71a2a660, 0x0866bb36, 0x7a318d97,
         ],
     ]
     for hz in [25, 120] {
@@ -241,7 +241,7 @@ func combatRomperPinPose() throws {
         (0, false, 2864, 3264), (3000, false, 5864, 6264), (0, true, 2864, 3776), (3000, true, 5864, 3776),
     ]
     for (jump, street, dog, jack) in rows {
-        for (distance, ahead) in [(2000, 1638), (8000, 5133), (20000, 17133)] {
+        for (distance, ahead) in [(2000, 1638), (8000, 5130), (20000, 17085)] {
             for (anchor, expected) in [
                 (CameraAnchor(lift: 179 * 16), dog), (CameraAnchor(lift: 204 * 16, floor: street ? -512 : nil), jack),
             ] {
@@ -252,7 +252,9 @@ func combatRomperPinPose() throws {
                         anchor: anchor)
                 }
                 let at = enemy.map { $0.farWatch(from: subject, size: .wide) * 4096 }
-                #expect(at?.y == expected && at.map { abs($0.z) } == Float(ahead), "\(jump) \(street) \(distance)")
+                #expect(
+                    at?.y == expected && at.map { abs($0.z) } == Float(ahead),
+                    "\(jump) \(street) \(distance): \(at ?? .zero)")
             }
         }
     }

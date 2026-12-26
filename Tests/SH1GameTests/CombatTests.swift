@@ -455,7 +455,7 @@ func combatBanks() throws {
     let hits = stream.fire(
         weapon: .shotgun, ray: ray, aimTime: 0, target: ShotTarget(deltaQ12: [0, 0, 8192]), trace: trace)
     let rolls = [3864, 4146, 4344, 4498]
-    let points: [SIMD3<Float>] = [[-23, 92, 452], [3, 138, 449], [-39, 184, 461], [38, 113, 462]]
+    let points: [SIMD3<Float>] = [[-24, 91, 455], [3, 138, 452], [-39, 184, 463], [39, 112, 464]]
     #expect(hits.map { $0.point * 256 } == points)
     #expect(hits.map { $0.damage } == rolls.map { $0 * 50 })
     // The full encounter includes muzzle, audio and blood draws.

@@ -30,6 +30,14 @@ extension CombatMix {
         self.source = source
     }
 
+    /// The same sound with the volume that the player has chosen: Sd_SeVolumeGet. In mono nothing has a side.
+    /// - Parameter volume: Q7.
+    func scaled(by volume: Int, isMono: Bool) -> Self {
+        CombatMix(
+            volume: self.volume, balance: isMono ? 0 : balance, left: ((isMono ? level : left) * volume) >> 7,
+            right: ((isMono ? level : right) * volume) >> 7, fine: fine, source: isMono ? nil : source)
+    }
+
     /// Sfx_WithFalloffAndPitchPlay for a sound that loops at the table volume of 127. It fades evenly with the distance.
     /// - Parameters:
     ///   - volume: Q8 at the source.
@@ -51,10 +59,10 @@ extension CombatMix {
         ).fine
     }
 
-    /// Math_Vector3MagCalcSafe: Q12 in steps of 1/64 m. A host root stands in for the SDK's SquareRoot0 lookup.
+    /// Math_Vector3MagCalcSafe: Q12 in steps of 1/64 m.
     private static func coarseDistance(_ source: SIMD3<Float>, _ player: SIMD3<Float>) -> Int {
         let gap = CombatSpace.native(player) &- CombatSpace.native(source)
         let q6 = SIMD3(gap.x >> 6, gap.y >> 6, gap.z >> 6)
-        return Int(Double(q6.x * q6.x + q6.y * q6.y + q6.z * q6.z).squareRoot()) << 6
+        return CombatRoot.whole(q6.x * q6.x + q6.y * q6.y + q6.z * q6.z) << 6
     }
 }

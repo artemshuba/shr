@@ -91,9 +91,9 @@ private struct HauntReplay {
 func combatStalkerHaunt() throws {
     let assets = try TestDisc.combatAssets().child
     var replay = HauntReplay()
-    for expected: UInt32 in [0x2288_4de8, 0xbc55_16fc, 0xe4fc_a95c, 0x5660_a33c, 0x4b6f_ebff] {
+    for expected: UInt32 in [0xe542fab4, 0xda5addf5, 0x930ecc66, 0x5ddbdbef, 0x75d286df] {
         for _ in 0..<4000 { replay.step(assets: assets) }
         #expect(replay.check == expected)
     }
-    #expect(replay.outcomes == [.haunt: 15260, .wander: 2435, .swipe: 1202, .grab: 1103])
+    #expect(replay.outcomes == [.haunt: 15246, .wander: 2447, .swipe: 1212, .grab: 1095])
 }

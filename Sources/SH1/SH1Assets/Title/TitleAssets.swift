@@ -37,6 +37,7 @@ package final class TitleAssets: Sendable {
     package let saveTexts: SaveTexts
     /// Behind the list of saves.
     package let saveBackground: DiscPicture
+    package let options: OptionAssets
     package let sounds: StorySounds
     private let words: [TitleWord: String]
     private let library: Library
@@ -50,6 +51,7 @@ package final class TitleAssets: Sendable {
         title = try library.picture("TIM/TITLE_E.TIM")
         saveTexts = try SaveTexts(library.file("VIN/SAVELOAD.BIN"))
         saveBackground = try library.picture("TIM/SAVELOAD.TIM")
+        options = try OptionAssets(library)
         sounds = try StorySounds(ambience: Self.ambience, catalog: library.soundCatalog(), library: library)
         words = try Dictionary(
             uniqueKeysWithValues: TitleWord.allCases.map { ($0, try library.program.text(at: $0.rawValue)) })

@@ -63,13 +63,18 @@ extension World {
         playDoor(map.story?.sounds(of: door.sound).closes)
     }
 
+    /// The enemies of the room come again, as the first update of a demo does it.
+    mutating func recallEnemies() {
+        visit?.enter()
+        encounter?.scene.empty(slots: max(visit?.spawner.rows.count ?? 0, Padlock.slot + 1))
+    }
+
     /// GameBoot_NpcInit. The enemies of the room wait for Harry, even close to him.
     private mutating func settle() {
         visit?.findRoom(at: player.groundPosition)
         enterProgram()
-        visit?.enter()
+        recallEnemies()
         startSnow(in: visit?.room ?? 0)
-        encounter?.scene.empty(slots: max(visit?.spawner.rows.count ?? 0, Padlock.slot + 1))
         look(raw: 0)
         spawnEnemies(isArriving: true)
     }
@@ -82,11 +87,17 @@ extension World {
 
         look(raw: frame)
         if script == nil { visit?.findRoom(at: player.groundPosition) }
-        spawnEnemies(isArriving: false)
         removeEnemies()
         watchPadlock()
         answerCalls()
         tuneRadio()
+    }
+
+    /// Game_NpcRoomInitSpawn, behind the steps of Harry and before those of the enemies.
+    mutating func admitEnemies() {
+        guard gameOver == nil, !holdsFrames, nextLocation == nil, !hidesWorld, visit?.frame != nil else { return }
+
+        spawnEnemies(isArriving: demo?.isFirstUpdate == true)
     }
 
     /// Map_WorldObjectsUpdate
@@ -108,11 +119,15 @@ extension World {
 
     private mutating func spawnEnemies(isArriving: Bool) {
         guard encounter != nil, let visit, !visit.bansEnemies else { return }
+        guard isArriving || demo?.admitsEnemies != false else { return }
 
-        let difficulty = difficulty
+        let difficulty = difficulty, harry = player.groundPosition
+        let reach = demo.map { _ in DemoReach(harry: harry, camera: camera, isInterior: visit.story.isInterior) }
         let arrivals = self.visit?.spawner.fill(
-            around: player.groundPosition, living: visit.livingEnemies, difficulty: difficulty.rawValue,
-            isArriving: isArriving, canBePlaced: StoryEnemyFactory.canMake)
+            around: harry, living: visit.livingEnemies, difficulty: difficulty.rawValue, isArriving: isArriving
+        ) { spawn in
+            StoryEnemyFactory.canMake(spawn) && reach?.contains(spawn.position) != false
+        }
         arrivals?.forEach { place($0) }
     }
 
@@ -124,7 +139,7 @@ extension World {
             assets: combatAssets, map: map.location.name, collision: collision, player: player,
             difficulty: difficulty, isLaterTown: flags.contains(Self.laterTownFlag),
             hasFedWorms: flags.contains(Self.fedWormsFlag))
-        if let enemy = factory.make(arrival.spawn, random: &random) { encounter?.scene.put(enemy, in: arrival.slot) }
+        encounter?.scene.admit(in: arrival.slot) { factory.make(arrival.spawn, random: &$0) }
     }
 
     /// Savegame_EnemyStateUpdate, and Game_NpcUpdate for those that are far away.
@@ -239,8 +254,7 @@ extension World {
         case let .item(item, count, flag, message):
             ask(message, for: StoryItem(rawValue: item), count: count, flag: flag, of: story)
         case let .supply(supply, flag):
-            let count = supply.count * (supply.isAmmunition && difficulty == .easy ? 2 : 1)
-            ask(supply.message, for: supply.item, count: count, flag: flag, of: story)
+            ask(supply.message, for: supply.item, count: count(of: supply), flag: flag, of: story)
         case let .paperMap(map, flag, message):
             script = story.question(message).map { .foundMap(PaperMapScene(map, prompt: $0, flag: flag)) }
         }
@@ -249,6 +263,14 @@ extension World {
         action.usedItems.forEach { belongings.use(StoryItem(rawValue: $0)) }
         action.setFlags.forEach { events.setFlag($0) }
         action.clearedFlags.forEach { events.clearFlag($0) }
+    }
+
+    /// Event_CommonItemTake: a box of bullets is worth more for those who have earned it, and on EASY.
+    private func count(of supply: EventAction.Supply) -> Int {
+        guard supply.isAmmunition else { return supply.count }
+
+        let factor = activeOptions.bulletFactor + 1
+        return supply.count * (difficulty == .easy ? max(2, factor) : factor)
     }
 
     private mutating func ask(_ message: Int, for item: StoryItem, count: Int, flag: Int, of story: MapStory) {

@@ -30,14 +30,14 @@ import Testing
         for (i, path) in HoldReplay.cases.enumerated() {
             var q = path
             q.hold = .torso
-            if q.gap > 3000 { q.gap += 820 }
+            if q.gap > 3000 { q.gap += 849 }
             let result = q.run(hz: hz)
             #expect(result == rows[i], "Hold \(i) at \(hz) Hz")
         }
     }
 }
 
-@Test(arguments: [(25, (51170, 0xaf28b102)), (120, (243086, 0x22a0f1a6))])
+@Test(arguments: [(25, (51685, 0xb60e6190)), (120, (245601, 0x4511831a))])
 func combatTorsoHoldGrid(hz: Int, expected: (updates: Int, check: UInt32)) {
     var updates = 0
     var check: UInt32 = 0
@@ -46,5 +46,5 @@ func combatTorsoHoldGrid(hz: Int, expected: (updates: Int, check: UInt32)) {
         updates += result.ticks
         check = check &* 31 &+ result.check
     }
-    #expect(updates == expected.updates && check == expected.check)
+    #expect(updates == expected.updates && check == expected.check, "\(updates) \(String(check, radix: 16))")
 }

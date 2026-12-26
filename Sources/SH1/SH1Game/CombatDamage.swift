@@ -137,6 +137,8 @@ struct PlayerInjury: Sendable {
     private(set) var isTripping = false
     /// He stumbles, and nothing has hurt him since.
     private(set) var isUnhurt = false
+    /// The damage that the controller has not shaken for yet, Q12.
+    private var wound = 0
     /// How the body of a boss pushes him about.
     var shove = PlayerShove()
     /// Whether he staggers from such a push, and which way.
@@ -173,6 +175,15 @@ struct PlayerInjury: Sendable {
     /// grab catches him then, and a hold lasts as long as this.
     var struck: Bool {
         attacker != nil || pin?.holding == true || thrown?.holding == true || (reelsFromAttack && reacting)
+    }
+
+    /// Whether an enemy holds him, or he lies on the floor.
+    var isGripped: Bool { pin?.stage == .landing || pin?.stage == .held || thrown?.stage == .lies }
+
+    /// What he has lost since the last call, Q12. One frame of the original adds it up. Nil when it is nothing.
+    mutating func takeWound() -> Int? {
+        defer { wound = 0 }
+        return wound == 0 ? nil : wound
     }
 
     /// The medicine of the inventory.
@@ -341,6 +352,7 @@ struct PlayerInjury: Sendable {
             cries.append(.bite)
         }
         health -= impact.damage
+        wound += impact.damage
         if dead { shove.blow = .death }
         return cries
     }
@@ -609,6 +621,8 @@ struct PlayerInjury: Sendable {
     }
 
     private mutating func spend() {
+        // The opening doubles what he loses, not the blow that he feels.
+        wound += location == .opening ? pending : difficulty.damage(pending, at: location)
         health -= difficulty.damage(pending, at: location)
         pending = 0
         impact = .zero

@@ -123,6 +123,7 @@ package struct CombatScene: Sendable {
     var arms: WeaponController
     var injury: PlayerInjury
     private(set) var field: CombatField
+    private var engineShake = EngineShake()
     private(set) var finisher: FinisherPlayback?
     var enemies: [any CombatEnemy] { group.enemies }
     /// The boss as the music hears it.
@@ -194,6 +195,12 @@ package struct CombatScene: Sendable {
         arms.input.set(key, down: down, phase: arms.phase, reacting: reacting, finishing: finisher != nil)
     }
 
+    /// What the options change about the fight, other than the aim, which belongs to the rules.
+    mutating func follow(_ options: GameOptions) {
+        arms.input.switchesAim = !options.holdsToAim
+        field.effects.bloodColor = options.bloodColor
+    }
+
     /// Several presses before the next poll keep counting from the pending choice.
     mutating func cycleWeapon(by step: Int) {
         guard !isStory else {
@@ -240,6 +247,12 @@ package struct CombatScene: Sendable {
         field.harryScreams = false
     }
 
+    /// What has made the controller shake since the last call.
+    mutating func takeShakes() -> [Vibration.Request] {
+        defer { field.shakes.removeAll(keepingCapacity: true) }
+        return field.shakes
+    }
+
     mutating func cameraSubject(_ player: TownPlayer, turnRate: Float, elapsed: Int) -> CameraSubject {
         var subject = CameraSubject(player, turnRate: turnRate)
         subject.enemy = cameraTracker.update(
@@ -263,6 +276,20 @@ package struct CombatScene: Sendable {
     ) {
         guard step.delta > 0 else { return }
 
+        tickHarry(
+            step, player: &player, controls: controls, stick: stick, heading: heading, running: running,
+            collision: collision, camera: camera, assist: assist, demoSeed: demoSeed)
+        tickOthers(step, player: player, collision: collision)
+    }
+
+    /// The first half of ``tick(_:player:controls:stick:heading:running:collision:camera:assist:demoSeed:)``.
+    /// Behind it, and before ``tickOthers(_:player:collision:)``, new enemies can come: Game_NpcRoomInitSpawn.
+    mutating func tickHarry(
+        _ step: CombatStep, player: inout TownPlayer, controls: Set<Control>, stick: PlayerStick, heading: MoveHeading?,
+        running: Bool, collision: TownCollision, camera: CameraPose?, assist: ControlAssist, demoSeed: UInt32?
+    ) {
+        guard step.delta > 0 else { return }
+
         self.assist = assist
 
         // GameState_InGame restores the frame seed before player, combat and NPC updates.
@@ -275,9 +302,13 @@ package struct CombatScene: Sendable {
 
         let poll = step.control > 0, phase = arms.phase
         arms.input.trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
+        arms.input.sampleAim(
+            poll: poll, isHeeded: phase == .aiming || phase == .lowered && player.motor?.canReady != false)
         let injured = injury.animation != nil
         let pressed = struggle.sample(
-            StruggleInput.buttons(controls: controls, aim: arms.input.aim, run: running, action: arms.input.attack),
+            StruggleInput.buttons(
+                controls: controls, aim: arms.input.isAimHeld, run: running != player.habits.reversesRun,
+                action: arms.input.attack),
             poll: poll)
         injury.heal(delta: step.delta)
         if let cue = injury.advance(delta: step.delta, control: step.control) {
@@ -285,6 +316,7 @@ package struct CombatScene: Sendable {
             field.noise = 64
         }
         injury.tumble(step, pressed: pressed)
+        if poll, let damage = injury.takeWound() { field.shakes.append(.damage(damage)) }
         if actionBlend >= 1 {
             actionFrom = nil
             actionUpper = nil
@@ -293,9 +325,6 @@ package struct CombatScene: Sendable {
             actionUpper = nil
         }
 
-        defer { advanceEffects(step, player: player, collision: collision) }
-        // Death in a hold does not end it. JACK keeps draining until game over.
-        // In the story the enemies go on around his body as well.
         guard goesOn else { return }
 
         player.shove = injury.shove.offset
@@ -310,7 +339,10 @@ package struct CombatScene: Sendable {
                 step, momentum: injury.momentum, jolt: jolt(step),
                 body: injury.thrown.map { .harry(player.position, thrown: $0.body) }, actors: group.obstacles,
                 collision: collision)
-            if injury.landsFall(isGrounded: player.grounded) { gasp(at: player.position) }
+            if injury.landsFall(isGrounded: player.grounded) {
+                gasp(at: player.position)
+                field.shakes.append(.stumble)
+            }
             motorEffects(step, player)
         } else {
             updatePlayer(
@@ -320,10 +352,18 @@ package struct CombatScene: Sendable {
 
         injury.shove.recoil = player.recoil
         field.random.restoreDemoSeed(demoSeed)
-        advanceEnemies(step, player: player, collision: collision)
+    }
+
+    /// The enemies, and what is left of the shots.
+    mutating func tickOthers(_ step: CombatStep, player: TownPlayer, collision: TownCollision) {
+        guard step.delta > 0 else { return }
+
+        if goesOn { advanceEnemies(step, player: player, collision: collision) }
+        advanceEffects(step, player: player, collision: collision)
     }
 
     /// Whether the fight continues. A boss does not stop over his body, and neither do the enemies of the story.
+    /// Death in a hold does not end it. JACK keeps draining until game over.
     private var goesOn: Bool {
         isStory || !injury.dead || injury.location.isArena
             || injury.pin?.expired(health: injury.health) == false
@@ -360,7 +400,10 @@ package struct CombatScene: Sendable {
         guard let cut = arms.gasAttack else { return }
 
         let attack = finisher?.weaponAttack ?? cut
-        arms.gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue)
+        guard arms.gas.advance(step.delta, weapon: weapon, attackID: attack.rawValue) else { return }
+
+        if step.control > 0 { engineShake.advance(step.control, weapon: weapon, random: &field.random) }
+        field.shakes.append(engineShake.request)
     }
 
     /// Runs after both sides, including on updates that end early with Harry's death.
@@ -425,8 +468,9 @@ package struct CombatScene: Sendable {
         changeGrip(&player)
         guard isArmed else {
             moveLegs(
-                step, &player, controls: controls, stick: stick, heading: heading, running: running, actors: actors,
+                step, &player, controls: controls, stick: stick, heading: heading, running: running,
                 collision: collision)
+            player.travelInCombat(step, actors: actors, collision: collision)
             field.listener.player = player.position
             return
         }
@@ -444,7 +488,7 @@ package struct CombatScene: Sendable {
         updateFocus(step, &player, collision: collision)
         let changingGait = player.changingGait
         moveLegs(
-            step, &player, controls: controls, stick: stick, heading: heading, running: running, actors: actors,
+            step, &player, controls: controls, stick: stick, heading: heading, running: running,
             collision: collision)
 
         var raiseTrace: CombatTrace?
@@ -461,12 +505,14 @@ package struct CombatScene: Sendable {
             arms.update(step, player: &player, field: &field)
         }
 
+        let sight = arms.turnToTarget(
+            step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace, rig: rig, enemies: group)
+        player.travelInCombat(step, actors: actors, collision: collision)
         field.listener.player = player.position
         motorEffects(step, player)
+
         field.random.restoreDemoSeed(demoSeed)
-        let hit = arms.attack(
-            step, &player, controls: controls, collision: collision, raiseTrace: raiseTrace,
-            rig: rig, enemies: &group, field: &field)
+        let hit = arms.attack(step, player, sight: sight, rig: rig, enemies: &group, field: &field)
         if hit { markers.markHit() }
     }
 
@@ -494,7 +540,7 @@ package struct CombatScene: Sendable {
 
     private mutating func moveLegs(
         _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, stick: PlayerStick,
-        heading: MoveHeading?, running: Bool, actors: [ActorCylinder], collision: TownCollision
+        heading: MoveHeading?, running: Bool, collision: TownCollision
     ) {
         // A ready weapon keeps the original controls. They also switch targets and guide the drill.
         // A modern lock steps around its enemy instead.
@@ -514,12 +560,13 @@ package struct CombatScene: Sendable {
         var stance = arms.stance(prior: player.locomotion?.weaponTrack)
         stance.promptGait = assist.promptGait
         stance.strafes = locked != nil
+        stance.holdsTurn = locked == nil && heading == nil && controls.axis(.right, .left) != 0
         let material = player.floorMaterial, grounded = player.grounded, sample = player.sample
-        player.updateCombat(
+        player.stepInCombat(
             step, controls: input, stick: heading?.legStick ?? locked?.stick ?? stick,
             running: running && !arms.tracking && arms.aim.focus == nil && heading?.backsUp != true, stance: stance,
             health: injury.health,
-            contacts: feet.runStepCount, actors: actors, collision: collision)
+            contacts: feet.runStepCount, collision: collision)
         arms.follow(player.motor, sample: sample)
 
         guard let motor = player.motor else { return }
@@ -532,6 +579,7 @@ package struct CombatScene: Sendable {
         for event in events {
             field.play(.cue(event.cue), at: field.listener.player, volume: event.gain, pitch: event.pitch)
             field.noise = event.noise
+            if event.isStumble { field.shakes.append(.stumble) }
         }
     }
 
@@ -649,6 +697,7 @@ package struct CombatScene: Sendable {
     private mutating func receiveDamage(player: inout TownPlayer, collision: TownCollision) -> Bool {
         receiveBlow(player: &player, collision: collision)
         stumble(player: &player, collision: collision)
+        if injury.isGripped { field.shakes.append(.rumble) }
         // An enemy that has caught him by the attack of another one drains him with no attack of its own.
         let slot = injury.attacker ?? captor
         guard slot != nil || injury.pending != 0 || injury.thrown != nil else { return false }
@@ -665,6 +714,7 @@ package struct CombatScene: Sendable {
         // Once he is thrown down, only death takes him out of that. A blow while he stumbles makes him cry, no more.
         let isMoved = wasThrown ? injury.thrown == nil : first && !wasStumbling || injury.dead
         if caught || (injury.pin == nil && isMoved) {
+            arms.input.dropAim()
             if injury.dead { arms.gas = GasWeapon() } else { arms.gas.interrupt() }
             beginAction(from: from)
             player.startInjury(momentum: injury.momentum, collision: collision)
@@ -803,6 +853,11 @@ package struct CombatScene: Sendable {
         night = night?.changed(to: off, on, lamp: lamp?.shining(in: on))
     }
 
+    /// A new enemy takes its numbers from the generator of the others.
+    mutating func admit(in slot: Int, _ make: (inout CombatRandom) -> (any CombatEnemy)?) {
+        if let enemy = make(&field.random) { put(enemy, in: slot) }
+    }
+
     /// Another enemy, or none, takes a slot.
     mutating func put(_ enemy: any CombatEnemy, in slot: Int) { group.put(enemy, in: slot) }
 
@@ -852,12 +907,15 @@ package struct CombatScene: Sendable {
     mutating func returnLight() { night = night?.moved(to: nil) }
 
     /// The enemies and what they have done go on while a scene has Harry.
-    mutating func tickEnemies(_ step: CombatStep, player: TownPlayer, collision: TownCollision, camera: CameraPose) {
+    mutating func tickEnemies(
+        _ step: CombatStep, player: TownPlayer, collision: TownCollision, camera: CameraPose, demoSeed: UInt32? = nil
+    ) {
         guard step.delta > 0 else { return }
 
         beginFrame(step, player: player, camera: camera)
         injury.heal(delta: step.delta)
         field.noise >>= 1
+        field.random.restoreDemoSeed(demoSeed)
         advanceEnemies(step, player: player, collision: collision)
         advanceEffects(step, player: player, collision: collision)
     }

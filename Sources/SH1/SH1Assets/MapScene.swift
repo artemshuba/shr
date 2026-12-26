@@ -136,10 +136,15 @@ extension MapScene {
 }
 
 extension Library {
-    /// - Parameter flags: The events that have happened before. The town sounds different later on.
-    package func map(_ location: Location, loadStory: Bool = true, after flags: Set<Int> = []) throws -> MapScene {
+    /// - Parameters:
+    ///   - flags: The events that have happened before. The town sounds different later on.
+    ///   - language: What the messages, the things and the hints are written in.
+    package func map(
+        _ location: Location, loadStory: Bool = true, after flags: Set<Int> = [], language: TextLanguage = .english
+    ) throws -> MapScene {
         var overlay = try file(location.name.file)
         if location.name == LaterTown.map { LaterTown.setAmbience(in: &overlay, after: flags) }
+        let texts = try messages(of: location.name, in: language, english: overlay)
         let area = try MapArea(overlay: overlay, program: program)
         let global = try area.sharedModels.map { try ModelBank(file(path(ofFile: $0)), base: 0) }
         var builder = MapBuilder(library: self)
@@ -180,13 +185,14 @@ extension Library {
         let nightmare = try changes ? sectorChange(after: builder, grids: grids, global: global) : nil
 
         var scene = MapScene(
-            opening: location == .opening ? try openingTrack(overlay: overlay) : nil,
+            opening: location == .opening ? try openingTrack(overlay: overlay, texts: texts) : nil,
             media: try media(of: location, overlay: overlay, loadStory: loadStory),
             cheryl: loadStory && location == .opening ? try cheryl() : nil,
             cameraZones: try CameraZone.decode(overlay), barriers: grids.flatMap(\.barriers), rayGrids: grids,
             props: props, nightmare: nightmare,
             songs: loadStory || location.isArena ? try songs(of: location, overlay: overlay) : [],
-            cafe: loadStory && location == .cafe ? try CafeTrack(self, overlay: overlay) : nil,
+            cafe: loadStory && location == .cafe
+                ? try CafeTrack(self, overlay: overlay, texts: texts, language: language) : nil,
             ambientSounds: try ambientSounds(of: location), lamp: lamp(of: location, loadStory: loadStory),
             fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self,
             foliage: try foliage(of: builder), location: location, batches: builder.batches,
@@ -198,18 +204,27 @@ extension Library {
         scene.sectors = sectors
         scene.effects = builder.effects
         if loadStory && !location.hasOwnStory {
-            scene.story = try MapStory(location.name, overlay: overlay, library: self)
+            scene.story = try MapStory(
+                location.name, overlay: overlay, texts: texts, language: language, library: self)
             scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
         }
         if !loadStory && location == .carousel { scene.finale = try CarouselFinale(self, overlay: overlay) }
-        if !loadStory && location == .nowhere { scene.ending = try IncubatorFinale(self, overlay: overlay) }
-        if loadStory { scene.menus = try MenuAssets(location.name, overlay: overlay, in: self) }
+        if !loadStory && location == .nowhere {
+            scene.ending = try IncubatorFinale(self, overlay: overlay, texts: texts)
+        }
+        if loadStory { scene.menus = try MenuAssets(location.name, texts: texts, language: language, in: self) }
         return scene
     }
 
-    private func openingTrack(overlay: Data) throws -> OpeningTrack {
+    private func messages(of map: MapName, in language: TextLanguage, english: Data) throws -> MapMessages {
+        guard language != .english else { return MapMessages(english) }
+
+        return try MapMessages(file(language.file(of: map)), numberedAs: english)
+    }
+
+    private func openingTrack(overlay: Data, texts: MapMessages) throws -> OpeningTrack {
         try OpeningTrack(
-            dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"), overlay: overlay,
+            dms: file("ANIM/OPEN.DMS"), animation: file("ANIM/HB_M0S00.ANM"), overlay: overlay, texts: texts,
             font: file("1ST/FONT16.TIM"), bank: file("SND/MAP000.VAB"), baseBank: file("1ST/BASE.VAB"),
             sprites: file("TIM/BG_ETC.TIM"), flame: file("TIM/FLAME.TIM"))
     }

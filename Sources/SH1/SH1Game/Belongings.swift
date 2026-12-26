@@ -31,6 +31,17 @@ struct Belongings: Sendable {
     /// The thing that the inventory opens with.
     var selectedSlot = 0
 
+    init() {}
+
+    /// - Parameters:
+    ///   - items: How many of each thing Harry has, with his weapons or without them.
+    ///   - paperMaps: The maps that he has, by `e_PaperMapIdx`, and the one of the place where he is.
+    init(_ items: [StoryItem: Int], paperMaps: some Sequence<Int>, paperMap: Int) {
+        self.paperMap = paperMap
+        replace(with: items)
+        paperMaps.forEach { takePaperMap($0) }
+    }
+
     var healthDrinks: Int { counts[.healthDrink] ?? 0 }
     var hasFlashlight: Bool { has(.flashlight) }
     var hasRadio: Bool { has(.radio) }

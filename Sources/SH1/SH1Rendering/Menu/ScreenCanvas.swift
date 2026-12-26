@@ -70,6 +70,8 @@ struct ScreenCanvas {
     private let scale: SIMD2<Int>
     private let middle: SIMD2<Float>
     private(set) var pixels: [Pixel]
+    /// The rows that shapes and pictures can change now.
+    private var openRows: Range<Int>
 
     /// - Parameters:
     ///   - rows: How many rows the picture of the original has.
@@ -80,6 +82,7 @@ struct ScreenCanvas {
         height = rows * scale.y
         middle = SIMD2(Float(Self.columns), Float(rows)) / 2
         pixels = [Pixel](repeating: Self.black, count: width * height)
+        openRows = 0..<height
     }
 
     /// Whether pictures are smoothed because they have more pixels here than on the disc.
@@ -92,10 +95,35 @@ struct ScreenCanvas {
 
     private func place(_ point: SIMD2<Float>) -> SIMD2<Float> { (point + middle) * factor }
 
+    /// Paints a few rows anew and leaves the others alone.
+    ///
+    /// - Parameters:
+    ///   - rows: Of the original, from the middle of the picture.
+    ///   - backdrop: What the rows show before `paint`. It has the same size.
+    mutating func repaint(_ rows: Range<Int>, over backdrop: ScreenCanvas, _ paint: (inout ScreenCanvas) -> Void) {
+        let top = height / 2 + rows.lowerBound * scale.y, bottom = height / 2 + rows.upperBound * scale.y
+        openRows = (0..<height).clamped(to: top..<bottom)
+        let place = openRows.lowerBound * width..<openRows.upperBound * width
+        pixels.replaceSubrange(place, with: backdrop.pixels[place])
+        paint(&self)
+        openRows = 0..<height
+    }
+
     // MARK: - Shapes
 
     mutating func fill(_ low: SIMD2<Float>, _ high: SIMD2<Float>, _ color: SIMD3<Float>, blend: Blend = .opaque) {
-        quad([low, [low.x, high.y], [high.x, low.y], high].map { Corner(point: $0, color: color) }, blend: blend)
+        guard blend == .opaque else {
+            quad([low, [low.x, high.y], [high.x, low.y], high].map { Corner(point: $0, color: color) }, blend: blend)
+            return
+        }
+
+        let start = place(low), end = place(high), pixel = Self.pixel(SIMD4(color, Self.white))
+        let columns = Self.pixels(from: start.x, to: end.x, limit: width)
+        for y in Self.pixels(from: start.y, to: end.y, limit: height).clamped(to: openRows) {
+            pixels.withUnsafeMutableBufferPointer {
+                $0[y * width + columns.lowerBound..<y * width + columns.upperBound].update(repeating: pixel)
+            }
+        }
     }
 
     /// Four corners in the order of the chip: the last two follow the first two on the other side.
@@ -120,7 +148,8 @@ struct ScreenCanvas {
         let right = (one * across.y - two * along.y) / area, down = (two * along.x - one * across.x) / area
 
         let top = points.map(\.y).min() ?? 0, bottom = points.map(\.y).max() ?? 0
-        let rows = Self.pixels(from: top, to: bottom, limit: height), width = width, smooth = isFine
+        let rows = Self.pixels(from: top, to: bottom, limit: height).clamped(to: openRows)
+        let width = width, smooth = isFine
         pixels.withUnsafeMutableBufferPointer { pixels in
             for y in rows {
                 let line = Float(y) + 0.5
@@ -180,7 +209,7 @@ struct ScreenCanvas {
 
     private mutating func dot(at corner: SIMD2<Int>, _ color: SIMD4<Float>) {
         let pixel = Self.pixel(color)
-        let rows = (0..<height).clamped(to: corner.y..<corner.y + scale.y)
+        let rows = openRows.clamped(to: corner.y..<corner.y + scale.y)
         let columns = (0..<width).clamped(to: corner.x..<corner.x + scale.x)
         for y in rows {
             for x in columns { pixels[y * width + x] = pixel }
@@ -209,18 +238,18 @@ struct ScreenCanvas {
             lead = SIMD2(repeating: 0.5)
         }
 
-        let rows = Self.pixels(from: start.y, to: end.y, limit: height)
+        let rows = Self.pixels(from: start.y, to: end.y, limit: height).clamped(to: openRows)
         let columns = Self.pixels(from: start.x, to: end.x, limit: width)
-        let width = width, factors = SIMD4(shade, 1)
+        let width = width, factors = SIMD4(shade, 1), stride = step, inset = lead
         pixels.withUnsafeMutableBufferPointer { pixels in
             // The threads write to rows of their own.
             nonisolated(unsafe) let target = pixels
             DispatchQueue.concurrentPerform(iterations: (rows.count + Self.band - 1) / Self.band) { band in
                 let first = rows.lowerBound + band * Self.band
                 for y in first..<min(first + Self.band, rows.upperBound) {
-                    let v = origin.y + (Float(y) - start.y) * step.y + lead.y
+                    let v = origin.y + (Float(y) - start.y) * stride.y + inset.y
                     for x in columns {
-                        let u = origin.x + (Float(x) - start.x) * step.x + lead.x
+                        let u = origin.x + (Float(x) - start.x) * stride.x + inset.x
                         let texel = Self.read(picture, at: [u, v], smooth: smooth)
                         guard texel.w >= Self.hole else { continue }
 

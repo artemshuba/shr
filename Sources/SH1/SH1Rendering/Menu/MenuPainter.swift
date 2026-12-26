@@ -8,11 +8,12 @@ import SH1Game
 /// of saves. A fine picture shows the same shapes with four times as many pixels in a row.
 @MainActor
 package final class MenuPainter {
-    /// What the last picture shows. Only the inventory and the saves change with every one of the original.
+    /// What the last picture shows. The inventory, the saves and the options change with every one of the original.
     private enum Shown: Equatable {
         case inventory(frame: Int)
         case map(MapState)
         case saves(frame: Int)
+        case options(frame: Int)
     }
 
     private struct MapState: Equatable {
@@ -31,6 +32,7 @@ package final class MenuPainter {
     private let inventory: InventoryPainter
     private let map: MapPainter
     private let saves: SavePainter
+    private let options: OptionsPainter
     private var shown: Shown?
     private var wasFine = false
 
@@ -39,6 +41,7 @@ package final class MenuPainter {
         inventory = InventoryPainter(assets, font: font)
         map = MapPainter(assets)
         saves = SavePainter(assets.saveTexts, background: assets.saveBackground, font: font)
+        options = OptionsPainter(assets.options)
     }
 
     /// The menu is gone. The next one starts with a picture of its own.
@@ -52,6 +55,8 @@ package final class MenuPainter {
 
         shown = next
         wasFine = isFine
+        if let screen = world.optionsScreen { return options.picture(of: screen, isFine: isFine) }
+
         let isLow = world.saveScreen != nil
         var canvas = ScreenCanvas(
             rows: isLow ? SavePainter.rows : InventoryPainter.rows,
@@ -68,6 +73,7 @@ package final class MenuPainter {
 
     private static func state(of world: World) -> Shown? {
         if let screen = world.inventoryScreen { return .inventory(frame: screen.frame) }
+        if let screen = world.optionsScreen { return .options(frame: screen.frame) }
         if let screen = world.saveScreen { return .saves(frame: screen.frame) }
 
         return world.mapScreen.map {

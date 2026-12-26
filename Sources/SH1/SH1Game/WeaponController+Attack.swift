@@ -4,25 +4,45 @@ import simd
 
 /// Contacts of shots, swings and cuts. Each method returns whether it hit an enemy.
 extension WeaponController {
-    /// Aims, moves the attack origin to the current hand and resolves the attack
-    /// of this update. `raiseTrace` is the trace that ``advanceRaise(_:_:trace:enemies:)`` used.
-    mutating func attack(
+    /// What a turn to the target leaves for the attack of the same update.
+    struct Sight {
+        let trace: CombatTrace
+        /// The last stored attack position, which the original passes to the gun trace.
+        let origin: SIMD3<Float>
+        let wasTurning: Bool
+    }
+
+    /// Player_UpperBodyMainUpdate turns Harry to his target before he moves. `raiseTrace` is the trace that
+    /// ``advanceRaise(_:_:trace:enemies:)`` used. Returns nothing while no weapon is up.
+    mutating func turnToTarget(
         _ step: CombatStep, _ player: inout TownPlayer, controls: Set<Control>, collision: TownCollision,
-        raiseTrace: CombatTrace?, rig: CombatRig, enemies: inout CombatEnemyGroup, field: inout CombatField
-    ) -> Bool {
-        guard tracking else {
-            rest(step, player, rig: rig)
-            return false
-        }
+        raiseTrace: CombatTrace?, rig: CombatRig, enemies: CombatEnemyGroup
+    ) -> Sight? {
+        guard tracking else { return nil }
 
         let trace = raiseTrace ?? CombatTrace(enemies: enemies.enemies, collision: collision)
-        // The original passes the last stored attack position to the gun trace.
         let origin = aim.origin ?? grip(player, rig: rig, reach: nil).hand
         let wasTurning = action.turn != nil
         followTarget(
             step, &player, origin: origin, controls: controls, isRaising: raiseTrace != nil,
             trace: trace, enemies: enemies)
-        let beamYaw = alignTorso(step, &player, origin: origin, wasTurning: wasTurning, trace: trace)
+        swingTowardsTarget(step, &player, origin: origin, trace: trace)
+
+        return Sight(trace: trace, origin: origin, wasTurning: wasTurning)
+    }
+
+    /// Player_CombatUpdate. Aims, moves the attack origin to the current hand and resolves the attack of this update.
+    mutating func attack(
+        _ step: CombatStep, _ player: TownPlayer, sight: Sight?, rig: CombatRig,
+        enemies: inout CombatEnemyGroup, field: inout CombatField
+    ) -> Bool {
+        guard let sight else {
+            rest(step, player, rig: rig)
+            return false
+        }
+
+        let trace = sight.trace, origin = sight.origin
+        let beamYaw = alignTorso(step, player, origin: origin, wasTurning: sight.wasTurning, trace: trace)
 
         let grip = grip(player, rig: rig, reach: strike?.range.upperBound)
         let hand = weapon.isMelee ? grip.hand : GunRay.joint(grip.hand)
@@ -68,6 +88,7 @@ extension WeaponController {
             let slot = contact.index
             guard let body = trace.bodies[slot] else { continue }
 
+            field.shakes.append(Vibration.Request(script: .strike))
             field.hit(enemies[slot], with: finishes ? .cue(.finish) : .impact(weapon), at: contact.point)
             let multiplier = enemies[slot].hasDetectedPlayer ? 1 : 4
             let amount = finishes && trace.flagged.contains(slot) ? 1000 : strike.damage
@@ -130,6 +151,8 @@ extension WeaponController {
 
         field.play(.attack(weapon), volume: weapon == .blaster ? 48 : 128)
         field.noise = 200
+        // Each pellet shakes the controller, whatever it hits.
+        for _ in 0..<gun.pellets { field.shakes.append(Vibration.Request(script: .gunshot)) }
         let ray = ray(of: shot, yaw: player.yaw, trace: trace, field: field)
         if weapon != .blaster {
             field.effects.shoot(
@@ -217,6 +240,7 @@ extension WeaponController {
                 guard let body = trace.bodies[slot] else { continue }
 
                 let isFirst = struck & (1 << slot) == 0
+                if isFirst { field.shakes.append(Vibration.Request(script: .slash)) }
                 if gas.cutting && !(isFirst && enemies[slot].hitCue != nil) {
                     gas.touch()
                 } else if isFirst {

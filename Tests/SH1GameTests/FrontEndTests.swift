@@ -18,11 +18,13 @@ private struct Front {
     var movie: TitleAssets.Movie? { if case .movie(let movie) = end.page { movie } else { nil } }
     var saves: SaveScreen? { if case .saves(let saves) = end.page { saves } else { nil } }
 
+    var options: OptionsScreen? { if case .options(let options) = end.page { options } else { nil } }
+
     init(
         boots: Bool = false, choices: TitleChoices = TitleChoices(), card: SaveCard = SaveCard(),
-        autosave: SaveRecord? = nil
+        autosave: SaveRecord? = nil, options: GameOptions = GameOptions()
     ) {
-        end = FrontEnd(boots: boots, choices: choices, card: card, autosave: autosave)
+        end = FrontEnd(boots: boots, choices: choices, card: card, autosave: autosave, options: options)
         if !boots { run(Self.settling) }
     }
 
@@ -38,8 +40,9 @@ private struct Front {
     }
 
     /// Pictures until something is so.
+    @discardableResult
     mutating func run(until isDone: (Front) -> Bool) -> Int {
-        for picture in 1...1000 {
+        for picture in 1...1600 {
             run(1)
             if isDone(self) { return picture }
         }
@@ -86,12 +89,32 @@ struct FrontEndTests {
         #expect(front.title?.entries == [.start, .options] && front.end.blackOpacity == 0 && front.sounds.isEmpty)
     }
 
-    /// A button does nothing until the picture is there.
-    @Test func buttonsShortenTheLogos() {
+    /// The warning reads no button, and a logo only once it is there.
+    @Test func buttonsShortenOnlyTheLogos() {
         var front = Front(boots: true)
         front.end.menuKey(.enter, down: true)
-        let length = front.run { $0.movie == .intro }
-        #expect((410...440).contains(length))
+        let warning = front.run { if case .boot(.firstLogo) = $0.end.page { true } else { false } }
+        #expect((322...330).contains(warning))
+        let logos = front.run { $0.movie == .intro }
+        #expect((318...330).contains(logos))
+    }
+
+    /// KcetLogoStateStep_FinishAfterFade with `autoLoad`.
+    @Test func newestSaveCanFollowTheLogos() {
+        var options = GameOptions()
+        options.loadsAtOnce = true
+        let saved = record()
+        var front = Front(boots: true, card: card(saved), options: options)
+        front.run { !$0.outcomes.isEmpty }
+        #expect(front.outcomes == [.load(saved)])
+
+        // Without one, the list stays until the player leaves it.
+        var empty = Front(boots: true, options: options)
+        empty.run { $0.saves != nil }
+        empty.run(200)
+        #expect(empty.saves?.rows == [.noData] && empty.outcomes.isEmpty)
+        empty.press(.cancel)
+        #expect(empty.title != nil)
     }
 
     @Test func menuOffersWhatThereIs() {
@@ -124,7 +147,7 @@ struct FrontEndTests {
         front.press(.cancel)
         #expect(front.title?.showsDifficulties == false && front.sounds == [.accepts, .declines])
 
-        front.press(.action, .down, .enter)
+        front.press(.enter, .down, .enter)
         #expect(front.movie == .opening && front.outcomes == [.prepare(.hard)])
         #expect(front.sounds.suffix(3) == [.accepts, .choice, .startsGame])
         front.end.endMovie()
@@ -158,14 +181,73 @@ struct FrontEndTests {
     @Test func optionsComeBackToTheMenu() {
         var front = Front()
         front.press(.up, .enter)
-        #expect(front.outcomes == [.options] && front.title?.choices.entry == .options)
-        front.run(60)
-        #expect(front.end.blackOpacity == 0)
+        #expect(front.options?.page == .main && front.options?.choosesLanguage == true)
+        #expect(front.end.blackOpacity == 0 && front.sounds == [.choice, .accepts])
+
+        // Past the exit to the language, which has only this way to change.
+        front.press(.up, .right)
+        #expect(front.end.options.language == .german)
+        front.press(.cancel)
+        #expect(front.options?.cursor.selected == 0)
+        front.press(.cancel)
+        #expect(front.title?.choices.entry == .options && front.end.blackOpacity == 0 && front.outcomes.isEmpty)
+        #expect(front.end.options.language == .german)
     }
 
-    /// MainMenu: 29 seconds without a button.
-    @Test func movieComesBack() {
+    /// GameBoot_InGameStartup: a demo loads after 20 seconds without a button, and a choice in the menu stops it.
+    @Test func idleMenuPlaysADemo() {
         var front = Front()
+        front.run(900)
+        #expect(front.end.awaitedDemo == nil)
+        front.press(.down)
+        front.run(900)
+        #expect(front.end.awaitedDemo == nil)
+        front.run(100)
+        #expect(front.end.awaitedDemo == 0xd)
+
+        // A button without a use here lets it load on.
+        front.press(.cancel)
+        #expect(front.end.awaitedDemo == 0xd)
+        front.press(.up)
+        #expect(front.end.awaitedDemo == nil)
+        front.press(.up)
+        front.run(1000)
+        #expect(front.end.awaitedDemo == 0xd && front.movie == nil)
+    }
+
+    /// `g_Demo_ReproducedCount` and `g_Demo_DemoId`: the movie follows two demos, and every way back to the menu leads
+    /// to the next of the four.
+    @Test func demosTakeTurnsWithTheMovie() {
+        var front = Front(boots: true), turns = [Int?]()
+        front.run { $0.movie == .intro }
+        front.end.endMovie()
+        for _ in 0..<7 {
+            front.run { $0.end.awaitedDemo != nil || $0.movie == .intro }
+            turns.append(front.end.awaitedDemo)
+            if front.movie == nil {
+                front.end.startDemo()
+                front = Front(choices: front.end.choices)
+            } else {
+                front.end.endMovie()
+            }
+        }
+        #expect(turns == [0xc, 0xd, nil, 0x3, 0x5, nil, 0xc])
+    }
+
+    @Test func brokenDemoIsLeftOut() {
+        var front = Front()
+        front.run(1000)
+        #expect(front.end.awaitedDemo == 0xd)
+        front.end.skipDemo()
+        front.run(900)
+        #expect(front.end.awaitedDemo == nil)
+        front.run(200)
+        #expect(front.end.awaitedDemo == 0x3)
+    }
+
+    /// MainMenu: 29 seconds without a button, once two demos have been on.
+    @Test func movieComesBack() {
+        var front = Front(choices: afterDemos)
         front.run(1300)
         #expect(front.title != nil)
         front.press(.down)
@@ -175,6 +257,12 @@ struct FrontEndTests {
         #expect(front.movie == .intro)
     }
 
+    private var afterDemos: TitleChoices {
+        var choices = TitleChoices()
+        for _ in 0..<2 { choices.takeIdleTurn() }
+        return choices
+    }
+
     /// The buttons for the main menu work in the movie of a new game, but not in the first one.
     @Test func resetLeadsBack() {
         var front = Front()
@@ -182,6 +270,7 @@ struct FrontEndTests {
         #expect(front.movie == .opening)
         front.end.returnToTitle()
         #expect(front.title?.showsDifficulties == false)
+        front = Front(choices: afterDemos)
         front.run(1600)
         front.end.returnToTitle()
         #expect(front.movie == .intro)

@@ -121,7 +121,7 @@ private struct SlotScript {
         let used = result.commands.map { command -> Int? in
             switch command {
             case .play(_, _, _, let slot), .update(_, _, _, let slot): slot
-            case .song, .release: nil
+            case .mono, .song, .release: nil
             }
         }
         return (used, result.places)

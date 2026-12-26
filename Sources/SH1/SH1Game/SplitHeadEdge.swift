@@ -41,6 +41,6 @@ struct SplitHeadEdge: Equatable, Sendable {
 
     private static func length(_ v: Point) -> Int {
         let x = v.x >> 3, z = v.y >> 3
-        return Int(Double(x * x + z * z).squareRoot()) << 3
+        return CombatRoot.whole(x * x + z * z) << 3
     }
 }

@@ -13,6 +13,7 @@ package final class TitlePainter {
         case boot(BootPicture)
         case title(TitleState)
         case saves(frame: Int)
+        case options(frame: Int)
     }
 
     private struct TitleState: Equatable {
@@ -38,6 +39,7 @@ package final class TitlePainter {
     private let assets: TitleAssets
     private let font: MenuFont
     private let saves: SavePainter
+    private let options: OptionsPainter
     private let title: ScreenCanvas.Texture
     private var shown: Shown?
     private var wasFine = false
@@ -46,6 +48,7 @@ package final class TitlePainter {
         self.assets = assets
         font = MenuFont(assets.font)
         saves = SavePainter(assets.saveTexts, background: assets.saveBackground, font: font)
+        options = OptionsPainter(assets.options)
         title = ScreenCanvas.Texture(assets.title)
     }
 
@@ -68,6 +71,7 @@ package final class TitlePainter {
             var paper = ScreenCanvas(rows: SavePainter.rows, scale: isFine ? [4, 4] : [1, 1])
             saves.paint(screen, on: &paper)
             canvas = paper
+        case .options(let screen): return options.picture(of: screen, isFine: isFine)
         case .movie: return nil
         }
         return MenuPainter.Picture(width: canvas.width, height: canvas.height, rgba: canvas.rgba)
@@ -81,6 +85,7 @@ package final class TitlePainter {
                 TitleState(
                     fogSteps: screen.fog.steps, choices: screen.choices, showsDifficulties: screen.showsDifficulties))
         case .saves(let screen): .saves(frame: screen.frame)
+        case .options(let screen): .options(frame: screen.frame)
         case .movie: nil
         }
     }

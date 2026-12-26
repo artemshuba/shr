@@ -126,14 +126,14 @@ func combatRomperPursuit() throws {
     let assets = try RomperAssets(TestDisc.library())
     let expected: [Int: [UInt32]] = [
         25: [
-            0x2f42a2a1, 0x0372480e, 0xcba36e5b, 0xa2efb9bd, 0xd66d6a48, 0x9c422969,
-            0x761de0cc, 0x3eacaadb, 0x2c61acb9, 0x21ded632, 0x012aade8, 0xe6a0bff8,
-            0x4dc28cf2, 0x6b0fd7e7, 0xadc0cabc, 0x5b33293e, 0xd541aa2c, 0x24a3f378,
+            0x2f42a2a1, 0x18d040dd, 0x86c5d369, 0xefd09f6f, 0x35dc0c7f, 0x4f31ed88,
+            0x761de0cc, 0xa5961ce1, 0xcf86d70c, 0x4895800a, 0x8d53f3cb, 0x143f5059,
+            0x4dc28cf2, 0x7154b9c2, 0x0659c07e, 0x5b33293e, 0xcb31ae3c, 0x99df78bc,
         ],
         120: [
-            0x2362817a, 0xf07fde18, 0x8465e94a, 0x8565b29c, 0xb6fea57f, 0x924c6375,
-            0xc9eee811, 0xaa5122d6, 0x48ad8cf7, 0xe4b7ccbb, 0x231ae676, 0x99442806,
-            0x84f69426, 0xc6856884, 0x06d04f7c, 0x95096fd7, 0x1a0174c7, 0xc7aaa0d1,
+            0x2362817a, 0x50078a99, 0x8465e94a, 0x342cd821, 0x9ca7a335, 0xe41885af,
+            0xc9eee811, 0xaa5122d6, 0x3b56c0f7, 0xbe33756b, 0x38346e1a, 0x32fba028,
+            0x09f0f175, 0x836b5fca, 0x543080c6, 0x95096fd7, 0x938af542, 0x8c4b6993,
         ],
     ]
     for hz in [25, 120] {
@@ -168,24 +168,24 @@ func combatRomperSenses() throws {
         return (control == .crouch || control == .wander) ? jack.detected || jack.control != control : jack.unseen == 0
     }
 
-    // 1.8 m behind and 5.8 m ahead until he starts to run.
+    // 1.8 m behind and 5.8 m ahead until he starts to run. A root from the table is a little short.
     for control in [RomperControl.State.crouch, .wander] {
-        #expect(notices(control, 23744) && !notices(control, 23808))
-        #expect(notices(control, 7360, yaw: 2048) && !notices(control, 7424, yaw: 2048))
+        #expect(notices(control, 23872) && !notices(control, 23936))
+        #expect(notices(control, 7424, yaw: 2048) && !notices(control, 7488, yaw: 2048))
         // The squared cone leaves a quarter of the reach to either side.
-        #expect(notices(control, 11456, yaw: 1024) && !notices(control, 11520, yaw: 1024))
+        #expect(notices(control, 11520, yaw: 1024) && !notices(control, 11584, yaw: 1024))
         #expect(!notices(control, 23744, hidden: true))
     }
     // Then 2.5 m and 8.5 m with a linear cone.
     for control in [RomperControl.State.chase, .creep] {
-        #expect(notices(control, 34816) && !notices(control, 34880))
-        #expect(notices(control, 10240, yaw: 2048) && !notices(control, 10304, yaw: 2048))
-        #expect(notices(control, 22528, yaw: 1024) && !notices(control, 22592, yaw: 1024))
+        #expect(notices(control, 34944) && !notices(control, 35008))
+        #expect(notices(control, 10304, yaw: 2048) && !notices(control, 10368, yaw: 2048))
+        #expect(notices(control, 22592, yaw: 1024) && !notices(control, 22656, yaw: 1024))
     }
 
     // Harry's noise reaches through a wall. Each control has its own factor.
     // Easy only listens while creeping, the other levels only elsewhere.
-    let ranges: [(RomperControl.State, Int)] = [(.crouch, 6400), (.wander, 2304), (.chase, 3072), (.creep, 3072)]
+    let ranges: [(RomperControl.State, Int)] = [(.crouch, 6464), (.wander, 2304), (.chase, 3072), (.creep, 3072)]
     for (control, limit) in ranges {
         let deaf: [CombatDifficulty] = control == .creep ? [.normal, .hard] : [.easy]
         for difficulty in CombatDifficulty.allCases {

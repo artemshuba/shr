@@ -354,7 +354,8 @@ package struct Groaner: Sendable {
         let floor: Int
         if let cylinder, let playerCylinder {
             let obstacles = collidable ? actors + [playerCylinder] : []
-            let move = collision.combatMove(cylinder, at: position, offset: offsetQ12, actors: obstacles)
+            let move = collision.combatMove(
+                cylinder, at: position, offset: offsetQ12, actors: obstacles, staysOnFloor: true)
             next = point + SIMD2(Float(move.offset.x), -Float(move.offset.z)) / 4096
             floor = move.height
         } else {

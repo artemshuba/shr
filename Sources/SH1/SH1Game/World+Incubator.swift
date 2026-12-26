@@ -105,6 +105,7 @@ extension World {
         let hasFallen = incubatorBoss?.fall?.isOver == true
         scene.tick(raw: raw, hasFallen: hasFallen, isBlack: screen.isBlack, player: &player)
         incubator?.stage = .dies(scene)
+        if scene.shakes { vibration.play(.rumble) }
         previousStep = nil
         for effect in scene.effects {
             switch effect {

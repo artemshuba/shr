@@ -72,6 +72,9 @@ package struct SoundChip: Sendable {
         sequencer.start()
     }
 
+    /// `SdSetMono` and `SdSetStereo`.
+    package mutating func setMono(_ isMono: Bool) { sequencer.isMono = isMono }
+
     /// Starts an effect and returns its voice, or nil when all of them are busy.
     /// - Parameters:
     ///   - id: Names the effect for ``release(_:)`` and ``update(_:left:right:pitchChange:)``.

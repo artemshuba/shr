@@ -38,11 +38,7 @@ struct CameraEnemy: Equatable, Sendable {
                 let dz = CameraEnemy.q(-dog.position.z) - z
                 let largest = max(abs(dx), abs(dz))
                 guard largest < 15 * 4096 else { continue }
-                // vwRet3DLength / Math_MagnitudeShiftGet. Keep signed
-                // shifts in native coordinates before the square root.
-                let shift = largest < 4 * 4096 ? 0 : 4
-                let sx = dx >> shift, sz = dz >> shift
-                let distance = Int(sqrt(Double(sx * sx + sz * sz))) << shift
+                let distance = CombatRoot.length([dx, dz])
                 guard distance < 15 * 4096 else { continue }
                 let height = dog.anchor.floor.map { -$0 } ?? CameraEnemy.q(dog.position.y)
                 let candidate = CameraEnemy(slot: slot, distance: distance, height: height, lift: dog.anchor.lift)

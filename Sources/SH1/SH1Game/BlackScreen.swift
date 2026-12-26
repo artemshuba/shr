@@ -24,6 +24,9 @@ struct BlackScreen: Equatable, Sendable {
     /// Screen_IsFadeFinished.
     var isBlack: Bool { level == Self.covered && fade == nil }
 
+    /// Whether the picture goes black, or already is.
+    var isCovering: Bool { fade == .covers || isBlack }
+
     /// g_Screen_FadeStatus, for the functions of a map.
     var programFade: ProgramState.Fade {
         switch fade {

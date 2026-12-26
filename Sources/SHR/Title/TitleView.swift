@@ -45,6 +45,7 @@ struct TitleView: View {
             // The picture stays black while a movie has the screen.
             if let movie = title.movieImage { Image(decorative: movie, scale: 1).resizable().scaledToFit() }
         }
+        .screenPosition(host.options)
         .allowsHitTesting(false)
     }
 }

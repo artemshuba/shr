@@ -16,6 +16,9 @@ package enum BootPicture: CaseIterable, Sendable {
         }
     }
 
+    /// Whether any button that is down ends the picture. The console is still loading behind the warning and reads none.
+    var readsButtons: Bool { self != .warning }
+
     /// Shares of the picture in a second.
     ///
     /// The loops of the logos leave `g_DeltaTimeRaw` as the last picture before them has set it. That one waits for a

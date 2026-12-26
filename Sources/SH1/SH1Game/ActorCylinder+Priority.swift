@@ -25,7 +25,7 @@ extension ActorCylinder {
 
         for other in others where other.priority < priority && overlaps(other) {
             let delta = other.center &- center
-            let distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
+            let distance = CombatRoot.length(delta)
             guard distance <= GroanerMovement.q(other.radius) + GroanerMovement.q(radius) + Self.slowdownReach
             else { continue }
 

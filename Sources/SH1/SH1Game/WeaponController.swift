@@ -27,6 +27,11 @@ struct WeaponController: Sendable {
     private var splitBase = false
 
     var phase: WeaponPhase { action.phase }
+    /// Player_CombatAnimUpdate with "Switch": a gun with a target forgets the buttons at every update.
+    var forgetsInput: Bool {
+        input.switchesAim && !weapon.isMelee && aim.target != nil
+            && [.raising, .priming, .firing, .switching].contains(phase)
+    }
     var tracking: Bool { phase.tracksTarget }
     var rounds: Int { ammunition[weapon].loaded }
     var overlay: PoseSample? { phase == .lowered ? nil : track?.sample }
@@ -82,7 +87,7 @@ struct WeaponController: Sendable {
     /// Releases all buttons, for example when the window loses focus.
     mutating func releaseInput() {
         if action.turn != nil { enter(.lowering) }
-        input = WeaponInput()
+        input.release()
         action.chains = false
     }
 
@@ -120,13 +125,15 @@ struct WeaponController: Sendable {
     // upper state. If moving, the motor keeps its own locomotion row.
     func stance(prior: WeaponTrack?) -> PlayerMotor.Stance {
         let locked = tracking && aim.target != nil
-        let row = lowerRow(locked: locked, prior: prior)
+        let stride = strideRow(locked: locked, prior: prior)
+        let row = stride ?? lowerRow(locked: locked, prior: prior)
+        let takesTorso = row == .follow || (stride != nil && stride != .ready)
         let restart =
             action.isEntering && (phase == .priming || phase == .swing || phase == .heavy || phase == .reload)
         return PlayerMotor.Stance(
             weapon: weapon, phase: phase, locked: locked, lowerRow: row,
             upperLinked: track?.linking != true, restart: restart,
-            follow: row == .follow ? track : nil, upperKey: track?.key)
+            follow: takesTorso ? track : nil, upperKey: track?.key, forgetsInput: forgetsInput)
     }
 
     /// Keeps the pose of the legs as the base of the torso.
@@ -138,6 +145,17 @@ struct WeaponController: Sendable {
             motor.legs.weaponTrack == nil
             && (motor.torso.status != motor.legs.status || motor.torso.time != motor.legs.time
                 || motor.torso.alpha != motor.legs.alpha)
+    }
+
+    /// Player_LowerBodyUpdate 5514–5540 and 6402–6430. Harry has walked into a stop while the torso swings. His legs
+    /// get ready first. Without a target, they then take over the pose of the torso.
+    /// - Returns: Nil for legs that began the swing with the torso.
+    private func strideRow(locked: Bool, prior: WeaponTrack?) -> WeaponTrack.Row? {
+        guard phase.isSwing, !action.isEntering, weapon.isMelee, !weapon.stopsToStrike, weapon != .chainsaw,
+            prior == nil || prior?.row == .ready
+        else { return nil }
+
+        return !locked && prior?.finished == true && track?.linking == false ? track?.row : .ready
     }
 
     private func lowerRow(locked: Bool, prior: WeaponTrack?) -> WeaponTrack.Row? {
@@ -356,6 +374,7 @@ struct WeaponController: Sendable {
         aim.flex = PlayerFlex()
         aim.take(nil)
         track = nil
+        input.dropAim()
         enter(.lowered)
     }
 

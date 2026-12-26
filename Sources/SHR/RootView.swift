@@ -25,9 +25,6 @@ struct RootView: View {
             if session.loading { ProgressView().controlSize(.small) }
         }
         .disabled(session.loading)
-        .sheet(isPresented: Binding(get: { session.showsSettings }, set: { session.showsSettings = $0 })) {
-            SettingsView(session: session)
-        }
         .alert("SHR", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
         } message: {

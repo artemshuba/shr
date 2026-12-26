@@ -19,6 +19,11 @@ final class TitleAudio {
         didSet { chip?.style = style }
     }
 
+    var levels: SoundLevels {
+        get { chip?.levels ?? SoundLevels() }
+        set { chip?.levels = newValue }
+    }
+
     private let output: SoundOutput
     private let chip: ChipAudio?
     private let sounds: StorySounds

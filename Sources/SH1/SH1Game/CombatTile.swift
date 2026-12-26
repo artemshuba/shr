@@ -44,7 +44,7 @@ extension CombatEffects.Sprite {
         CombatTile(
             kind: smoke ? .smoke : .blood, column: column, row: row,
             orientation: smoke ? 0 : pattern >> 3, intensity: intensity,
-            palette: smoke ? 4 : blood.palette)
+            palette: smoke ? 4 : palette)
     }
 }
 
@@ -52,6 +52,6 @@ extension CombatEffects.Stain {
     package var tile: CombatTile {
         CombatTile(
             kind: .stain, column: column, row: row, orientation: pattern & 7,
-            intensity: intensity, palette: blood.palette)
+            intensity: intensity, palette: palette)
     }
 }

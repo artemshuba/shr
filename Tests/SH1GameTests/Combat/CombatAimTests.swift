@@ -406,8 +406,8 @@ import Testing
     let arena = RangeFixture(distance: 2).collision
     let hands: [SIMD3<Float>] = [[0, 1, 0], [0.125, 1, 0], [0.125, 1, 0.125], [0, 1, 0.125]]
     let centers: [SIMD3<Float>] = [[0.125, 1, -1.5], [1.625, 1, 0.125], [0, 2.5, 1.625]]
-    let pistol: [SIMD3<Float>] = [[0, 256, -328], [192, 256, 0], [32, 585, 361]]
-    let shotgun: [SIMD3<Float>] = [[3, 296, -326], [192, 276, 2], [28, 672, 359]]
+    let pistol: [SIMD3<Float>] = [[0, 256, -328], [192, 256, 0], [32, 591, 367]]
+    let shotgun: [SIMD3<Float>] = [[3, 296, -329], [192, 276, 2], [28, 675, 361]]
     for i in centers.indices {
         let target = BodyVolume(center: centers[i], bottom: 0, top: 4, radius: 0.25)
         let other = BodyVolume(center: [1, 1, 0], bottom: 0, top: 4, radius: 0.25)

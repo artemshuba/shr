@@ -58,8 +58,13 @@ package enum SharedFunction: UInt32, Sendable {
     case placedSound = 0x8005_d6a0
     case stepSound = 0x8005_d7c8
     case adjustPlacedSound = 0x8005_d890
-    /// The pad of the console shakes. SHR has none that does.
-    case rumble = 0x8008_9098
+    // The controller shakes.
+    case rumble = 0x8008_9098  // Vibration_RumbleStrength
+    case shake = 0x8008_8e84  // Vibration_Play
+    case shakeWithStrength = 0x8008_8ebc  // Vibration_PlayStrength
+    case shakeForLanding = 0x8008_9050  // Vibration_LandingRumble
+    case shakeHard = 0x8008_90bc  // Vibration_StrongRumble
+    case shakeOnce = 0x8008_90e0  // Vibration_Rumble
 
     // The floor and Harry's body.
     case floorSurface = 0x8006_95e0

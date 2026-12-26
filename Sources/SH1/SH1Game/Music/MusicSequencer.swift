@@ -20,6 +20,8 @@ struct MusicSequencer: Sendable {
     /// Channel 0x20 of the original marks an effect, which no controller of the song reaches.
     private static let effectChannel = 0x20
 
+    /// `sd_mono_st_flag`. A note that sounds keeps its sides until its volume changes.
+    var isMono = false
     private var music: MapMusic
     /// Set by ``setVolume(_:)`` and applied to sounding notes at the next update.
     private var volume = 0
@@ -116,6 +118,10 @@ struct MusicSequencer: Sendable {
 
         voices[index].left = (effect.left * left) >> 7
         voices[index].right = (effect.right * right) >> 7
+        if isMono {
+            voices[index].left = (voices[index].left + voices[index].right) >> 1
+            voices[index].right = voices[index].left
+        }
         voices[index].placement = slot.map {
             .init(slot: $0, level: (max(effect.left, effect.right) * max(left, right)) >> 7)
         }
@@ -227,7 +233,7 @@ struct MusicSequencer: Sendable {
             notes[index].tone = tone
             notes[index].state = .playing
             notes[index].bend = MusicVoice.unknownBend
-            notes[index].updateVolume(channels[channel], bank: music.bank)
+            notes[index].updateVolume(channels[channel], bank: music.bank, isMono: isMono)
             voices[index].hasReverb =
                 switch channels[channel].reverb {
                 case .byTone: tone.hasReverb
@@ -277,7 +283,7 @@ struct MusicSequencer: Sendable {
 
     private mutating func updateVolumes(of channel: Int, on voices: inout [SoundVoice]) {
         for index in notes.indices where notes[index].channel == channel && notes[index].state != .free {
-            notes[index].updateVolume(channels[channel], bank: music.bank)
+            notes[index].updateVolume(channels[channel], bank: music.bank, isMono: isMono)
             applyVolume(of: index, to: &voices[index])
         }
     }

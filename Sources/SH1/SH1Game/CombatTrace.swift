@@ -48,15 +48,12 @@ struct AimOffset {
 
     init(from start: SIMD3<Float>, to end: SIMD3<Float>) {
         func q(_ n: Float) -> Int { Int((n * 4096).rounded()) }
-        func angle(_ a: Int, _ b: Int) -> Int {
-            Int((atan2(Double(a), Double(b)) * 2048 / .pi).rounded())
-        }
         x = q(end.x) - q(start.x)
         y = q(start.y) - q(end.y)
         z = q(start.z) - q(end.z)
-        range = Int(sqrt(Double(Self.square(x) + Self.square(z))))
-        yaw = angle(x, z)
-        pitch = angle(range << 6, y)
+        range = CombatRoot.whole(Self.square(x) + Self.square(z))
+        yaw = CombatAngles.angle(x, z)
+        pitch = CombatAngles.angle(range << 6, y)
     }
 
     // Shift the signed difference before squaring. Reversing the subtraction

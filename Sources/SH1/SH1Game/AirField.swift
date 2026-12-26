@@ -50,11 +50,7 @@ struct AirCeilings {
             }
         }
         guard best < 4096 else { return (32 * 4096, -65536) }
-        let magnitude = max(abs(offset.x), abs(offset.z))
-        let shift = magnitude < 16384 ? 0 : magnitude < 262144 ? 4 : magnitude < 4194304 ? 8 : 12
-        let x = offset.x >> shift, z = offset.z >> shift
-        let distance = Int(Double(x * x + z * z).squareRoot()) << shift
-        return ((distance * best) >> 12, height)
+        return ((CombatRoot.length([offset.x, offset.z]) * best) >> 12, height)
     }
 }
 
@@ -125,14 +121,19 @@ struct AirField {
         return target
     }
 
-    // sharedFunc_800DEE24. Compare the projected closing speed with the
-    // actual player offset when a wall stops the next player movement.
-    func lead(from p: Vector, yaw: Int, forward: Int, delta: Int, baseFloor: Int) -> (point: Vector, time: Int) {
+    /// sharedFunc_800DEE24. Compares the projected closing speed with the actual player offset when something stops
+    /// the next player movement.
+    ///
+    /// - Parameter own: The body of the bird, which stands in Harry's way like any other.
+    func lead(
+        from p: Vector, own: ActorCylinder, yaw: Int, forward: Int, delta: Int, baseFloor: Int
+    ) -> (point: Vector, time: Int) {
         var speed = speed, heading = heading
         let request = (Self.offset(speed, heading) &* delta) &>> 12
         if delta > 0 {
             let contact = collision.combatMove(
-                playerBody, at: CombatSpace.world(player), offset: request, actors: others)
+                playerBody, at: CombatSpace.world(player), offset: request, actors: others + [own],
+                playerYaw: self.yaw)
             if contact.blocked {
                 speed = Self.length(contact.offset) * 4096 / delta
                 heading = Self.angle(contact.offset)

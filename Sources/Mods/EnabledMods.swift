@@ -16,4 +16,10 @@ package enum EnabledMods {
         CafeLight(),
         CafeTextures(),
     ]
+
+    /// Everything that the player can turn on and off, in the order of the lists.
+    package static var switches: [ModSwitch] {
+        street.filter(\.hasSwitch).map { ModSwitch($0.title, needsEnhancedLighting: $0.needsEnhancedLighting) }
+            + rooms.flatMap(\.switches)
+    }
 }

@@ -94,11 +94,11 @@ func combatCameraRoads() throws {
     // yaw and pitch after vcAdjustWatchYLimitHighWhenFarView. At 15 m
     // the slot is absent. Self-view rate is zero on this chase road.
     let samples: [(Int, Int?, Int, Int, Int)] = [
-        (61440, nil, 40960, -2021, 193), (61439, 61424, 40960, -2021, 193),
+        (61440, nil, 40960, -2021, 193), (61439, 61296, 40960, -2021, 193),
         (16385, 16384, 13517, -1989, 197), (16384, 16384, 13517, -1989, 197),
-        (16383, 16383, 13516, -1989, 197), (12288, 12288, 9421, -1977, 235),
-        (8193, 8193, 5326, -1958, 290), (8192, 8192, 5325, -1958, 290), (8191, 8191, 5324, -1958, 290),
-        (6963, 6963, 4096, -1951, 311), (6962, 6962, 4096, -1951, 311),
+        (16383, 16350, 13483, -1989, 197), (12288, 12288, 9421, -1977, 235),
+        (8193, 8192, 5325, -1958, 290), (8192, 8192, 5325, -1958, 290), (8191, 8175, 5308, -1958, 290),
+        (6963, 6945, 4086, -1951, 311), (6962, 6945, 4086, -1951, 311),
         (4096, 4096, 2410, -1938, 345), (0, 0, 1638, -1931, 363),
     ]
     func check(
@@ -148,9 +148,9 @@ func combatCameraRoads() throws {
 @Test(.needsDisc)
 func combatCameraAnchors() throws {
     // Q12 distances around the cut at 6963 and the 10 m look-ahead limit,
-    // with the reach that C returns for each.
-    let distances = [0, 2000, 6960, 6976, 43824, 43840]
-    let reaches: [Float] = [1638, 1638, 4095, 4109, 40957, 40960]
+    // with the reach for each. C took the exact root instead of the table.
+    let distances = [0, 2000, 6960, 6976, 43824, 43936]
+    let reaches: [Float] = [1638, 1638, 4086, 4096, 40861, 40960]
     // Q12 metres above Harry's floor on level ground, 9000 above it and 1500
     // below it, where the lower limit takes over at close range.
     let groaner: [(Float, [Float])] = [
@@ -159,11 +159,11 @@ func combatCameraAnchors() throws {
     ]
     let hanging: [(Float, [Float])] = [
         (0, [2448, 2448, 2448, 2448, 2448, 2448]), (9000, [11448, 11448, 11448, 11448, 11448, 11448]),
-        (-1500, [2048, 1048, 948, 948, 948, 948]),
+        (-1500, [2048, 1049, 948, 948, 948, 948]),
     ]
     let creeper: [(Float, [Float])] = [
         (0, [2048, 2048, 2048, 2048, 2048, 2048]), (9000, [11048, 11048, 11048, 11048, 11048, 11048]),
-        (-1500, [2048, 1048, 548, 548, 548, 548]),
+        (-1500, [2048, 1049, 548, 548, 548, 548]),
     ]
     let stalker: [(Float, [Float])] = [
         (0, [3264, 3264, 3264, 3264, 3264, 3264]), (9000, [12264, 12264, 12264, 12264, 12264, 12264]),

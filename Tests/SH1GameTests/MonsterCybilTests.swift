@@ -42,10 +42,10 @@ struct MonsterCybilReplay {
     ]
     /// The reference run at 25 Hz, one checksum for each case and one for each part of the grid.
     static let expected: [UInt32] = [
-        0x4d6a_d247, 0xc146_c2b6, 0x6ebc_2b92, 0x4325_6c95, 0xc946_4a97, 0xe03d_cd15, 0xea5e_d9db, 0xb62a_4dc7,
+        0xc3455ee8, 0x9b060eed, 0x2bb7f7ec, 0x148461d4, 0xfa61d1de, 0x4768204f, 0x4eb0a8f5, 0xdf36fa21,
     ]
     static let expectedGrid: [UInt32] = [
-        0xce99_3357, 0x5075_ba6c, 0x053f_e4f8, 0x521b_31a7, 0xc01d_8f36, 0x9a1a_19b4, 0x9bdc_bcd6, 0xbc52_f22b,
+        0xfb547cf2, 0x409ab0d4, 0x833cf3d7, 0x4f620777, 0xafadf25b, 0x5bfdb328, 0xd99ff505, 0x686ae220,
     ]
 
     struct Wall {

@@ -36,10 +36,10 @@ struct FloatstingerReplay {
     ]
     /// The reference run at 25 Hz, one checksum for each case and one for each part of the grid.
     static let expected: [UInt32] = [
-        0xcd49_bef4, 0xcbaf_b09e, 0xf40f_a983, 0x2974_10b8, 0x4254_6f18, 0xd7db_a216, 0x0b79_9a46, 0x16dc_fec9,
+        0x7376b3da, 0x9284b9ef, 0xbaf8f1ae, 0xad0112e2, 0x4bb64fdc, 0x0ae4cd92, 0x65c22e1c, 0x9032e2d5,
     ]
     static let expectedGrid: [UInt32] = [
-        0x4dcd_2cbf, 0xb73c_507a, 0x61d5_8f41, 0x4e42_54bd, 0xcd8d_1630, 0x5007_32b1, 0xe50d_ee54, 0xc563_042a,
+        0xda76557c, 0x399a8d06, 0x2bd3ee52, 0x4838ace8, 0x3e2a0906, 0x92c12661, 0x6dbcd2b7, 0x46d12227,
     ]
 
     struct Wall {

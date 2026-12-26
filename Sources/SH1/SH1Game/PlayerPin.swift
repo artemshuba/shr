@@ -280,7 +280,7 @@ struct PlayerPin: Sendable {
 
         let threshold = Self.threshold(hold, side, difficulty)
         let gap = placement.point &- captor.point
-        let distance = Int(Double(gap.x * gap.x + gap.y * gap.y).squareRoot())
+        let distance = CombatRoot.whole(gap.x * gap.x + gap.y * gap.y)
         if distance > hold.reach {
             struggle = threshold
             outcome.stopsCaptor = hold == .ground

@@ -10,7 +10,7 @@ package struct TitleScreen: Sendable {
         case load, resume, options
         case start(CombatDifficulty)
         /// Nobody has touched a button for a while. The picture does not fade out for this.
-        case idle
+        case movie
     }
 
     private enum Step: Equatable, Sendable {
@@ -18,9 +18,8 @@ package struct TitleScreen: Sendable {
         case leaving(Outcome)
     }
 
-    /// Pictures without a button until the first movie comes back. The original shows a demo twice in between, after 20
-    /// seconds each, which SHR cannot play yet.
-    private static let idleTime = 29 * 50
+    /// Pictures without a button until a demo loads or the first movie comes back.
+    private static let demoTime = 20 * 50, movieTime = 29 * 50
 
     package private(set) var choices: TitleChoices
     /// What the menu offers, from the top.
@@ -30,6 +29,8 @@ package struct TitleScreen: Sendable {
     package private(set) var frame = 0
     private(set) var effects = [MenuEffect]()
     private(set) var outcome: Outcome?
+    /// The demo that loads behind the menu, and starts as soon as it has.
+    package private(set) var awaitedDemo: Int?
     private var step = Step.entries
     private var idleFrames = 0
 
@@ -67,14 +68,47 @@ package struct TitleScreen: Sendable {
         case .difficulties: chooseDifficulty(pad)
         case .leaving(let next): if screen.isBlack { outcome = next }
         }
+        if usesButtons(pad) { awaitedDemo = nil }
 
         fog.tick()
         frame += 1
         idleFrames = pad.held.isEmpty ? idleFrames + 1 : 0
-        if idleFrames > Self.idleTime, outcome == nil { outcome = .idle }
+        if outcome == nil { passTime() }
+    }
+
+    /// The demo has loaded, and the menu makes way for it.
+    mutating func startDemo() {
+        awaitedDemo = nil
+        choices.takeIdleTurn()
+    }
+
+    /// The demo cannot be played. The next one has to wait as long as this one did.
+    mutating func skipDemo() {
+        awaitedDemo = nil
+        choices.advanceDemo()
+        idleFrames = 0
     }
 
     // MARK: - Steps
+
+    /// GameBoot_InGameStartup for a demo, and the end of GameState_MainMenu_Update for the movie.
+    private mutating func passTime() {
+        if let demo = choices.nextDemo {
+            if case .leaving = step { return }
+
+            if idleFrames > Self.demoTime, awaitedDemo == nil { awaitedDemo = demo }
+        } else if idleFrames > Self.movieTime {
+            choices.takeIdleTurn()
+            outcome = .movie
+        }
+    }
+
+    /// Whether the menu has a use for a button, which also stops the demo that loads. The others only start the time
+    /// over.
+    private func usesButtons(_ pad: MenuPad) -> Bool {
+        pad.pulsed.contains(.up) || pad.pulsed.contains(.down) || pad.hasClicked(.enter)
+            || showsDifficulties && pad.hasClicked(.cancel)
+    }
 
     private mutating func chooseEntry(_ pad: MenuPad) {
         choices.entry = move(from: choices.entry, in: entries, pad)

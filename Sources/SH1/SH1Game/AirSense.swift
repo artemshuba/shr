@@ -1,10 +1,25 @@
 import SH1Assets
 
-/// Daylight perception. Sight, proximity and sound are distinct flags.
+/// What a bird perceives. Sight, proximity and sound are distinct flags.
 /// A lost sight ray preserves the last observed head before the other
 /// signals have a chance to move the remembered point.
 struct AirSense: Sendable {
     typealias Vector = SIMD3<Int>
+
+    /// properties_D14: how far the bird sees, and how far to either side of its head. Q12.
+    private struct Sight {
+        let range, angle: Int
+
+        init(_ light: EnemyLight, flying: Bool) {
+            switch light {
+            case .day where flying: (range, angle) = (40960, 682)
+            case .day: (range, angle) = (32768, 853)
+            case .dark: (range, angle) = (8192, 1024)
+            case .lamp: (range, angle) = (61440, 1024)
+            }
+        }
+    }
+
     var head: Vector
     var visible = false, nearby = false, audible = false
     var distance = 0, threat = 0, bearing = 0
@@ -21,8 +36,9 @@ struct AirSense: Sendable {
         let eye = p &+ [0, top, 0]
         let target = field.player &- [0, 6553, 0]
         let range = AirField.length(delta)
+        let sight = Sight(field.light, flying: flight)
         visible =
-            abs(relative) <= (flight ? 682 : 853) && range <= (flight ? 40960 : 32768)
+            abs(relative) <= sight.angle && range <= sight.range
             && field.ray(eye, target &- eye, actors: false) == nil
         if visible { head = target }
         distance = AirField.length(head &- p)

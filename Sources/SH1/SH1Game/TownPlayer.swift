@@ -83,6 +83,8 @@ package struct TownPlayer: Sendable {
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
     private(set) var motor: PlayerMotor?
+    /// What the options change about his walk.
+    var habits = WalkingHabits()
     var locomotion: PlayerLocomotion? { motor?.legs }
 
     init(collision: TownCollision, opening: OpeningTrack? = nil) {
@@ -229,27 +231,48 @@ package struct TownPlayer: Sendable {
         scripted = nil
     }
 
+    /// One whole update of Player_LogicUpdate and Player_PositionUpdate, without a weapon that turns Harry between.
     mutating func updateCombat(
         _ time: CombatStep, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool,
         stance: PlayerMotor.Stance, health: Int, contacts: Int, actors: [ActorCylinder], collision: TownCollision
     ) {
+        stepInCombat(
+            time, controls: controls, stick: stick, running: running, stance: stance, health: health,
+            contacts: contacts, collision: collision)
+        travelInCombat(time, actors: actors, collision: collision)
+    }
+
+    /// Player_LowerBodyUpdate. It chooses the speed and turns Harry, who stays where he is.
+    mutating func stepInCombat(
+        _ time: CombatStep, controls: Set<Control>, stick: PlayerStick = .neutral, running: Bool,
+        stance: PlayerMotor.Stance, health: Int, contacts: Int, collision: TownCollision
+    ) {
         guard time.delta > 0 else { return }
+
         headYaw = 0
         var motion = motor ?? PlayerMotor(standing: standingLegs)
         let start = GroanerMovement.units(yaw)
         motion.update(
-            time, controls: controls, stick: stick, running: running, stance: stance, position: position,
+            time, controls: controls, stick: stick, running: running, stance: stance, habits: habits,
+            position: position,
             facing: start, grounded: grounded, health: health, contacts: contacts, collision: collision)
         action = motion.action
         // Keep yaw continuous for presentation across the 4095 -> 0 seam.
         let angle = start + GroanerMovement.signed(motion.yaw - start)
         yaw = Float(angle) * .pi / 2048
         travelOffset = Float(motion.headingOffset) * .pi / 2048
-        let point = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
-        let grade = collision.streetSurface(point).slope
-        let velocity = motion.adjustedSpeed(slope: grade)
-        speed = GroanerMovement.metres(velocity)
         if let lift = motion.lift { fallSpeedQ12 = lift }
+        motor = motion
+    }
+
+    /// Player_PositionUpdate. Harry moves along the heading that the torso left him with.
+    mutating func travelInCombat(_ time: CombatStep, actors: [ActorCylinder], collision: TownCollision) {
+        guard time.delta > 0, var motion = motor else { return }
+
+        motion.face(GroanerMovement.units(yaw))
+        let point = SIMD2(GroanerMovement.q(position.x), GroanerMovement.q(-position.z))
+        let velocity = motion.adjustedSpeed(slope: collision.streetSurface(point).slope)
+        speed = GroanerMovement.metres(velocity)
         let travel = GroanerMovement.offset((velocity * time.delta) >> 12, along: motion.heading)
         let offset = moveInCombat(time, travel: travel, actors: actors, collision: collision)
         motion.record(offset)
@@ -453,7 +476,9 @@ package struct TownPlayer: Sendable {
             let limit = pace.runSpeed(zone, key: cursor.frame)
             return Gait(speed: GroanerMovement.metres(limit), steering: 4)
         case .back:
-            return Gait(speed: speed(1.15, pace.speed(in: .back), of: .back), steering: -4, heading: .pi)
+            return Gait(
+                speed: speed(1.15, pace.speed(in: .back), of: .back), steering: habits.reversesRetreat ? 4 : -4,
+                heading: .pi)
         case .stepLeft, .stepRight:
             let phase = cursor.frame - action.animation.frames.lowerBound
             return Gait(speed: (5...16).contains(phase) ? 1.25 : 0, steering: 3, heading: sideways)

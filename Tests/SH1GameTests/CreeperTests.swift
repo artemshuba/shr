@@ -128,8 +128,8 @@ func combatCreeperHull() throws {
 func combatCreeperBite() throws {
     let assets = try CreeperAssets(TestDisc.library())
     let expected: [[UInt32]] = [
-        [0x06eddfa9, 0xd21391ab, 0xfa20ac17, 0x36c9e500, 0x9db54475],
-        [0x0fc265a4, 0x64924deb, 0x32619c55, 0xd8a7af56, 0xd6dd8d86],
+        [0x06eddfa9, 0xd21391ab, 0xfa20ac17, 0xc9c56d7e, 0x9db54475],
+        [0x0fc265a4, 0x64924deb, 0x32619c55, 0x4e72884d, 0xd6dd8d86],
     ]
     for (row, hz) in [25, 120].enumerated() {
         for path in 0..<5 {
@@ -279,8 +279,8 @@ func combatCreeperFeet() throws {
 func combatCreeperDamage() throws {
     let assets = try CreeperAssets(TestDisc.library())
     let expected: [[UInt32]] = [
-        [0x3a888e92, 0xf5948d06, 0xaf4d2d2b, 0xc193f51e, 0x815bd1d5, 0x7a0dbcb0, 0x3a6ebd9b, 0x21c13794, 0xf035b09e],
-        [0xbfc253e3, 0x696a08c2, 0x79d9a594, 0x3a5cb596, 0x60f4aebe, 0xa42e6ecd, 0x0a8b447b, 0x413e6912, 0x1d19b96d],
+        [0x3a888e92, 0xf5948d06, 0xaf4d2d2b, 0xc193f51e, 0x184cb095, 0x10fe9b70, 0xd15f9c5b, 0x21c13794, 0x1d13bfaf],
+        [0xbfc253e3, 0x696a08c2, 0x79d9a594, 0x3a5cb596, 0x98430dfd, 0xc5eae8cd, 0x2c47be7b, 0x413e6912, 0xc708d6ff],
     ]
     for (row, hz) in [25, 120].enumerated() {
         for i in 0..<9 {
@@ -324,7 +324,7 @@ func combatCreeperDamage() throws {
                 for v in data { check = check &* 31 &+ UInt32(truncatingIfNeeded: v) }
             }
             #expect(check == expected[row][i], "injury \(hz) Hz path \(i)")
-            let stamp = [[25, 25, 17, 17, 18, -1, -1, -1, 66], [120, 120, 75, 72, 83, -1, -1, -1, 313]][row][i]
+            let stamp = [[25, 25, 17, 17, 18, -1, -1, -1, 66], [120, 120, 75, 72, 83, -1, -1, -1, 311]][row][i]
             #expect(stamps == (stamp < 0 ? [] : [stamp]))
             #expect(release == (stamp < 0 ? -1 : hz * 2))
             #expect(a.healthQ12 == (stamp < 0 ? 20 * 4096 : -1))
@@ -340,12 +340,12 @@ func combatCreeperRoutes() throws {
     let assets = try CreeperAssets(TestDisc.library())
     let checks: [[UInt32]] = [
         [
-            2927295930, 1400671426, 2383407752, 4114354018, 510095456, 1602019287,
-            1646378115, 1144501248, 1481254439, 3887724306, 2612308734, 199566905,
+            2927295930, 1400671426, 2383407752, 394200395, 510095456, 1602019287,
+            1646378115, 1144501248, 2567982239, 3887724306, 2612308734, 199566905,
         ],
         [
-            2833002497, 4006089560, 2965895918, 722984833, 3963480858, 2052359561,
-            416130681, 3395898816, 331002851, 4155580499, 1023119639, 1988217146,
+            127184575, 4006089560, 2965895918, 994925984, 3802648407, 2052359561,
+            416130681, 3395898816, 1874247715, 4155580499, 3631346874, 1988217146,
         ],
     ]
     for (rate, hz) in [25, 120].enumerated() {
@@ -547,7 +547,7 @@ func combatCreeperStreet() throws {
     for arm in [Optional<Weapon>.none, .handgun, .shotgun, .rifle, .hammer] {
         var baseline: [[Int]]?
         // With the hammer the second Creeper walks away and has to come back.
-        let seconds = arm == .hammer ? 16 : 10
+        let seconds = arm == .hammer ? 24 : 10
         for hz in [120, 30] {
             world.reset(combatRules: CombatRules(opponents: .creepers))
             try #require(world.combat?.status.enemies == 2)
@@ -560,7 +560,9 @@ func combatCreeperStreet() throws {
             var lastHP = 100
             var alert = false, injury = false, spray = false, pool = false, knocked = false
             for tick in 0..<(hz * seconds) {
-                if arm != nil && tick == hz * 2 / 5 { world.combatKey(.attack, down: true) }
+                // New presses, so that a swing can meet the second one when it comes back.
+                let presses = arm == .hammer ? (tick * 3 / hz).isMultiple(of: 2) : true
+                if arm != nil, tick >= hz * 2 / 5, tick < hz * (seconds - 2) { world.combatKey(.attack, down: presses) }
                 if tick == hz * (seconds - 2) {
                     world.combatKey(.attack, down: false)
                     world.combatKey(.aim, down: false)

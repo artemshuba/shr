@@ -66,6 +66,43 @@ private enum DemoFixture {
     try cursor.advance(ticks120: 10, screen: { .game }) { _ in Issue.record("Read past PLAY end") }
 }
 
+/// Demo_Update: a record waits while the picture is black or goes there, which it learns one update late. What passes
+/// meanwhile has the shortest length and random numbers of its own.
+@Test func demoWaitsForThePicture() throws {
+    let state = DemoFixture.state(frameCount: 4), frame = DemoFixture.frame(screen: .game, interval: 4)
+    let map = DemoFixture.frame(screen: .map, interval: 3)
+    var demo = DemoPlayback(try DemoRecording(id: 1, state: state, playback: frame + frame + map + frame))
+    let start = demo.seed
+
+    // An update stays for its four blanks of 1/50 s.
+    var goesOn = demo.advance(on: .game, holds: false)
+    #expect(goesOn && demo.record == 1 && demo.seed == 0xab000000 && !demo.admitsEnemies)
+    demo.wait(0.07)
+    goesOn = demo.advance(on: .game, holds: true)
+    #expect(!goesOn && demo.record == 1)
+
+    demo.wait(0.02)
+    goesOn = demo.advance(on: .game, holds: true)
+    #expect(goesOn && demo.record == 2 && demo.input != nil)
+    let last = demo.seed
+    for count in 1...3 {
+        demo.wait(0.1)
+        goesOn = demo.advance(on: .game, holds: true)
+        #expect(goesOn && demo.record == 2 && demo.input == nil && demo.admitsEnemies)
+        #expect(demo.seed == last &+ UInt32(count) &* 0x3c6ef35f)
+        #expect(demo.step.delta == CombatStep(demoInterval: 1).delta)
+    }
+
+    // The next map has its picture back at once. A record for another screen leaves the buttons out.
+    demo.arrive()
+    goesOn = demo.advance(on: .game, holds: false)
+    #expect(goesOn && demo.record == 3 && demo.input == nil && !demo.isOver)
+    demo.wait(1)
+    goesOn = demo.advance(on: .game, holds: false)
+    let isLate = demo.advance(on: .game, holds: false)
+    #expect(goesOn && demo.isOver && !isLate && start != last)
+}
+
 @Test func demoReplayRejectsInvalidRecords() {
     let state = DemoFixture.state(frameCount: 1)
     let frame = DemoFixture.frame(screen: .game, interval: 1)

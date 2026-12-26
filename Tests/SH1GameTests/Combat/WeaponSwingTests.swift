@@ -182,9 +182,8 @@ private struct SwingRun {
             field.sounds = []
             arms.input.trigger.sample(poll: poll, aimedGun: false)
             arms.update(step, player: &player, field: &field)
-            _ = arms.attack(
-                step, &player, controls: [], collision: street, raiseTrace: nil, rig: RangeFixture.rig(),
-                enemies: &enemies, field: &field)
+            arms.attackInPlace(
+                step, &player, collision: street, rig: RangeFixture.rig(), enemies: &enemies, field: &field)
             enemies.deliverCuts()
 
             if entry == nil, arms.phase.isSwing { entry = tick }
@@ -198,5 +197,49 @@ private struct SwingRun {
                     taken: (enemies.enemies[0] as? ChoppingBlock)?.takenQ12 ?? 0))
             impacts += field.sounds.count { $0.sample == .impact(weapon) }
         }
+    }
+}
+
+/// Player_CombatStateUpdate 4532–4541 stops Harry for the heavy weapons alone. With the others he walks on while he
+/// swings.
+@Test(arguments: [(Weapon.knife, true), (.axe, true), (.pipe, false), (.hammer, false), (.katana, false)])
+func onlyHeavyWeaponsStopHarry(weapon: Weapon, walksOn: Bool) throws {
+    var f = RangeFixture(distance: 25, street: try combatStreet())
+    f.player.place(at: .zero, facing: 0, collision: f.collision)
+    f.tap(.select(weapon))
+    f.scene.key(.aim, down: true)
+    var start = SIMD3<Float>.zero, travel: Float = 0
+    for update in 1...45 {
+        if update == 33 { f.scene.key(.attack, down: true) }
+        f.scene.tick(
+            CombatStep(vCount: 625), player: &f.player, controls: update > 16 ? [.forward] : [], running: false,
+            collision: f.collision)
+        if update == 37 { start = f.player.position }
+        if f.scene.phase.isSwing { travel = simd_distance(start, f.player.position) }
+    }
+    // The katana carries him forward by itself.
+    if weapon != .katana { #expect(walksOn ? travel > 0.25 : travel < 0.02, "\(travel)") }
+    #expect(weapon.stopsToStrike == !walksOn)
+}
+
+/// A demo needs the presses as the original reads them: they count on the poll that finds them, and never wait.
+@Test func onlyThePlayersPressesWait() {
+    for waits in [true, false] {
+        var trigger = CombatTrigger()
+        trigger.keepsPresses = waits
+        trigger.set(true, queue: true)
+        #expect(trigger.requested == waits)
+        trigger.set(false, queue: true)
+        var requests = [Bool]()
+        for _ in 1...4 {
+            trigger.sample(poll: true, aimedGun: false)
+            requests.append(trigger.requested)
+        }
+        #expect(requests.last == waits && requests.contains(true))
+
+        var input = WeaponInput()
+        input.trigger.keepsPresses = waits
+        input.release()
+        #expect(input.trigger.keepsPresses == waits)
     }
 }

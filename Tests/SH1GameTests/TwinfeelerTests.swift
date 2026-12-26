@@ -36,10 +36,10 @@ struct TwinfeelerReplay {
     ]
     /// The reference run at 25 Hz, one checksum for each case and one for each part of the grid.
     static let expected: [UInt32] = [
-        0x9414_fb44, 0xf1b8_7d47, 0xd6ae_c926, 0xfffe_a207, 0xeac4_0f50, 0xec36_71fb, 0x2e04_262d, 0x61be_5364,
+        0x7b6865a3, 0xf1b8_7d47, 0x4d892e4e, 0x41416f8a, 0xeac4_0f50, 0xad23f7bc, 0x1ee1985a, 0x530a7f69,
     ]
     static let expectedGrid: [UInt32] = [
-        0x6628_b86e, 0xdc94_5f0c, 0xab5a_15ad, 0x1b9b_9143, 0xaddb_bd9a, 0xae59_c1ee, 0xe17c_3040, 0x2cb1_bee7,
+        0xaf34a78e, 0x0e1e3cbd, 0x013e3306, 0xef1275b0, 0xd23d5e40, 0xe2deff3d, 0xdd392497, 0xf8c01675,
     ]
 
     var start = SIMD2(491520, 579584)

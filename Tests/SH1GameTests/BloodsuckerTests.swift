@@ -160,14 +160,14 @@ struct BloodsuckerTally {
 func combatBloodsucker(hz: Int) throws {
     let expected: [Int: [UInt32]] = [
         25: [
-            0x24d224c1, 0x84cdea4a, 0xb7fede8b, 0x6bd8916e, 0x5c1c7289, 0x9bf743ef, 0x4d925975, 0x25e727cc,
-            0x6e698c7c, 0xc8c51ddd, 0xe9535a6d, 0x4b4d470a, 0x379de451, 0x2c5529b1, 0xa6c4b3f6, 0xd484a856,
-            0xa5936bca, 0xfef49211,
+            0x24d224c1, 0xa28b02cc, 0xd8dbca6d, 0x6bd8916e, 0x5084c349, 0x9bf743ef, 0x4d925975, 0xccbf028d,
+            0x6e698c7c, 0x55ab343e, 0xe9535a6d, 0x4b4d470a, 0x379de451, 0x2c5529b1, 0xa6c4b3f6, 0x0264cc95,
+            0xc94bab2a, 0xfd481f10,
         ],
         120: [
-            0xf4681997, 0x729886da, 0xfbef8756, 0x1a36ffe1, 0x82470a22, 0x89971fdf, 0x3a7d72a4, 0xd9237f75,
-            0xb844bb3a, 0x84941690, 0xb9be0b32, 0x28231607, 0x1e5ef480, 0x97972180, 0xaff236c3, 0xdb3a104a,
-            0x193b2ab3, 0x1e3893ef,
+            0xf4681997, 0x2cefc0bd, 0xb4125939, 0x1a36ffe1, 0x98b1ac22, 0x6d8af49e, 0x1e714763, 0x0e7f0412,
+            0xb844bb3a, 0xc86e59b0, 0xb9be0b32, 0x28231607, 0x1e5ef480, 0x97972180, 0xaff236c3, 0x6865792a,
+            0x7963dd36, 0x3ec4c48e,
         ],
     ]
     let checks = try #require(expected[hz]), assets = try BloodsuckerAssets(TestDisc.library())
@@ -187,8 +187,8 @@ func combatBloodsucker(hz: Int) throws {
 @Test(.needsDisc, arguments: [25, 120], 0..<4)
 func combatBloodsuckerGrid(hz: Int, part: Int) throws {
     let expected: [Int: [UInt32]] = [
-        25: [0xa79fb804, 0x67fda7b0, 0x906adbf5, 0x208ff5e6],
-        120: [0xcba0212a, 0x8b32abad, 0x9ac24585, 0x4dde5e3f],
+        25: [0xddff0683, 0xd15a2f82, 0x9f5bf367, 0x05d4cf25],
+        120: [0x49727bb8, 0x4e3da68e, 0xe14e7f8e, 0x5647a7a6],
     ]
     let assets = try BloodsuckerAssets(TestDisc.library()), collision = try combatStreet()
     var tally = BloodsuckerTally()

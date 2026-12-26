@@ -19,12 +19,13 @@ import Testing
         onSoundFailure: { _ in }, onRequest: { _ in })
 }
 
-/// Presses a key the way the window does, with the first action that the game accepts.
+/// Presses a key the way the window does, with what the game accepts of its actions.
 @MainActor private func press(_ code: Int, in game: LocationSession) throws {
-    let action = try #require(KeyBindings.actions(for: UInt16(code)).first(where: game.accepts))
-    game.input(action, down: true, from: .keyboard)
+    let actions = PlayerAction.performed(of: KeyBindings.actions(for: UInt16(code)).filter(game.accepts))
+    try #require(!actions.isEmpty)
+    for action in actions { game.input(action, down: true, from: .keyboard) }
     for _ in 0..<4 { game.tick(seconds: 1 / 60) }
-    game.input(action, down: false, from: .keyboard)
+    for action in actions { game.input(action, down: false, from: .keyboard) }
     for _ in 0..<4 { game.tick(seconds: 1 / 60) }
 }
 
@@ -55,7 +56,7 @@ func keysAnswerAQuestion() throws {
 }
 
 @Test func keysServeSeveralMoments() {
-    #expect(KeyBindings.actions(for: UInt16(kVK_Space)) == [.menu(.action), .skip, .attack])
+    #expect(KeyBindings.actions(for: UInt16(kVK_Space)) == [.menu(.enter), .menu(.action), .skip, .attack])
     #expect(KeyBindings.actions(for: UInt16(kVK_Escape)) == [.menu(.cancel), .decline, .pause])
     #expect(KeyBindings.actions(for: UInt16(kVK_F1)).isEmpty)
 }

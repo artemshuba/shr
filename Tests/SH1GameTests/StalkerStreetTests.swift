@@ -107,7 +107,7 @@ func combatStalkerWeapons(_ arm: Weapon) throws {
         world.combatKey(.select(arm), down: true)
         world.combatKey(.aim, down: true)
         var trace: [[Int]] = [], targets: Set<Int> = [], blood: Set<Int> = [], stale = 0
-        for tick in 0..<(hz * 24) {
+        for tick in 0..<(hz * 28) {
             // Fresh presses also break a hold.
             if tick >= hz * 2 / 5 { world.combatKey(.attack, down: (tick * 5 / hz).isMultiple(of: 2)) }
             world.advance(seconds: 1.0 / Double(hz), controls: [], running: false)
@@ -268,8 +268,9 @@ func combatStalkerBodies() throws {
         if apart != nil { depth = max(depth, now) }
     }
 
-    // One poll moves a body at most this far into another before the push.
-    let tolerance: Float = 0.02
+    // One poll moves a body at most this far into another before the push, and the root of the original is up to
+    // 0.8 percent short.
+    let tolerance: Float = 0.025
     #expect(start > 0.19 && apart != nil)
     #expect(depth < tolerance && nearest > -tolerance)
 }

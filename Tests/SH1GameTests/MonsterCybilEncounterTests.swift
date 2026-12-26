@@ -33,18 +33,18 @@ extension World {
     fileprivate func hears(_ cue: CombatCue) -> Bool { combat?.sounds.contains { $0.sample == .cue(cue) } == true }
 }
 
-/// She shoots at a Harry who runs in circles, rides away from him, and the merry-go-round turns under her.
+/// She rides away from a Harry who runs in circles, shoots at him when he stops, and the merry-go-round turns under her.
 @Test(.needsDisc) func monsterCybilRidesAndShoots() throws {
     var world = try carousel()
     #expect(world.combatStatus?.enemies == 1 && world.combatStatus?.isOver == false)
     #expect(simd_distance(world.player.position, [25, 0, -100]) < 0.1 && abs(world.player.yaw + .pi / 8) < 0.001)
 
     var cues = Set<CombatCue>(), turned = Set<Float>(), level = 0, rides = 0, humming = 0
-    for tick in 0..<(120 * 30) {
+    for tick in 0..<(120 * 90) {
         if world.combat?.injury.health ?? 0 < 30 * 4096 {
             world.encounter?.scene.injury.recover(to: 100 * 4096, healing: 0)
         }
-        world.step(tick % 360 < 240 ? [.forward, .left] : [.forward], running: true)
+        world.step(tick > 120 * 60 ? [] : tick % 360 < 240 ? [.forward, .left] : [.forward], running: true)
         cues.formUnion([.cybilRide, .cybilShot].filter(world.hears))
         turned.formUnion(world.movingParts.first { $0.kind == .carouselWall }.map { [$0.turn] } ?? [])
         level = max(level, world.musicMix?.layers.max() ?? 0)

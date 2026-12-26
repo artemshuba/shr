@@ -17,15 +17,15 @@ func combatCrashSite() throws {
     for height in [38, 39, 256] {
         let from = SIMD3<Float>(-2427, Float(height), -36500) / 256
         let hit = try #require(street.contact(from: from, along: [0, 0, -8]))
-        let distance = height == 38 ? 620 : 976
+        let distance = height == 38 ? 620 : 977
         #expect(hit.object == .street(chunk: 4, shape: height == 38 ? 15 : 88))
         #expect(hit.distance == distance)
         #expect(hit.point * 256 == SIMD3<Float>(-2427, Float(height), -36500 - Float(distance)))
     }
     let reverse = try #require(street.contact(from: SIMD3<Float>(-2427, 256, -38500) / 256, along: [0, 0, 8]))
     #expect(reverse.object == .street(chunk: 4, shape: 88))
-    #expect(reverse.distance == 948)
-    #expect(reverse.point * 256 == [-2427, 256, -37552])
+    #expect(reverse.distance == 949)
+    #expect(reverse.point * 256 == [-2427, 256, -37551])
     let world = try World(map: map, combatAssets: TestDisc.combatAssets())
     try checkStreetCamera(world, map: map)
     checkStreetReserve(world)

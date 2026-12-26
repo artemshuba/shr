@@ -195,5 +195,5 @@ func songGoesOnWithTheCommandsThatWait() throws {
     #expect(session.soundStyle == .original)
     session.soundStyle = .enhanced
     #expect(Session(defaults: defaults, isMuted: true, saveFile: .temporary).soundStyle == .enhanced)
-    #expect(defaults.string(forKey: "graphicsPreset") == nil)
+    #expect(defaults.string(forKey: "graphics") == nil)
 }

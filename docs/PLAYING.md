@@ -4,12 +4,12 @@ What to try in each scene and how to control it. The [README](../README.md) cove
 
 ## Start and main menu
 
-SHR starts as the disc does: the warning, two logos, the first movie and the main menu. A key or a button ends each of the pictures once it is there. **Space**, or Start on a controller, skips a movie.
+SHR starts as the disc does: the warning, two logos, the first movie and the main menu. A key or a button ends a logo once it is there. The warning stays for as long as the original takes to load. **Space**, or Start on a controller, skips a movie.
 
 - **START** asks for the difficulty and begins a new game with the movie in the car.
 - **LOAD** appears once there is a saved game and opens the list of saves.
 - **CONTINUE** appears once there is a saved game or an autosave of this session. It goes on from the autosave, otherwise from the latest save.
-- **OPTION** opens the settings of SHR.
+- **OPTION** opens the [options](#options).
 
 The arrow keys choose, **Return** confirms and **Esc** goes back. If nobody presses anything for 29 seconds, the first movie plays again. When Harry dies in the story, the game goes back to this menu, as the original does. **Game → Title Screen** (⌘T) opens it at any time. On a controller, hold Create and Options (View and Menu) for two seconds, or press Options, Triangle and Square (Menu, Y and X) together.
 
@@ -45,9 +45,25 @@ The three screens of the original work in every map of the story. The world stop
 
 - **I** or **Tab** opens the inventory. The arrow keys, or W, A, S and D, choose. **Return** or **Space** confirms, **Esc** goes back. Harry equips and reloads weapons here, uses medicine and keys, looks at things and switches the flashlight and the radio. **Command** shows what he can do with the thing in the middle.
 - **M** opens the paper map, once Harry has it and there is light. **Return** shows a part of it larger, and the arrow keys move it. In the whole view they change the floor of a building. **Q** and **E** hide Harry's arrow. He marks what he has found.
-- **Option** opens a window with the settings of SHR. The options of the original are about a television and a console.
+- **Option** opens the [options](#options).
 - A notebook, a bench or another save place opens the list of saves. The original writes to a memory card. SHR keeps one card in `~/Library/Application Support/SHR/MemoryCard.json`, so the second slot is always empty. If the file cannot be read, SHR leaves it alone and says so.
 - **Game → Saved Games…** (⌘L) opens the same list to go on from a save. It is the list behind **LOAD** in the main menu.
+
+## Options
+
+The options look and work as in the original. The main menu and the inventory open them. **O** opens them during the game, and so does a button of the controller that **Controller Config** gives to OPTION. The arrow keys choose and change, **Return** confirms and **Esc** goes back. **Q** or **E** turns to the extra options.
+
+- **Brightness Level**, **Screen Position**, **Vibration**, **Auto Load**, **Sound** and the two volumes do what they do in the original. With **Auto Load** the newest save goes on right after the logos. As in the original, the music takes the volume of the effects while the line stands on **SE Volume**, and keeps it until the line comes back to **BGM Volume**.
+- **Controller Config** has the three types of the original and gives single actions other buttons.
+- **Language** changes the texts of the game to English, German, French, Italian or Spanish. The original allows that only in the main menu.
+- The extra options change how a weapon is readied, the color of the blood, the view button, the directions while walking backward, walking and running, and aiming. Two more appear with the rewards of a finished game.
+
+Two entries stand below those of the original:
+
+- **REBUILD Options** has what only SHR can do: graphics and their details, the sound field, movement, camera look, the pad layout, the field of view, the frame rate and the disc image.
+- **Mods** switches each mod on or off.
+
+Most of these are also in the menu bar, as described below. SHR remembers all options.
 
 ## Controls and graphics
 
@@ -142,7 +158,7 @@ With this layout Harry also changes between walking and running at once. The ori
 
 Y, or Triangle, switches the flashlight in the dark. In a menu the D-pad or the left stick chooses, A or Cross confirms, and B or Circle goes back.
 
-In both layouts the right stick, weapon switching and reload buttons are additions. The original dead zone covers half of the stick's travel. Vibration is not supported yet.
+In both layouts the right stick, weapon switching and reload buttons are additions. The original dead zone covers half of the stick's travel. The controller vibrates as in the original, as long as it is the device in use. **Vibration** in the options turns that off.
 
 ## Combat Test
 

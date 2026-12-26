@@ -155,7 +155,8 @@ package struct Romper: Sendable {
         let delta = view.step.delta
         let offset = state.travel(delta: delta, gravity: view.step.gravityQ12)
         let actors = solid ? others + [harry] : []
-        let step = collision.combatMove(cylinder, at: position, offset: offset, actors: actors)
+        let step = collision.combatMove(
+            cylinder, at: position, offset: offset, actors: actors, staysOnFloor: true)
         positionQ12 = state.integrate(at: positionQ12, move: step, playerHeight: view.player.point.y, delta: delta)
         hull = RomperHull(state.clock, assets: assets)
         state.animate(delta: delta, assets: assets)

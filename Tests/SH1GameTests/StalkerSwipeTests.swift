@@ -136,12 +136,12 @@ func combatStalkerSwipe() throws {
     let collision = try combatStreet()
     let expected: [Int: [UInt32]] = [
         25: [
-            0xbfee330b, 0xbeba95ac, 0x8245fbb3, 0xfe59f59a, 0xb4cf78f0, 0x040f2717,
-            0x3df3f145, 0x642403ad, 0x83590337, 0x6a0e8b1d, 0xecffdc34,
+            0x7abff437, 0x14e46a3c, 0x3a2d7f51, 0xf772e73c, 0xe336e637, 0xac1d523f,
+            0x159e8023, 0x39da7624, 0x4dc7f74a, 0x2f7a6c58, 0x6bb5c4ae,
         ],
         120: [
-            0x23363389, 0x90f70313, 0x2670fb28, 0xf72a9993, 0x27c8545a, 0x93179d77,
-            0x2de5f47e, 0x5c50cda1, 0x79f679a8, 0x2011f163, 0x597ecac3,
+            0xf0b536dd, 0x0b636fdd, 0xcdfd8855, 0x59d8ef95, 0xdafe30a8, 0xcfa99c4d,
+            0xf3e949ac, 0x7163b93f, 0x79722c40, 0x14e50877, 0xf32a67c5,
         ],
     ]
     var swipes = Array(repeating: 0, count: 5), hits = swipes
@@ -160,8 +160,8 @@ func combatStalkerSwipe() throws {
 
     // The later a swipe enters, the less of its window fits into the keys
     // that submit the attack. From the last entry it cannot hit at all.
-    #expect(swipes == [306, 82, 124, 64, 40])
-    #expect(hits == [187, 66, 98, 14, 0])
+    #expect(swipes == [294, 79, 120, 63, 38])
+    #expect(hits == [175, 59, 88, 13, 0])
 }
 
 // Combat_MeleeHitCheck casts a ray at Harry before it looks at the claw.

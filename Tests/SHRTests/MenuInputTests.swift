@@ -40,7 +40,9 @@ import Testing
     /// Like the window: the first action that is of use, and every one of them on the way up.
     func key(_ code: Int) throws {
         let actions = KeyBindings.actions(for: UInt16(code))
-        session.press(try #require(actions.first(where: session.accepts)), on: .keyboard)
+        let accepted = actions.filter(session.accepts)
+        try #require(!accepted.isEmpty)
+        session.press(accepted, on: .keyboard)
         try run(2)
         for action in actions { session.release(action, on: .keyboard) }
         try run()
@@ -78,14 +80,16 @@ func padOpensTheMenus() async throws {
     try host.pad(.options)
     #expect(!game.showsMenu)
 
-    // Down to the exit and left to the options, which only the controller closes again.
+    // Down to the exit and left to the options, over which the world still waits.
     try host.pad(.options)
     try host.pad(.down)
     try host.pad(.left)
     try host.pad(.south)
-    #expect(host.session.showsSettings && game.isPaused)
+    let page = game.world.optionsScreen?.page, height = game.screen?.picture?.height
+    #expect(page == .main && height == (game.preset == .original ? 256 : 1024))
     try host.pad(.east)
-    #expect(!host.session.showsSettings && !game.isPaused && game.showsMenu)
+    let isBack = game.world.optionsScreen == nil && game.world.inventoryScreen != nil
+    #expect(isBack && game.showsMenu)
 }
 
 @MainActor @Test(.needsDisc, .needsMetal)

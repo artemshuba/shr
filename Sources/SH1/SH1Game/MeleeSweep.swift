@@ -178,7 +178,7 @@ struct MeleeSweep: Sendable {
             let top = Point(q(body.center.x), q(-body.top), q(-body.center.z))
             let radius = q(body.radius), bottom = q(-body.bottom)
             let distanceSquared = square(top.x - eye.x) + square(top.z - eye.z)
-            guard Int(sqrt(Double(distanceSquared) * 4096)) <= 3 * 4096 else { continue }
+            guard CombatRoot.q12(distanceSquared) <= 3 * 4096 else { continue }
 
             // Combat_MeleeHitCheck reuses the previous candidate's
             // endpoint for the angle. Every ray still starts at Harry.

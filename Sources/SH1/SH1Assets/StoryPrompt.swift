@@ -16,8 +16,8 @@ package struct StoryPrompt: Sendable {
     package var count: Int { answers?.count ?? 2 }
 
     /// - Parameter id: The index of a message that ends with a choice.
-    init(_ id: Int, in overlay: Data) throws {
-        let message = try MarkedText(StoryMessage.raw(id, in: overlay))
+    init(_ id: Int, in messages: MapMessages) throws {
+        let place = messages[id], message = try MarkedText(messages.text(at: place))
         let kind = message.codes.lazy.compactMap { code -> Int? in
             if case .question(let kind) = code { kind } else { nil }
         }.first
@@ -30,12 +30,12 @@ package struct StoryPrompt: Sendable {
         colors = message.colors
         answers =
             kind == Self.yesOrNo
-            ? nil : try (1...kind).map { try MarkedText(StoryMessage.raw(id + $0, in: overlay)).text.trimmed }
+            ? nil : try (1...kind).map { try MarkedText(messages.text(at: place + $0)).text.trimmed }
     }
 
     /// The words for yes and no.
-    static func answers(in overlay: Data) throws -> [String] {
-        try [0, 1].map { try StoryMessage.raw($0, in: overlay).trimmed }
+    static func answers(in messages: MapMessages) throws -> [String] {
+        try [0, 1].map { try messages.text(at: $0).trimmed }
     }
 }
 

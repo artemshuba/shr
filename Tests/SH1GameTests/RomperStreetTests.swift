@@ -143,7 +143,7 @@ func combatRomperFinish() throws {
     #expect(
         states.map(\.healthQ12).suffix(3) == [1, 0, -1] && states.map(\.health.down) == [false, true, false, false])
 
-    let expected: [(hits: Int, check: UInt32)] = [(0, 0), (8850, 0x61e9a54c), (0, 0), (0, 0)]
+    let expected: [(hits: Int, check: UInt32)] = [(0, 0), (8847, 0xd9389cef), (0, 0), (0, 0)]
     for (state, expected) in zip(states, expected) {
         let enemies: [any CombatEnemy] = [groaner, state]
         let shift = SIMD3(Float(state.positionQ12.x), 0, -Float(state.positionQ12.z)) / 4096 - CombatSpace.world(origin)
@@ -264,13 +264,17 @@ func combatRomperKick(_ hold: Bool) throws {
     world.combatKey(.select(.handgun), down: true)
     world.combatKey(.aim, down: true)
     var fallen: Int?
-    for tick in 0..<(120 * 20) where fallen == nil {
+    for tick in 0..<(120 * 60) where fallen == nil {
         if tick >= 48 { world.combatKey(.attack, down: (tick / 24).isMultiple(of: 2)) }
         world.advance(seconds: 1.0 / 120, controls: [], running: false)
         let scene = try #require(world.combat)
         guard scene.injury.pin == nil, !scene.enemies.contains(where: \.leaping) else { continue }
 
-        fallen = scene.enemies.firstIndex { $0.lowAimPriority && $0.healthQ12 > 100 * 4096 }
+        // The other JACK would jump at Harry during the kick, so it has to be dead.
+        fallen = scene.enemies.indices.first { slot in
+            scene.enemies[slot].lowAimPriority && scene.enemies[slot].healthQ12 > 100 * 4096
+                && scene.enemies.indices.allSatisfy { $0 == slot || scene.enemies[$0].healthQ12 <= 0 }
+        }
     }
     let slot = try #require(fallen)
 

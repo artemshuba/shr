@@ -19,7 +19,9 @@ struct DemoReplay {
         let step: CombatStep
         let seed: UInt32
         let controls: Set<Control>
-        let running, aiming, action, map: Bool
+        let running, aiming, action, light, map: Bool
+        /// What is down for a menu.
+        let menuButtons: Set<MenuButton>
 
         // Player_Controller. All retail PAL recordings use Press and keep
         // the left stick in the dead zone, so the D-pad owns movement.
@@ -48,7 +50,15 @@ struct DemoReplay {
             running = pressed(keys.run) != keys.reverseRun
             aiming = pressed(keys.aim)
             action = pressed(keys.action)
+            light = pressed(keys.light)
             map = pressed(keys.map)
+
+            let menus: [(DemoRecording.Buttons, MenuButton)] = [
+                (keys.enter, .enter), (keys.cancel, .cancel), (keys.action, .action),
+                (keys.inventory, .inventory), (keys.map, .map), (.leftShoulder, .leftShoulder),
+                (.rightShoulder, .rightShoulder),
+            ]
+            menuButtons = Set(menus.filter { pressed($0.0) }.map(\.1))
         }
     }
 

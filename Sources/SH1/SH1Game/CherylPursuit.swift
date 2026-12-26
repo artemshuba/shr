@@ -28,7 +28,7 @@ struct CherylPursuit: Sendable {
 
     private static func distance(_ delta: SIMD2<Float>) -> Int {
         let x = floor(delta.x * 64), z = floor(-delta.y * 64)
-        return Int(sqrt(x * x + z * z)) << 6
+        return CombatRoot.whole(Int(x * x + z * z)) << 6
     }
 
     // Vw_AabbVisibleInScreenCheck, using the PAL logical screen even on a

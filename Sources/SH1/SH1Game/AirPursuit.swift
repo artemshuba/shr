@@ -13,8 +13,8 @@ extension AirScreamer {
             target = field.hoverTarget(from: positionQ12, yaw: yaw, radius: hull.outer, baseFloor: baseFloor)
         case .scratch:
             (target, time) = field.lead(
-                from: positionQ12, yaw: yaw, forward: movement.forward,
-                delta: delta, baseFloor: baseFloor)
+                from: positionQ12, own: cylinder, yaw: yaw, forward: movement.forward, delta: delta,
+                baseFloor: baseFloor)
         }
         waypoint = route(field).toward(target, random: &random).position
         return time
@@ -313,7 +313,8 @@ extension AirScreamer {
         retreatPoint(field, random: &random)
         let d = sense.distance
         let radius = (d > 24576 ? 24576 : min(49152 - d, 40960)) + random.randomQ12(.steering) * 2
-        let heading = yaw + AimOffset.wrap(angle(sense.head) + 2048) / 2 + (random.randomQ12(.steering) - 2048) / 8
+        let away = AimOffset.wrap(sense.bearing - yaw + 2048) / 2
+        let heading = yaw + away + (random.randomQ12(.steering) - 2048) / 8
         setTarget(
             positionQ12 &+ AirField.offset(radius, heading), flying: true, field: field, vary: true, random: &random)
         timer = 20480

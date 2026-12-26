@@ -63,6 +63,9 @@ struct IncubatorDeathScene: Sendable {
     /// Whether fire falls after this tick.
     var isFed: Bool { FallingFireAssets.steps.contains(steps.main) }
 
+    /// Whether the ground shakes: Vibration_Rumble on steps 6 to 9.
+    var shakes: Bool { (6..<10).contains(steps.main) }
+
     /// - Parameter pose: Harry as the scene finds him.
     init(_ finale: IncubatorFinale, from pose: PoseSample) {
         track = finale.track

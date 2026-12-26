@@ -85,6 +85,15 @@ package struct CombatMix: Equatable, Sendable {
         0.5945, 0.582, 0.5694, 0.5572, 0.5452, 0.5335, 0.522, 0.5108, 0.5,
     ].map { Int($0 * 4096) }
 
+    init(volume: Int, balance: Int, left: Int, right: Int, fine: Int, source: SIMD3<Float>?) {
+        self.volume = volume
+        self.balance = balance
+        self.left = left
+        self.right = right
+        self.fine = fine
+        self.source = source
+    }
+
     static func decay(_ x: Int) -> Int {
         let exponent = x >> 12
         if exponent >= 12 { return 0 }
@@ -101,7 +110,7 @@ package struct CombatMix: Equatable, Sendable {
             let q = Int((n * 4096).rounded())
             return (q * q) >> 12
         }
-        return Int(sqrt(Double(square(v.x) + square(v.y) + square(v.z)) * 4096))
+        return CombatRoot.q12(square(v.x) + square(v.y) + square(v.z))
     }
 
     // Vc_StereoBalanceGet uses a Q6 offset, the full 3D direction and

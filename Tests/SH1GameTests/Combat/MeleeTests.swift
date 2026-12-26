@@ -126,22 +126,22 @@ private extension RangeFixture {
         (
             false, nil,
             [
-                [16, 0, 0], [17, 19180, 758], [18, 17880, 1465], [24, 10080, 4625],
-                [25, 8780, 4972], [26, 7480, 5267], [34, 0, 5973],
+                [16, 0, 0], [17, 19180, 755], [18, 17880, 1461], [24, 10080, 4613],
+                [25, 8780, 4958], [26, 7480, 5253], [34, 0, 5956],
             ]
         ),
         (
             true, nil,
             [
-                [25, 0, 0], [26, 19180, 758], [27, 17880, 1465], [35, 7480, 5267],
-                [36, 6180, 5511], [37, 4229, 5678], [43, 0, 5780],
+                [25, 0, 0], [26, 19180, 755], [27, 17880, 1461], [35, 7480, 5253],
+                [36, 6180, 5496], [37, 4229, 5662], [43, 0, 5763],
             ]
         ),
         (
             false, 20,
             [
-                [24, 10080, 4625], [25, 8780, 4972], [26, 19180, 5730],
-                [27, 17880, 6437], [35, 7480, 10239], [43, 0, 10945],
+                [24, 10080, 4613], [25, 8780, 4958], [26, 19180, 5713],
+                [27, 17880, 6419], [35, 7480, 10211], [43, 0, 10914],
             ]
         ),
     ]
@@ -305,7 +305,7 @@ func combatStreetMelee() throws {
     let walk = [[16, 0, 0], [17, 1951, 77], [18, 1951, 154], [21, 5734, 611], [22, 5734, 837], [30, 5734, 2645]]
     let braced = [[16, 0, 0], [21, 0, 0], [22, 0, 0], [23, 0, 0], [24, 0, 0], [28, 3902, 385], [30, 5734, 837]]
     let cases: [(Weapon, [[Int]], Int, Int, Int)] = [
-        (.knife, walk, 2091, 382, 386), (.hammer, braced, 3137, 579, 618),
+        (.knife, walk, 2091, 382, 386), (.hammer, braced, 3137, 574, 613),
         (.axe, walk, 2614, 480, 502), (.katana, braced, 2614, 480, 502),
     ]
     for (weapon, rows, pivot, at20, at21) in cases {
@@ -331,7 +331,7 @@ func combatStreetMelee() throws {
                     #expect(f.player.motor?.speed == row[1])
                     #expect(travel == row[2], "\(weapon) \(travel) at \(t)")
                 } else if moving == .backward && t == 21 {
-                    #expect(travel == (weapon == .hammer || weapon == .katana ? 0 : -789))
+                    #expect(travel == (weapon == .hammer || weapon == .katana ? 0 : -786))
                 } else if moving == .stepRight || moving == .stepLeft {
                     let x = Int(f.player.position.x * 4096) * (moving == .stepLeft ? -1 : 1)
                     if weapon == .hammer || weapon == .katana {

@@ -25,11 +25,17 @@ struct MenuWorldTests {
         for _ in 0..<ticks { world.advance(seconds: 1 / 120, controls: controls, running: false) }
     }
 
+    /// Cross is also one of the buttons for enter.
+    private static func hold(_ world: inout World, _ button: MenuButton, _ isDown: Bool) {
+        world.menuKey(button, down: isDown)
+        if button == .action { world.menuKey(.enter, down: isDown) }
+    }
+
     private static func press(_ world: inout World, _ buttons: MenuButton...) {
         for button in buttons {
-            world.menuKey(button, down: true)
+            hold(&world, button, true)
             run(&world, 4)
-            world.menuKey(button, down: false)
+            hold(&world, button, false)
             run(&world)
         }
     }
@@ -102,13 +108,13 @@ struct MenuWorldTests {
         Self.run(&world)
         #expect(world.saveScreen != nil && world.events.flags.contains(186))
 
-        world.menuKey(.action, down: true)
+        Self.hold(&world, .action, true)
         var card: SaveCard?
         for _ in 0..<240 {
             world.advance(seconds: 1 / 120, controls: [], running: false)
             card = card ?? world.savedCard
         }
-        world.menuKey(.action, down: false)
+        Self.hold(&world, .action, false)
         let kept = try #require(card)
         #expect(kept.entries.count == 1 && kept == world.saveCard)
         Self.press(&world, .cancel)
@@ -159,7 +165,7 @@ struct MenuWorldTests {
             }
             Self.press(&world, .action)
 
-            world.menuKey(.action, down: true)
+            Self.hold(&world, .action, true)
             var hasStarted = false
             for _ in 0..<240 where !hasStarted {
                 world.advance(seconds: 1 / 120, controls: [], running: false)

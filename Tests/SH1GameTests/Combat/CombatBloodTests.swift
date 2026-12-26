@@ -567,5 +567,13 @@ func combatParticleBuffer() throws {
     }
     #expect(seed(.bloodsucker, size: 5) == seed(.creeper, size: 1))
     #expect(seed(.creeper, size: 5) != seed(.creeper, size: 1))
-    #expect(BloodSource.bloodsucker.palette == BloodSource.creeper.palette && BloodSource.bloodsucker.rawValue == 12)
+    #expect(BloodSource.bloodsucker.palette(in: .normal) == 6 && BloodSource.bloodsucker.rawValue == 12)
+}
+
+/// func_8005F55C with each `extraBloodColor`.
+@Test func optionsColorOnlyRedBlood() {
+    func palettes(_ blood: BloodSource) -> [Int] { GameOptions.BloodColor.allCases.map(blood.palette(in:)) }
+    for blood in [BloodSource.harry, .groaner, .splitHead, .monsterCybil] { #expect(palettes(blood) == [0, 6, 7, 4]) }
+    #expect(palettes(.creeper) == [6, 6, 6, 6] && palettes(.twinfeeler) == [7, 7, 7, 7])
+    #expect(palettes(.stalker) == [9, 9, 9, 9])
 }

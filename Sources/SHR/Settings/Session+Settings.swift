@@ -1,0 +1,178 @@
+import Mods
+import SH1Game
+import SH1Rendering
+import SHRendering
+
+/// The settings that the original does not have.
+extension Session {
+    private static let narrowestView = 35, widestView = 90, viewStep = 5
+
+    /// The pages with their values as they are now.
+    var settingsPages: [HostPage] {
+        [
+            HostPage(id: .rebuild, title: "REBUILD Options", settings: rebuildSettings),
+            HostPage(id: .mods, title: "Mods", settings: EnabledMods.switches.map(setting)),
+            HostPage(id: .graphics, title: "Graphics", isListed: false, settings: graphicsSettings),
+        ]
+    }
+
+    func perform(_ request: SettingsRequest) {
+        let (id, choice) =
+            switch request {
+            case .choose(let id, let choice): (id, choice)
+            case .perform(let id): (id, 0)
+            }
+        settingsPages.flatMap(\.settings).first { $0.entry.id == id }?.change(choice)
+        showSettings()
+    }
+
+    // MARK: - REBUILD Options
+
+    private var rebuildSettings: [HostSetting] {
+        [
+            preset,
+            .link("Graphics Details", to: .graphics),
+            .choice(
+                "sound", "Sound Field", ["Original": .original, "Enhanced": .enhanced], current: soundStyle
+            ) { [weak self] in self?.soundStyle = $0 },
+            .choice(
+                "movement", "Movement", ["Original": .original, "By Camera": .cameraRelative], current: movement
+            ) { [weak self] in self?.movement = $0 },
+            .choice(
+                "look", "Camera Look", ["Original": .original, "Limited": .limited, "Free": .free], current: lookStyle
+            ) { [weak self] in self?.lookStyle = $0 },
+            .choice("pad", "Pad Layout", ["Original": .original, "Modern": .modern], current: padLayout) {
+                [weak self] in self?.padLayout = $0
+            },
+            fieldOfViewSetting,
+            .toggle("fps", "Show FPS", isOn: showFPS) { [weak self] in self?.showFPS = $0 },
+            HostSetting(SettingsPage.Entry("disc", "Open Disc Image", .action)) { [weak self] _ in
+                // The panel must not hold the update that asks for it.
+                Task { self?.choose() }
+            },
+        ]
+    }
+
+    /// "Custom" shows only while something differs from the presets.
+    private var preset: HostSetting {
+        let presets: [(String, GraphicsPreset)] = [("Original", .original), ("Enhanced", .enhanced)]
+        let current = graphics.preset ?? .original
+        let isCustom = graphics.isCustom
+        let words = presets.map(\.0) + (isCustom ? ["Custom"] : [])
+        let selected = isCustom ? presets.count : presets.firstIndex { $0.1 == current } ?? 0
+        return HostSetting(SettingsPage.Entry("preset", "Graphics", .choice(words, selected: selected))) {
+            [weak self] choice in
+            if presets.indices.contains(choice) { self?.graphics = GraphicsChoices(presets[choice].1) }
+        }
+    }
+
+    private var fieldOfViewSetting: HostSetting {
+        let angles = Array(stride(from: Self.narrowestView, through: Self.widestView, by: Self.viewStep))
+        let selected = fieldOfView.flatMap { angles.firstIndex(of: Int($0)) }.map { $0 + 1 } ?? 0
+        return HostSetting(
+            SettingsPage.Entry(
+                "view", "Field of View", .choice(["Original"] + angles.map(String.init), selected: selected))
+        ) { [weak self] choice in
+            self?.fieldOfView = angles.indices.contains(choice - 1) ? Float(angles[choice - 1]) : nil
+        }
+    }
+
+    /// Makes the view wider or narrower by one step.
+    func changeView(by steps: Int) {
+        guard let view = game?.fov else { return }
+
+        let angle = (Int(view.rounded()) / Self.viewStep + steps) * Self.viewStep
+        fieldOfView = Float(min(Self.widestView, max(Self.narrowestView, angle)))
+    }
+
+    // MARK: - Graphics
+
+    /// Without a location, everything that some of them have.
+    private var graphicsSettings: [HostSetting] {
+        let stage = game?.stage, shown = shownGraphics
+        var settings = [HostSetting]()
+        if stage?.hasFog != false {
+            var fogs: KeyValuePairs<String, FogMode> = ["Original": .original, "Layered": .layered, "Off": .off]
+            if stage?.supportsLayeredFog == false { fogs = ["Original": .original, "Off": .off] }
+            settings.append(
+                .choice("fog", "Fog", fogs, current: shown.fog) { [weak self] in self?.choose(\.fog, \.fog, $0) })
+        }
+        if stage?.supportsEnhancedLighting != false {
+            var modes: KeyValuePairs<String, LightingMode> = [
+                "Original": .original, "Dynamic": .dynamic, "Enhanced": .enhanced,
+            ]
+            if stage?.supportsDynamicLighting == false { modes = ["Original": .original, "Enhanced": .enhanced] }
+            settings += [
+                .choice("lighting", "Lighting", modes, current: shown.lighting) { [weak self] in
+                    self?.choose(\.lighting, \.lighting, $0)
+                },
+                .choice(
+                    "shadows", "Shadows", ["Soft": .soft, "Hard": .hard], current: shown.shadows,
+                    isEnabled: shown.lighting != .original
+                ) { [weak self] in self?.choose(\.shadows, \.shadows, $0) },
+            ]
+        }
+        if let stage { settings += stage.surfaceNames.map { surface($0, of: stage, shown: shown) } }
+        return settings
+    }
+
+    private func surface(_ name: String, of stage: Stage, shown: GraphicsSettings) -> HostSetting {
+        // What the lighting cannot show stays away, unless it is chosen.
+        let looks = stage.looks(of: name).filter {
+            shown.lighting == .enhanced || shown[surface: name] == $0 || !stage.lookNeedsEnhancedLighting($0, of: name)
+        }
+        let selected = shown[surface: name].flatMap(looks.firstIndex).map { $0 + 1 } ?? 0
+        return HostSetting(
+            SettingsPage.Entry("surface \(name)", name, .choice(["Original"] + looks, selected: selected))
+        ) { [weak self] choice in
+            self?.graphics[surface: name] = looks.indices.contains(choice - 1) ? looks[choice - 1] : ""
+        }
+    }
+
+    /// What the choices come to here, or in a location that has everything.
+    private var shownGraphics: GraphicsSettings {
+        game?.graphics ?? Self.settings(for: graphics)
+    }
+
+    private static func settings(for choices: GraphicsChoices) -> GraphicsSettings {
+        let isEnhanced = choices.preset == .enhanced
+        var settings = GraphicsSettings()
+        settings.fog = choices.fog ?? (isEnhanced ? .layered : .original)
+        settings.lighting = choices.lighting ?? (isEnhanced ? .enhanced : .original)
+        settings.shadows = choices.shadows ?? .soft
+        return settings
+    }
+
+    /// Keeps a choice only if it differs from what the preset does here.
+    func choose<Value: Equatable>(
+        _ option: WritableKeyPath<GraphicsChoices, Value?>, _ setting: KeyPath<GraphicsSettings, Value>, _ value: Value
+    ) {
+        let preset = GraphicsChoices(graphics.preset)
+        let usual = game?.stage.settings(for: preset) ?? Self.settings(for: preset)
+        graphics[keyPath: option] = usual[keyPath: setting] == value ? nil : value
+    }
+
+    // MARK: - Mods
+
+    private func setting(for mod: ModSwitch) -> HostSetting {
+        .toggle(
+            "mod \(mod.title)", mod.title, isOn: isOn(mod),
+            isEnabled: !mod.needsEnhancedLighting || shownGraphics.lighting == .enhanced
+                || game?.stage.supportsEnhancedLighting == false && Self.settings(for: graphics).lighting == .enhanced
+        ) { [weak self] in self?.setMod(mod.title, isOn: $0) }
+    }
+
+    /// Whether a mod is on wherever it has something to do.
+    private func isOn(_ mod: ModSwitch) -> Bool {
+        graphics[mod: mod.title] ?? isOnFirst(mod)
+    }
+
+    private func isOnFirst(_ mod: ModSwitch) -> Bool {
+        graphics.preset == .enhanced || graphics.preset == nil && mod.isShownFirst
+    }
+
+    func setMod(_ title: String, isOn: Bool) {
+        let usual = EnabledMods.switches.first { $0.title == title }.map(isOnFirst)
+        graphics[mod: title] = usual == isOn ? nil : isOn
+    }
+}

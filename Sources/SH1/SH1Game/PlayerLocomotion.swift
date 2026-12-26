@@ -220,15 +220,22 @@ struct PlayerLocomotion: Sendable {
     mutating func follow(
         _ lower: Self, prior: Motion, delta: Int, health: Int, pace: StickPace = StickPace()
     ) {
-        let continuingIdle = motion == .idle && lower.motion == .idle && weaponTrack == nil
-        let separate = prior.turning || lower.motion.turning || motion.turning || continuingIdle
-        if lower.weaponTrack != nil || lower.changingGait || !separate {
+        guard lower.weaponTrack == nil, !lower.changingGait, prior == .idle || prior.turning else {
             self = lower
             return
         }
+
         exhaustion = lower.exhaustion
-        select(prior)
+        select(prior == .idle ? resting(health: health) : prior)
         animate(delta: delta, health: health, pace: pace)
+    }
+
+    /// Player_UpperBodyMainUpdate 3259–3303. The torso of a tired Harry reaches the idle pose before it pants.
+    private func resting(health: Int) -> Motion {
+        guard exhaustion.tired(health: health) else { return .idle }
+        if weaponTrack == nil, motion == .exhausted { return .exhausted }
+
+        return status == Motion.idle.activeStatus ? .exhausted : .idle
     }
 
     mutating func advance(

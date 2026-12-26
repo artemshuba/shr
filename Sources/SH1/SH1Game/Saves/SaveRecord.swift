@@ -60,18 +60,11 @@ package struct SaveRecord: Codable, Equatable, Sendable {
     /// What the map starts with.
     package var story: StorySave {
         let counts = Dictionary(uniqueKeysWithValues: items.map { (StoryItem(rawValue: $0), $1) })
-        var belongings = Belongings()
-        belongings.replace(with: counts)
-        paperMaps.forEach { belongings.takePaperMap($0) }
-        belongings.paperMap = paperMap
+        var belongings = Belongings(counts, paperMaps: paperMaps, paperMap: paperMap)
         belongings.isRadioOn = isRadioOn
 
-        var condition = StoryCondition()
-        condition.health = health
+        var condition = StoryCondition(counts, weapon: weapon.map { StoryItem(rawValue: $0) }, health: health)
         condition.healing = healing
-        condition.weapons = Weapon.allCases.filter { StoryItem($0).map { counts[$0] != nil } == true }
-        condition.weaponInHand = weapon.flatMap { StoryItem(rawValue: $0).weapon }
-        condition.ammunition.keep(counts)
         condition.isFlashlightOn = isFlashlightOn
 
         var save = StorySave(

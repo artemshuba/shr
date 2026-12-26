@@ -98,12 +98,12 @@ struct AirStep: Sendable {
         if shape == .ignored {
             landed = false
             output.y = 0
-        } else if start.y >= floor && offset.y >= 0 {
+        } else if start.y >= floor && contact.offset.y >= 0 {
             landed = false
             y = floor
             output.y = 0
         } else {
-            y += offset.y
+            y += contact.offset.y
             landed = y >= floor
             if landed {
                 y = floor

@@ -73,6 +73,7 @@ struct CallDecoder: Sendable {
         case .soundCall, .plainSound, .adjustSound, .stopSound, .soundBalance, .placedSound, .stepSound,
             .adjustPlacedSound:
             decodeSound(call, in: memory)
+        case .rumble, .shake, .shakeWithStrength, .shakeForLanding, .shakeHard, .shakeOnce: Self.shake(call)
         case .flashlightOn: .request(.flashlight(true))
         case .flashlightOff: .request(.flashlight(false))
         case .lightPresets: change(call, to: nil)
@@ -168,6 +169,26 @@ struct CallDecoder: Sendable {
                     id, at: Self.place(at: call.arguments[1], in: memory), volume: call.number(2),
                     range: Float(call.number(3)) / 4096, pitch: Self.byte(call, 4)))
         }
+    }
+
+    // MARK: - Vibration
+
+    /// `e_VibScriptIdx`
+    private enum Script { static let rumble = 9, stumble = 19 }
+
+    private static let usualStrength = 128, firmStrength = 160, highStrength = 224
+
+    private static func shake(_ call: MapCall) -> Reply {
+        let (script, strength) =
+            switch call.function {
+            case .shake: (call.number(0), usualStrength)
+            case .shakeWithStrength: (call.number(0), call.number(1) & 0xff)
+            case .shakeForLanding: (Script.stumble, firmStrength)
+            case .shakeHard: (Script.rumble, highStrength)
+            case .shakeOnce: (Script.rumble, firmStrength)
+            default: (Script.rumble, call.number(0) & 0xff)
+            }
+        return .request(.shake(script: script, strength: strength))
     }
 
     // MARK: - The rest
