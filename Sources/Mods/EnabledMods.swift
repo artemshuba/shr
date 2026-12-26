@@ -18,9 +18,11 @@ package enum EnabledMods {
         CafeTextures(),
     ]
 
+    package static let loading: [any LoadingMod] = []
+
     /// Everything that the player can turn on and off, in the order of the lists.
     package static var switches: [ModSwitch] {
         street.filter(\.hasSwitch).map { ModSwitch($0.title, needsEnhancedLighting: $0.needsEnhancedLighting) }
-            + rooms.flatMap(\.switches)
+            + rooms.flatMap(\.switches) + loading.map { ModSwitch($0.title) }
     }
 }

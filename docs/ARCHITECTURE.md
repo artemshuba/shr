@@ -48,7 +48,7 @@ The options screen of the game shows and drives every setting. The app only desc
 
 ## Mods
 
-A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the list to Stage. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
+A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the lists for the locations to Stage and applies the one for the loading screen itself. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
 
 A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the locations. Its `locations` say where: `.everywhere`, which is the default, or `.only` with a list of maps. The mods that belong to the ordinary streets share the list [foggyTown](../Sources/Mods/ModLocations+Town.swift). A mod must cope with every map that it names. Its title becomes a switch on the Mods page and in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
 
@@ -79,6 +79,8 @@ A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) adds to one interior: lig
 [LitRoom](../Sources/SH1/SH1Rendering/LitRoom.swift) draws the room and the characters with it. [RoomShade](../Sources/SH1/SH1Rendering/RoomShade.swift) gives up to four people a soft shadow away from the windows. Muzzle flashes and the lighter work as on the streets. `draft(in:)` can add a [RoomDraft](../Sources/SH1/SH1Rendering/RoomDraft.swift), snow through open windows, as an option of its own.
 
 `detail(of:pictures:)` returns a [RoomDetail](../Sources/SH1/SH1Rendering/RoomDetail.swift): for each palette a repeating pattern that multiplies the texture of the disc. It works in every lighting mode and becomes an option that is on at first. [CafeTextures](../Sources/Mods/CafeTextures/CafeTextures.swift) is an example. Without its picture there is no option.
+
+A [LoadingMod](../Sources/SH1/SH1Rendering/LoadingMod.swift) changes the loading screen. It receives a [RunStyle](../Sources/SH1/SH1Rendering/Menu/RunStyle.swift) with the look of the original, after the mods listed before it. Session asks the mods that are on when a new game or a saved one starts to load.
 
 Pictures of a mod stay out of this repository. [ModPictures](../Sources/Mods/ModPictures.swift) says where they lie: in `Art/Street/Local` for the streets and in `Art/Rooms/Local` for the rooms, next to the game's folder. Stage asks it for the folder of each location through the `pictures` closure and hands the result to the mods. The base game knows none of these paths.
 

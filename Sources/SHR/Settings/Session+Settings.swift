@@ -163,6 +163,11 @@ extension Session {
 
     // MARK: - Mods
 
+    /// The look of the loading screen with the mods that are on.
+    var runStyle: RunStyle {
+        EnabledMods.loading.filter { isOn(ModSwitch($0.title)) }.reduce(into: RunStyle()) { $1.change(&$0) }
+    }
+
     private func setting(for mod: ModSwitch) -> HostSetting {
         .toggle(
             "mod \(mod.title)", mod.title, isOn: isOn(mod),

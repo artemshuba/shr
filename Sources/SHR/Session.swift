@@ -443,13 +443,13 @@ final class Session {
         title?.releaseAll()
         loading = true
         suspensions.insert(.loading)
-        let screen = LoadingScreen(), isFine = prefersFineMenus
+        let screen = LoadingScreen(), isFine = prefersFineMenus, style = runStyle
         loadingScreen = screen
         Task {
             do {
                 let painter = try await Task.detached(priority: .userInitiated) {
                     let model = try weapon.map { ($0, try CombatAssets(library)[$0].model) }
-                    return RunPainter(hero: hero, weapon: model, isFine: isFine)
+                    return RunPainter(hero: hero, weapon: model, isFine: isFine, style: style)
                 }.value
                 screen.begin(with: painter)
                 let world = try await world.value

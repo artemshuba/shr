@@ -28,9 +28,11 @@ struct LoadingRunPictureTests {
 
     init() throws { hero = try TestDisc.library().model("HERO") }
 
-    private func painter(after blanks: Int, isFine: Bool = false, weapon: Weapon? = nil) throws -> RunPainter {
+    private func painter(
+        after blanks: Int, isFine: Bool = false, weapon: Weapon? = nil, style: RunStyle = RunStyle()
+    ) throws -> RunPainter {
         let held = try weapon.map { ($0, try TestDisc.combatAssets()[$0].model) }
-        var painter = RunPainter(hero: hero, weapon: held, isFine: isFine), run = LoadingRun()
+        var painter = RunPainter(hero: hero, weapon: held, isFine: isFine, style: style), run = LoadingRun()
         for _ in 0..<blanks {
             run.advance(seconds: 1 / 50)
             painter.paint(run, after: 1 / 50)
@@ -58,6 +60,20 @@ struct LoadingRunPictureTests {
         #expect(try light(1) == black)
         let half = try light(40), full = try light(70)
         #expect(black < half && half < full)
+    }
+
+    /// Without the trail, a picture shows the same as one that has none before it. The last one still goes away slowly.
+    @Test(arguments: [false, true]) func trailCanBeLeftOut(isFine: Bool) throws {
+        var style = RunStyle()
+        style.hasTrail = false
+        let clean = try painter(after: Self.blanks, isFine: isFine, style: style)
+
+        var run = LoadingRun(), single = RunPainter(hero: hero, weapon: nil, isFine: isFine)
+        for _ in 0..<Self.blanks { run.advance(seconds: 1 / 50) }
+        single.paint(run, after: 1 / 50)
+        let trailing = try painter(after: Self.blanks, isFine: isFine)
+        #expect(clean.picture.rgba == single.picture.rgba && clean.picture.rgba != trailing.picture.rgba)
+        #expect(clean.farewell.count >= 10)
     }
 
     /// The last picture loses a level at a time, down to black.

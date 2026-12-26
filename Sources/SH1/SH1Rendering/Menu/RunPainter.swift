@@ -4,7 +4,7 @@ import SH1Game
 import SHCore
 import simd
 
-/// Draws ``LoadingRun`` with the trail behind Harry.
+/// Draws ``LoadingRun``, with a trail behind Harry in the style of the original.
 package struct RunPainter: Sendable {
     /// One of his models with the thing in his hand.
     private struct Model {
@@ -36,6 +36,7 @@ package struct RunPainter: Sendable {
     private let hero: CharacterModel
     private let hands: Set<Int>
     private let models: [Model]
+    private let style: RunStyle
     private var canvas: ScreenCanvas
     /// What the trail has still to lose, of an 8-bit color.
     private var loss = 0.0
@@ -43,8 +44,11 @@ package struct RunPainter: Sendable {
     /// - Parameters:
     ///   - weapon: What he holds, with its model.
     ///   - isFine: Whether the picture has more pixels than the original.
-    package init(hero: CharacterModel, weapon: (kind: Weapon, model: CharacterModel)?, isFine: Bool) {
+    package init(
+        hero: CharacterModel, weapon: (kind: Weapon, model: CharacterModel)?, isFine: Bool, style: RunStyle = RunStyle()
+    ) {
         self.hero = hero
+        self.style = style
         hands = LoadingRun.hands(with: weapon?.kind)
         models = [Model(hero, variants: hands)] + (weapon.map { [Model($0.model, variants: [])] } ?? [])
         canvas = ScreenCanvas(
@@ -69,7 +73,7 @@ package struct RunPainter: Sendable {
 
     /// - Parameter seconds: Since the last picture.
     package mutating func paint(_ run: LoadingRun, after seconds: Double) {
-        fade(by: seconds * LoadingRun.trailLevels * Self.level)
+        fade(by: style.hasTrail ? seconds * LoadingRun.trailLevels * Self.level : Self.white)
 
         let pose = hero.pose(sample: run.sample, hands: hands)
         let faces = models.indices.flatMap { faces(of: $0, in: pose) }
