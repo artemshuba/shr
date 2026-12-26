@@ -740,7 +740,7 @@ final class LocationSession {
     private func load(_ picture: StoryPicture) -> CGImage? {
         switch picture.subject {
         case .paperMap(let map): self.map.story?.paperMap(map)?.image
-        case .file(let file) where picture.faces.isEmpty: map.story?.picture(file)?.image
+        case .file(let file) where picture.faces.isEmpty: map.story?.screen(file)?.image
         case .file, .blend, .map, .things:
             scenePainter?.picture(of: picture, isFine: hasFineMenus).flatMap {
                 CGImage.make(width: $0.width, height: $0.height, data: $0.rgba)

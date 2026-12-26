@@ -43,7 +43,8 @@ public struct CharacterModel: Sendable {
     /// Every packet has the semitransparency bit, so the character only darkens what is behind it.
     /// A model with a few such faces is drawn opaque.
     package let translucent: Bool
-    /// Every packet uses a palette with STP bits, so the fog darkens the model without lightening it.
+    /// Every packet of a body uses a palette with STP bits, so the fog darkens the model without lightening it. Never
+    /// for what Harry holds: Gfx_MeshDraw draws it like a part of the map, with the color of the fog under each face.
     package let masked: Bool
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
@@ -96,7 +97,9 @@ public struct CharacterModel: Sendable {
                 let local = SIMD3(Float(d.i16(xy + i * 4)), Float(d.i16(xy + i * 4 + 2)), Float(d.i16(z + i * 2)))
                 slots[base + i] = Point(joint: joint, local: local)
             }
-            let normals = try MeshNormals(d, header: header, isBody: MeshNormals.isBody(d, object: o)).slots
+            let isBody = MeshNormals.isBody(d, object: o)
+            masked = masked && isBody
+            let normals = try MeshNormals(d, header: header, isBody: isBody).slots
             guard normalBase + normals.count <= normalSlots.count else { throw FormatError("ILM normal overflow.") }
             // Later pieces reuse these across joints too, together with the vertex.
             for (i, direction) in normals.enumerated() {

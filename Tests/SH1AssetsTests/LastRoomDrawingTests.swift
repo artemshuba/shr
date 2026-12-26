@@ -24,4 +24,19 @@ import Testing
         #expect(names == ["nothing", "records", "records", "holds", "blends", "blends"])
         #expect(Afterimage(after: .blends, isLeft: false, isNear: false) == nil)
     }
+
+    /// The scene in the hidden room of MAP7_S02 keeps one picture and later lets the new ones shine through it.
+    @Test func aKeptPictureDissolves() {
+        var last: Afterimage?
+        last = Afterimage(after: last, isLeft: false, isNear: true, isKept: true)
+        #expect(last == .keeps)
+        last = Afterimage(after: last, isLeft: true, isNear: true)
+        #expect(last == .holds)
+        for look in [Afterimage.dissolves(1), .dissolves(0.5), .fades] {
+            last = Afterimage(after: last, isLeft: true, isNear: true, look: look)
+            #expect(last == look)
+        }
+        last = Afterimage(after: last, isLeft: true, isNear: true)
+        #expect(last == .blends)
+    }
 }

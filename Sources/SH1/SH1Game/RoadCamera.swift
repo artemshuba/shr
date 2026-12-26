@@ -68,6 +68,9 @@ extension Comparable {
 /// vcExecCamera, for any map. A road guides the target, the eye follows the target,
 /// and framing uses the actual eye. Only a cut snaps all three at once.
 struct RoadCamera: Sendable {
+    /// The time of one picture of the original, in seconds.
+    private static let pictureTime: Float = 1 / 25
+
     private var roads: CameraRoads
     /// The side of Harry that the ideal camera is on.
     private var heading: Float = 0
@@ -266,10 +269,16 @@ struct RoadCamera: Sendable {
 
         let distance = simd_distance(target, subject.center)
         let speed = subject.speed + 1 + abs(subject.turnRate) * 8 / (2 * .pi)
-        let step = speed.clamped(2.2...6) * dt
+        let pace = speed.clamped(2.2...6), step = pace * dt
         var next = target + (ideal - target).limited(to: step)
         if door == nil, case .chase = zone.view, zone.excludeFront {
-            next = avoidPlayer(next, subject: subject, zone: zone, seconds: dt)
+            // The pull towards the ideal place and the push away from Harry balance once for each picture. The
+            // shorter pull of a tick would lose earlier, and the eye would go round Harry too soon.
+            let picture = max(dt, Self.pictureTime), reach = pace * picture
+            let pulled = target + (ideal - target).limited(to: reach)
+            if let pushed = avoidPlayer(pulled, subject: subject, zone: zone, seconds: dt) {
+                next = target + (pushed - target).limited(to: reach) * (dt / picture)
+            }
         }
 
         // The original height rule uses the previous target's separation.
@@ -334,17 +343,20 @@ struct RoadCamera: Sendable {
     /// Interpolated every 22.5 degrees from directly in front to directly behind.
     private static let radii: [Float] = [4, 4, 3.7, 3.2, 2.7, 2.3, 1.9, 1.5, 1.3]
 
+    /// vcCamTgtMvVecIsFlipedFromCharaFront and vcFlipFromCamExclusionArea.
+    ///
+    /// - Returns: Where Harry pushes the point, or nothing if it is far enough from him.
     private mutating func avoidPlayer(
         _ point: SIMD2<Float>, subject: CameraSubject,
         zone: CameraZone, seconds dt: Float
-    ) -> SIMD2<Float> {
+    ) -> SIMD2<Float>? {
         let v = point - subject.center
         let index = abs((v.yaw - subject.yaw).wrapped) * 8 / .pi
         let i = min(Int(index), 7)
         let radius = Self.radii[i] + (Self.radii[i + 1] - Self.radii[i]) * (index - Float(i))
         let scale: Float = zone.size == .tiny || zone.size == .outdoor ? 0.7 : 1
         exclusion = max(radius * scale, exclusion - dt * 0.5)
-        guard simd_length(v) < exclusion else { return point }
+        guard simd_length(v) < exclusion else { return nil }
         let rail = roads.rail(for: point, player: subject.center, zone: zone)
         return rail.constrain(subject.center + .forward(v.yaw) * exclusion)
     }

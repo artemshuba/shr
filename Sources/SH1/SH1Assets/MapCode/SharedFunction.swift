@@ -90,8 +90,8 @@ package enum SharedFunction: UInt32, Sendable {
     case projection = 0x8008_0940  // vcChangeProjectionValue
     /// The camera takes the direction of a bone.
     case lookFromBone = 0x8008_073c  // Vc_SetLookAtMatFromBoneCoord
-    /// The camera looks where it has to at once. SHR does so with every cut.
-    case settleCamera = 0x8003_fc04  // Vc_UpdateLookAtPointSetAlt
+    /// The camera sees what Harry sees, from right behind his head.
+    case lookFromHead = 0x8003_fc04  // Vc_UpdateLookAtPointSetAlt
     case runCamera = 0x8008_0b9c  // vcExecCamera
     /// Whether the camera has not jumped since the last picture.
     case isCameraSteady = 0x8003_fbc8  // vcRetCamMvSmoothF
@@ -196,6 +196,9 @@ package enum SharedFunction: UInt32, Sendable {
 
     /// The color of a shape in the light of the map, which only the changing ground asks for: ``PaintedGround``.
     case lightColor = 0x8005_5950  // func_80055ECC
+
+    /// The color of a shape in the light that is everywhere, which the shards of glass ask for.
+    case worldColor = 0x8005_5514  // func_80055A90
 
     // What SHR does not show yet.
     case fogColor = 0x8005_5914  // func_80055E90

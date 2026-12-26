@@ -1,5 +1,11 @@
+import simd
+
 /// The fields of a WORLD_ENV_PRESETS row that a dark street uses. Fractions are Q12.
 package struct LightEnvironment: Equatable, Sendable {
+    /// Preset 1, the foggy day in the streets and in the café.
+    package static let street = Self(
+        isDark: false, spot: 0, world: 4505, tint: [3891, 4096, 4423], levelLimit: 255,
+        hasFog: true, fogDistance: 55296, flare: 0)
     /// Preset 6, without the flashlight.
     package static let off = Self(
         isDark: true, spot: 0, world: 1802, tint: [1638, 2867, 4096], levelLimit: 255,
@@ -24,6 +30,8 @@ package struct LightEnvironment: Equatable, Sendable {
     package static let nowhere = Self(
         isDark: false, spot: 10240, world: 614, tint: [4096, 2867, 2867], levelLimit: 255,
         hasFog: false, fogDistance: 163840, flare: 0)
+    /// WorldEnvRender_FogDistanceSet, the fog at every sixteenth of its distance: D_800AE1C0. 256 hides everything.
+    package static let fogKnots = [0, 0, 38, 76, 94, 112, 133, 153, 176, 189, 209, 220, 230, 240, 245, 250, 255]
 
     /// WorldEnvFlag_Dark. Enemies see little then, and Harry aims worse.
     package let isDark: Bool
@@ -62,6 +70,24 @@ package struct LightEnvironment: Equatable, Sendable {
         var copy = self
         copy.spot += gain
         return copy
+    }
+
+    /// func_80055A90: the light that is everywhere on something without a surface of its own, where 128 keeps its color.
+    ///
+    /// - Parameter depth: From the eye, in metres.
+    package func color(at depth: Float) -> SIMD3<Float> { SIMD3<Float>(tint &>> 5) * clearness(at: depth) }
+
+    /// How much of a color the black fog leaves, from 0 to 1.
+    ///
+    /// - Parameter depth: From the eye, in metres.
+    package func clearness(at depth: Float) -> Float {
+        guard hasFog else { return 1 }
+
+        let last = Self.fogKnots.count - 1
+        let place = simd_clamp(depth * 4096 / Float(fogDistance) * Float(last), 0, Float(last))
+        let knot = min(Int(place), last - 1)
+        let near = Float(Self.fogKnots[knot]), far = Float(Self.fogKnots[knot + 1])
+        return 1 - simd_mix(near, far, place - Float(knot)) / 256
     }
 
     /// - Parameter intensity: `g_SysWork.lightIntensity`, Q12. The light that is everywhere does not follow it.

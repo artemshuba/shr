@@ -16,9 +16,12 @@ extension StoryWalker {
     }
 
     /// Starts the scene of a function as soon as the world goes on.
-    mutating func start(slot: Int) throws {
+    ///
+    /// - Parameter number: The row of the event table, if the first one with the function is not meant.
+    mutating func start(slot: Int, row number: Int? = nil) throws {
         wait(pictures: Self.pause)
-        let row = try #require(world.visit?.story.events.first { $0.slot == slot })
+        let row = try #require(
+            world.visit?.story.events.first { $0.slot == slot && $0.row == number ?? $0.row })
         let event = MapEvent(
             row: row.row, requiredFlag: Self.starter, completeFlag: row.completeFlag,
             transitionFlags: row.transitionFlags, target: row.target, trigger: .tick, activation: .automatic,

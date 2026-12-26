@@ -109,7 +109,8 @@ func combatWormheadMaps() throws {
 }
 
 /// PAL DG2 and BD2, walked by a separate reader. No packet has the semitransparency bit, but every visible color of
-/// their palettes has the STP bit, as in SLT, CLD2 and all weapons. Harry and the enemies of the day have none.
+/// their palettes has the STP bit, as in SLT and CLD2. Harry and the enemies of the day have none. The weapons have it
+/// too, but the original draws them like a part of the map, which takes the fog.
 @Test(.needsDisc)
 func combatNightModels() throws {
     let assets = try TestDisc.combatAssets()
@@ -118,7 +119,7 @@ func combatNightModels() throws {
     #expect(!assets.wormhead.translucent && !assets.nightFlutter.translucent)
     let dark = [assets.wormhead, assets.nightFlutter, assets.scratcher.model, assets.stalker.model]
     let weapons = Weapon.allCases.map { assets[$0].model }
-    #expect(dark.allSatisfy(\.masked) && weapons.allSatisfy(\.masked))
+    #expect(dark.allSatisfy(\.masked) && weapons.allSatisfy { !$0.masked })
     let pale = [
         assets.hero, assets.dog, assets.airScreamer, assets.creeper.model, assets.romper.model, assets.mumbler.model,
     ]

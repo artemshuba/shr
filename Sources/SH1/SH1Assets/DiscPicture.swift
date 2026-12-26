@@ -61,6 +61,15 @@ package struct DiscPicture: Sendable {
         self.rgba = rgba
     }
 
+    /// The same picture without the columns behind the first ones.
+    func leading(columns: Int) -> Self {
+        guard width > columns else { return self }
+
+        let line = 4 * columns
+        let pixels = (0..<height).flatMap { rgba[4 * $0 * width..<4 * $0 * width + line] }
+        return Self(width: columns, height: height, rgba: pixels)
+    }
+
     /// The same picture with one more row at the bottom.
     func addingRow(gray: UInt8) -> Self {
         let row = (0..<width).flatMap { _ -> [UInt8] in [gray, gray, gray, .max] }

@@ -3,8 +3,8 @@ struct ParticleTable {
     private typealias Header = ConsoleLayout.Header
     private typealias Particle = ConsoleLayout.Particle
 
-    /// Those of `e_ParticleType` that SHR leaves to the functions of the map. It has blood, glass and drool itself, and
-    /// the fire of the boiler room, which is the only one with smoke and dark sparks.
+    /// Those of `e_ParticleType` that SHR leaves to the functions of the map. It has blood and drool itself, and the
+    /// fire of the boiler room, which is the only one with smoke and dark sparks.
     enum Kind: UInt8, CaseIterable {
         /// A flame, and what one of sixteen ends as.
         case flame = 8, spark = 11
@@ -13,6 +13,8 @@ struct ParticleTable {
         /// A fume that has not risen yet.
         case waitingFume = 13
         case fume = 14
+        /// A shard of glass, ParticleType_Glass0. No scene breaks more than one pane.
+        case glass = 23
         /// The picture that floats on running water, ParticleType_Water.
         case water = 27
         /// What water throws up where it falls.
@@ -32,6 +34,7 @@ struct ParticleTable {
             case .waitingFlame, .glow: nil
             case .waitingFume: Header.waitFume
             case .fume: Header.drawFume
+            case .glass: Header.drawGlass
             case .water: Header.drawWater
             case .splash: Header.drawSplash
             case .shine: Header.drawShine
@@ -48,6 +51,7 @@ struct ParticleTable {
             switch self {
             case .flame, .spark, .waitingFlame, .waitingFume: nil
             case .fume: .fumes
+            case .glass: .glass
             case .water, .splash: .drops
             case .glow: .glow
             case .shine: subtracts ? .stains : .puddle

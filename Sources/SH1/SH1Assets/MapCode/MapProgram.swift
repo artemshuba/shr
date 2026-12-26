@@ -85,8 +85,8 @@ package struct MapProgram: Sendable {
     /// The first of the clips that belong to a map: ANIM_STATUS(38, false).
     private static let firstMapClip: UInt8 = 76
     private static let bothClipFlags: UInt16 = 3
-    /// `SysState_Gameplay`, `SysState_StatusMenu` and `SysState_EventCallback`.
-    private static let gameplay: UInt32 = 0, menu: UInt32 = 2, scene: UInt32 = 10
+    /// `SysState_Gameplay`, `SysState_StatusMenu`, `SysState_EventCallback` and `SysState_GameOver`.
+    private static let gameplay: UInt32 = 0, menu: UInt32 = 2, scene: UInt32 = 10, gameOver: UInt32 = 13
     /// The pictures of the console last two of its fields.
     private static let pictureFields: UInt32 = 2
     /// The console shows as many fields in a second.
@@ -231,7 +231,8 @@ extension MapProgram {
         let last = effects.afterimage
         effects = drawing.effects
         effects.afterimage = Afterimage(
-            after: last, isLeft: effects.leavesTrail, isNear: drawing.mayLeaveTrail, faint: drawing.faintTrail)
+            after: last, isLeft: effects.leavesTrail, isNear: drawing.mayLeaveTrail, look: drawing.trail,
+            isKept: effects.keepsPicture)
         drawing = LastRoomReader()
         read(&state)
         if state.fadeSpeed != fadeSpeed { state.changedFadeSpeed = state.fadeSpeed }
@@ -356,8 +357,8 @@ extension MapProgram {
 
         let table = machine.memory.word(Header.address(Header.functions))
         let calls = Self.calls(of: machine.memory.word(table &+ 4 * UInt32(slot)), in: code)
-        let isLeft =
-            calls.contains(SharedFunction.drawMode.rawValue) && !calls.contains(SharedFunction.setDrawArea.rawValue)
+        let isBeside = calls.contains(SharedFunction.setDrawArea.rawValue) && !code.keepsPictures
+        let isLeft = calls.contains(SharedFunction.drawMode.rawValue) && !isBeside
         trail = (slot, isLeft)
         return isLeft
     }
@@ -375,6 +376,7 @@ extension MapProgram {
         let shown = surroundings.objects
         surroundings.objects = []
         let ends = call(machine.memory.word(table &+ 4 * UInt32(slot)), answer: answer)
+        if code.keepsPictures { drawing.readDissolve(in: machine.memory) }
         sceneObjects = surroundings.objects
         surroundings.objects = shown
         if code.hasSpray {
@@ -402,7 +404,8 @@ extension MapProgram {
         if ends && next == Self.menu {
             state.ending = Int(machine.memory.byte(Address.savegame &+ ConsoleLayout.Savegame.ending))
         }
-        return !ends || next == Self.gameplay || next == Self.menu
+        state.isGameOver = ends && next == Self.gameOver
+        return !ends || [Self.gameplay, Self.menu, Self.gameOver].contains(next)
     }
 
     /// The function of the header that places something to hit, such as a padlock.
@@ -507,6 +510,7 @@ extension MapProgram {
         write(state.repeatedKeys, to: ConsoleLayout.Game.pulsed)
         write(stick: state.stick)
         machine.memory.write(healthAround: state.healthAround)
+        decoder.light = state.light
         state.rider.map { machine.memory.write($0) }
         machine.memory.write(state.view)
         machine.memory.write(state.viewButton)

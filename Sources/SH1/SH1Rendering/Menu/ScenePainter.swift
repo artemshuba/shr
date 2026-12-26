@@ -5,6 +5,9 @@ import simd
 /// Draws what a scene puts in the place of the world and what is more than one picture of the disc.
 @MainActor
 package final class ScenePainter {
+    /// A file in the colors of one of its palettes.
+    private struct Part: Hashable { let file, palette: Int }
+
     private static let size = SIMD2<Float>(320, 480), middle = size / 2
     /// The rows of the canvas for one of a picture of 320 by 240.
     private static let pictureScale = SIMD2<Float>(1, 2)
@@ -19,6 +22,8 @@ package final class ScenePainter {
     private let story: MapStory
     private let assets: MenuAssets?
     private var pictures = [Int: ScreenCanvas.Texture]()
+    /// The whole files of faces.
+    private var parts = [Part: ScreenCanvas.Texture]()
     private var inks = [Int: ScreenCanvas.Texture]()
     private var thingPainter: ThingPainter?
 
@@ -30,6 +35,7 @@ package final class ScenePainter {
     /// The scene is over, and the next one has pictures of its own.
     package func forget() {
         pictures = [:]
+        parts = [:]
         inks = [:]
         thingPainter = nil
     }
@@ -55,14 +61,21 @@ package final class ScenePainter {
     }
 
     private func paint(_ face: PictureFace, on canvas: inout ScreenCanvas) {
-        guard let texture = texture(of: face.file) else { return }
+        guard let texture = part(of: face) else { return }
 
         let corners = face.corners.map {
             ScreenCanvas.Corner(
                 point: SIMD2<Float>($0.point) * Self.pictureScale, color: SIMD3<Float>(face.light),
                 texel: SIMD2<Float>($0.texel))
         }
-        canvas.quad(corners, texture: texture)
+        let blend: ScreenCanvas.Blend =
+            switch face.blend {
+            case .covers: .opaque
+            case .averages: .average
+            case .adds: .add
+            case .subtracts: .subtract
+            }
+        canvas.quad(corners, texture: texture, blend: blend)
     }
 
     /// Screen_BackgroundImgTransition
@@ -115,8 +128,16 @@ package final class ScenePainter {
     private func texture(of file: Int) -> ScreenCanvas.Texture? {
         if let texture = pictures[file] { return texture }
 
-        pictures[file] = story.picture(file).map(ScreenCanvas.Texture.init)
+        pictures[file] = story.screen(file).map(ScreenCanvas.Texture.init)
         return pictures[file]
+    }
+
+    private func part(of face: PictureFace) -> ScreenCanvas.Texture? {
+        let part = Part(file: face.file, palette: face.palette)
+        if let texture = parts[part] { return texture }
+
+        parts[part] = story.picture(part.file, palette: part.palette).map(ScreenCanvas.Texture.init)
+        return parts[part]
     }
 
     private func ink(of map: Int) -> ScreenCanvas.Texture? {
