@@ -16,12 +16,17 @@ package final class MapStory: Sendable {
     package let song: Int?
     package let sounds: StorySounds
     package let subtitleFont: Atlas
+    /// The cursor of the riddles, which is drawn at half of its size.
+    package let cursor: DiscPicture
     /// The words for yes and no, in this order.
     package let answers: [String]
     /// The hints after Harry's death, in the order of the files.
     package let tips: [DiscPicture]
     /// What Harry does in the scenes of the map. Nil if he does nothing of his own.
     package let heroKeys: HeroKeys?
+
+    /// The models of ``actor(_:)``.
+    private let actors: [Int: CharacterModel]
 
     /// Whether the map consists of rooms. See ``MapArea/isInterior``.
     package let isInterior: Bool
@@ -57,19 +62,19 @@ package final class MapStory: Sendable {
         song = header.song
         sounds = try StorySounds(ambience: header.ambience, catalog: library.soundCatalog(), library: library)
         subtitleFont = try Atlas.subtitles(library.file("1ST/FONT16.TIM"))
+        cursor = try library.picture("TIM/BG_ETC.TIM", origin: [0, 64], size: [32, 32])
         answers = try StoryPrompt.answers(in: texts)
         tips = try library.tips(in: language)
         heroKeys = try library.heroKeys(of: map)
+        actors = try code.actors.reduce(into: [:]) { actors, character in
+            actors[character] = try library.storyCharacter(character)
+        }
     }
 
     /// The rows that the game can answer without a scene of the map's own.
     package var playableRows: [MapEvent] {
-        let movie = Self.firstMovie(in: events)?.row
-        return events.filter { event in
-            switch event.target {
-            case .movie: event.row == movie
-            default: event.slot.flatMap { missingCalls[$0] } == nil || !sceneRows.contains(event.row)
-            }
+        events.filter { event in
+            event.slot.flatMap { missingCalls[$0] } == nil || !sceneRows.contains(event.row)
         }
     }
 
@@ -98,15 +103,6 @@ package final class MapStory: Sendable {
         return (off, on)
     }
 
-    /// The movie that a map begins with. All others belong to scenes.
-    static func firstMovie(in events: [MapEvent]) -> (row: Int, parameter: Int)? {
-        events.lazy.compactMap { event in
-            guard case .movie(let parameter) = event.target, event.requiredFlag == 0 else { return nil }
-
-            return (event.row, parameter)
-        }.first
-    }
-
     /// The flags that a row waits for can change what its function does.
     private static func isScene(_ row: MapEvent, code: MapCode) -> Bool {
         guard let slot = row.slot else { return false }
@@ -123,17 +119,38 @@ extension MapStory {
         (try? StoryPage.group(from: message, in: texts)) ?? []
     }
 
+    /// The functions of the map, ready to run.
+    package func program() -> MapProgram {
+        MapProgram(code) { [library] number in
+            (try? library.path(ofFile: number)).flatMap { try? library.file($0) }
+        }
+    }
+
+    /// Somebody whom the map itself moves. Nil for one whom SHR cannot show.
+    ///
+    /// - Parameter character: `e_CharaId`
+    package func actor(_ character: Int) -> CharacterModel? { actors[character] }
+
+    package func model(of thing: HeldThing) -> CharacterModel? { try? library.model(of: thing) }
+
+    package func staffRoll() -> StaffRoll? { try? library.staffRoll() }
+
     package func question(_ message: Int) -> StoryPrompt? { try? StoryPrompt(message, in: texts) }
 
     package func item(_ item: StoryItem) -> ItemModel? { try? ItemModel(item, map: map, in: library) }
+
+    package func model(of thing: ThingPicture.Thing) -> ItemModel? { try? ItemModel(thing, in: library) }
 
     /// The picture of a file, by its number.
     package func picture(_ file: Int) -> DiscPicture? {
         (try? library.path(ofFile: file)).flatMap { try? library.picture($0) }
     }
 
-    /// A line that SD_Call plays, as a WAVE file.
-    package func voice(_ command: Int) -> Data? { try? library.voice(command: command) }
+    /// The seconds of a line that SD_Call plays.
+    package func voiceLength(_ command: Int) -> Double {
+        // The header of a WAVE file ends with the number of its bytes.
+        (try? library.voice(command: command)).map { Double($0.u32(40)) / Double($0.u32(28)) } ?? 0
+    }
 
     package func paperMap(_ map: Int) -> DiscPicture? { library.paperMap(map) }
 
@@ -145,8 +162,12 @@ extension MapStory {
         return (cue(pair.opens), cue(pair.closes))
     }
 
-    /// The path of a movie, by the parameter of its row.
+    /// A movie by the parameter of its row. It has no voices, which belong to the scenes.
     static func movie(_ parameter: Int, in library: Library) throws -> String {
         try library.path(ofFile: lastMovie - parameter)
+    }
+
+    package func movie(_ parameter: Int) -> StoryMedia? {
+        try? library.storyMedia(movie: Self.movie(parameter, in: library), commands: [])
     }
 }

@@ -13,15 +13,25 @@ public struct CharacterModel: Sendable {
     /// Objects that the enemy's code hides on every update, by model.
     /// WorldGfx_CharaMeshSwap with StalkerVariantMesh_2 shows 06RHAND2 instead of 06RHAND.
     private static let hiddenObjects: [String: Set<Int>] = ["CLD2": [5]]
-    /// Models with BlendMode_Additive in CHARA_FILE_INFOS: their semitransparent faces add to what is behind them.
-    private static let additive: Set<String> = ["MTH", "MAR"]
+    /// Models with semitransparent faces and no BlendMode_Subtractive in CHARA_FILE_INFOS. Those faces add to what is
+    /// behind them, unless a figure of the model says otherwise: the wings of the Floatstinger, the women of the last
+    /// room, the ghosts of the child and of the doctor, the light of the Flauros and the parasite of Cybil.
+    private static let additive: Set<String> = ["MTH", "MAR", "BAR", "TAR", "DOC", "BFLU", "ICU"]
+    /// The joints whose faces have no thickness, by model: the wings of the Incubus.
+    private static let sheets: [String: Set<Int>] = ["BOS": Set(11...16)]
     /// The place of `rootYOffset` in the header of the animations.
     private static let rootHeightOffset = 19
+    private static let unitsPerMetre: Float = 256
     /// The objects of a model that take turns: Harry's six hands, Cybil's hands with and without the pistol, also in
-    /// her last fight, and the closed and the open head of the Split Head.
-    private static let handObjects = ["HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34]
+    /// her last fight, and the closed and the open head of the Split Head. Dahlia and Kaufmann have hands with things
+    /// in them.
+    private static let handObjects = [
+        "HERO": 17...22, "SIBYL": 18...21, "MSB": 0...3, "FAT": 17...34, "DARIA": 0...3, "KAU": 0...6,
+    ]
     /// What the models that never hold what Harry does show by default. The Split Head keeps its head closed.
-    private static let emptyHands: [String: Set<Int>] = ["SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25)]
+    private static let emptyHands: [String: Set<Int>] = [
+        "SIBYL": [18, 20], "MSB": [0, 2], "FAT": Set(17...25), "DARIA": [0], "KAU": [0, 3],
+    ]
 
     public let name, texturePath, motionPath: String
     public let atlas: Atlas
@@ -35,7 +45,6 @@ public struct CharacterModel: Sendable {
     package let translucent: Bool
     /// Every packet uses a palette with STP bits, so the fog darkens the model without lightening it.
     package let masked: Bool
-    private let stance: HeroStance?
     public let uvs: [SIMD2<Float>]
     public var frameCount: Int { motion.frames }
     /// Metres from the ground to the origin of the skeleton. `Anim_BonesUpdate` lifts every key by it.
@@ -62,7 +71,7 @@ public struct CharacterModel: Sendable {
         var slots = [Point?](repeating: nil, count: 256)
         var normalSlots = [(joint: Int, direction: SIMD3<Float>)?](repeating: nil, count: 256)
         var corners = [Point](), coords = [SIMD2<Float>]()
-        var translucent = true, masked = true, glowing = [Range<Int>]()
+        var translucent = !Self.additive.contains(name), masked = true, glowing = [Range<Int>]()
         for item in 0..<count {
             let id = d.u8(sequence + item)
             guard id < count else { throw FormatError("Invalid ILM object order.") }
@@ -99,8 +108,8 @@ public struct CharacterModel: Sendable {
                 let palette = ((d.u16(p + 2) >> 6) & 511) + paletteOffset
                 let isTranslucent = d.u16(p + 6) & 0x8000 != 0
                 translucent = translucent && isTranslucent
-                masked = masked && atlas.maskedPalettes.contains(palette)
                 let indices = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
+                masked = masked && atlas.maskedPalettes.contains(palette)
                 if isTranslucent && Self.additive.contains(name) {
                     glowing.append(corners.count..<corners.count + indices.count)
                 }
@@ -127,24 +136,28 @@ public struct CharacterModel: Sendable {
         self.masked = masked
         points = corners
         uvs = coords
-        stance =
-            name == "HERO" && motionPath == "ANIM/HB_BASE.ANM"
-            ? HeroStance(motion: motion, points: corners) : nil
     }
 
     /// The mesh for the original light: the body, then each interchangeable hand on its own. It keeps the disc's normals.
     package var skin: CharacterSkin { skin(normals: points.map(\.normal)) }
 
     /// ``skin`` for a light that the port adds, which would show the wrong normals of the disc as spots.
-    package var litSkin: CharacterSkin {
-        skin(normals: OutwardNormals(points, pose: motion.pose(PoseSample(frame: 0))).normals)
+    /// - Parameter sample: A pose of the body among those that it shows. The faces of its elbows and knees fit it best.
+    package func litSkin(posed sample: PoseSample = PoseSample(frame: 0)) -> CharacterSkin {
+        skin(normals: litNormals(posed: sample))
     }
+
+    /// The joints of a key, each in the space of its parent. For a ``PoseStyle``.
+    package func joints(at frame: Int) -> [Transform] { motion.joints(at: frame) }
+
+    /// The skeleton that ``joints(at:)`` or a change of them gives.
+    package func skeleton(of joints: [Transform]) -> [Transform] { motion.skeleton(of: joints) }
 
     package func groanerPose(sample: PoseSample, flex: Float) -> CharacterPose {
         CharacterPose(motion.pose(sample, groanerFlex: flex))
     }
 
-    /// The pose ``positions(sample:from:blend:stabilizeIdle:story:headYaw:)`` measures.
+    /// The pose ``positions(sample:from:blend:style:story:headYaw:)`` measures.
     ///
     /// - Parameters:
     ///   - running: Closes both hands.
@@ -152,12 +165,12 @@ public struct CharacterModel: Sendable {
     ///   - hands: The interchangeable hands to show, if a scene picks them.
     package func pose(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, story: HeroKeys? = nil, headYaw: Float = 0, running: Bool = false,
+        style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0, running: Bool = false,
         raisesLighter: Bool = false, hands: Set<Int>? = nil
     ) -> CharacterPose {
         CharacterPose(
             skeleton(
-                sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
+                sample: sample, from: previous, blend: blend, style: style,
                 story: story, headYaw: headYaw, raisesLighter: raisesLighter),
             variants: hands ?? visibleHands(running: running, raisesLighter: raisesLighter))
     }
@@ -183,29 +196,43 @@ public struct CharacterModel: Sendable {
         positions(sample: PoseSample(frame: frame))
     }
 
-    public func positions(
+    package func positions(
         sample: PoseSample, from previous: PoseSample? = nil, blend: Float = 1,
-        stabilizeIdle: Bool = false, story: HeroKeys? = nil, headYaw: Float = 0
+        style: (any PoseStyle)? = nil, story: HeroKeys? = nil, headYaw: Float = 0
     ) -> [SIMD3<Float>] {
         vertices(
             pose: skeleton(
-                sample: sample, from: previous, blend: blend, stabilizeIdle: stabilizeIdle,
+                sample: sample, from: previous, blend: blend, style: style,
                 story: story, headYaw: headYaw))
     }
 
     func skeleton(
-        sample: PoseSample, from previous: PoseSample?, blend: Float, stabilizeIdle: Bool,
+        sample: PoseSample, from previous: PoseSample?, blend: Float, style: (any PoseStyle)? = nil,
         story: HeroKeys? = nil, headYaw: Float = 0, upper: WeaponLayer? = nil,
         mapBank: Data? = nil, raisesLighter: Bool = false
     ) -> [Transform] {
-        var pose = motion.pose(
-            sample, from: previous, blend: blend, rest: stabilizeIdle ? stance?.rest : nil,
+        motion.pose(
+            sample, from: previous, blend: blend, style: style,
             story: name == "HERO" ? story : nil, headYaw: name == "HERO" ? headYaw : 0, upper: upper,
             mapBank: mapBank, raisesLighter: raisesLighter)
-        if stabilizeIdle {
-            stance?.apply(to: &pose, motion: motion, sample: sample, previous: previous, blend: blend)
+    }
+
+    /// Where some of Harry's bones are in the world as he plays a pose there.
+    ///
+    /// - Parameter position: His feet, in metres on the axes of the renderer.
+    package func bones(
+        _ joints: [Int], sample: PoseSample, from previous: PoseSample?, blend: Float, story: HeroKeys?,
+        position: SIMD3<Float>, yaw: Float
+    ) -> [Int: BonePlace] {
+        let pose = skeleton(sample: sample, from: previous, blend: blend, story: story)
+        let turn = simd_float3x3(simd_quatf(angle: yaw, axis: [0, 1, 0]))
+        let origin = (position + [0, rootHeight, 0]) * [1, -1, -1]
+        return joints.reduce(into: [:]) { bones, joint in
+            guard pose.indices.contains(joint) else { return }
+
+            bones[joint] = BonePlace(
+                axes: turn * pose[joint].basis, position: origin + turn * pose[joint].offset / Self.unitsPerMetre)
         }
-        return pose
     }
 
     func vertices(pose: [Transform], weapon: Weapon? = nil, running: Bool = false) -> [SIMD3<Float>] {
@@ -219,9 +246,9 @@ public struct CharacterModel: Sendable {
     }
 
     package var hasGlow: Bool { !glowing.isEmpty }
-    /// Whether nothing of the model covers the picture, so that ``skin`` is empty.
+    /// Whether nothing of the model covers the picture, unless a scene makes all of it solid. ``skin`` has all faces then.
     package var isGlow: Bool { glowing.reduce(0) { $0 + $1.count } == points.count }
-    /// The faces that only add light to the picture, such as wings. ``skin`` and ``litSkin`` leave them out. Nil for a
+    /// The faces that only add light to the picture, such as wings. ``skin`` and ``litSkin(posed:)`` leave them out. Nil for a
     /// model without any.
     package var glow: CharacterSkin? {
         guard hasGlow else { return nil }
@@ -230,9 +257,22 @@ public struct CharacterModel: Sendable {
         return CharacterSkin(jointCount: jointCount, parts: [.init(corners: faces)])
     }
 
+    /// All faces, for a scene that lets what is behind the whole model through. WorldGfx_CharaModelTransparentSet gives
+    /// every packet the semitransparency bit and every color of all palettes the STP bit.
+    package var blendingSkin: CharacterSkin { skin(normals: points.map(\.normal), apart: []) }
+
+    private func litNormals(posed sample: PoseSample) -> [SIMD3<Float>] {
+        OutwardNormals(points, pose: motion.pose(sample), sheets: Self.sheets[name] ?? []).normals
+    }
+
     private func skin(normals: [SIMD3<Float>]) -> CharacterSkin {
-        let apart = Set(hands.values.joined()).union(glowing.joined())
-        let body = corners(points.indices.filter { !apart.contains($0) }, normals: normals)
+        skin(normals: normals, apart: isGlow ? [] : Set(glowing.joined()))
+    }
+
+    /// - Parameter glow: The corners that the skin leaves out.
+    private func skin(normals: [SIMD3<Float>], apart glow: Set<Int>) -> CharacterSkin {
+        let others = glow.union(hands.values.joined())
+        let body = corners(points.indices.filter { !others.contains($0) }, normals: normals)
         let variants = hands.sorted { $0.key < $1.key }.map { id, range in
             CharacterSkin.Part(variant: id, corners: corners(range, normals: normals))
         }

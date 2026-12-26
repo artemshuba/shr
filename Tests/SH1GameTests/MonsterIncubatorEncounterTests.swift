@@ -60,7 +60,7 @@ extension World {
         world.encounter?.scene.injury.recover(to: 100 * 4096, healing: 0)
         world.step([.forward], running: true)
         nearest = min(nearest, world.boss.map { simd_distance($0.position, world.player.position) } ?? 0)
-        waves += world.combat?.lightning?.wave == nil ? 0 : 1
+        waves += world.combat?.lightning?.waves.count ?? 0
         isPushed = isPushed || world.hears(.repulse)
     }
     #expect(nearest > 1 && nearest < 4 && waves > 10 && isPushed, "\(nearest) \(waves)")
@@ -121,7 +121,9 @@ extension World {
         world.step()
         ticks += 1
     }
-    #expect(last == [0: 157, 1: 1420] && world.events.flags.isSuperset(of: [586, 587, 589, 590]), "\(last)")
+    #expect(
+        last == [LastMovie.farewell.rawValue: 157, LastMovie.ending.rawValue: 1420]
+            && world.events.flags.isSuperset(of: [586, 587, 589, 590]), "\(last)")
 
     for _ in 0..<(120 * 3) { world.step() }
     #expect(world.blackOpacity == 0 && world.borderOpacity == 0 && !world.inCutscene && world.boss == nil)
@@ -136,7 +138,7 @@ extension World {
     other.skipCutscene()
     #expect(other.movieFrame == nil && other.inCutscene)
     other.step()
-    #expect(other.movieNumber == 1 && other.movieFrame == 0)
+    #expect(other.movieNumber == LastMovie.ending.rawValue && other.movieFrame == 0)
     var third = other
     other.skipCutscene()
     other.step()
@@ -164,5 +166,5 @@ extension World {
         world.encounter?.scene.direct(MonsterIncubator.self) { $0.hit(3000 * 4096) }
         world.step()
     }
-    #expect(world.incubator?.finale == nil && !world.events.flags.contains(586))
+    #expect(world.lastFight?.scene == nil && !world.events.flags.contains(586))
 }

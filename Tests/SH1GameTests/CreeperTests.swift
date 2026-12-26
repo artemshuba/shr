@@ -230,7 +230,7 @@ func combatCreeperFeet() throws {
         let bank = assets.bank(.feet)
         let expected = assets.hero.vertices(
             pose: assets.hero.skeleton(
-                sample: key, from: nil, blend: 1, stabilizeIdle: false,
+                sample: key, from: nil, blend: 1,
                 mapBank: try disc.file("ANIM/HB_M5S00.ANM")))
         #expect(assets.deathPositions(key, reaction: .feet) == expected)
         #expect(assets.deathPositions(key) != expected)

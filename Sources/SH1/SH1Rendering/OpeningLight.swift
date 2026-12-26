@@ -17,6 +17,9 @@ struct OpeningLight: Equatable {
     /// The 8-bit color of a surface by which ``gain`` compares two lights.
     private static let midtone: Float = 0.5
 
+    /// The ``rampOffset`` of a light without fog, which then never grows.
+    private static let noFog: Float = -1
+
     /// The share of ``lift`` that Enhanced loses with the darkness around the lighter, and in the night.
     private static let nightDepth: Float = 0.7
     /// The night of Enhanced in linear light: the haze near the ground, and how much of the day's sky is left overhead.
@@ -65,6 +68,11 @@ struct OpeningLight: Equatable {
         self.init(EnvironmentPreset(night), isLit: true, flashlight: min(share, 1))
     }
 
+    /// The light of a scene in a dark map, with a haze of its own.
+    init(night: LightEnvironment, of preset: LightPreset) {
+        self.init(EnvironmentPreset(night, of: preset), isLit: true, flashlight: nil)
+    }
+
     /// A map by day.
     ///
     /// - Parameter sunlight: The way of the light where it comes from one side, or zero if none does.
@@ -88,7 +96,8 @@ struct OpeningLight: Equatable {
         tint = SIMD3(level(preset.tint.x), level(preset.tint.y), level(preset.tint.z)) / 128
         fog = SIMD3(Float(preset.fog.x), Float(preset.fog.y), Float(preset.fog.z))
         let step = OpeningFog.rampStep(distance: preset.distance)
-        rampOffset = preset.hasFog ? step / OpeningFog.rampStep(distance: EnvironmentPreset.street.distance) - 1 : -1
+        let usualStep = OpeningFog.rampStep(distance: EnvironmentPreset.street.distance)
+        rampOffset = preset.hasFog ? step / usualStep - 1 : Self.noFog
         adjustment = preset.brightness
         lift = Self.lift(GameOptions().screenLift, share: preset.brightness)
         snow = Float(preset.snow)
@@ -101,6 +110,9 @@ struct OpeningLight: Equatable {
 
     /// Takes the brightness of the options, in 8-bit levels.
     mutating func adjust(to brightness: Int) { lift = Self.lift(brightness, share: adjustment) }
+
+    /// How much faster than in the street the fog grows.
+    var haste: Float { 1 + rampOffset }
 
     /// The display color where the fog is full.
     var background: SIMD3<Float> {
@@ -119,7 +131,7 @@ struct OpeningLight: Equatable {
         guard flashlight == nil else { return lift * (1 - Self.nightDepth) }
         guard let lamp else { return lift }
 
-        let night = 1 - lamp.base / Float(EnvironmentPreset.dark.light >> 5)
+        let night = max(0, 1 - lamp.base / Float(EnvironmentPreset.dark.light >> 5))
         return lift * (1 - Self.nightDepth * night)
     }
 
@@ -136,6 +148,8 @@ struct OpeningLight: Equatable {
             sky: flashlight == nil ? gain : Self.nightSky)
     }
 
+    /// Whether the original draws fog in this light. It has none while the flashlight is on.
+    var hasFog: Bool { rampOffset > Self.noFog }
     var backgroundLuminance: Float { simd_dot(linearBackground, Self.luminance) }
 
     /// For lights and materials of Enhanced: how a midtone surface changes from the street, in linear light.

@@ -18,6 +18,9 @@ package struct TitleChoices: Equatable, Sendable {
 
     package init() {}
 
+    /// A finished game starts the count over: the end of GameState_ItemScreens_Update.
+    package mutating func forgetIdleTurns() { idleTurns = 0 }
+
     mutating func takeIdleTurn() { idleTurns += 1 }
 
     /// Demo_SequenceAdvance, which each way back to the main menu calls: Game_WarmBoot.

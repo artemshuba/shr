@@ -134,7 +134,7 @@ func deathLeadsToTheMainMenu() async throws {
     let game = try #require(session.game)
 
     // The hint has been shown, and the picture is black.
-    game.world.isOver = true
+    game.world.end = .death
     game.world.seenTips = [3]
     for _ in 0..<5 where session.game != nil { game.tick(seconds: 1 / 60) }
     // A failed requirement would describe the whole session, which takes minutes.

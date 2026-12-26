@@ -32,8 +32,6 @@ package struct SplitHeadAssets: Sendable {
 
     /// The joints of the two halves of the head, 17RHEAD1 to 23LHEAD4.
     package static let jaws = 18...24
-    /// SD_Call(4731)
-    private static let screamCommand = 4731
     private static let jointCount = 25
     private static let frameCount = 202
     /// The ILM objects of the closed head and of the open one, D_800A9F50 and D_800A9F54.
@@ -46,8 +44,6 @@ package struct SplitHeadAssets: Sendable {
     /// g_SplitHead_BoneOffsets, the points of the head that drool falls from. The first 22 are on the closed head.
     package let droolSpots: [Spot]
     package let strands: [Strand]
-    /// What is heard of Harry once the jaws have closed on him, a WAVE file.
-    package let scream: Data
 
     init(_ library: Library) throws {
         model = try library.model("FAT")
@@ -55,7 +51,6 @@ package struct SplitHeadAssets: Sendable {
             throw FormatError("Unexpected FAT skeleton.")
         }
 
-        scream = try library.voice(command: Self.screamCommand)
         let map = try library.file("VIN/MAP1_S05.BIN")
         try Self.validate(map)
         tracks = try EnemyTracks(map, at: Offset.tracks, frames: model.frameCount)

@@ -21,6 +21,9 @@ struct LocationView: View {
                 if let screen = session.screen { StoryScreenView(screen: screen).allowsHitTesting(false) }
             }
             .overlay {
+                if let cursor = session.cursor { StoryCursorView(cursor: cursor).allowsHitTesting(false) }
+            }
+            .overlay {
                 StoryOverlay(
                     subtitle: session.subtitle, image: session.subtitleImage, choice: session.choiceImage,
                     choiceRow: session.choiceRow,
@@ -43,15 +46,6 @@ struct LocationView: View {
                 }
             }
             .screenPosition(host.options)
-            .overlay(alignment: .bottomLeading) {
-                if let status = session.combatStatus, session.controlling, !session.showsMenu {
-                    CombatHUD(
-                        status: status, gamepad: host.device == .gamepad ? host.gamepad : nil,
-                        padMap: host.padMap
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if active && host.showFPS { FrameRate(runtime: runtime) }
             }

@@ -15,25 +15,25 @@ import Testing
 /// roots, the angles, the rotations and the sine come out like those of the machine code. Stubs: Harry's chest upright over his
 /// feet, a camera that sees everything, and a screen on which the wave lies flat.
 struct MonsterIncubatorReplay {
-    static let cases = [
-        Self(player: [572_211, -434_176], tenths: 600),
-        Self(
+    static let cases: [FinaleScript] = [
+        .init(player: [572_211, -434_176], tenths: 600),
+        .init(
             difficulty: .hard, player: [572_211, -437_000], walk: [9000, 2000], until: 6000, damage: 1_638_400,
             period: 3000, first: 9000, tenths: 600),
-        Self(
+        .init(
             difficulty: .easy, player: [560_000, -430_000], walk: [0, 6000], until: 9000, damage: 409_600, period: 1500,
             first: 2000, tenths: 600),
-        Self(
+        .init(
             player: [572_211, -424_000], walk: [0, 9000], until: 5000, damage: 4_915_200, period: 2500, first: 4000,
             tenths: 600),
-        Self(player: [590_000, -409_000], walk: [0, -8000], until: 7000, hasRounds: false, tenths: 500),
-        Self(
+        .init(player: [590_000, -409_000], walk: [0, -8000], until: 7000, hasRounds: false, tenths: 500),
+        .init(
             difficulty: .hard, player: [556_000, -399_000], walk: [7000, 0], until: 5000, damage: 8_192_000,
             period: 5000, first: 7000, hasRounds: false, dies: 80000, tenths: 600),
-        Self(
+        .init(
             difficulty: .easy, player: [572_211, -430_000], walk: [-12000, 0], until: 8000, damage: 2_048_000,
             period: 700, first: 40000, tenths: 700),
-        Self(
+        .init(
             player: [600_000, -440_000], walk: [-3000, 5000], until: 20000, damage: 614_400, period: 900, first: 1000,
             dies: 60000, tenths: 600),
     ]
@@ -46,23 +46,9 @@ struct MonsterIncubatorReplay {
     ]
     /// Where MAP7_S03 puts the boss.
     private static let place = SIMD3(572_211, 0, -408_781)
-    /// Harry's chest over his feet, Q8.
-    private static let chest = -260
-
-    var difficulty = CombatDifficulty.normal
-    var player: SIMD2<Int>
-    /// His way in a second, X and Z, and when he turns back.
-    var walk = SIMD2(0, 0), until = 0
-    /// What a hit does, how often he hits and when he starts.
-    var damage = 0, period = 0, first = 0
-    var hasRounds = true
-    /// When he dies, or 0.
-    var dies = 0
-    var tenths: Int
-
     /// Sides, distances, paces and hits in different rhythms.
-    static func grid(_ n: Int) -> Self {
-        Self(
+    static func grid(_ n: Int) -> FinaleScript {
+        FinaleScript(
             difficulty: [.easy, .normal, .hard][n % 3],
             player: [place.x + ((n * 1531 & 4095) - 2048) * 11, place.z + ((n * 2917 & 4095) - 2048) * 11],
             walk: [(n % 5 - 2) * 3300, (n % 7 - 3) * 2700], until: 3000 + n % 6 * 4000,
@@ -70,73 +56,37 @@ struct MonsterIncubatorReplay {
             hasRounds: n % 5 != 2, dies: n % 11 == 5 ? 30000 : 0, tenths: 300)
     }
 
-    func run(seed: Int, hz: Int = 25, assets: MonsterIncubatorAssets, tally: inout MonsterIncubatorTally) {
-        var random = CombatRandom(seed: UInt32(seed)), next = first, phase = 0
+    static func run(
+        _ script: FinaleScript, seed: Int, assets: MonsterIncubatorAssets, tally: inout MonsterIncubatorTally
+    ) {
+        var random = CombatRandom(seed: UInt32(seed))
         var boss = MonsterIncubator(
-            at: Self.place, yaw: 2048, difficulty: difficulty, harry: place(at: 0), assets: assets)
-        for tick in 0..<(hz * tenths / 10) {
-            let now = tick * 4096 / hz, delta = (tick + 1) * 4096 / hz - now
-            phase += 25
-            let isPoll = phase >= hz
-            if isPoll { phase -= hz }
-
-            if period > 0 && now >= next {
-                // The first update of the original clears what has hit it before.
-                if tick > 0 { boss.hit(damage) }
-                next += period
-            }
-            boss.advance(
-                view(at: now, step: CombatStep(delta: delta, control: isPoll ? delta : 0)), random: &random)
+            at: place, yaw: 2048, difficulty: script.difficulty, harry: script.place(at: 0), assets: assets)
+        script.run { view, damage in
+            boss.hit(damage)
+            boss.advance(view, random: &random)
             tally.add(boss, seed: random.seed)
         }
-    }
-
-    private func place(at now: Int) -> SIMD3<Int> {
-        var time = now
-        if until > 0 {
-            let part = now % (2 * until)
-            time = part < until ? part : 2 * until - part
-        }
-        return [player.x + (walk.x * time) >> 12, 0, player.y + (walk.y * time) >> 12]
-    }
-
-    private func view(at now: Int, step: CombatStep) -> MonsterIncubatorView {
-        let harry = place(at: now)
-        return MonsterIncubatorView(
-            step: step,
-            harry: .init(
-                position: harry, chest: [harry.x >> 4, Self.chest, harry.z >> 4], isDead: dies > 0 && now >= dies),
-            difficulty: difficulty, hasRounds: hasRounds, isAhead: { _ in true },
-            project: { point, _, _ in [point.x / 4, point.y / 4] })
     }
 }
 
 /// The checksum of a run and what has happened in it.
 struct MonsterIncubatorTally {
-    /// What the original measures the places of its bolts and its sparks from, native Q8.
-    private static let boltOrigin = SIMD3(32768, 0, -16384), sparkOrigin = SIMD3(16384, 0, -16384)
-
     private(set) var check: UInt32 = 0
     private(set) var updates = 0, pushes = 0, shocks = 0
 
     mutating func add(_ boss: MonsterIncubator, seed: UInt32) {
         var values = head(boss)
-        for case .play(let cue, let at, let volume) in boss.events {
+        for event in boss.events {
+            let (cue, at, volume): (CombatCue, SIMD3<Int>, Int)
+            switch event {
+            case .play(let sample, let point, let level), .lightning(.play(let sample, let point, let level)):
+                (cue, at, volume) = (sample, point, level)
+            default: continue
+            }
             values += [cue.rawValue, at.x, at.y, at.z, volume]
         }
-        for (index, bolt) in boss.lightning.bolts.enumerated() {
-            guard let bolt else { continue }
-
-            values += [index, bolt.kind.rawValue, bolt.timer, bolt.count, bolt.tail, bolt.head]
-            values += [bolt.hasHit ? 1 : 0, bolt.hasSparked ? 1 : 0, Int(Self.hash(bolt))]
-        }
-        for (index, spark) in boss.lightning.sparks.enumerated() {
-            guard let spark else { continue }
-
-            let place = spark.position &- Self.sparkOrigin &<< 4
-            values += [index, spark.sprite * 16 + spark.frame, spark.rest, spark.wait, spark.isStarted ? 1 : 0]
-            values += [spark.light, spark.fading, 64, spark.size, place.x, place.y, place.z]
-        }
+        values += FinaleScript.values(of: boss.lightning, palette: 64)
         if boss.wave.isVisible { values.append(Int(Self.hash(boss.wave))) }
         values.append(Int(seed))
 
@@ -155,11 +105,11 @@ struct MonsterIncubatorTally {
                 amount = 1
                 heading = way
                 pushes += 1
-            case .shock(let damage):
+            case .lightning(.shock(let damage)):
                 attack = 67
                 amount += damage
                 shocks += 1
-            case .play: break
+            case .play, .lightning(.play): break
             }
         }
 
@@ -168,35 +118,23 @@ struct MonsterIncubatorTally {
             control.health, 256 + (control.isGuarded ? 4 : 0) + (control.isBeaten ? 2 : 0),
             playback.motion.rawValue * 2 + (playback.active ? 1 : 0), playback.time, playback.alpha, playback.key,
             control.yaw, p.x, p.y, p.z, hull.top, hull.middle, hull.bottom, hull.middle,
-            MonsterIncubatorHull.radius, MonsterIncubatorHull.radius, hull.offset.x, hull.offset.y, hull.offset.x,
+            FinaleHull.radius, FinaleHull.radius, hull.offset.x, hull.offset.y, hull.offset.x,
             hull.offset.y, attack, amount, heading, control.isBeaten ? 2 : 0, lightning.hits, lightning.sinceHit,
             lightning.lead.x, lightning.lead.y, boss.wave.clock, chest.x, chest.y, chest.z,
         ]
     }
 
-    private static func hash(_ bolt: LightningBolt) -> UInt32 {
-        hash(
-            bolt.segments.prefix(min(bolt.count, 29)).flatMap { segment in
-                let bone = segment.bone, place = bone.offset &- boltOrigin
-                let rows = [(place.x, bone.x), (place.y, bone.y), (place.z, bone.z)]
-                return rows.flatMap { [$0, $1.x, $1.y, $1.z] } + [segment.roll, segment.light * 0x10101]
-            })
-    }
-
     private static func hash(_ wave: ShockWave) -> UInt32 {
-        hash(wave.points.flatMap { [$0.place.x, $0.place.y, $0.light] } + wave.grid.map(Int.init))
-    }
-
-    private static func hash(_ values: [Int]) -> UInt32 {
-        values.reduce(0) { $0 &* 31 &+ UInt32(truncatingIfNeeded: $1) }
+        FinaleScript.hash(wave.points.flatMap { [$0.place.x, $0.place.y, $0.light] } + wave.grid.levels.map(Int.init))
     }
 }
 
 @Test(.needsDisc, arguments: MonsterIncubatorReplay.cases.indices)
 func combatMonsterIncubator(_ n: Int) throws {
     var tally = MonsterIncubatorTally()
-    try MonsterIncubatorReplay.cases[n].run(
-        seed: 1514 + n, assets: TestDisc.combatAssets().monsterIncubator, tally: &tally)
+    try MonsterIncubatorReplay.run(
+        MonsterIncubatorReplay.cases[n], seed: 1514 + n, assets: TestDisc.combatAssets().monsterIncubator, tally: &tally
+    )
     #expect(tally.check == MonsterIncubatorReplay.expected[n])
 }
 
@@ -205,7 +143,7 @@ func combatMonsterIncubatorGrid(_ part: Int) throws {
     let assets = try TestDisc.combatAssets().monsterIncubator
     var tally = MonsterIncubatorTally()
     for n in (part * 20)..<(part * 20 + 20) {
-        MonsterIncubatorReplay.grid(n).run(seed: 1514 + n, assets: assets, tally: &tally)
+        MonsterIncubatorReplay.run(MonsterIncubatorReplay.grid(n), seed: 1514 + n, assets: assets, tally: &tally)
     }
     #expect(tally.check == MonsterIncubatorReplay.expectedGrid[part])
 }

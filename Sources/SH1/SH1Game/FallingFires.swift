@@ -1,7 +1,7 @@
 import SH1Assets
 
-/// The fire that falls around Harry as the boss of MAP7_S03 dies, `D_800F3D48` with func_800DA774 and func_800D917C.
-/// It runs on the frames of the original.
+/// The fire that falls around Harry at the end of MAP7_S03, `D_800F3D48` with func_800DA774 and func_800D917C, and the
+/// embers and the star that a scene has with it. It runs on the frames of the original.
 struct FallingFires: Sendable {
     typealias Vector = SIMD3<Int>
 
@@ -17,6 +17,40 @@ struct FallingFires: Sendable {
         /// Whether it stands upright, turned to the camera, and rolls towards its way, func_800D8D90. All others lie
         /// flat on the screen.
         let rolls: Bool
+    }
+
+    /// What a scene asks for on one frame.
+    struct Order: Sendable {
+        let scene: FallingFireAssets.Scene
+        /// The number of the step that the scene has come to.
+        let step: Int
+        /// The steps that the scene has gone through since the last frame of the original. One that does not last until
+        /// the next frame still puts out the fire or starts one.
+        var passed = [Int]()
+        /// An ember bursts when a draw has none of these bits.
+        var burstMask: Int?
+        /// Whether the embers and the time that voices need stand still, `D_800F4838`.
+        var holdsEmbers = false
+        /// Which of the stars shine. One can shine twice.
+        var stars = [Int]()
+        /// How loud the embers burst from the next one on, Q8. Nil leaves it as it is.
+        var emberVolume: Int?
+    }
+
+    /// The star with the angle that its spikes have turned by, 4096 units a turn.
+    struct Star: Equatable, Sendable {
+        /// Native Q8
+        let place: Vector
+        let angle: Int
+    }
+
+    /// What makes itself heard.
+    struct Sound: Equatable, Sendable {
+        let cue: CombatCue
+        /// Native Q12
+        let place: Vector
+        /// Q8
+        let volume: Int
     }
 
     static let count = 80
@@ -40,34 +74,70 @@ struct FallingFires: Sendable {
     private static let shredPicture = 7, wispPicture = 5
     /// Q12
     private static let one = 4096
+    /// More flames at once than this start the random numbers over.
+    private static let crowd = 50
+    /// Q8, how loud a flame catches fire.
+    private static let flameVolume = 255
+    /// How far the star turns each time that it is drawn.
+    private static let starTurn = 4
 
     private(set) var pictures = [Picture]()
-    /// Where flames have caught fire with a sound in the last frame, native Q12.
-    private(set) var sounds = [Vector]()
+    /// What has sounded in the last frame.
+    private(set) var sounds = [Sound]()
+    /// Nil for a scene without them.
+    private(set) var embers: Embers?
+    private(set) var stars = [Star]()
     private var fires = [FallingFire?](repeating: nil, count: Self.count)
     private var voices: FireVoices
+    private var starAngle = 0
+    /// The step of the last frame, `D_800EDA0C`.
+    private var lastStep: Int?
     private let assets: FallingFireAssets
+    private let emberAssets: EmberAssets
 
+    /// The flames on the ground with their numbers.
+    var burning: [(slot: Int, fire: FallingFire)] {
+        fires.enumerated().compactMap { slot, fire in
+            guard let fire, fire.kind == .flame else { return nil }
+
+            return (slot, fire)
+        }
+    }
     /// How many there are, for tests.
     var living: [FallingFire] { fires.compactMap { $0 } }
 
-    init(_ assets: FallingFireAssets) {
+    /// func_800D947C and func_800D7E50
+    ///
+    /// - Parameter middle: Where embers burst, native Q12. Nil for a scene without them.
+    init(_ assets: FallingFireAssets, embers emberAssets: EmberAssets, around middle: Vector? = nil) {
         self.assets = assets
+        self.emberAssets = emberAssets
+        embers = middle.map { Embers(around: $0) }
         voices = FireVoices(assets.soundWaits)
     }
 
-    /// One frame.
+    /// One frame, func_800E9874 with what the scene does before it.
     ///
     /// - Parameters:
-    ///   - isFed: Whether more fire falls.
+    ///   - order: Nil once nothing new comes.
+    ///   - project: RotTransPers. Where a point is on the screen, in pixels from its middle. Native Q8
     ///   - floor: The height of the ground at a place on the map. Both are native Q12.
-    mutating func advance(_ delta: Int, isFed: Bool, random: inout CombatRandom, floor: (SIMD2<Int>) -> Int) {
+    mutating func advance(
+        _ delta: Int, order: Order?, random: inout CombatRandom, project: (Vector) -> SIMD2<Int>,
+        floor: (SIMD2<Int>) -> Int
+    ) {
         pictures = []
         sounds = []
-        if isFed { feed(delta, random: &random) }
-        voices.advance(delta)
+        stars = []
+        if let order { obey(order, delta: delta, random: &random) }
+        if order?.holdsEmbers != true {
+            voices.advance(delta)
+            embers?.advance(delta, project: project)
+        }
         for index in fires.indices where fires[index]?.isNew == false {
             run(index, delta: delta, random: &random, floor: floor)
+            // func_800D9114
+            if let drift = fires[index]?.drift { fires[index]?.position.z += (drift * delta) >> 12 }
         }
         for index in fires.indices where fires[index]?.isNew == true {
             fires[index]?.isNew = false
@@ -75,23 +145,59 @@ struct FallingFires: Sendable {
         }
     }
 
+    /// The end of func_800E62CC and of func_800E86BC.
+    private mutating func obey(_ order: Order, delta: Int, random: inout CombatRandom) {
+        if let mask = order.burstMask, random.rand16(.fire) & mask == 0, let volume = embers?.volume,
+            let place = embers?.burst(emberAssets, voices: &voices, random: &random)
+        {
+            sounds.append(Sound(cue: .emberBurst, place: place, volume: volume))
+        }
+        if let volume = order.emberVolume { embers?.volume = volume }
+        for index in order.stars {
+            stars.append(Star(place: emberAssets.stars[index], angle: starAngle))
+            starAngle += Self.starTurn
+        }
+
+        for step in order.passed where step != order.step && step != lastStep {
+            for source in assets.sources(order.scene, step: step) where source.startsOnce || source.kind == .clearing {
+                feed(from: source, delta: delta, random: &random)
+            }
+            lastStep = step
+        }
+        for source in assets.sources(order.scene, step: order.step)
+        where !source.startsOnce || order.step != lastStep {
+            feed(from: source, delta: delta, random: &random)
+        }
+        lastStep = order.step
+    }
+
     // MARK: - New fire
 
     /// func_800DA774 with func_800DA08C and func_800DA178
-    private mutating func feed(_ delta: Int, random: inout CombatRandom) {
-        let radii = assets.source.radii
+    private mutating func feed(from source: FallingFireAssets.Source, delta: Int, random: inout CombatRandom) {
+        guard source.kind != .clearing else {
+            random.restart()
+            fires = [FallingFire?](repeating: nil, count: Self.count)
+            return
+        }
+
         func area(_ radius: Int) -> Int { (((radius * radius) >> 12) * Self.turn) >> 12 }
-        let rate = ((area(radii.y) - area(radii.x)) * assets.source.density) >> 12, amount = (rate * delta) >> 12
+        let rate = ((area(source.radii.y) - area(source.radii.x)) * source.density) >> 12
+        // All the flames of the time that it stands for appear at once.
+        let span = abs(source.ages.y - source.ages.x), time = source.startsOnce && span > 0 ? span : delta
+        let amount = (rate * time) >> 12
         let extra = random.rand16(.fire) % Self.one < amount % Self.one ? 1 : 0
-        for _ in 0..<amount / Self.one + extra { drop(&random) }
+        let count = amount / Self.one + extra
+        if count > Self.crowd { random.restart() }
+        for _ in 0..<count { drop(from: source, random: &random) }
     }
 
     /// func_800DA550
-    private mutating func drop(_ random: inout CombatRandom) {
+    private mutating func drop(from source: FallingFireAssets.Source, random: inout CombatRandom) {
         guard let index = freeIndex else { return }
 
         // func_800DA1F4
-        let source = assets.source, span = (source.radii.y - source.radii.x) >> 3
+        let span = (source.radii.y - source.radii.x) >> 3
         let way = random.rand16(.fire) / (32767 / span + 1) * 8, distance = source.radii.x + way
         let angle = random.rand16(.fire)
         var place = source.place
@@ -99,11 +205,20 @@ struct FallingFires: Sendable {
         place.z += (CombatAngles.sine(angle + 1024) * distance) >> 12
 
         let size = Self.pick(source.sizes, random: &random), age = Self.pick(source.ages, random: &random)
-        // func_800DA4B4. It comes to the ground below the place.
-        place.x += Self.velocity.x * place.y / Self.velocity.y
-        place &+= (Self.velocity &* age) &>> 12
-        fires[index] = FallingFire(
-            .streak, at: place, velocity: Self.velocity, size: size, light: (Self.reach - way) / Self.dimming)
+        let light = (Self.reach - way) / Self.dimming
+        var fire: FallingFire
+        if source.kind == .burning {
+            fire = FallingFire(
+                .flame, at: place, size: size * 2, light: light, frame: random.rand16(.fire) / Self.one)
+            fire.timer = age
+        } else {
+            // func_800DA4B4. It comes to the ground below the place.
+            place.x += Self.velocity.x * place.y / Self.velocity.y
+            place &+= (Self.velocity &* age) &>> 12
+            fire = FallingFire(.streak, at: place, velocity: Self.velocity, size: size, light: light)
+        }
+        fire.drift = source.drift
+        fires[index] = fire
     }
 
     /// func_800DA4EC. The PS1 divides by zero where both ends are the same, which takes 1 away.
@@ -179,7 +294,9 @@ struct FallingFires: Sendable {
 
         if fire.phase == .kindles {
             fire.show(random.rand16(.fire) / Self.one)
-            if voices.take(&random) { sounds.append(fire.position) }
+            if voices.take(&random) {
+                sounds.append(Sound(cue: .groundFire, place: fire.position, volume: Self.flameVolume))
+            }
             fire.phase = .burns
         }
 

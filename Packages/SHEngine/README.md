@@ -31,7 +31,7 @@ Advance one simulation clock per world. Pass the delta returned by `advance(_:)`
 
 ## Controllers
 
-Keep one `GamepadMonitor` for the life of the app and set `onChange`. It reports the previous and the current `GamepadState`, so presses and releases are the difference between them. Buttons are named by position. Call `release()` when the app loses focus, because the system stops delivering input then. `symbolName(for:)` returns the SF Symbol printed on the controller in use.
+Keep one `GamepadMonitor` for the life of the app and set `onChange`. It reports the previous and the current `GamepadState`, so presses and releases are the difference between them. Buttons are named by position. Call `release()` when the app loses focus, because the system stops delivering input then.
 
 ## Character rendering
 

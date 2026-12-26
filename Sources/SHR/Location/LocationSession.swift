@@ -17,6 +17,7 @@ final class LocationSession {
     private let chip: ChipAudio?
     private let storyAudio: StoryAudio
     private let combatAudio: CombatAudio
+    private let voiceAudio: VoiceAudio
     /// Pictures that the clip needs before it starts, one second of them.
     private static let movieStore = StoryMedia.fps
     /// Nil for a picture that is still being decoded.
@@ -99,11 +100,16 @@ final class LocationSession {
     @ObservationIgnored private var choice: StoryChoice?
     /// What covers the room. Nil while it shows.
     private(set) var screen: StoryScreen?
+    private(set) var cursor: StoryCursor?
     /// The picture that ``screen`` shows.
     @ObservationIgnored private var shownPicture: StoryPicture?
+    /// The picture of the names that shows now, by its number.
+    @ObservationIgnored private var shownStaffClock: Int?
     @ObservationIgnored private var gameOverPicture: GameOverPicture?
     @ObservationIgnored private let menuPainter: MenuPainter?
     @ObservationIgnored private let scenePainter: ScenePainter?
+    /// Draws the names of the people who have made the game while they roll.
+    @ObservationIgnored private var staffRollPainter: StaffRollPainter?
     /// Whether a menu has stopped the game.
     @ObservationIgnored private var inMenu = false
     /// Whether a menu has the picture to itself.
@@ -193,13 +199,10 @@ final class LocationSession {
             map: world.map, mix: world.musicMix, after: last?.chip, style: soundStyle, output: sound)
         self.chip = chip
         storyAudio = StoryAudio(map: world.map, chip: chip, output: sound)
-        combatAudio = CombatAudio(chip: chip, output: sound)
+        combatAudio = CombatAudio(chip: chip)
+        voiceAudio = VoiceAudio(map: world.map, chip: chip, output: sound)
         controlling = world.controlling
-        // The art lives next to the game's folder, not in it.
-        let art = map.location.isOutdoors ? "Art/Street/Local" : "Art/Rooms/Local"
-        let materials = SHRApp.projectRoots.lazy.map { $0.deletingLastPathComponent().appending(path: art) }
-            .first { FileManager.default.fileExists(atPath: $0.path) }
-        stage.install(world, materialDirectory: materials)
+        stage.install(world)
         for title in stage.shownModTitles { graphics[mod: title] = true }
         options = world.options
         chip?.levels = world.isDemo ? .demo(options) : SoundLevels(options)
@@ -268,7 +271,11 @@ final class LocationSession {
             return
         }
 
-        if displayedFrame == nil { displayedFrame = -1 }  // A cold start may still be preparing the clip.
+        if displayedFrame == nil {
+            // A cold start may still be preparing the clip, and that of a row has just come from the disc.
+            prepareMovie()
+            displayedFrame = -1
+        }
         guard displayedFrame != frame, isMovieReady(at: frame) else { return }
 
         if displayedFrame == -1, let media = world.movie { storyAudio.play(media) }
@@ -286,7 +293,7 @@ final class LocationSession {
         stopMoving()
         combatAudio.stop()
         if controlling { storyAudio.stop() }
-        storyAudio.stopVoice()
+        voiceAudio.stop()
         world.reset(combatRules: combatRules)
         combatStatus = world.combatStatus
         if controlling && world.openingAmbience { storyAudio.playAmbience() }
@@ -299,7 +306,7 @@ final class LocationSession {
         guard enabled != controlling, !world.isDemo else { return }
 
         stopMoving()
-        storyAudio.stopVoice()
+        voiceAudio.stop()
         combatAudio.stop()
         world.controlHarry(enabled)
         if world.spottedCheryl { discardMovie() }
@@ -316,7 +323,7 @@ final class LocationSession {
     func skipCutscene() {
         stopMoving()
         // The café ends a voice itself, once the picture is black.
-        if map.location != .cafe { storyAudio.stopVoice() }
+        if map.location != .cafe { voiceAudio.stop() }
         world.skipCutscene()
         if world.spottedCheryl { discardMovie() }
         render()
@@ -326,7 +333,7 @@ final class LocationSession {
     func openSavedGames() {
         guard world.canOpenSavedGames else { return }
 
-        storyAudio.stopVoice()
+        voiceAudio.stop()
         world.openSavedGames()
         render()
     }
@@ -364,7 +371,7 @@ final class LocationSession {
         case .move(.farView): controlling
         case .move, .run: true
         case .toggleRun: !inCutscene
-        case .interact: controlling && combatStatus == nil
+        case .interact: controlling && (combatStatus == nil || subtitle != nil)
         case .flashlight: controlling && combatStatus?.flashlight != nil
         case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon:
             controlling && !inCutscene && world.canFight
@@ -530,6 +537,7 @@ final class LocationSession {
             combatAudio.play(combat, assets: assets)
         }
         storyAudio.play(world, ambienceWasPlaying: wasPlaying)
+        voiceAudio.play(world)
         render()
         askHost()
     }
@@ -547,9 +555,9 @@ final class LocationSession {
         if world.isDemoOver {
             isLeaving = true
             onRequest(.endDemo)
-        } else if world.isOver {
+        } else if let end = world.end {
             isLeaving = true
-            onRequest(.endGame)
+            onRequest(.endGame(end))
         } else if let next = world.nextLocation {
             isLeaving = true
             onRequest(.leave(next, world.departure))
@@ -581,6 +589,7 @@ final class LocationSession {
         }
         updateChoice()
         updateScreen()
+        updateCursor()
         guard world.movieFrame == nil else { return }
 
         stage.screenLift = world.activeOptions.screenLift
@@ -588,12 +597,14 @@ final class LocationSession {
             camera: frame.camera, fov: world.fieldOfView(gameplay: fov),
             player: frame.player, hero: hero, sceneTime: world.sceneTime, cheryl: world.cheryl, combat: world.combat,
             weather: world.weather, darkness: world.darknessWeight, drops: world.raindrops, flakes: world.snowflakes,
-            figures: world.figures, prop: world.sceneItem, parts: world.parts, lighter: world.lighter,
+            snowCover: world.snowCover, figures: world.figures, prop: world.sceneItem, parts: world.parts,
+            lighter: world.lighter,
             moving: world.movingParts, wheelchair: world.wheelchair, insects: world.insects.shown,
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon,
-            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels)
+            hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint,
+            afterimage: world.afterimage, blackness: Float(world.blackOpacity))
     }
 
     /// A scene takes the controls away, and a menu only some of them.
@@ -621,6 +632,14 @@ final class LocationSession {
         }
     }
 
+    private func updateCursor() {
+        let place = world.isWorldHidden ? nil : world.cursor.map { CGSize(width: $0.x, height: $0.y) }
+        guard place != cursor?.place else { return }
+
+        let image = cursor?.image ?? map.story?.cursor.image
+        cursor = place.flatMap { place in image.map { StoryCursor(image: $0, place: place) } }
+    }
+
     /// - Returns: Whether a menu covers the room.
     private func updateMenu() -> Bool {
         let shows = world.isWorldHidden
@@ -639,8 +658,26 @@ final class LocationSession {
         return true
     }
 
+    /// - Returns: Whether the names of the people who have made the game cover the room.
+    private func updateStaffRoll() -> Bool {
+        guard let scene = world.staffRoll else {
+            staffRollPainter = nil
+            shownStaffClock = nil
+            return false
+        }
+        guard shownStaffClock != scene.clock else { return true }
+
+        shownStaffClock = scene.clock
+        let painter = staffRollPainter ?? StaffRollPainter(scene.roll)
+        staffRollPainter = painter
+        let picture = painter.picture(of: scene)
+        screen = StoryScreen(
+            picture: CGImage.make(width: picture.width, height: picture.height, data: picture.rgba))
+        return true
+    }
+
     private func updateScreen() {
-        guard !updateMenu() else { return }
+        guard !updateMenu(), !updateStaffRoll() else { return }
 
         let gameOver = world.gameOverPicture
         if gameOver == nil, let picture = world.picture {
@@ -675,7 +712,7 @@ final class LocationSession {
         switch picture.subject {
         case .paperMap(let map): self.map.story?.paperMap(map)?.image
         case .file(let file): map.story?.picture(file)?.image
-        case .blend, .map:
+        case .blend, .map, .things:
             scenePainter?.picture(of: picture.subject, isFine: hasFineMenus).flatMap {
                 CGImage.make(width: $0.width, height: $0.height, data: $0.rgba)
             }

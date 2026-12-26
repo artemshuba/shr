@@ -10,6 +10,7 @@ package enum EnabledMods {
         OvercastSky(),
         StreetLitter(),
         StreetWind(),
+        SteadyStance(),
     ]
 
     package static let rooms: [any RoomMod] = [

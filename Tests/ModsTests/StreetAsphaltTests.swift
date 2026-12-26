@@ -99,9 +99,9 @@ private func tonePage() throws -> Atlas {
     try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
     let assets = try TestDisc.combatAssets()
     let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: assets)
-    let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
+    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: assets.hero)
-    stage.install(world, materialDirectory: directory)
+    stage.install(world)
     let original = try await street.picture(.original)
     stage.setSurfaceLook("Upscaled", for: "Asphalt")
     let detail = try await street.picture(.original)
@@ -112,7 +112,7 @@ private func tonePage() throws -> Atlas {
     let sheet = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 256, height: 256))
     try CIContext().writePNGRepresentation(
         of: sheet, to: file, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
-    stage.install(world, materialDirectory: directory)
+    stage.install(world)
     stage.setSurfaceLook("Upscaled", for: "Asphalt")
     let restored = try await street.picture(.original)
     #expect(restored.road > detail.road + 10)
@@ -198,9 +198,9 @@ func roadTintDropsTheDither() throws {
 
     let assets = try TestDisc.combatAssets()
     let world = World(map: map, combatAssets: assets)
-    let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
+    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: assets.hero)
-    stage.install(world, materialDirectory: directory)
+    stage.install(world)
     #expect(stage.surfaceNames == ["Asphalt", "Stone"])
     #expect(stage.looks(of: "Asphalt") == ["Upscaled", "Layered"] && stage.looks(of: "Stone") == ["Upscaled"])
     let baseline = try await street.picture(.original)
@@ -216,17 +216,17 @@ func roadTintDropsTheDither() throws {
 
 @Test(.needsDisc, .needsMetal)
 @MainActor func asphaltSwitchesWithStreetLighting() async throws {
+    let directory = try materialFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
     let resources = try TestDisc.combatAssets()
     let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
-    let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
+    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)
     #expect(stage.surfaceNames.isEmpty)
     let plain = try await street.picture(.original)
-    let directory = try materialFixture()
-    defer { try? FileManager.default.removeItem(at: directory) }
     try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
-    stage.install(world, materialDirectory: directory)
+    stage.install(world)
     try #require(stage.looks(of: "Asphalt") == ["Upscaled", "Layered"])
     #expect(try await street.picture(.original).pixels == plain.pixels)
 
@@ -252,6 +252,7 @@ func roadTintDropsTheDither() throws {
         #expect(try await street.picture(lighting).pixels == baseline.pixels)
     }
     stage.setSurfaceLook("Layered", for: "Asphalt")
+    try FileManager.default.removeItem(at: directory.appending(path: "Asphalt.png"))
     stage.install(world)
     #expect(stage.surfaceNames.isEmpty)
     #expect(try await street.picture(.original).pixels == plain.pixels)
@@ -269,9 +270,9 @@ func roadTintDropsTheDither() throws {
     let resources = try TestDisc.combatAssets()
     let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
-    let stage = try Stage(mods: [StreetAsphalt()]) { _ in }
+    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)
-    stage.install(world, materialDirectory: directory)
+    stage.install(world)
     stage.setSurfaceLook("Upscaled", for: "Asphalt")
     let original = try await street.picture(.original)
     let dynamic = try await street.picture(.dynamic)

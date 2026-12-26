@@ -15,8 +15,9 @@ extension World {
 
     // MARK: - For the picture
 
-    /// What the café shows, hides or changes.
+    /// What the map shows, hides or changes.
     package var parts: Set<MapProp.Kind> {
+        guard map.location != .carousel else { return carouselParts }
         guard cafe != nil else { return [] }
 
         let flags = events.flags
@@ -83,7 +84,7 @@ extension World {
 
     /// Whether presses answer a question or hurry the end of the game.
     package var takesPresses: Bool {
-        if gameOver != nil { return true }
+        if gameOver != nil || staffRoll != nil { return true }
         switch script {
         case .item, .paperMap, .foundMap, .program: return true
         default: return false
@@ -92,6 +93,15 @@ extension World {
 
     /// Whether Harry has something to fight with.
     package var canFight: Bool { encounter?.scene.carried.isEmpty == false }
+
+    // MARK: - Results
+
+    /// What Harry has done with this tick counts for the results of the game.
+    mutating func countFight() {
+        playthrough.way.add(player.way)
+        player.way = WalkedWay()
+        if let count = encounter?.scene.takeCount() { playthrough.fights.add(count) }
+    }
 
     // MARK: - Saves
 
@@ -102,9 +112,9 @@ extension World {
         var save = StorySave(
             flags: events.flags, position: position, yaw: yaw, hasDoorCamera: hasDoorCamera,
             belongings: belongings, condition: encounter?.scene.condition ?? StoryCondition())
-        save.difficulty = difficulty
         save.saveCount = saveCount
         save.playTime = playTime
+        save.playthrough = playthrough
         save.livingEnemies = arrival?.livingEnemies ?? [:]
         if let visit { save.livingEnemies = Dictionary(uniqueKeysWithValues: zip(MapName.all, visit.enemies)) }
         return save
@@ -116,11 +126,19 @@ extension World {
         autosave = SaveRecord(story, in: map.location.name, at: Self.unnamedPlace)
     }
 
+    /// Whether Harry has not woken up in the café yet. Where he comes from makes no difference to the movie before.
+    func beginsCafe(with save: StorySave) -> Bool {
+        map.cafe != nil && !save.flags.contains(CafeFlag.moviePlayed)
+    }
+
     /// What a map does as it loads with a save.
     mutating func resume(_ save: StorySave) {
         belongings = save.belongings
         saveCount = save.saveCount
         playTime = save.playTime
+        playthrough = save.playthrough
+        guard !beginsCafe(with: save) else { return }
+
         screen = .black
         screen.start(.reveals)
         guard encounter == nil else { return }
@@ -142,7 +160,7 @@ extension World {
         encounter = Encounter(
             CombatScene(
                 enemies: [], rig: CombatRig(combatAssets), light: .day, random: random, difficulty: difficulty,
-                location: map.location, condition: condition))
+                location: map.location, condition: condition, beam: playthrough.beam))
         followOptions()
     }
 
@@ -154,6 +172,7 @@ extension World {
             unlimited: false, inventory: [.handgun: CombatAmmunition.Count(loaded: Belongings.pistolRounds, reserve: 0)]
         )
         meetEnemies(in: condition)
+        count(.handgun)
     }
 
     // MARK: - Things
@@ -379,7 +398,7 @@ extension World {
 
     mutating func beginGameOver() {
         gameOver = GameOverScene(
-            seen: &seenTips, usesFlashlight: usesFlashlight, showsTip: difficulty != .hard, random: &random)
+            seen: &seenTips, usesFlashlight: usesFlashlight, hasTip: difficulty != .hard, random: &random)
         presses = []
     }
 
@@ -397,7 +416,9 @@ extension World {
         for effect in scene.effects {
             switch effect {
             case .fade(let fade, let speed): screen.start(fade, speed: speed)
-            case .ends: isOver = true
+            case .ends:
+                autosave?.countReturn()
+                end = .death
             }
         }
     }

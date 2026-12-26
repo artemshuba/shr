@@ -10,6 +10,9 @@ package struct MapLamp: Equatable, Sendable {
     /// Incubator ends: LIGHT and L_INT.
     static let nowhere = Self(from: [140.648, 1.602, 103.203], to: [138.051, 0.898, 100.801])
 
+    /// The same for the fight with the Incubus. LAST3.DMS leaves it so with its last picture, 670.
+    package static let incubus = Self(from: [139.699, 6.969, 100.258], to: [139.625, 4.012, 101.086])
+
     /// In metres, with Y up.
     package let position: SIMD3<Float>
     package let direction: SIMD3<Float>

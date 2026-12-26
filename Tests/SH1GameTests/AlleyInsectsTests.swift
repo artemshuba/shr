@@ -111,9 +111,9 @@ struct AlleyInsectsTests {
         player.place(at: [-259, -238], facing: 0, collision: collision)
         let hand = try #require(player.lighterHand) - player.position
         for frame in stride(from: HeroStance.frames.lowerBound, to: HeroStance.frames.upperBound, by: 10) {
-            let pose = hero.pose(sample: PoseSample(frame: frame), stabilizeIdle: true, raisesLighter: true)
+            let pose = hero.pose(sample: PoseSample(frame: frame), raisesLighter: true)
             let joint = pose.joints[rightHand].columns.3
-            #expect(simd_distance(SIMD3(joint.x, joint.y + HeroStance.originHeight, joint.z), hand) < 0.04)
+            #expect(simd_distance(SIMD3(joint.x, joint.y + hero.rootHeight, joint.z), hand) < 0.04)
         }
     }
 }

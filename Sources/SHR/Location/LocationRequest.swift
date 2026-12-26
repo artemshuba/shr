@@ -9,8 +9,8 @@ enum LocationRequest {
     case save(SaveCard)
     /// The player has chosen a saved game. The picture is black.
     case load(SaveRecord)
-    /// Harry is dead, and the main menu follows. The picture is black.
-    case endGame
+    /// The game is over. The picture is black.
+    case endGame(GameEnd)
     /// The demo is over.
     case endDemo
     /// The player has changed something in the options.

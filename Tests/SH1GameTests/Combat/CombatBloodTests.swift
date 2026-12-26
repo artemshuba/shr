@@ -102,7 +102,6 @@ private func pavement(_ point: SIMD2<Int>) -> BloodSurface { BloodSurface(height
                     return event.sample.id
                 }
                 #expect(events == (i == tick ? [sound] : []), "\(surface) \(weapon) tick \(i)")
-                #expect(!f.scene.status.hit)
                 #expect(f.scene.dogs[0].hp == 210)
                 #expect(f.scene.effects.stains.isEmpty)
                 #expect(f.scene.effects.sprites.allSatisfy { $0.smoke })

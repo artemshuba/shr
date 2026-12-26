@@ -7,6 +7,7 @@ import SH1Rendering
 /// Other mods feel it through ``StreetFrame/wind``. The air of the original street never moves.
 struct StreetWind: StreetMod {
     let title = "Wind"
+    let locations = ModLocations.foggyTown
 
     func addition(to street: StreetScene) throws -> StreetAddition {
         let art = LitterArt(papers: [])

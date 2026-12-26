@@ -33,12 +33,18 @@ package struct SoundEffect: Sendable {
 }
 
 extension SoundBank {
-    /// A sound with a single tone, as almost all of them are.
-    package func effect(program index: Int, note: Int) throws -> SoundEffect {
-        let tones = try effects(program: index, note: note)
-        guard let tone = tones.first, tones.count == 1 else { throw FormatError("Unexpected sound tones.") }
+    /// `SdVoKeyOn` plays every tone of the program with this note. Most effects have only one.
+    ///
+    /// - Parameter tone: Which of them, and how many there are.
+    package func effect(
+        program index: Int, note: Int, tone: (index: Int, count: Int) = (0, 1)
+    ) throws -> SoundEffect {
+        guard programs.indices.contains(index) else { throw FormatError("Missing sound program.") }
 
-        return tone
+        let tones = programs[index].tones.filter { $0.notes.contains(note) }
+        guard tones.count == tone.count else { throw FormatError("Unexpected sound tones.") }
+
+        return SoundEffect(note: note, tone: tones[tone.index], program: programs[index], bank: self)
     }
 
     /// `SdVoKeyOn` plays every tone of the program with this note.

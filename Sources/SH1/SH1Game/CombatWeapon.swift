@@ -112,24 +112,26 @@ struct GunAttack: Sendable {
     let row, capacity, damage, bloodSize: Int
     let range, shock, shotSound, reloadOffset: Int
     let pellets, inaccuracy, ring, step: Int
+    /// `hitKeyframeCount`: the keys of the animation until the attack is over.
+    let window: Int
 
     static let handgun = GunAttack(
         row: 32, capacity: 15, damage: 100, bloodSize: 3,
         range: 12, shock: 0, shotSound: 1283, reloadOffset: 37,
-        pellets: 1, inaccuracy: 68, ring: 4096, step: 16)
+        pellets: 1, inaccuracy: 68, ring: 4096, step: 16, window: 5)
     static let rifle = GunAttack(
         row: 33, capacity: 6, damage: 350, bloodSize: 3,
         range: 15, shock: 2048, shotSound: 1290, reloadOffset: 24,
-        pellets: 1, inaccuracy: 34, ring: 4096, step: 16)
+        pellets: 1, inaccuracy: 34, ring: 4096, step: 16, window: 5)
     // Row 35 carries the single inventory item through every shot.
     static let blaster = GunAttack(
         row: 35, capacity: 1, damage: 50, bloodSize: 2,
         range: 15, shock: 0, shotSound: 1299, reloadOffset: 0,
-        pellets: 1, inaccuracy: 0, ring: 4096, step: 16)
+        pellets: 1, inaccuracy: 0, ring: 4096, step: 16, window: 3)
     static let shotgun = GunAttack(
         row: 34, capacity: 6, damage: 50, bloodSize: 2,
         range: 12, shock: 1024, shotSound: 1287, reloadOffset: 23,
-        pellets: 12, inaccuracy: 170, ring: 341, step: 5)
+        pellets: 12, inaccuracy: 170, ring: 341, step: 5, window: 5)
 }
 
 extension Weapon {

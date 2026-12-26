@@ -254,7 +254,7 @@ func combatBanks() throws {
         f.advance(1)
         #expect(f.scene.sound == .empty(weapon) && f.scene.noise == 32)
         #expect(f.scene.upper.frame == 601 && f.scene.upper.fraction == Float(weapon == .handgun ? 850 : 748) / 4096)
-        #expect(f.scene.effects.flash == nil && f.scene.impact == nil && !f.scene.status.hit)
+        #expect(f.scene.effects.flash == nil && f.scene.impact == nil)
         #expect(f.scene.status.rounds == 0 && f.scene.status.reserve == 0)
         #expect(f.scene.dogs.map { $0.hp } == [210, 210])
         f.advance(1)

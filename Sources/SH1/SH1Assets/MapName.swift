@@ -28,8 +28,8 @@ extension MapName {
 }
 
 extension MapName {
-    /// The songs among which `Map_BgmSongChange` chooses, in the maps whose header names none. The first one is a guess
-    /// until ``MapCode/song(in:)`` answers.
+    /// The songs that a function of the map chooses besides the one that its header names. In a map whose header names
+    /// none, `Map_BgmSongChange` has the choice, and the first one is a guess until ``MapCode/song(in:)`` answers.
     var chosenSongs: [Int] {
         switch (chapter, section) {
         // 9 while Harry talks to Cybil and 30 for the fight. It asks for a third one after the fight, but keeps it
@@ -40,6 +40,8 @@ extension MapName {
         case (5, 2): [29, 6, 7]
         case (6, 1): [23, 20]
         case (7, 1), (7, 2): [14, 15, 22]
+        // Map_FinalBossBgmSongChange has it for the Incubus.
+        case (7, 3): [40]
         default: []
         }
     }

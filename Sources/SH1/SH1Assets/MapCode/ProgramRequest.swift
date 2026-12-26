@@ -1,3 +1,5 @@
+import simd
+
 /// What a function of a map asks the game for. The numbers mean what they do on the disc. Places are in metres on the axes
 /// of the renderer.
 package enum ProgramRequest: Sendable, Equatable {
@@ -57,6 +59,10 @@ package enum ProgramRequest: Sendable, Equatable {
     case harryOnMap(map: Int, MapView)
     /// The blue frames between two rectangles. The progress is Q12.
     case frames(progress: Int, from: Box, to: Box)
+    /// The cursor of the menus, by its middle in a picture of 320 by 240 with its origin in the middle.
+    case cursor(at: SIMD2<Int>)
+    /// Things of the scene's own in the place of the world.
+    case things(ThingPicture)
     /// A thing turns before the camera. The answer is 1 once it is there.
     case closeUp(item: Int)
 
@@ -66,13 +72,18 @@ package enum ProgramRequest: Sendable, Equatable {
     /// The answer is 1 if Harry had it.
     case use(item: Int)
     case showWeapon(Bool)
+    /// Harry holds something instead of his weapon. Nil for the weapon again.
+    case hold(item: Int?)
     case keepAutosave
 
     // MARK: Camera
 
-    case eye(SIMD3<Float>, cuts: Bool)
-    /// The limits of the turn are in turns per second.
-    case target(SIMD3<Float>, limits: SIMD2<Float>, cuts: Bool)
+    case eye(SIMD3<Float>, limits: CameraLimits.Move, cuts: Bool)
+    case target(SIMD3<Float>, limits: CameraLimits.Turn, cuts: Bool)
+    /// The camera stands at a place and has the axes of a bone of Harry.
+    case lookFromBone(SIMD3<Float>, axes: simd_float3x3)
+    /// The distance to the picture, in the lines of the original. It holds until the camera is released.
+    case projection(Int)
     case releaseCamera(cuts: Bool)
 
     // MARK: Sounds
@@ -88,6 +99,14 @@ package enum ProgramRequest: Sendable, Equatable {
     /// Changes a sound that is on. It is silent from the range on, in metres.
     case adjustPlacedSound(Int, at: SIMD3<Float>, volume: Int, range: Float, pitch: Int)
     case stopSound(Int)
+    /// The answer is 1 while a voice is on.
+    case isSpeaking
+    /// A song begins, by its number.
+    case song(Int)
+    /// The answer is 1 if another song than this one is on.
+    case isOtherSong(Int)
+    /// The answer is 1 until the song has faded out.
+    case isMusicFading
     /// The answer is the balance of a sound at a place, from -127 to 127.
     case balance(of: SIMD3<Float>)
     /// A foot of Harry lands.
@@ -98,9 +117,34 @@ package enum ProgramRequest: Sendable, Equatable {
     // MARK: Light and world
 
     case flashlight(Bool)
+    /// The rays of the lamp that shine into the camera.
+    case flare(Bool)
     /// The numbers of the light without and with the flashlight.
     case lights(SIMD2<Int>)
     /// The light goes over to another one, as far as ``ProgramState/lightShare`` says.
     case lightChange(SIMD2<Int>)
+    /// The answer is how much of the lamp gets to a place, in 1/128: ``LampLevel``.
+    case lampLevel(at: SIMD3<Float>)
     case surfaces(on: Int, off: Int)
+    /// An enemy that SHR moves comes.
+    case spawn(EnemySpawn)
+
+    /// Somebody bleeds without a wound, or Harry pours something out.
+    case spill(at: SIMD3<Float>, isLiquid: Bool)
+
+    // MARK: The end of the game
+
+    /// The song for the names of those who have made the game gets ready, by `e_GameEnding`.
+    case prepareCredits(ending: Int)
+    /// The song begins. The answer is 1 once it is on.
+    case startCredits
+    /// The names have the screen to themselves, and the game goes on after them. White hides the picture then, or black.
+    case showCredits(isWhite: Bool)
+
+    package var isSound: Bool {
+        switch self {
+        case .call, .sound, .plainSound, .adjustSound, .adjustPlacedSound, .stopSound, .step: true
+        default: false
+        }
+    }
 }

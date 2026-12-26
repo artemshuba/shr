@@ -4,6 +4,16 @@ import SHCore
 /// Everything before the first map: the logos, the first movie, the main menu, the saved games, the options and the movie
 /// that a new game begins with. One tick is one picture of the PAL original.
 package struct FrontEnd: Sendable {
+    /// What the player sees first.
+    package enum Beginning: Sendable {
+        /// The console has started.
+        case logos
+        /// The game is over: Game_WarmBoot and GameState_MovieIntro.
+        case movie
+        /// Game_WarmBoot
+        case title
+    }
+
     package enum Page: Sendable {
         case boot(BootPicture)
         case movie(TitleAssets.Movie)
@@ -48,6 +58,11 @@ package struct FrontEnd: Sendable {
     private var frame = 0
     private var isLeaving = false
 
+    /// GameState_MovieIntro_Update: the player who has seen the ending Good+ gets another one.
+    private var firstMovie: TitleAssets.Movie {
+        card.seenEndings & GameResult.Ending.goodPlus.rawValue != 0 ? .laterIntro : .intro
+    }
+
     package var blackOpacity: Double { screen.opacity }
     /// The demo that the host has to load behind the menu, by the number of its files.
     package var awaitedDemo: Int? { if case .title(let title) = page { title.awaitedDemo } else { nil } }
@@ -59,13 +74,12 @@ package struct FrontEnd: Sendable {
     }
 
     /// - Parameters:
-    ///   - boots: Whether the logos and the movie come first, as after a start of the console.
     ///   - choices: What the player chose in the menu before.
     ///   - autosave: What the game has kept by itself.
     ///   - pages: What the host adds to the options.
     package init(
-        boots: Bool, choices: TitleChoices, card: SaveCard, autosave: SaveRecord?, options: GameOptions = GameOptions(),
-        pages: [SettingsPage] = []
+        from beginning: Beginning, choices: TitleChoices, card: SaveCard, autosave: SaveRecord?,
+        options: GameOptions = GameOptions(), pages: [SettingsPage] = []
     ) {
         self.options = options
         settingsPages = pages
@@ -73,7 +87,13 @@ package struct FrontEnd: Sendable {
         self.card = card
         self.autosave = autosave
         page = .boot(.warning)
-        if boots { showBoot(.warning) } else { restart() }
+        switch beginning {
+        case .logos: showBoot(.warning)
+        case .movie:
+            self.choices.advanceDemo()
+            show(.movie(firstMovie))
+        case .title: restart()
+        }
     }
 
     // MARK: - Input
@@ -185,7 +205,7 @@ package struct FrontEnd: Sendable {
                 // KcetLogoStateStep_FinishAfterFade. Without a save, the list stays on the screen.
                 show(.saves(SaveScreen(.load, card: card, loadsAtOnce: true)))
             } else {
-                show(.movie(.intro))
+                show(.movie(firstMovie))
             }
         } else if screen.isClear, picture.readsButtons && !pad.held.isEmpty || frame > picture.length {
             isLeaving = true
@@ -207,7 +227,7 @@ package struct FrontEnd: Sendable {
             upcoming = difficulty
             show(.movie(.opening))
             outcome = .prepare(difficulty)
-        case .movie: show(.movie(.intro))
+        case .movie: show(.movie(firstMovie))
         }
     }
 

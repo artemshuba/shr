@@ -47,7 +47,7 @@ package struct GameOptions: Codable, Equatable, Sendable {
     package var usesSelfView = false
     /// Counts from 0, which is x1.
     package var bulletFactor = 0
-    /// `extraOptionsEnabled`: a bit for each reward of an earlier playthrough.
+    /// `extraOptionsEnabled`: the endings that the player has seen, by their bits in `e_GameEndingFlags`.
     package var rewards = 0
 
     package init() {}

@@ -21,11 +21,12 @@ private struct Front {
     var options: OptionsScreen? { if case .options(let options) = end.page { options } else { nil } }
 
     init(
-        boots: Bool = false, choices: TitleChoices = TitleChoices(), card: SaveCard = SaveCard(),
-        autosave: SaveRecord? = nil, options: GameOptions = GameOptions()
+        from beginning: FrontEnd.Beginning = .title, choices: TitleChoices = TitleChoices(),
+        card: SaveCard = SaveCard(), autosave: SaveRecord? = nil,
+        options: GameOptions = GameOptions()
     ) {
-        end = FrontEnd(boots: boots, choices: choices, card: card, autosave: autosave, options: options)
-        if !boots { run(Self.settling) }
+        end = FrontEnd(from: beginning, choices: choices, card: card, autosave: autosave, options: options)
+        if beginning == .title { run(Self.settling) }
     }
 
     mutating func run(_ pictures: Int) {
@@ -76,7 +77,7 @@ struct FrontEndTests {
     /// Measured on PAL SLES-01514 in PCSX-Redux, in pictures: 64 up, 234 full, 27 down for the warning, 87 up and 85
     /// down for one logo, 76 up and 75 down for the other.
     @Test func bootTakesItsTime() {
-        var front = Front(boots: true)
+        var front = Front(from: .logos)
         func isOn(_ picture: BootPicture) -> (Front) -> Bool {
             { if case .boot(picture) = $0.end.page { true } else { false } }
         }
@@ -91,7 +92,7 @@ struct FrontEndTests {
 
     /// The warning reads no button, and a logo only once it is there.
     @Test func buttonsShortenOnlyTheLogos() {
-        var front = Front(boots: true)
+        var front = Front(from: .logos)
         front.end.menuKey(.enter, down: true)
         let warning = front.run { if case .boot(.firstLogo) = $0.end.page { true } else { false } }
         #expect((322...330).contains(warning))
@@ -104,12 +105,12 @@ struct FrontEndTests {
         var options = GameOptions()
         options.loadsAtOnce = true
         let saved = record()
-        var front = Front(boots: true, card: card(saved), options: options)
+        var front = Front(from: .logos, card: card(saved), options: options)
         front.run { !$0.outcomes.isEmpty }
         #expect(front.outcomes == [.load(saved)])
 
         // Without one, the list stays until the player leaves it.
-        var empty = Front(boots: true, options: options)
+        var empty = Front(from: .logos, options: options)
         empty.run { $0.saves != nil }
         empty.run(200)
         #expect(empty.saves?.rows == [.noData] && empty.outcomes.isEmpty)
@@ -215,10 +216,31 @@ struct FrontEndTests {
         #expect(front.end.awaitedDemo == 0xd && front.movie == nil)
     }
 
+    /// The end of GameState_ItemScreens_Update and GameState_MovieIntro_Update.
+    @Test func finishedGameLeadsToTheMovie() {
+        var choices = TitleChoices()
+        choices.takeIdleTurn()
+        choices.forgetIdleTurns()
+        #expect(choices.idleTurns == 0)
+
+        var card = SaveCard()
+        card.keep(endings: GameResult.Ending.good.rawValue)
+        var front = Front(from: .movie, choices: choices, card: card)
+        #expect(front.movie == .intro && front.end.choices.demo == 1)
+        front.end.endMovie()
+        guard case .title = front.end.page else {
+            Issue.record("No main menu after the movie.")
+            return
+        }
+
+        card.keep(endings: GameResult.Ending.goodPlus.rawValue)
+        #expect(Front(from: .movie, card: card).movie == .laterIntro)
+    }
+
     /// `g_Demo_ReproducedCount` and `g_Demo_DemoId`: the movie follows two demos, and every way back to the menu leads
     /// to the next of the four.
     @Test func demosTakeTurnsWithTheMovie() {
-        var front = Front(boots: true), turns = [Int?]()
+        var front = Front(from: .logos), turns = [Int?]()
         front.run { $0.movie == .intro }
         front.end.endMovie()
         for _ in 0..<7 {

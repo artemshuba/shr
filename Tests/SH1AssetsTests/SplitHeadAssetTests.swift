@@ -23,9 +23,12 @@ import Testing
     #expect(boss.model.jointCount == 25 && boss.model.frameCount == 202)
     #expect(boss.hull[0] == [31, 30, 93] && boss.hull[4] == [209, 190, -114])
     #expect(boss.strands.allSatisfy { boss.droolSpots[$0.from].joint < 20 || boss.droolSpots[$0.to].joint < 20 })
+}
 
+/// SD_Call(4731), Harry in the jaws.
+@Test(.needsDisc) func combatSplitHeadScream() throws {
     // Row 635 of gSDXATable is 273 frames of 1/60 s long. The sectors of the voice are a little longer.
-    let wave = boss.scream, bytesPerSecond = Double(wave.u32(28))
+    let wave = try TestDisc.library().voice(command: 4731), bytesPerSecond = Double(wave.u32(28))
     #expect(wave.prefix(4) == Data("RIFF".utf8) && wave.u32(24) == 37800)
     let seconds = Double(wave.count - 44) / bytesPerSecond
     #expect((4.3...4.9).contains(seconds), "\(seconds)")

@@ -96,7 +96,7 @@ import simd
     try room.stage.setLighting(.enhanced)
     let lit = try await normals()
     let hero = try TestDisc.combatAssets().hero
-    let pairs = zip(try #require(hero.skin.parts.first).corners, try #require(hero.litSkin.parts.first).corners)
+    let pairs = zip(try #require(hero.skin.parts.first).corners, try #require(hero.litSkin().parts.first).corners)
     let wrong = pairs.map { simd_distance($0.normal, $1.normal) > 0.01 }
     #expect(wrong.contains(true) && original.count == wrong.count && lit.count == wrong.count)
     #expect(zip(original, lit).map { simd_distance($0, $1) > 0.01 } == wrong)
@@ -157,16 +157,21 @@ import simd
     #expect(parts.contains { $0.castsShadows })
 }
 
-/// The mods are made for the opening street.
+/// A mod works everywhere unless it lists its locations.
 @Test(.needsDisc, .needsMetal)
-@MainActor func boilerRoomHasNoMods() throws {
-    struct Plain: StreetMod { let title = "Plain" }
+@MainActor func modsChooseTheirLocations() throws {
+    struct Anywhere: StreetMod { let title = "Anywhere" }
+    struct Outside: StreetMod {
+        let title = "Outside"
+        let locations = ModLocations.only([.opening])
+    }
+
     let resources = try TestDisc.combatAssets()
-    let stage = try Stage(mods: [Plain()]) { _ in }
+    let stage = try Stage(mods: [Anywhere(), Outside()]) { _ in }
     stage.install(World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources))
-    #expect(stage.modTitles == ["Plain"])
+    #expect(stage.modTitles == ["Anywhere", "Outside"])
     stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
-    #expect(stage.modTitles.isEmpty)
+    #expect(stage.modTitles == ["Anywhere"])
 }
 
 /// A shot lights the room, as on the street.

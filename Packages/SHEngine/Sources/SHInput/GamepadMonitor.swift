@@ -60,14 +60,6 @@ public final class GamepadMonitor {
         motors?.run(heavy: heavy, light: light)
     }
 
-    /// The SF Symbol for a button as it is printed on the controller in use.
-    public func symbolName(for button: GamepadButton) -> String? {
-        // Reading the observed name refreshes views when the controller changes.
-        guard name != nil, let pad = controller?.extendedGamepad else { return nil }
-
-        return pad.element(for: button)?.sfSymbolsName
-    }
-
     private func followCurrent() {
         let connected = GCController.controllers().first { $0.extendedGamepad != nil }
         let current = GCController.current

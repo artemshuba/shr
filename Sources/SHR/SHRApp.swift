@@ -34,7 +34,9 @@ struct SHRApp: App {
                     else { return }
 
                     let start = StartArguments(CommandLine.arguments)
-                    session.open(disc, initial: start.location, combat: start.isCombat)
+                    session.open(
+                        disc, initial: start.location, combat: start.isCombat,
+                        rules: start.opponents.map { CombatRules(opponents: $0) })
                 }
         }
         .defaultSize(width: 1280, height: 720)

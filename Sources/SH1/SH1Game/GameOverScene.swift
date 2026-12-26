@@ -16,7 +16,7 @@ struct GameOverScene: Sendable {
     private static let flashlightTips = 13...14
     private static let likelyWeight = 3
 
-    /// Nil on Hard, where the words are all there is.
+    /// Nil for a game without hints.
     private let tip: Int?
     private var steps = EventSteps()
     private var elapsed = 0
@@ -30,13 +30,8 @@ struct GameOverScene: Sendable {
     /// - Parameters:
     ///   - seen: The hints that have been shown. All of them come up again once none is left.
     ///   - usesFlashlight: Whether the map lets Harry use the flashlight, or is dark.
-    ///   - showsTip: Whether a hint follows the words.
-    init(seen: inout Set<Int>, usesFlashlight: Bool, showsTip: Bool, random: inout CombatRandom) {
-        guard showsTip else {
-            tip = nil
-            return
-        }
-
+    ///   - hasTip: Whether a hint follows the words. The highest difficulty has none.
+    init(seen: inout Set<Int>, usesFlashlight: Bool, hasTip: Bool = true, random: inout CombatRandom) {
         if seen.count == Self.tipCount { seen = [] }
 
         let left = (0..<Self.tipCount).filter { !seen.contains($0) }
@@ -47,8 +42,8 @@ struct GameOverScene: Sendable {
             draw -= weights[choice]
             choice += 1
         }
-        tip = left[choice]
-        seen.insert(left[choice])
+        tip = hasTip ? left[choice] : nil
+        if hasTip { seen.insert(left[choice]) }
     }
 
     mutating func tick(raw: Int, isPressed: Bool, screen: BlackScreen) {

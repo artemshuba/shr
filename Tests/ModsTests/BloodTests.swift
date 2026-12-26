@@ -29,6 +29,9 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
         return try #require(await stage.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
     }
 
+    // The first frame of a stage may round a pixel differently.
+    for stage in [plain, bleeding] { _ = try await pixels(stage, world) }
+
     // Before a hit, the option changes nothing.
     try bleeding.setMod(title, enabled: true)
     #expect(try await pixels(bleeding, world) == pixels(plain, world))

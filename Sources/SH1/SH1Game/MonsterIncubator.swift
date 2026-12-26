@@ -8,13 +8,14 @@ import SH1Assets
 struct MonsterIncubator: Sendable {
     typealias Vector = SIMD3<Int>
 
+    static let chestJoint = 1
+
     /// 2.5 m in Q12, how close Harry can come.
     private static let reach = 10240
     /// Q12, how much of Harry's way the strikes aim ahead.
     private static let lead = 2867, easyLead = 819
     /// Q8(0.5)
     private static let pushVolume = 128
-    private static let chestJoint = 1
 
     let assets: MonsterIncubatorAssets
     private(set) var positionQ12: Vector
@@ -22,7 +23,7 @@ struct MonsterIncubator: Sendable {
     private(set) var lightning: Lightning
     private(set) var wave = ShockWave()
     private(set) var playback: EnemyPlayback<MonsterIncubatorMotion>
-    private(set) var hull = MonsterIncubatorHull()
+    private(set) var hull = FinaleHull()
     /// The body as it was on the last frame of the original, and as one sees it now.
     private(set) var pose: EnemyPose, shownPose: EnemyPose
     private(set) var events = [MonsterIncubatorEvent]()
@@ -47,7 +48,7 @@ struct MonsterIncubator: Sendable {
         self.assets = assets
         positionQ12 = position
         control = MonsterIncubatorControl(phase, yaw: yaw, difficulty: difficulty)
-        lightning = Lightning(harry: harry, assets: assets)
+        lightning = Lightning(.incubator, harry: harry, assets: assets.lightning)
         // It comes from the last pose of the scene before.
         playback = EnemyPlayback(.rise, tracks: assets.tracks, key: assets.tracks[.rise].keys.upperBound)
         playback.link(.rise)
@@ -78,7 +79,7 @@ struct MonsterIncubator: Sendable {
 
     // MARK: - Update order
 
-    mutating func advance(_ view: MonsterIncubatorView, random: inout CombatRandom) {
+    mutating func advance(_ view: FinaleView, random: inout CombatRandom) {
         events = []
         guard fall == nil else {
             fall?.playback.advance(delta: view.step.delta, tracks: assets.fallTracks)
@@ -110,12 +111,12 @@ struct MonsterIncubator: Sendable {
     }
 
     /// func_800E0670 and func_800E0914
-    private mutating func fight(_ view: MonsterIncubatorView, bearing: Int, random: inout CombatRandom) {
+    private mutating func fight(_ view: FinaleView, bearing: Int, random: inout CombatRandom) {
         let harry = view.harry, delta = view.step.control, pose = pose
         lightning.follow(harry.position, delta: delta, speed: view.difficulty == .easy ? Self.easyLead : Self.lead)
         control.attack(
             delta, bearing: bearing, hands: MonsterIncubatorControl.hands.map { pose.joint($0) }, chest: harry.chest,
-            lightning: &lightning, assets: assets, random: &random)
+            lightning: &lightning, assets: assets.lightning, random: &random)
 
         let way = harry.position &- positionQ12, push = lightning.events.count
         if !harry.isDead, EnemyBearing(way, yaw: 0).distance < Self.reach {
@@ -126,10 +127,12 @@ struct MonsterIncubator: Sendable {
 
         lightning.advance(
             Lightning.Scene(
-                delta: delta, harry: harry.position, chest: harry.chest, assets: assets, isAhead: view.isAhead),
+                delta: delta, harry: harry.position, chest: harry.chest, assets: assets.lightning, isAhead: view.isAhead
+            ),
             hands: { pose.joint($0) }, random: &random)
         wave.advance(delta, random: &random, project: view.project)
-        events = lightning.events[..<push] + events + lightning.events[push...]
+        let struck = lightning.events.map(MonsterIncubatorEvent.lightning)
+        events = struck[..<push] + events + struck[push...]
     }
 
     private mutating func placeFall() {
@@ -140,7 +143,7 @@ struct MonsterIncubator: Sendable {
     }
 
     private func bearing(of harry: Vector) -> Int {
-        assets.angle(harry.x - positionQ12.x, harry.z - positionQ12.z)
+        assets.lightning.angle(harry.x - positionQ12.x, harry.z - positionQ12.z)
     }
 
     private func pose(yaw: Int) -> EnemyPose {

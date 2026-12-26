@@ -45,7 +45,7 @@ final class DraftSnow {
         heights = draft.openings.map { RoomHeights(batches, around: $0, direction: draft.direction) }
         flakes = draft.openings.map { _ in [] }
         due = draft.openings.map { _ in 0 }
-        sprites = Snowfall(parent: parent)
+        sprites = Snowfall(parent: parent, programmable: false)
     }
 
     /// Where the flakes are.

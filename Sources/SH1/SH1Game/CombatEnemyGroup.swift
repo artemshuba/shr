@@ -10,12 +10,20 @@ import simd
 struct CombatEnemyGroup: Sendable {
     /// Any enemy closer than this wakes the group, metres.
     private static let wakeDistance: Float = 4
+    /// AttackType_PlayerAttackCount. The attacks from this one on are those of the enemies.
+    private static let playerAttacks = 39
+    /// The rows of the weapon table with AttackInfoType_Gunshot.
+    private static let gunAttacks = 32...35
 
     private(set) var enemies: [any CombatEnemy]
     private var awake = false
     private var pack = EnemyPack()
     /// What a slash has done to each slot since the last PAL poll.
     private var cuts: [Int: EnemyDamage] = [:]
+    /// The number of the last attack on each slot that has not reacted to it yet: `attackReceived`.
+    private var struck: [Int: Int] = [:]
+    /// CharaFlag_Dead, which no enemy loses again.
+    private var dead = Set<Int>()
 
     var obstacles: [ActorCylinder] { enemies.filter(\.isSolid).flatMap(\.obstacles) }
 
@@ -28,6 +36,7 @@ struct CombatEnemyGroup: Sendable {
     /// The total of one attack. Each enemy reads it once, on its own update.
     mutating func take(_ damage: EnemyDamage, in slot: Int) {
         enemies[slot].take(damage)
+        struck[slot] = damage.attack
     }
 
     /// A slash hits on every update, and an enemy reacts to what one update of the original does to it. A higher rate
@@ -48,6 +57,8 @@ struct CombatEnemyGroup: Sendable {
     mutating func put(_ enemy: any CombatEnemy, in slot: Int) {
         enemies[slot] = enemy
         cuts[slot] = nil
+        struck[slot] = nil
+        dead.remove(slot)
         pack.leave(slot)
     }
 
@@ -87,10 +98,27 @@ struct CombatEnemyGroup: Sendable {
             field.random.actor = slot
             let turn = turn(slot, frame: frame, harry: harry)
             let strike = enemies[slot].update(turn, pack: &pack, harry: &harry, field: &field)
+            countDeath(in: slot, isPoll: frame.step.control > 0, count: &field.count)
             deliverCall(from: slot)
             if let strike { apply(strike, turn: turn, harry: &harry, field: &field) }
             enemies[slot].speak(turn, field: &field)
             field.random.actor = nil
+        }
+    }
+
+    /// func_80037E78, which follows the update of each enemy.
+    ///
+    /// - Parameter isPoll: Whether the original runs an update now. Some enemies react to a blow only then.
+    private mutating func countDeath(in slot: Int, isPoll: Bool, count: inout FightCount) {
+        guard let attack = struck[slot] else { return }
+
+        if enemies[slot].healthQ12 <= 0 {
+            if dead.insert(slot).inserted, attack < Self.playerAttacks {
+                count.addKill(isShot: Self.gunAttacks.contains(attack))
+            }
+            struck[slot] = nil
+        } else if isPoll {
+            struck[slot] = nil
         }
     }
 

@@ -77,7 +77,7 @@ struct StreetGutters {
         let base = Self.level.lowerBound, range = Self.level.upperBound - base
         for index in distances.indices {
             bytes[index * 4] = UInt8(distances[index] / Self.reach * 255)
-            // Only the lower end of a foot is sure to lie within the level.
+            // The higher end of a slanting foot may lie a little above the level.
             bytes[index * 4 + 1] = UInt8(simd_clamp((heights[index] - base) / range, 0, 1) * 255)
             bytes[index * 4 + 2] = UInt8(catches[index] * 255)
         }

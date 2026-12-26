@@ -437,9 +437,12 @@ func deathGoesBackToTheAutosave() throws {
     #expect((4.4...5).contains(tip) && cafe.world.radio.isEmpty && cafe.world.seenTips.count == 1)
     cafe.run(1)
     cafe.world.interact()
-    let end = cafe.run(atMost: 3) { $0.isOver }
+    let end = cafe.run(atMost: 3) { $0.end == .death }
     #expect((0.4...0.8).contains(end) && cafe.world.blackOpacity == 1)
-    #expect(cafe.world.autosave == save && save.location == .cafe)
+    // Only the count of the returns has changed.
+    var counted = save
+    counted.countReturn()
+    #expect(cafe.world.autosave == counted && counted != save && save.location == .cafe)
 
     var again = try Cafe(save)
     #expect(again.world.gameOver == nil && again.world.events.flags == save.story.flags)
@@ -460,9 +463,10 @@ func deathGoesBackToTheAutosave() throws {
 func deathOnHardGivesNoHint() throws {
     var cafe = try Cafe(difficulty: .hard)
     try cafe.loseFight()
-    #expect(cafe.world.combat?.arms.rules.difficulty == .hard && cafe.world.autosave?.story.difficulty == .hard)
+    #expect(cafe.world.combat?.arms.rules.difficulty == .hard)
+    #expect(cafe.world.autosave?.story.playthrough.difficulty == .hard)
     cafe.run(atMost: 25) { $0.gameOverPicture == .words }
-    let end = cafe.run(atMost: 10) { $0.isOver }
+    let end = cafe.run(atMost: 10) { $0.end == .death }
     #expect((4.4...5).contains(end) && cafe.world.gameOverPicture == .words && cafe.world.seenTips.isEmpty)
 }
 
@@ -470,10 +474,10 @@ func deathOnHardGivesNoHint() throws {
 func hintsComeUpOnceEach() {
     var seen = Set<Int>(), random = CombatRandom()
     for count in 1...15 {
-        _ = GameOverScene(seen: &seen, usesFlashlight: true, showsTip: true, random: &random)
+        _ = GameOverScene(seen: &seen, usesFlashlight: true, hasTip: true, random: &random)
         #expect(seen.count == count)
     }
-    _ = GameOverScene(seen: &seen, usesFlashlight: true, showsTip: true, random: &random)
+    _ = GameOverScene(seen: &seen, usesFlashlight: true, hasTip: true, random: &random)
     #expect(seen.count == 1)
 }
 

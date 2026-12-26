@@ -119,7 +119,7 @@ func litterUsesThePapersOfTheDisc() throws {
     #expect(try await pixels(littered) == original)
 }
 
-/// The mods that ship with the game fit together, and the Enhanced preset turns them on where there is a street.
+/// The mods that ship with the game fit together, and the Enhanced preset turns them on. Some work in the streets of the town only.
 @Test(.needsDisc, .needsMetal)
 @MainActor func enabledModsJoinTheEnhancedPreset() throws {
     let stage = try Stage(mods: EnabledMods.street) { _ in }
@@ -138,7 +138,7 @@ func litterUsesThePapersOfTheDisc() throws {
     }
 
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
-    #expect(stage.modTitles.isEmpty)
+    #expect(stage.modTitles == peaceful.filter { $0.hasSwitch && $0.locations.contains(.cafe) }.map(\.title))
     #expect(throws: StreetMods.ModError.self) { try stage.setMod(StreetLitter().title, enabled: true) }
 }
 
@@ -147,4 +147,15 @@ func litterUsesThePapersOfTheDisc() throws {
     let location = try #require(Location(code: "2_00"))
     let gutters = StreetGutters(try TestDisc.map(location).batches), image = gutters.image()
     #expect(image.width == gutters.columns && image.height == gutters.rows)
+}
+
+/// The curbs of the old town slant. Every option can be turned on there.
+@Test(.needsDisc, .needsMetal)
+@MainActor func modsWorkInTheOldTown() throws {
+    let stage = try Stage(mods: EnabledMods.street) { _ in }
+    stage.install(World(map: try TestDisc.map(.town, loadStory: false), combatAssets: try TestDisc.combatAssets()))
+    #expect(stage.modTitles.contains(StreetLitter().title))
+
+    try stage.setLighting(.enhanced)
+    for title in stage.modTitles { try stage.setMod(title, enabled: true) }
 }

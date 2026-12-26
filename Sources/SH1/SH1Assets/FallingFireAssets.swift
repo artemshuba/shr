@@ -1,6 +1,6 @@
 import Foundation
 
-/// The pictures of the fire that falls around Harry as the boss of MAP7_S03 dies, and where it comes from.
+/// The pictures of the fire that falls around Harry at the end of MAP7_S03, and where it comes from.
 package struct FallingFireAssets: Sendable {
     /// Offsets in MAP7_S03.BIN, with the names of the decompilation.
     private enum Offset {
@@ -8,8 +8,40 @@ package struct FallingFireAssets: Sendable {
         static let spark = 0x22e88, shred = 0x22ef4, wisp = 0x22f60, flame = 0x22fcc, streak = 0x23038
         /// `D_800EB008` and `D_800EB00C`
         static let sounds = 0x21954
-        /// `D_800ED8B0`, a source for each step of the scene in func_800E7380.
-        static let sources = 0x24200
+        // The tables hold a pointer for each step of a scene.
+        /// `D_800ED8B0`
+        static let incubatorDies = 0x24200
+        /// `D_800ED7E0`
+        static let incubusDies = 0x24130
+        /// `D_800ED984`
+        static let escape = 0x242d4
+    }
+
+    /// The scenes with fire.
+    package enum Scene: CaseIterable, Sendable {
+        /// The Incubator dies, func_800E7380.
+        case incubatorDies
+        /// The Incubus dies and leaves the baby behind, func_800E62CC.
+        case incubusDies
+        /// Harry runs away with the baby, func_800E86BC.
+        case escape
+
+        fileprivate var table: Int {
+            switch self {
+            case .incubatorDies: Offset.incubatorDies
+            case .incubusDies: Offset.incubusDies
+            case .escape: Offset.escape
+            }
+        }
+
+        /// How many steps have a place in the table.
+        fileprivate var stepCount: Int {
+            switch self {
+            case .incubatorDies: 13
+            case .incubusDies: 42
+            case .escape: 12
+            }
+        }
     }
 
     /// Where fire begins to fall, `s_800ED7E0_ptr` in the decompilation.
@@ -19,6 +51,20 @@ package struct FallingFireAssets: Sendable {
             static let drift = 0x2c, fading = 0x30, density = 0x34, flags = 0x38
         }
 
+        /// What it makes.
+        package enum Kind: Int, Sendable {
+            /// Flames that fall.
+            case falling = 0
+            /// Flames that burn on the ground.
+            case burning = 1
+            /// Nothing. All the fire goes out, and the random numbers start over.
+            case clearing = 99
+        }
+
+        private enum Flag { static let continues = 1, startsOnce = 2 }
+
+        fileprivate static let size = 0x3c
+
         /// The middle of a ring, native Q12.
         package let place: SIMD3<Int>
         /// The inner and the outer radius of the ring, Q12.
@@ -27,8 +73,15 @@ package struct FallingFireAssets: Sendable {
         package let ages: SIMD2<Int>
         /// The smallest and the largest flame, Q12.
         package let sizes: SIMD2<Int>
+        package let kind: Kind
+        /// How fast its flames move along the Z axis, native Q12 metres a second.
+        package let drift: Int
         /// How many flames a square metre gets in a second, Q12.
         package let density: Int
+        /// Whether it works only once, on the first frame of its step. It makes the flames of all its ages then.
+        package let startsOnce: Bool
+        /// Whether the step has another source after this one.
+        fileprivate let continues: Bool
 
         init(_ map: Data, at start: Int) throws {
             try map.check(start, Field.flags + 4)
@@ -38,17 +91,20 @@ package struct FallingFireAssets: Sendable {
             radii = pair(Field.radii)
             ages = pair(Field.ages)
             sizes = pair(Field.sizes)
+            drift = map.i32(start + Field.drift)
             density = map.i32(start + Field.density)
-            // A ring of falling flames that neither drift nor fade.
-            let others = [Field.shape, Field.kind, Field.drift, Field.fading, Field.flags]
-            guard others.allSatisfy({ map.u32(start + $0) == 0 }), radii.x < radii.y, sizes.x < sizes.y else {
-                throw FormatError("Unexpected source of fire in MAP7_S03.")
-            }
+            let flags = map.u32(start + Field.flags)
+            continues = flags & Flag.continues != 0
+            startsOnce = flags & Flag.startsOnce != 0
+            // Every one is a ring whose flames keep their light.
+            guard let kind = Kind(rawValue: map.i32(start + Field.kind)), flags <= Flag.continues | Flag.startsOnce,
+                map.u32(start + Field.shape) == 0, map.u32(start + Field.fading) == 0,
+                kind == .clearing || radii.x < radii.y && sizes.x < sizes.y
+            else { throw FormatError("Unexpected source of fire in MAP7_S03.") }
+
+            self.kind = kind
         }
     }
-
-    /// The steps of func_800E7380 that fire falls in.
-    package static let steps = 6...11
 
     /// What flies apart as a flame hits the ground.
     package let spark: LightningSprite
@@ -61,7 +117,8 @@ package struct FallingFireAssets: Sendable {
     package let streak: LightningSprite
     /// How long flames that have sounded keep others silent, Q12 seconds.
     package let soundWaits: SIMD2<Int>
-    package let source: Source
+    /// The sources by the step of a scene.
+    private let sources: [Scene: [[Source]]]
 
     init(_ map: Data) throws {
         spark = try LightningSprite(map, at: Offset.spark)
@@ -70,14 +127,32 @@ package struct FallingFireAssets: Sendable {
         flame = try LightningSprite(map, at: Offset.flame)
         streak = try LightningSprite(map, at: Offset.streak)
         soundWaits = SIMD2(map.i32(Offset.sounds), map.i32(Offset.sounds + 4))
-        let pointers = Self.steps.map { map.u32(Offset.sources + $0 * 4) }
-        guard let first = pointers.first, pointers.allSatisfy({ $0 == first }),
-            map.u32(Offset.sources + (Self.steps.lowerBound - 1) * 4) == 0,
-            map.u32(Offset.sources + (Self.steps.upperBound + 1) * 4) == 0,
-            [flame, streak].allSatisfy({ $0.loops && $0.frames.count == 8 }),
+        guard [flame, streak].allSatisfy({ $0.loops && $0.frames.count == 8 }),
             [spark, shred, wisp].allSatisfy({ !$0.loops && $0.frames.count == 8 })
         else { throw FormatError("Unexpected fire in MAP7_S03.") }
 
-        source = try Source(map, at: first - MapEvent.overlayBase)
+        sources = try Dictionary(
+            uniqueKeysWithValues: Scene.allCases.map { scene in
+                (scene, try (0..<scene.stepCount).map { try Self.sources(map, at: scene.table + $0 * 4) })
+            })
+    }
+
+    /// Where fire comes from in a step of a scene.
+    package func sources(_ scene: Scene, step: Int) -> [Source] {
+        guard let steps = sources[scene], steps.indices.contains(step) else { return [] }
+
+        return steps[step]
+    }
+
+    private static func sources(_ map: Data, at pointer: Int) throws -> [Source] {
+        try map.check(pointer, 4)
+        guard map.u32(pointer) != 0 else { return [] }
+
+        var sources = [Source](), start = map.u32(pointer) - MapEvent.overlayBase
+        repeat {
+            sources.append(try Source(map, at: start))
+            start += Source.size
+        } while sources.last?.continues == true
+        return sources
     }
 }

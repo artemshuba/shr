@@ -43,6 +43,8 @@ final class NowhereLights {
     private static let flameRange: Float = 5, flameIntensity: Float = 16
     /// The light of the brightest flame, 8 bits, and how high its middle is in metres.
     private static let flameBrightness: Float = 128, flameHeight: Float = 0.4
+    /// A flame that is farther away than this from where it was is another one. Metres
+    private static let flameStride: Float = 0.5
     /// How much closer to its strength a light comes on every picture.
     private static let flameEasing: Float = 0.12
     /// In metres. Softens the shadows.
@@ -53,7 +55,7 @@ final class NowhereLights {
     private let lamp, glow, bolt: LightComponent
     private let flames: [(node: Node, light: LightComponent)]
     /// The flames that have the lights, on the map.
-    private var burning = [SIMD3<Float>?](repeating: nil, count: flameCount)
+    private var burning = [LightningPicture.Flame?](repeating: nil, count: flameCount)
 
     init(parent: Node) {
         lamp = LightComponent(
@@ -113,17 +115,28 @@ final class NowhereLights {
     /// A light stays with its flame until that has burnt down, and then goes over to another one.
     private func updateFlames(_ fires: [LightningPicture.Flame], origin: SIMD3<Float>) {
         for (index, flame) in flames.enumerated() {
-            let fire = fires.first { $0.position == burning[index] }
+            let last = burning[index]
+            let fire = fires.first { fire in
+                last.map { $0.slot == fire.slot && simd_distance($0.position, fire.position) < Self.flameStride }
+                    ?? false
+            }
             let goal = Self.flameIntensity * Float(fire?.light ?? 0) / Self.flameBrightness
             flame.light.intensity += (goal - flame.light.intensity) * Self.flameEasing
+            if let fire {
+                burning[index] = fire
+                Self.move(flame.node, to: fire.position - origin)
+            }
             guard fire == nil, flame.light.intensity < 0.01 else { continue }
 
             flame.light.intensity = 0
-            burning[index] = fires.last { !burning.contains($0.position) }?.position
-            if let place = burning[index].map({ $0 - origin }) {
-                flame.node.position = Vector3(place.x, place.y + Self.flameHeight, place.z)
-            }
+            let taken = Set(burning.compactMap { $0?.slot })
+            burning[index] = fires.last { !taken.contains($0.slot) }
+            burning[index].map { Self.move(flame.node, to: $0.position - origin) }
         }
+    }
+
+    private static func move(_ node: Node, to place: SIMD3<Float>) {
+        node.position = Vector3(place.x, place.y + flameHeight, place.z)
     }
 
     /// One light stands for all of them, in the middle of what is bright.

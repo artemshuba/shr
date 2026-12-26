@@ -32,7 +32,7 @@ struct SceneSpeech: Sendable {
         return (isOver, voice)
     }
 
-    /// A press shows the whole page. Its voice cannot be skipped.
+    /// See ``Dialogue/complete()``.
     mutating func completeLine() { dialogue?.complete() }
 
     mutating func stop() { dialogue = nil }

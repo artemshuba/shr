@@ -207,7 +207,10 @@ public struct Library: Sendable {
         try SoundCatalog(program)
     }
 
-    public func model(_ name: String) throws -> CharacterModel {
+    public func model(_ name: String) throws -> CharacterModel { try model(name, motion: nil) }
+
+    /// - Parameter path: The animations that a scene loads instead of the usual ones.
+    func model(_ name: String, motion path: String?) throws -> CharacterModel {
         guard names.contains(name) else { throw FormatError("Unknown character.") }
         let textures = [
             "WRM": "CHARA/WORM", "BIRD": "CHARA/REBIRD", "MTH": "CHARA/MOTH",
@@ -219,7 +222,7 @@ public struct Library: Sendable {
             "LISA": "LS", "PRSD": "PRS", "SIBYL": "SBL", "TDRA": "TDA",
         ]
         let texture = (textures[name] ?? "CHARA/" + name) + ".TIM"
-        let animation = "ANIM/" + (animations[name] ?? name) + ".ANM"
+        let animation = path ?? "ANIM/" + (animations[name] ?? name) + ".ANM"
         return try CharacterModel(
             name: name, geometry: file("CHARA/\(name).ILM"),
             texture: file(texture), motion: file(animation),

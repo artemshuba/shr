@@ -16,6 +16,6 @@ extension StorySave {
             flags: story.flags, position: [place.x, place.z], yaw: Float(demo.heading) * .pi / 2048,
             belongings: belongings, condition: condition)
         livingEnemies = Dictionary(uniqueKeysWithValues: zip(MapName.all, story.livingEnemies))
-        difficulty = CombatDifficulty(rawValue: story.difficulty) ?? .normal
+        playthrough.difficulty = CombatDifficulty(rawValue: story.difficulty) ?? .normal
     }
 }

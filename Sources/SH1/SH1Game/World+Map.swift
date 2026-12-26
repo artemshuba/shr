@@ -8,11 +8,16 @@ extension World {
     private static let laterTownFlag = 134, fedWormsFlag = 250
     /// EventFlag_129: the fire of the boiler room burns.
     private static let pitFireFlag = 129
+    /// EventFlag_130: the scene before the fight there is over.
+    private static let pitFightFlag = 130
+
+    /// How hard the story is. The practice encounter has rules of its own.
+    var difficulty: CombatDifficulty { playthrough.difficulty }
 
     // MARK: - For the picture
 
     /// The things that the functions of the map have put there.
-    package var objects: [PlacedObject] { visit?.surroundings.objects ?? [] }
+    package var objects: [PlacedObject] { standing(visit?.surroundings.objects ?? []) }
     /// The light of the map while Harry's flashlight has no part in it. Nil for a map with a story of its own.
     package var mapLight: LightPreset? { visit?.light }
     /// The way of the light in a room by day, and nil while Harry carries it. Zero for none.
@@ -50,7 +55,7 @@ extension World {
             storyMusic = StoryMusic(map.location.name, songs: map.songs.map(\.number), first: first)
         }
         if let music = save?.music { storyMusic?.goOn(from: music) }
-        settle()
+        settle(isNewMap: true)
     }
 
     /// Game_PlayerMapPositionSet and Bgm_SongChange for another room of the same map.
@@ -59,7 +64,7 @@ extension World {
 
         let situation = situation
         if let song = visit?.pickSong(behind: door.song, in: situation) { storyMusic?.swap(to: song) }
-        settle()
+        settle(isNewMap: false)
         playDoor(map.story?.sounds(of: door.sound).closes)
     }
 
@@ -69,10 +74,11 @@ extension World {
         encounter?.scene.empty(slots: max(visit?.spawner.rows.count ?? 0, Padlock.slot + 1))
     }
 
-    /// GameBoot_NpcInit. The enemies of the room wait for Harry, even close to him.
-    private mutating func settle() {
+    /// GameBoot_InGameInit for a new map and GameBoot_NpcInit for a room. The enemies of the room wait for Harry, even
+    /// close to him.
+    private mutating func settle(isNewMap: Bool) {
         visit?.findRoom(at: player.groundPosition)
-        enterProgram()
+        enterProgram(isNewMap: isNewMap)
         recallEnemies()
         startSnow(in: visit?.room ?? 0)
         look(raw: 0)
@@ -88,6 +94,7 @@ extension World {
         look(raw: frame)
         if script == nil { visit?.findRoom(at: player.groundPosition) }
         removeEnemies()
+        directBosses()
         watchPadlock()
         answerCalls()
         tuneRadio()
@@ -121,23 +128,32 @@ extension World {
         guard encounter != nil, let visit, !visit.bansEnemies else { return }
         guard isArriving || demo?.admitsEnemies != false else { return }
 
-        let difficulty = difficulty, harry = player.groundPosition
+        let difficulty = difficulty.rawValue, harry = player.groundPosition
         let reach = demo.map { _ in DemoReach(harry: harry, camera: camera, isInterior: visit.story.isInterior) }
         let arrivals = self.visit?.spawner.fill(
-            around: harry, living: visit.livingEnemies, difficulty: difficulty.rawValue, isArriving: isArriving
+            around: harry, living: visit.livingEnemies, difficulty: difficulty, isArriving: isArriving
         ) { spawn in
-            StoryEnemyFactory.canMake(spawn) && reach?.contains(spawn.position) != false
+            (StoryEnemyFactory.canMake(spawn) || visit.program.moves(spawn.character))
+                && reach?.contains(spawn.position) != false
         }
         arrivals?.forEach { place($0) }
     }
 
-    private mutating func place(_ arrival: StorySpawner.Arrival) {
+    mutating func place(_ arrival: StorySpawner.Arrival) {
+        if visit?.program.moves(arrival.spawn.character) == true {
+            let place = arrival.spawn.position
+            let actor = visit?.program.bring(arrival.spawn, floor: collision.ground(place) ?? player.position.y)
+            visit?.brought[arrival.slot] = actor
+            if actor == nil { visit?.spawner.leave(arrival.slot) }
+            return
+        }
         guard let combatAssets else { return }
 
         let flags = events.flags
         let factory = StoryEnemyFactory(
             assets: combatAssets, map: map.location.name, collision: collision, player: player,
             difficulty: difficulty, isLaterTown: flags.contains(Self.laterTownFlag),
+            hasMetSplitHead: flags.contains(Self.pitFightFlag),
             hasFedWorms: flags.contains(Self.fedWormsFlag))
         encounter?.scene.admit(in: arrival.slot) { factory.make(arrival.spawn, random: &$0) }
     }
@@ -149,6 +165,10 @@ extension World {
         for (slot, row) in visit.spawner.rows.enumerated() where enemies.indices.contains(slot) {
             guard let row else { continue }
 
+            if let actor = visit.brought[slot] {
+                removeActor(actor, from: slot)
+                continue
+            }
             if enemies[slot].isCrossedOff { self.visit?.livingEnemies &= ~(1 << UInt32(row)) }
             guard
                 StorySpawner.leaves(enemies[slot], harry: player.groundPosition, isInterior: visit.story.isInterior)
@@ -156,6 +176,18 @@ extension World {
 
             self.visit?.spawner.leave(slot)
             encounter?.scene.put(AbsentEnemy(), in: slot)
+        }
+    }
+
+    /// The functions of the map have taken somebody away, or Harry has gone far from there.
+    private mutating func removeActor(_ slot: Int, from place: Int) {
+        guard let position = visit?.program.position(ofActor: slot),
+            !StorySpawner.leaves(position, isDead: false, harry: player.groundPosition, isInterior: true)
+        else {
+            visit?.program.remove(actor: slot)
+            visit?.brought[place] = nil
+            visit?.spawner.leave(place)
+            return
         }
     }
 
@@ -213,7 +245,7 @@ extension World {
     /// Starts what a row asks for. A row that has no answer after all leaves the map.
     mutating func prepare(_ row: MapEvent, of story: MapStory) {
         switch row.target {
-        case .movie where map.media != nil: script = .movie(ticks: 0)
+        case .movie(let number): prepareMovie(number, of: story)
         case .message(let message): read(story.pages(from: message))
         case .room(let entry): script = .room(RoomChange(entry))
         case .map: script = .map(LoadingShade())
@@ -224,10 +256,10 @@ extension World {
             if let action = story.action(of: row, in: situation) {
                 begin(action, of: story)
             } else if let slot = row.slot, story.missingCalls[slot] == nil {
-                beginProgram(row: row.row, slot: slot)
+                beginProgram(row, slot: slot)
             }
         case .save(let place): startSaving(at: place)
-        case .movie, .setFlag, .callback, .cafe: break
+        case .setFlag, .callback, .cafe: break
         }
 
         switch script {
@@ -235,6 +267,15 @@ extension World {
         case .room, .map: playDoor(story.sounds(of: row.doorSound).opens)
         default: break
         }
+    }
+
+    /// SysState_Fmv_Update: the picture has to be black before the movie begins.
+    private mutating func prepareMovie(_ number: Int, of story: MapStory) {
+        guard let movie = story.movie(number) else { return }
+
+        visit?.movie = movie
+        screen.start(.covers)
+        script = .movie(ticks: 0)
     }
 
     private mutating func read(_ pages: [StoryPage]) {
@@ -324,6 +365,7 @@ extension World {
 
     /// What Harry has taken goes to his pockets, or to his weapons.
     mutating func take(_ item: StoryItem, count: Int) {
+        self.count(item)
         if let weapon = item.weapon {
             encounter?.scene.carry(weapon, rounds: count)
         } else if let weapon = item.ammunition {
@@ -331,6 +373,12 @@ extension World {
         } else {
             belongings.take(item, count: count)
         }
+    }
+
+    /// Notes a thing for the results of the game.
+    mutating func count(_ item: StoryItem) {
+        playthrough.count(item)
+        encounter?.scene.arms.rules.blasterColor = playthrough.beam
     }
 
     // MARK: - Sounds

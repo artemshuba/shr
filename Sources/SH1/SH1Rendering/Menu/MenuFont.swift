@@ -7,6 +7,9 @@ struct MenuFont {
     /// A space that is as wide as a digit, and one step back.
     private static let wideSpace: (code: UInt8, width: Int) = (11, 10), backspace: UInt8 = 1
 
+    /// Half lines of a letter that is as large as on the list of saves, among those of half the height.
+    private static let tallHeight = 31
+
     private let cells: [ScreenCanvas.Texture]
 
     init(_ font: Atlas) {
@@ -20,10 +23,11 @@ struct MenuFont {
     /// - Parameters:
     ///   - place: As the original counts it, with ``middle`` in the middle of the picture.
     ///   - length: How many letters show.
+    ///   - isTall: `enableHalfHeightGlyphs`: twice the height, at twice the distance from ``middle``.
     /// - Returns: Where the next letter would stand.
     @discardableResult
     func draw(
-        _ text: String, at place: SIMD2<Int>, length: Int = .max, color: TextColor = .white,
+        _ text: String, at place: SIMD2<Int>, length: Int = .max, color: TextColor = .white, isTall: Bool = false,
         on canvas: inout ScreenCanvas
     ) -> SIMD2<Int> {
         var place = place, left = length
@@ -38,9 +42,9 @@ struct MenuFont {
                 guard let cell = GlyphMetrics.cell(of: byte) else { continue }
 
                 if let accent = GlyphMetrics.accent(of: byte) {
-                    draw(accent.cell, at: place &- [0, accent.rise], color: color, on: &canvas)
+                    draw(accent.cell, at: place &- [0, accent.rise], color: color, isTall: isTall, on: &canvas)
                 }
-                draw(cell, at: place, color: color, on: &canvas)
+                draw(cell, at: place, color: color, isTall: isTall, on: &canvas)
                 place.x += GlyphMetrics.advance(of: cell)
                 left -= 1
             }
@@ -62,8 +66,10 @@ struct MenuFont {
 
     /// Gfx_StringDrawInt, which has no use for its least number of digits.
     @discardableResult
-    func draw(_ number: Int, at place: SIMD2<Int>, on canvas: inout ScreenCanvas) -> SIMD2<Int> {
-        draw(String(number), at: place, on: &canvas)
+    func draw(
+        _ number: Int, at place: SIMD2<Int>, color: TextColor = .white, on canvas: inout ScreenCanvas
+    ) -> SIMD2<Int> {
+        draw(String(number), at: place, color: color, on: &canvas)
     }
 
     /// The sign between a thing and how many of it there are.
@@ -71,10 +77,14 @@ struct MenuFont {
         draw(GlyphMetrics.times, at: place, color: .white, on: &canvas)
     }
 
-    private func draw(_ cell: Int, at place: SIMD2<Int>, color: TextColor, on canvas: inout ScreenCanvas) {
-        let size = SIMD2<Float>(Float(GlyphMetrics.width), Float(GlyphMetrics.height))
+    private func draw(
+        _ cell: Int, at place: SIMD2<Int>, color: TextColor, isTall: Bool = false, on canvas: inout ScreenCanvas
+    ) {
+        let extent = SIMD2<Float>(Float(GlyphMetrics.width), Float(GlyphMetrics.height))
+        let corner = SIMD2<Float>(place &- Self.middle)
         canvas.draw(
-            cells[cell], at: SIMD2<Float>(place &- Self.middle), size: size, from: .zero, extent: size,
+            cells[cell], at: isTall ? [corner.x, corner.y * 2] : corner,
+            size: isTall ? [extent.x, Float(Self.tallHeight)] : extent, from: .zero, extent: extent,
             shade: color.factors)
     }
 }

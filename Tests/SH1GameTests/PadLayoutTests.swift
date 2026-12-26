@@ -15,8 +15,6 @@ import Testing
     ]
     let pad = PadMap(.original)
     for (button, actions) in layout { #expect(pad.actions(for: button) == actions) }
-
-    #expect(pad.button(for: .aim) == .rightTrigger && pad.button(for: .select(.pipe)) == nil)
 }
 
 @Test func onlyContinuousActionsAreHeld() {

@@ -39,5 +39,9 @@ struct TitleAssetsTests {
         let intro = try assets.movie(.intro)
         #expect(intro.frames.count == 2060 && intro.soundtrack != nil)
         #expect(throws: Never.self) { try MDEC.decode(#require(intro.frames.last)) }
+
+        // The player who has seen the best ending gets another movie.
+        let later = try assets.movie(.laterIntro)
+        #expect(!later.frames.isEmpty && later.soundtrack != nil && later.frames != intro.frames)
     }
 }

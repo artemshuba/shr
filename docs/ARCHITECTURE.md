@@ -34,7 +34,7 @@ To port a scene, answer the calls that the list names and regenerate it. The ent
 
 ## Street renderer
 
-`Location.isOutdoors` decides whether a location gets the look of the streets: Layered fog, their Enhanced lighting and their mods. The headers of the maps cannot decide it, because the café has the light and snow of the street around it. All locations share the fog shader of the original. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow where the header names heavy snow. `Location.snowWall` keeps the flakes out of the café. A new street with the same light needs only its case in `Location`. Other lights and weathers need their presets first.
+Enhanced lighting works in every location, and Layered fog in every one with fog. Each effect asks only for what it needs itself. Nothing asks whether a location is a street. The clouds of Layered fog show while the light of the moment has fog. All locations share the fog shader of the original. [MapClimate](../Sources/SH1/SH1Assets/MapClimate.swift) reads the light and the weather from the header, and World lets it snow where the header names heavy snow. `Location.snowWall` keeps the flakes out of the café.
 
 [Stage](../Sources/SH1/SH1Rendering/Stage.swift) switches the street and actors together. Original and Dynamic use the SH1 display-space fog ramp. Enhanced selects standard Atomic materials through `ShaderMaterial.baked` and enables engine distance fog. Both lit modes share the scene lights. The hall under the mall takes the night light with Harry’s flashlight, and the boiler room takes [PitLights](../Sources/SH1/SH1Rendering/PitLights.swift) instead of the sky. Neither has a Dynamic mode. In Enhanced their walls and floors use [PitSurface](../Sources/SH1/SH1Rendering/PitSurface.swift), a lean shader with the same result. [Street materials](STREET_MATERIALS.md) describes the optional maps and offline bake.
 
@@ -50,7 +50,7 @@ The options screen of the game shows and drives every setting. The app only desc
 
 A mod is ordinary Swift in `Sources/Mods`, compiled into the game. [EnabledMods](../Sources/Mods/EnabledMods.swift) lists the ones in the build. The app passes the list to Stage. No other code names a mod. Without mods the menu, the shaders and the picture are those of the base game.
 
-A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor locations, and to interiors too if it sets `worksIndoors`. Its title becomes a switch on the Mods page and in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
+A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the locations. Its `locations` say where: `.everywhere`, which is the default, or `.only` with a list of maps. The mods that belong to the ordinary streets share the list [foggyTown](../Sources/Mods/ModLocations+Town.swift). A mod must cope with every map that it names. Its title becomes a switch on the Mods page and in the Graphics menu, which the Enhanced preset turns on. It can use these extension points:
 
 - **Objects.** `addition(to:)` receives the map, its disc and the render origin as a [StreetScene](../Sources/SH1/SH1Rendering/StreetScene.swift) and returns a node. Materials from `StreetScene.material(_:image:)` follow the lighting and fog of the street.
 - **A layer over the surfaces.** `surfaceLayer()` returns a Metal function that changes the color of the road, curbs and walls inside their own shader. [SurfaceLayer](../Sources/SH1/SH1Rendering/SurfaceLayer.swift) describes the function, its texture and its two vectors. An Atomic shader material has four texture slots and the look of a surface can use three, so only one enabled mod can have a layer. A second one is refused at the start. Surfaces with a standard Atomic material, such as Physical asphalt or any surface in its original look under Enhanced lighting, show no layer.
@@ -59,13 +59,14 @@ A [StreetMod](../Sources/SH1/SH1Rendering/StreetMod.swift) adds to the outdoor l
 - **Every frame.** An addition with an `update` receives a [StreetFrame](../Sources/SH1/SH1Rendering/StreetFrame.swift) before each frame while its option is on: the camera, the game's clock, the wind, where Harry and the living enemies stand, the bullets that hit no enemy as [StrayShots](../Sources/SH1/SH1Game/StrayShots.swift), and the shots and exhaust of the weapons as [Discharges](../Sources/SH1/SH1Game/Discharges.swift) with the current flash. [AirLight](../Sources/SH1/SH1Rendering/AirLight.swift) tells how bright the daylight, the lamps and the flashlight make something in the air at a point, in every lighting mode. It only draws, and cannot change the simulation. A mod that sets `needsCombat` is offered only where Harry can fight.
 - **The game's gunfire.** An addition with `replacesGunfire` makes the game leave out its own muzzle flash and weapon smoke while the option is on. Blood and the light of the flash stay.
 - **The game's spray of blood.** An addition with `replacesSpray` makes the game leave out the sprites that spread from a hit while the option is on. The stains and pools on the ground stay. `StreetFrame.wounds` tells the update where the latest hits were, whose blood it is and which bullet made them.
+- **Harry's clips.** An addition with a `playerStyle` closure returns a [PoseStyle](../Sources/SH1/SH1Assets/PoseStyle.swift) for his model. It can replace the joints of a sample and correct the finished skeleton. Only the picture follows it, with or without a weapon. The simulation reads the keys of the disc. With several, the mod listed first wins. [SteadyStance](../Sources/Mods/SteadyStance/SteadyStance.swift) is an example.
 - **Wind.** An addition with a `wind` closure returns for each frame how fast the air moves at a point. Stage asks for it before the updates and passes it to all of them in `StreetFrame.wind`, so mods that move things do not need to know which mod blows. With several, the mod listed first wins. Without one the value is `nil`. LocationSession also hands the wind of the last frame to `World.wind`, which carries the snow.
 - **Shaders.** `registerShaders(on:)` registers the shaders of the mod's own materials, once. `StreetScene.shaderSource(_:)` puts the fog functions of the street before a shader, and `StreetScene.material(shader:)` makes a material that takes that fog. A live frame draws a white surface until a shader is compiled, so pass the shaders of effects that appear later to `ShaderWarmup.add(_:to:)`.
 - **Pictures from the disc.** `Library.picture(_:palette:origin:size:)` reads a part of a TIM.
 
 Stage builds an addition when its option is first turned on and drops it with the location. One with an `update` is built anew each time its option is turned on, unless it sets `startsAnew` to false.
 
-A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) adds to one interior: light placed by hand, snow through open windows or finer patterns on the surfaces. With light, the location offers Enhanced lighting. [CafeLight](../Sources/Mods/CafeLight/CafeLight.swift) is an example. Positions are metres on the disc's map. `lighting(of:)` returns a [RoomLighting](../Sources/SH1/SH1Rendering/RoomLighting.swift):
+A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) adds to one interior: light placed by hand, snow through open windows or finer patterns on the surfaces. Without such light, Enhanced shows the room in the light of the streets. [CafeLight](../Sources/Mods/CafeLight/CafeLight.swift) is an example. Positions are metres on the disc's map. `lighting(of:)` returns a [RoomLighting](../Sources/SH1/SH1Rendering/RoomLighting.swift):
 
 - **Panels.** Rectangles that shine to one side: windows and lamps. [RoomProbes](../Sources/SH1/SH1Rendering/RoomProbes.swift) follows their light through the triangles of the room when Enhanced is first chosen, with three bounces, and keeps the amount and the main direction on a grid of 25 cm. That takes about 0.15 seconds for the café on an M4 Pro. Every surface and character reads the grid, so a frame costs the same with any number of panels.
 - **Volume, bounce and rest.** The inside of the room, the share of the light that its surfaces throw back, and what is left where no light arrives.
@@ -77,13 +78,15 @@ A [RoomMod](../Sources/SH1/SH1Rendering/RoomMod.swift) adds to one interior: lig
 
 [LitRoom](../Sources/SH1/SH1Rendering/LitRoom.swift) draws the room and the characters with it. [RoomShade](../Sources/SH1/SH1Rendering/RoomShade.swift) gives up to four people a soft shadow away from the windows. Muzzle flashes and the lighter work as on the streets. `draft(in:)` can add a [RoomDraft](../Sources/SH1/SH1Rendering/RoomDraft.swift), snow through open windows, as an option of its own.
 
-`detail(of:pictures:)` returns a [RoomDetail](../Sources/SH1/SH1Rendering/RoomDetail.swift): for each palette a repeating pattern that multiplies the texture of the disc. It works in every lighting mode and becomes an option that is on at first. [CafeTextures](../Sources/Mods/CafeTextures/CafeTextures.swift) is an example. It reads its picture from `Art/Rooms/Local` next to the game's folder, and without the picture there is no option. Pictures of a mod stay out of this repository.
+`detail(of:pictures:)` returns a [RoomDetail](../Sources/SH1/SH1Rendering/RoomDetail.swift): for each palette a repeating pattern that multiplies the texture of the disc. It works in every lighting mode and becomes an option that is on at first. [CafeTextures](../Sources/Mods/CafeTextures/CafeTextures.swift) is an example. Without its picture there is no option.
+
+Pictures of a mod stay out of this repository. [ModPictures](../Sources/Mods/ModPictures.swift) says where they lie: in `Art/Street/Local` for the streets and in `Art/Rooms/Local` for the rooms, next to the game's folder. Stage asks it for the folder of each location through the `pictures` closure and hands the result to the mods. The base game knows none of these paths.
 
 To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods and declare its resources in [Package.swift](../Package.swift). Put its tests in `Tests/ModsTests`.
 
 ## Sound
 
-One [SoundChip](../Sources/SH1/SH1Game/Music/SoundChip.swift) makes every sound of a location except the voices and the movie, which have players of their own. [ChipAudio](../Sources/SHR/Audio/ChipAudio.swift) collects the commands of an update, and `LocationSession.render` hands them over with the camera of the picture.
+One [SoundChip](../Sources/SH1/SH1Game/Music/SoundChip.swift) makes every sound of a location except the voices and the movie. [VoiceAudio](../Sources/SHR/Audio/VoiceAudio.swift) plays the voices of the scenes and of the fight, one at a time as the original does. [ChipAudio](../Sources/SHR/Audio/ChipAudio.swift) collects the commands of an update, and `LocationSession.render` hands them over with the camera of the picture.
 
 [ChipPlayer](../Sources/SHR/Audio/ChipPlayer.swift) stands between the game and the audio thread. The audio thread never waits: it takes the commands that are due at the start of a block, or leaves them for the next one if the game is writing.
 
@@ -121,7 +124,7 @@ The order of updates and random draws is observable in the original. Keep it whe
 ### Adding an enemy
 
 1. Conform the actor to [CombatEnemy](../Sources/SH1/SH1Game/CombatEnemy.swift) in its own `Name+CombatEnemy.swift`. The conformance covers damage, the update, sounds and the figure that the stage draws.
-2. Add a preset to [CombatOpponents](../Sources/SH1/SH1Game/CombatOpponents.swift). The menu and the HUD read their names from it.
+2. Add a preset to [CombatOpponents](../Sources/SH1/SH1Game/CombatOpponents.swift). The menu reads its name from it.
 3. Place the preset in [EncounterSpawner](../Sources/SH1/SH1Game/EncounterSpawner.swift).
 
 The scene, the weapon code, the stage and the app need no changes. An enemy that holds Harry also conforms to `HoldingEnemy`.

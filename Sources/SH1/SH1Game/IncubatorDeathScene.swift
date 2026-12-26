@@ -5,25 +5,7 @@ import SHCore
 /// calls for Cheryl.
 ///
 /// The steps keep the numbers of the original. One that falls through runs the next one on the same tick.
-struct IncubatorDeathScene: Sendable {
-    /// What the scene asks of the world.
-    enum Effect: Equatable, Sendable {
-        /// The body of the boss does nothing but sink from now on.
-        case fells
-        /// The light around the boss changes.
-        case glows(Halo.Look)
-        /// A voice of ``MapScene/media``.
-        case speaks(Int)
-        /// SD_Call(19)
-        case stopsVoice
-        case burns
-        /// Nothing is left of the boss.
-        case removesBoss
-        /// The picture turns black.
-        case covers
-        case leaves
-    }
-
+struct IncubatorDeathScene: LastScene {
     /// Q12 pictures a second.
     private enum Rate { static let falls = 27852, burns = 49152, mourns = 26624 }
 
@@ -33,6 +15,8 @@ struct IncubatorDeathScene: Sendable {
     /// `g_SysWork.lightIntensity`, Q12.
     private enum Light { static let boss = 3276, harry = 2867 }
 
+    /// The step that starts the fire.
+    private static let firstFire = 5
     /// Q12. The boss fades away in four seconds.
     private static let gone = 4096, fadeRate = 1024
     /// His state 51. Harry stands and looks at the boss.
@@ -46,22 +30,20 @@ struct IncubatorDeathScene: Sendable {
     private var steps = EventSteps()
     private var timer = SceneTimer()
     private var harry: SceneFigure
+    /// How long the boss has been fading, Q12 seconds.
+    private var fading = 0
 
     /// What the last tick asked for.
-    private(set) var effects = [Effect]()
+    private(set) var effects = [LastSceneEffect]()
     private(set) var shot: SceneTrack.Shot
-    private(set) var harryPlace: SceneTrack.Place, bossPlace: SceneTrack.Place
-    /// The light, and the point that it shines at.
-    private(set) var lamp = SceneTrack.Place.origin, litPlace = SceneTrack.Place.origin
-    /// Q12
-    private(set) var intensity = Light.boss
-    /// How much of the boss is gone, Q12.
-    private(set) var fade = 0
+    private(set) var harryPlace: SceneTrack.Place
+    private(set) var stage = LastStage()
 
     var subtitle: String? { speech.subtitle }
     var rollout: TextRollout? { speech.rollout }
-    /// Whether fire falls after this tick.
-    var isFed: Bool { FallingFireAssets.steps.contains(steps.main) }
+    var fires: FallingFires.Order? {
+        steps.main < Self.firstFire ? nil : FallingFires.Order(scene: .incubatorDies, step: steps.main)
+    }
 
     /// Whether the ground shakes: Vibration_Rumble on steps 6 to 9.
     var shakes: Bool { (6..<10).contains(steps.main) }
@@ -74,23 +56,22 @@ struct IncubatorDeathScene: Sendable {
         let start = SceneTimer.pictures(Pictures.falls.lowerBound)
         shot = track.shot(at: start)
         harryPlace = track.place(of: "HERO", at: start) ?? .origin
-        bossPlace = track.place(of: "MAR", at: start) ?? .origin
+        stage.boss = track.place(of: "MAR", at: start) ?? .origin
+        stage.intensity = Light.boss
     }
 
     mutating func completeLine() { speech.completeLine() }
 
-    /// - Parameters:
-    ///   - hasFallen: Whether the body of the boss lies still.
-    ///   - isBlack: Whether nothing of the picture is left.
-    mutating func tick(raw: Int, hasFallen: Bool, isBlack: Bool, player: inout TownPlayer) {
+    mutating func tick(_ moment: LastSceneMoment, player: inout TownPlayer) {
+        let raw = moment.raw
         effects = []
         switch steps.main {
-        case 0...4: sink(raw: raw, hasFallen: hasFallen)
+        case 0...4: sink(raw: raw, hasFallen: moment.hasFallen)
         case 5, 6: burn(raw: raw)
-        default: mourn(raw: raw, isBlack: isBlack)
+        default: mourn(raw: raw, isBlack: moment.isBlack)
         }
         arrange()
-        _ = harry.advance(seconds: Double(raw) / 4096)
+        _ = harry.advance(seconds: moment.seconds)
         player.stage(at: harryPlace.position, facing: harryPlace.yaw, sample: harry.sample, blend: harry.blend)
     }
 
@@ -123,11 +104,12 @@ struct IncubatorDeathScene: Sendable {
     /// Steps 5 and 6.
     private mutating func burn(raw: Int) {
         if steps.main == 5 {
-            effects += [.burns, .glows(.fades)]
+            effects += [.burns(around: nil), .glows(.fades)]
             steps.increment()
         }
         if timer.advance(raw: raw, rate: Rate.burns, over: Pictures.burns) { steps.increment() }
-        fade = min(fade + (raw * Self.fadeRate) >> 12, Self.gone)
+        fading += raw
+        stage.bossFade = min((fading * Self.fadeRate) >> 12, Self.gone)
     }
 
     /// Steps 7 to 13. "You can't leave like this..."
@@ -135,7 +117,7 @@ struct IncubatorDeathScene: Sendable {
         switch steps.main {
         case 7:
             harry.play(Self.mourns)
-            intensity = Light.harry
+            stage.intensity = Light.harry
             effects.append(.removesBoss)
             steps.increment()
             fallthrough
@@ -170,8 +152,7 @@ struct IncubatorDeathScene: Sendable {
         let now = timer.time
         shot = track.shot(at: now)
         harryPlace = track.place(of: "HERO", at: now) ?? harryPlace
-        bossPlace = track.place(of: "MAR", at: now) ?? bossPlace
-        lamp = track.place(of: "LIGHT", at: now) ?? lamp
-        litPlace = track.place(of: "L_INT", at: now) ?? litPlace
+        stage.boss = track.place(of: "MAR", at: now) ?? stage.boss
+        stage.shine(track, at: now)
     }
 }

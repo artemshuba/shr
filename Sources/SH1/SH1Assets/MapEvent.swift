@@ -119,6 +119,9 @@ package struct MapEvent: Sendable {
         completeFlag < Self.firstMapMark || activation == .exclusive || target == .setFlag
     }
 
+    /// Whether the picture stays black after a movie, until a scene shows it again: AreaTransitionFlag_SkipFadeIn.
+    package var staysBlack: Bool { transitionFlags & 2 != 0 }
+
     static let overlayBase = 0x800cb370
 
     private static let lastDarkParameter = 1

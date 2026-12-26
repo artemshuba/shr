@@ -8,12 +8,13 @@ import SH1Game
 /// of saves. A fine picture shows the same shapes with four times as many pixels in a row.
 @MainActor
 package final class MenuPainter {
-    /// What the last picture shows. The inventory, the saves and the options change with every one of the original.
+    /// What the last picture shows. The paper map alone does not change with every one of the original.
     private enum Shown: Equatable {
         case inventory(frame: Int)
         case map(MapState)
         case saves(frame: Int)
         case options(frame: Int)
+        case results(frame: Int)
     }
 
     private struct MapState: Equatable {
@@ -33,15 +34,17 @@ package final class MenuPainter {
     private let map: MapPainter
     private let saves: SavePainter
     private let options: OptionsPainter
+    private let results: ResultsPainter
     private var shown: Shown?
     private var wasFine = false
 
     package init(_ assets: MenuAssets) {
-        let font = MenuFont(assets.font)
-        inventory = InventoryPainter(assets, font: font)
+        let font = MenuFont(assets.font), items = MenuItemPainter { assets.model(of: $0) }
+        inventory = InventoryPainter(assets, font: font, items: items)
         map = MapPainter(assets)
         saves = SavePainter(assets.saveTexts, background: assets.saveBackground, font: font)
         options = OptionsPainter(assets.options)
+        results = ResultsPainter(assets, font: font, items: items)
     }
 
     /// The menu is gone. The next one starts with a picture of its own.
@@ -67,6 +70,8 @@ package final class MenuPainter {
             map.paint(screen, marks: world.mapMarks, on: &canvas)
         } else if let screen = world.saveScreen {
             saves.paint(screen, on: &canvas)
+        } else if let screen = world.resultsScreen {
+            results.paint(screen, on: &canvas)
         }
         return Picture(width: canvas.width, height: canvas.height, rgba: canvas.rgba)
     }
@@ -75,6 +80,7 @@ package final class MenuPainter {
         if let screen = world.inventoryScreen { return .inventory(frame: screen.frame) }
         if let screen = world.optionsScreen { return .options(frame: screen.frame) }
         if let screen = world.saveScreen { return .saves(frame: screen.frame) }
+        if let screen = world.resultsScreen { return .results(frame: screen.frame) }
 
         return world.mapScreen.map {
             .map(

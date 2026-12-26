@@ -27,8 +27,8 @@ package struct SaveRecord: Codable, Equatable, Sendable {
     let isFlashlightOn, isRadioOn: Bool
     /// `mapEnemyStates` by the names of the maps.
     let enemies: [String: UInt32]
-    /// `gameDifficulty`. Nil in a save from before the player could choose it, which is a normal game.
-    let difficulty: Int?
+    /// Older saves have none.
+    private(set) var playthrough: Playthrough?
 
     init(_ save: StorySave, in map: MapName, at place: Int) {
         self.map = map.id
@@ -47,12 +47,17 @@ package struct SaveRecord: Codable, Equatable, Sendable {
         paperMap = save.belongings.paperMap
         isFlashlightOn = save.condition.isFlashlightOn
         isRadioOn = save.belongings.isRadioOn
-        difficulty = save.difficulty.rawValue
         enemies = Dictionary(uniqueKeysWithValues: save.livingEnemies.map { ($0.key.id, $0.value) })
+        playthrough = save.playthrough
     }
 
-    /// Whether the game before this one is over.
-    package var isNextFear: Bool { place == Self.nextFear }
+    /// Whether this is where a new game begins after a finished one.
+    var isNextGame: Bool { place == Self.nextFear }
+    /// `isNextFearMode`: whether this belongs to a game after a finished one.
+    package var isNextFear: Bool { playthrough?.isNextFear ?? isNextGame }
+
+    /// SysState_GameOver_Update: the save counts how often Harry has come back to it.
+    mutating func countReturn() { playthrough?.goOn() }
 
     /// Nil for a map that this version does not know.
     package var location: Location? { MapName.all.first { $0.id == map }.map { Location($0) } }
@@ -70,9 +75,9 @@ package struct SaveRecord: Codable, Equatable, Sendable {
         var save = StorySave(
             flags: Set(flags), position: [x, z], yaw: yaw, belongings: belongings, condition: condition)
         for map in MapName.all { save.livingEnemies[map] = enemies[map.id] }
-        save.difficulty = difficulty.flatMap(CombatDifficulty.init) ?? .normal
         save.saveCount = count
         save.playTime = seconds
+        save.playthrough = playthrough ?? Playthrough()
         return save
     }
 }

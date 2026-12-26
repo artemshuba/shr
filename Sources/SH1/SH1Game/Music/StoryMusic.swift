@@ -39,6 +39,9 @@ struct StoryMusic: Sendable {
         song = first.flatMap { songs.contains($0) ? $0 : nil } ?? songs[0]
     }
 
+    /// `Sd_MidiChannelTaskGet`
+    var isFadingOut: Bool { layers.isFadingOut }
+
     /// `SD_Call(23)`.
     mutating func fadeOut() { layers.fadeOut() }
 

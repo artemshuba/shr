@@ -17,6 +17,22 @@ package struct HaloCone: Sendable {
     /// Its color in the middle, `field_18` of `D_800F4B40`. 8 bits
     private static let color = SIMD3(250, 200, 150)
 
+    init(near: SIMD3<Float>, far: SIMD3<Float>, radius: Int, brightness: Int, limit: Int, shrinks: Bool) {
+        self.near = near
+        self.far = far
+        self.radius = radius
+        self.brightness = brightness
+        self.limit = limit
+        self.shrinks = shrinks
+    }
+
+    /// The light as the functions of the last room draw it.
+    init(_ cone: MapEffects.Cone) {
+        self.init(
+            near: CombatSpace.world(cone.near), far: CombatSpace.world(cone.far), radius: cone.radius >> 4,
+            brightness: cone.brightness, limit: cone.limit, shrinks: cone.shrinks)
+    }
+
     /// The color at one step of the profile, 8 bits. func_800E2968
     package func color(at level: Int) -> SIMD3<Float> {
         let light = (Self.color &* level) &>> 12

@@ -67,7 +67,7 @@ extension Comparable {
 struct RoadCamera: Sendable {
     private struct Shot: Sendable {
         let eye, target: SIMD3<Float>
-        var panLimit = CameraFraming.panLimit
+        var limits = CameraLimits()
     }
 
     private var roads: CameraRoads
@@ -107,8 +107,8 @@ struct RoadCamera: Sendable {
         case .shot(let eye, let target, let cuts):
             shot = Shot(eye: eye, target: target)
             self.cuts = cuts
-        case .slowShot(let eye, let target, let cuts, let panLimit):
-            shot = Shot(eye: eye, target: target, panLimit: panLimit)
+        case .slowShot(let eye, let target, let cuts, let limits):
+            shot = Shot(eye: eye, target: target, limits: limits)
             self.cuts = cuts
         case .release(let cuts):
             shot = nil
@@ -173,8 +173,8 @@ struct RoadCamera: Sendable {
     private mutating func show(_ shot: Shot, cut: Bool, seconds dt: Float) {
         isLookingAhead = false
         target = [shot.eye.x, shot.eye.z]
-        motion.move(to: target, height: shot.eye.y, cut: cut, seconds: dt)
-        pose = framing.frame(shot.target, from: motion, panLimit: shot.panLimit, cut: cut, seconds: dt)
+        motion.move(to: target, height: shot.eye.y, limits: shot.limits, cut: cut, seconds: dt)
+        pose = framing.frame(shot.target, from: motion, limits: shot.limits, cut: cut, seconds: dt)
     }
 
     /// vcPreSetDataInVC_WORK and vcRetCurCamMvType.

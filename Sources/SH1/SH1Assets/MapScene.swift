@@ -78,7 +78,8 @@ public struct MapScene: Sendable {
     package var cafe: CafeTrack?
     /// The story of any other map, only with its story.
     package var story: MapStory?
-    /// What the menus show. Only a map with its story has it.
+    /// What the menus show. Only a map with its story has it, and the merry-go-round, whose fight can end with
+    /// something from the inventory.
     package var menus: MenuAssets?
     /// What the functions of the map can put into it.
     package var objects: MapObjects?
@@ -100,9 +101,9 @@ public struct MapScene: Sendable {
     package var fire: FireSprites?
     /// The end of the fight on the merry-go-round. Only its arena has it.
     package var finale: CarouselFinale?
-    /// The end of the fight with the Incubator. Only its arena has it.
-    package var ending: IncubatorFinale?
-    /// Where the map was read from, for mods that need more of the disc. A map made by hand has none.
+    /// The ends of the fights with the Incubator and with the Incubus. Only their arena has them.
+    package var ending: IncubatorFinale?, incubusEnding: IncubusFinale?
+    /// Where the map was read from, for its voices and for mods that need more of the disc. A map made by hand has none.
     package var disc: Library?
     public let foliage: Foliage?
     public let location: Location
@@ -125,7 +126,9 @@ extension MapScene {
     /// Harry's keys for the scene that ends a fight. Only an arena has them.
     package var finaleKeys: HeroKeys? { finale?.heroKeys ?? ending?.heroKeys }
     package var sounds: StorySounds? { opening?.sounds ?? cafe?.sounds ?? story?.sounds ?? ambientSounds }
-    package var subtitleFont: Atlas? { opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont }
+    package var subtitleFont: Atlas? {
+        opening?.subtitleFont ?? cafe?.subtitleFont ?? story?.subtitleFont ?? menus?.font
+    }
     /// The words for yes and no, in this order.
     package var answers: [String]? { cafe?.answers ?? story?.answers }
     /// The hints after Harry's death, in the order of the files.
@@ -133,6 +136,9 @@ extension MapScene {
 
     /// The model of a thing that Harry finds here.
     package func item(_ item: StoryItem) -> ItemModel? { cafe?.items[item] ?? story?.item(item) }
+
+    /// A voice that SD_Call plays, as a WAVE file. A map without its story has them as well.
+    package func voice(_ command: Int) -> Data? { try? disc?.voice(command: command) }
 }
 
 extension Library {
@@ -165,7 +171,8 @@ extension Library {
                     banks[place] = chunk.local
                 }
                 for kind in MapProp.Kind.allCases where kind.sector == id && kind.location == location {
-                    if !kind.isPlaced || loadStory && location.hasOwnStory {
+                    let leaves = !loadStory && MapProp.Kind.leaving.contains(kind)
+                    if !kind.isPlaced || leaves || loadStory && location.hasOwnStory {
                         props.append(try prop(kind, in: chunk.local))
                     } else if !loadStory && MapProp.Kind.start.contains(kind) {
                         // Without its story a map stays as Harry finds it. MapObjects has them in the other stories.
@@ -175,6 +182,15 @@ extension Library {
             } catch { throw FormatError("\(id) · \(error.localizedDescription)") }
         }
         guard !builder.batches.isEmpty else { throw FormatError("No map geometry.") }
+
+        if !loadStory && location == .nowhere {
+            // The scenes after the last fight show parts of a sector that the arena leaves out.
+            for kind in MapProp.Kind.allCases where kind.location == location && !kind.isPlaced {
+                guard let sector = kind.sector, files?.contains(sector) == false else { continue }
+
+                props.append(try prop(kind, in: MapChunk(file("BG/\(sector).IPD")).local))
+            }
+        }
         builder.layerGround()
 
         let items = try ModelBank(file("BG/BG_ITEM.PLM"), base: 0)
@@ -193,7 +209,8 @@ extension Library {
             songs: loadStory || location.isArena ? try songs(of: location, overlay: overlay) : [],
             cafe: loadStory && location == .cafe
                 ? try CafeTrack(self, overlay: overlay, texts: texts, language: language) : nil,
-            ambientSounds: try ambientSounds(of: location), lamp: lamp(of: location, loadStory: loadStory),
+            ambientSounds: try ambientSounds(of: location, overlay: overlay),
+            lamp: lamp(of: location, loadStory: loadStory),
             fire: location == .boilerRoom ? try FireSprites(file("TIM/FIRE.TIM")) : nil, disc: self,
             foliage: try foliage(of: builder), location: location, batches: builder.batches,
             instances: builder.count, climate: try MapClimate(overlay: overlay))
@@ -208,11 +225,15 @@ extension Library {
                 location.name, overlay: overlay, texts: texts, language: language, library: self)
             scene.objects = MapObjects(library: self, sectors: banks, shared: global, items: items)
         }
-        if !loadStory && location == .carousel { scene.finale = try CarouselFinale(self, overlay: overlay) }
+        let hasFinale = !loadStory && location == .carousel
+        if hasFinale { scene.finale = try CarouselFinale(self, overlay: overlay, texts: texts) }
         if !loadStory && location == .nowhere {
             scene.ending = try IncubatorFinale(self, overlay: overlay, texts: texts)
+            scene.incubusEnding = try IncubusFinale(self, overlay: overlay)
         }
-        if loadStory { scene.menus = try MenuAssets(location.name, texts: texts, language: language, in: self) }
+        if loadStory || hasFinale {
+            scene.menus = try MenuAssets(location.name, texts: texts, language: language, in: self)
+        }
         return scene
     }
 
@@ -248,11 +269,15 @@ extension Library {
     /// The songs that a map can ask for, all with the reverb of its ambience.
     private func songs(of location: Location, overlay: Data) throws -> [MapMusic] {
         let header = try SoundCatalog.MapHeader(overlay: overlay)
-        var numbers = header.song.map { [$0] } ?? location.name.chosenSongs
+        var numbers = [header.song].compactMap { $0 } + location.name.chosenSongs
         // The doors of some rooms ask for another one.
         let events = location.hasOwnStory ? [] : try MapEvent.decode(overlay)
         for song in events.map(\.song) where SoundCatalog.songs.contains(song) && !numbers.contains(song) {
             numbers.append(song)
+        }
+        if !location.hasOwnStory {
+            let code = try MapCode(overlay: overlay, program: program, executable: executable, map: location.name)
+            numbers += code.sceneSongs.filter { !numbers.contains($0) }
         }
         guard !numbers.isEmpty else { return [] }
 
@@ -271,7 +296,7 @@ extension Library {
         }
     }
 
-    private func ambientSounds(of location: Location) throws -> StorySounds? {
+    private func ambientSounds(of location: Location, overlay: Data) throws -> StorySounds? {
         switch location {
         case .opening, .cafe: nil
         case .boilerRoom:
@@ -279,6 +304,9 @@ extension Library {
                 map: file("SND/MAP105.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.boilerRoom)
         case .roof:
             try StorySounds(map: file("SND/MAP405.VAB"), base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.roof)
+        case .carousel:
+            try StorySounds(
+                ambience: SoundCatalog.MapHeader(overlay: overlay).ambience, catalog: soundCatalog(), library: self)
         default: try StorySounds(map: nil, base: file("1ST/BASE.VAB"), cues: StorySounds.Cue.doors)
         }
     }
@@ -304,17 +332,13 @@ extension Library {
         }
     }
 
-    /// Nil for a map without a movie of its own.
+    /// Nil for a map whose rows bring their movies: ``MapStory/movie(_:)``.
     private func storyMedia(of location: Location, overlay: Data) throws -> StoryMedia? {
         switch location {
         case .opening:
             try storyMedia(movie: "XA/M2_01190.XA", commands: OpeningTrack.voiceCommands(overlay))
         case .cafe: try storyMedia(movie: "XA/M3_02570.XA", commands: CafeTrack.voiceCommands(overlay))
-        default:
-            // It has no voices, which belong to the scenes.
-            try MapStory.firstMovie(in: MapEvent.decode(overlay)).map {
-                try storyMedia(movie: MapStory.movie($0.parameter, in: self), commands: [])
-            }
+        default: nil
         }
     }
 

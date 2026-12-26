@@ -6,6 +6,8 @@ package struct MapGaps: Sendable {
     package private(set) var scenes = [Int: [Int]]()
     /// The functions of the main program that keep the scenes of ``scenes`` from playing, by the same slots.
     package private(set) var sceneCalls = [Int: Set<UInt32>]()
+    /// Calls that scenes make without SHR showing what they draw, by the slots of their functions.
+    package private(set) var hiddenCalls = [Int: Set<UInt32>]()
     package private(set) var movies = [Int]()
     /// `e_CharaId` and the first step of enemies that SHR cannot make.
     package private(set) var enemies = Set<SIMD2<Int>>()
@@ -31,11 +33,18 @@ package struct MapGaps: Sendable {
             }
         }
 
+        for slot in Set(story.events.filter { story.sceneRows.contains($0.row) }.compactMap(\.slot)) {
+            let calls = story.code.hiddenCalls(ofSlot: slot)
+            if !calls.isEmpty { hiddenCalls[slot] = calls }
+        }
+
         let spawns = story.code.enemies(in: situation).rows
-        enemies = Set(spawns.filter { !StoryEnemyFactory.canMake($0) }.map { SIMD2($0.character, $0.start) })
+        let unknown = spawns.filter { !StoryEnemyFactory.canMake($0) && !story.code.actors.contains($0.character) }
+        enemies = Set(unknown.map { SIMD2($0.character, $0.start) })
         roads = map.cameraZones.filter { if case .shoulder = $0.view { true } else { false } }.map(\.id)
-        calls = story.code.surroundings(in: situation).unknownCalls
-        weather = map.location.hasWeather ? .none : map.climate.weather
+        calls = story.code.missingWorldCalls
+        // It snows in the last room only while Harry runs away, and the code of the map asks for that itself.
+        weather = map.location.hasWeather || map.location == .nowhere ? .none : map.climate.weather
         effects = map.effects
     }
 }
@@ -51,6 +60,9 @@ extension MapGaps {
         var lines = scenes.sorted { $0.key < $1.key }.map { slot, rows in
             let calls = sceneCalls[slot] ?? [], reason = calls.isEmpty ? "" : ", for its calls of \(addresses(calls))"
             return "Scene of function \(slot): rows \(list(rows))\(reason)"
+        }
+        lines += hiddenCalls.sorted { $0.key < $1.key }.map { slot, calls in
+            "Scene of function \(slot) plays without what it draws with \(addresses(calls))"
         }
         if !movies.isEmpty { lines.append("Movies: rows \(list(movies))") }
         for enemy in enemies.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }) {

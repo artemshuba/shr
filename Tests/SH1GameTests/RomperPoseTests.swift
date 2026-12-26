@@ -198,16 +198,14 @@ private struct PinnedKey {
     ]
 }
 
-/// The renderer keeps Harry's joints in floating point and his root at
-/// HeroStance.originHeight. The original lifts it by 255/256 m from HB_BASE,
-/// so Harry is drawn 2.6 cm lower under a JACK at the exact height.
+/// The renderer keeps Harry's joints in floating point. HB_BASE lifts his root
+/// by 255/256 m, as in the original.
 @Test(.needsDisc)
 func combatRomperPinPose() throws {
     let assets = try TestDisc.combatAssets()
     let origin = SIMD3<Float>(12000, 0, 7000) / 4096, yaw = Float(1300) * .pi / 2048
     let turn = simd_float3x3(rows: [[cos(yaw), 0, -sin(yaw)], [0, 1, 0], [sin(yaw), 0, cos(yaw)]])
-    let lift = SIMD3<Float>(0, HeroStance.originHeight, 0)
-    let lowered = SIMD3<Float>(0, HeroStance.originHeight - 255.0 / 256, 0)
+    let lift = SIMD3<Float>(0, assets.hero.rootHeight, 0)
 
     func depth(_ joint: Int) -> Int {
         joint == 0 ? 0 : 1 + depth(assets.hero.motion.joints[joint].parent)
@@ -224,7 +222,7 @@ func combatRomperPinPose() throws {
             let shown = origin + lift + turn * SIMD3(joint.columns.3.x, joint.columns.3.y, joint.columns.3.z)
             let native = key.joints[i] * [1, -1, -1] / 256
             // Every link of the chain drops the fraction of a native Q8 unit.
-            let cut = (shown - native - lowered) * [256, -256, -256]
+            let cut = (shown - native) * [256, -256, -256]
             let links = Float(depth(i))
             #expect(cut.min() > -0.01 && cut.max() < links, "Key \(key.first), joint \(i)")
         }

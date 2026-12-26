@@ -592,7 +592,7 @@ func combatScratcherWeapons() throws {
                     spray = spray || scene.effects.sprites.contains { !$0.smoke && $0.tile.palette == 6 }
                     mark = mark || scene.effects.stains.contains { $0.tile.palette == 6 }
                     acquired = acquired || scene.target == 0
-                    hit = hit || (scene.status.hit && actor.healthQ12 < 350 * 4096)
+                    hit = hit || actor.healthQ12 < 350 * 4096
                     fall = fall || actor.control.rawValue == (overhead ? 11 : 12)
                     released = released || (scene.target == nil && actor.healthQ12 == -1)
                     sounds += scene.sounds.map { $0.sample.id }

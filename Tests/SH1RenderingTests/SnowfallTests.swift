@@ -26,9 +26,26 @@ private struct FlakeColor {
         FlakeColor(color: [16, 16, 24], brightness: 1, expected: [28, 28, 42]),
     ], [false, true])
 @MainActor private func snowKeepsTheColorOfThePackets(_ flakeColor: FlakeColor, isRound: Bool) async throws {
+    let brightest = try await brightestPixel(of: flakeColor, isRound: isRound, over: .zero)
+    #expect(simd_reduce_max(simd_abs(brightest - flakeColor.expected)) < 6, "\(brightest)")
+}
+
+/// The packet adds to the colors of the display, so it lightens bright fog as much as a black picture. The fog of preset
+/// 17 is RGB (108, 100, 100), or 13, 12 and 12 in five bits, and the flake adds 10 to each.
+@Test(.needsMetal) @MainActor func snowShowsInFrontOfFog() async throws {
+    let flake = FlakeColor(color: [48, 48, 48], brightness: 1, expected: SIMD3(23, 22, 22) * 255 / 31)
+    let fog = SIMD3<Float>(108, 100, 100) / 255
+    let brightest = try await brightestPixel(of: flake, isRound: false, over: fog)
+    #expect(simd_reduce_max(simd_abs(brightest - flake.expected)) < 4, "\(brightest)")
+}
+
+@MainActor private func brightestPixel(
+    of flakeColor: FlakeColor, isRound: Bool, over background: SIMD3<Float>
+) async throws -> SIMD3<Float> {
     let output = try RenderStage { _ in }
-    output.scene.environment.background = .color(Vector3(0, 0, 0))
-    let snow = Snowfall(parent: output.scene.root)
+    output.scene.environment.background = .color(Vector3(background.x, background.y, background.z))
+    let renderer = try #require(output.runtime.renderer as? MetalRenderer)
+    let snow = Snowfall(parent: output.scene.root, programmable: try CombatPalette.register(on: renderer))
     let camera = CameraPose(position: .zero, yaw: 0, pitch: 0)
     let view = CameraView(camera)
     let flake = SnowFlake(point: view.forward * 1.5, brightness: flakeColor.brightness)
@@ -41,7 +58,7 @@ private struct FlakeColor {
         let pixel = image.rgba8Pixels[index..<(index + 3)].map(Float.init)
         brightest = simd_max(brightest, SIMD3(pixel[0], pixel[1], pixel[2]))
     }
-    #expect(simd_reduce_max(simd_abs(brightest - flakeColor.expected)) < 6, "\(brightest)")
+    return brightest
 }
 
 /// The pixels of each sprite are those that Particle_SnowDraw, particle.c 2577–2673, takes from BG_ETC.TIM. The triangle

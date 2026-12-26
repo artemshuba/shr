@@ -7,12 +7,15 @@ package final class TitleAssets: Sendable {
     package enum Movie: Sendable {
         /// GameState_MovieIntro
         case intro
+        /// The same state once the player has seen the best ending.
+        case laterIntro
         /// GameState_MovieOpening: a new game begins with it.
         case opening
 
         fileprivate var path: String {
             switch self {
             case .intro: "XA/C1_20670.XA"
+            case .laterIntro: "XA/C2_20670.XA"
             case .opening: "XA/M1_03500.XA"
             }
         }

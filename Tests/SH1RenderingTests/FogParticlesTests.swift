@@ -70,6 +70,10 @@ import Testing
     var cafe = World(map: try TestDisc.map(.cafe))
     cafe.controlHarry(true)
     try showActors(in: cafe)
+    #expect(stage.supportsLayeredFog)
+
+    stage.install(
+        World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: try TestDisc.combatAssets()))
     #expect(!stage.supportsLayeredFog)
     #expect(throws: FogParticles.FogError.unavailable) { try stage.setFog(.layered) }
 }

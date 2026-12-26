@@ -1,5 +1,5 @@
-/// MONSTER_CYBIL_ANIM_INFOS pairs that Cybil plays in her fight and after it. The other pairs belong to scenes that do
-/// not play in it.
+/// MONSTER_CYBIL_ANIM_INFOS pairs that Cybil plays in her fight and in the two scenes that can end it. The other pairs
+/// belong to the scenes before it.
 package enum MonsterCybilMotion: Int, CaseIterable, Sendable {
     case walk = 1
     /// Raises the pistol.
@@ -20,6 +20,14 @@ package enum MonsterCybilMotion: Int, CaseIterable, Sendable {
     /// Slides off the horse. It runs backward too.
     case dismount
     case ride
+    /// The parasite leaves her, and she stays on her knees.
+    case suffer = 14
+    /// Falls down.
+    case collapse
     /// Lies on the floor after the fight.
-    case lie = 16
+    case lie
+    /// The liquid hits her.
+    case recoil
+    /// Lies on the floor and breathes.
+    case rest = 21
 }

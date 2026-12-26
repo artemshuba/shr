@@ -20,6 +20,8 @@ struct StoryEnemyFactory {
     let difficulty: CombatDifficulty
     /// EventFlag_134. The Groaners of the first streets become faster.
     let isLaterTown: Bool
+    /// EventFlag_130. The scene before the fight with the Split Head is over.
+    let hasMetSplitHead: Bool
     /// EventFlag_250. The worms of the storeroom have had their blood.
     let hasFedWorms: Bool
 
@@ -74,8 +76,10 @@ struct StoryEnemyFactory {
         case .romper:
             return Romper(at: point, yaw: yaw, difficulty: difficulty, assets: assets.romper, random: &random)
         case .splitHead:
-            return SplitHead(
+            var boss = SplitHead(
                 at: point, yaw: yaw, player: CombatSpace.native(player.position), assets: assets.splitHead)
+            boss.isWaiting = !hasMetSplitHead
+            return boss
         case .puppetNurse: return puppet(assets.nurse, PuppetLook(step: spawn.start), spawn, at: point, yaw: yaw)
         case .puppetDoctor: return puppet(assets.doctor, PuppetLook(head: 0, palette: 0), spawn, at: point, yaw: yaw)
         case .bloodsucker:

@@ -32,12 +32,13 @@ struct NightVertex {
 #define NIGHT_FALLOFF    params.vector6.y
 #define NIGHT_CLEARNESS  params.vector6.z
 #define NIGHT_BRIGHTNESS params.vector6.w
+#define NIGHT_HAZE       params.vector7.xyz
 
 // The PS1 drops the fraction after every step. Take the mean of what it loses, so that the light moves without steps.
 inline float night_whole(float value) { return max(value - 0.5f, 0.0f); }
 inline float3 night_whole(float3 value) { return max(value - 0.5f, 0.0f); }
 
-// How much of the color the black fog leaves. The knots are 1/16 of the fog distance apart.
+// How much of the color the fog leaves. The knots are 1/16 of the fog distance apart.
 inline float night_clear(float3 position, constant ShaderMaterialFrame& frame,
                          constant ShaderMaterialParameters& params) {
     float depth = (frame.viewProj * float4(position, 1)).w;
@@ -56,7 +57,8 @@ inline float2 night_lamp(float3 ray, float cosine, constant ShaderMaterialParame
     return float2(night_whole(facing * (beam + glow) / 32.0f - 16.0f), min(night_whole(beam / 2.0f + glow * 4.0f), 48.0f));
 }
 
-inline ShaderMaterialVertex night_vertex(NightVertex in, float4 world, float3 color, float3 normal,
+// The share of the fog goes to the fragment stage in the tangent.
+inline ShaderMaterialVertex night_vertex(NightVertex in, float4 world, float3 color, float3 normal, float clear,
                                          constant ShaderMaterialFrame& frame) {
     ShaderMaterialVertex out;
     out.position = frame.viewProj * world;
@@ -65,7 +67,7 @@ inline ShaderMaterialVertex night_vertex(NightVertex in, float4 world, float3 co
     out.normal = normal;
     out.uv = in.uv;
     out.uv1 = in.uv1;
-    out.tangent = float4(0);
+    out.tangent = float4(1.0f - clear, 0, 0, 0);
     return out;
 }
 
@@ -79,8 +81,8 @@ vertex ShaderMaterialVertex night_street_vertex(NightVertex in [[stage_in]],
     float3 ray = world.xyz - NIGHT_LAMP;
     float2 lamp = night_lamp(ray, dot(-normal, ray) * NIGHT_NORMAL, params);
     float level = min(lamp.x + NIGHT_WORLD * 128.0f + lamp.y, NIGHT_LIMIT);
-    float3 color = NIGHT_TINT * level / 128.0f * night_clear(world.xyz, frame, params);
-    return night_vertex(in, world, color, normal, frame);
+    float clear = night_clear(world.xyz, frame, params);
+    return night_vertex(in, world, NIGHT_TINT * level / 128.0f * clear, normal, clear, frame);
 }
 
 // A light without a place and the glow around it, for everything that hangs on one bone or one tree.
@@ -116,10 +118,11 @@ vertex ShaderMaterialVertex night_body_vertex(NightVertex in [[stage_in]],
     float3 offset = in.color / 256.0f;
     float3 origin = world.xyz - normal * offset.x - side * offset.y - cross(normal, side) * offset.z;
 
-    NightBodyLight light = night_body_light(origin, night_clear(origin, frame, params), params);
+    float clear = night_clear(origin, frame, params);
+    NightBodyLight light = night_body_light(origin, clear, params);
     float3 color = light.ambient + 2.0f * NIGHT_TINT * max(dot(light.direct, -normal), 0.0f) * NIGHT_NORMAL;
     // A fading body loses its tint.
-    return night_vertex(in, world, color * params.vector0.x, normal, frame);
+    return night_vertex(in, world, color * params.vector0.x, normal, clear, frame);
 }
 
 // The color holds the tree's anchor and uv1 the direction of the corner on the screen.
@@ -151,7 +154,7 @@ vertex ShaderMaterialVertex night_crown_vertex(NightVertex in [[stage_in]],
     float3 inward = float3(-in.uv1, 1.0f) * M_SQRT1_2_F;
     float amount = max(dot(d, inward), 0.0f) + max(dot(float3(-d.z, d.y, d.x), inward), 0.0f) / 16.0f
         + max(dot(float3(d.z, d.y, -d.x), inward), 0.0f) / 16.0f;
-    return night_vertex(in, world, light.ambient + 2.0f * NIGHT_TINT * amount, -inward, frame);
+    return night_vertex(in, world, light.ambient + 2.0f * NIGHT_TINT * amount, -inward, clear, frame);
 }
 
 fragment float4 night_surface(ShaderMaterialVertex in [[stage_in]],
@@ -160,8 +163,9 @@ fragment float4 night_surface(ShaderMaterialVertex in [[stage_in]],
                               texture2d<float> atlas [[texture(18)]], sampler textureSampler [[sampler(0)]]) {
     float4 texel = atlas.sample(textureSampler, in.uv);
     if (texel.a < NIGHT_THRESHOLD) discard_fragment();
-    // Gfx_ScreenBrightness adds a grey quad over the finished picture.
-    float3 linear = opening_linear(texel.rgb * 248.0f * in.color, float3(NIGHT_BRIGHTNESS));
+    // The fog is a polygon of its own, and Gfx_ScreenBrightness adds a grey quad over the finished picture.
+    float3 linear = opening_linear(texel.rgb * 248.0f * in.color, NIGHT_HAZE * in.tangent.x,
+                                   max(NIGHT_BRIGHTNESS - 4.0f, 0.0f));
     return float4(atomic_invert_view_transform(linear, frame), 1.0f);
 }
 
@@ -187,6 +191,20 @@ fragment float4 night_glow(ShaderMaterialVertex in [[stage_in]], float4 previous
     if (texel.a < NIGHT_THRESHOLD) discard_fragment();
     float3 light = max(min(texel.rgb * 248.0f * in.color, 255.0f) - 4.0f, 0.0f) / 248.0f;
     float3 rgb = saturate(combat_encode(combat_display(previous.rgb, frame)) + light);
+    return float4(atomic_invert_view_transform(combat_decode(rgb), frame), 1.0f);
+}
+
+// The woman whom Harry leaves behind. The grey of the screen quad comes after the mean, and its half is lost with the
+// picture behind her.
+fragment float4 night_veil(ShaderMaterialVertex in [[stage_in]], float4 previous [[color(0)]],
+                           constant ShaderMaterialFrame& frame [[buffer(1)]],
+                           constant ShaderMaterialParameters& params [[buffer(5)]],
+                           texture2d<float> atlas [[texture(18)]], sampler textureSampler [[sampler(0)]]) {
+    float4 texel = atlas.sample(textureSampler, in.uv);
+    if (texel.a < NIGHT_THRESHOLD) discard_fragment();
+    float3 light = max(min(texel.rgb * 248.0f * in.color, 255.0f) - 4.0f, 0.0f) / 248.0f;
+    float lift = max(NIGHT_BRIGHTNESS - 4.0f, 0.0f) / 248.0f;
+    float3 rgb = saturate((combat_encode(combat_display(previous.rgb, frame)) + light + lift) / 2.0f);
     return float4(atomic_invert_view_transform(combat_decode(rgb), frame), 1.0f);
 }
 

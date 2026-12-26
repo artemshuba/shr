@@ -14,6 +14,12 @@ public enum FogMode: String, Codable, Sendable {
 public final class FogParticles {
     public enum FogError: Error { case unavailable }
 
+    /// Whether the patches are drawn while they are attached.
+    public var isVisible: Bool {
+        get { node.isVisible }
+        set { if node.isVisible != newValue { node.isVisible = newValue } }
+    }
+
     private let node = Node(name: "Drifting fog")
     private let material: ShaderMaterial
     private let cloudTexture: TextureReference

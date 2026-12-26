@@ -74,15 +74,15 @@ private struct OpenList {
 
 @Test func savesKeepTheDifficulty() throws {
     var hard = story()
-    hard.difficulty = .hard
+    hard.playthrough.difficulty = .hard
     let data = try JSONEncoder().encode(SaveRecord(hard, in: Location.cafe.name, at: 1))
-    #expect(try JSONDecoder().decode(SaveRecord.self, from: data).story.difficulty == .hard)
+    #expect(try JSONDecoder().decode(SaveRecord.self, from: data).story.playthrough.difficulty == .hard)
 
-    // A save from before the player could choose.
+    // A save from before the game counted anything.
     var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(fields.removeValue(forKey: "difficulty") != nil)
+    #expect(fields.removeValue(forKey: "playthrough") != nil)
     let old = try JSONDecoder().decode(SaveRecord.self, from: JSONSerialization.data(withJSONObject: fields))
-    #expect(old.story.difficulty == .normal)
+    #expect(old.story.playthrough.difficulty == .normal)
 }
 
 /// MEMCARD_FILE_COUNT_MAX and MEMCARD_SAVES_COUNT_MAX

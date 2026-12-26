@@ -1,6 +1,6 @@
 /// What the game and the functions of a map tell each other for one picture.
 package struct ProgramState: Sendable, Equatable {
-    package enum Key: Sendable, CaseIterable { case accept, cancel, skip, up, down }
+    package enum Key: Sendable, CaseIterable { case accept, cancel, skip, up, down, left, right }
 
     /// `g_Screen_FadeStatus`
     package enum Fade: Int, Sendable {
@@ -29,8 +29,22 @@ package struct ProgramState: Sendable, Equatable {
     package var isStanding = true
     /// The floor under Harry's feet, a value of `e_FloorType`.
     package var floor = 0
+    /// What went down since the last picture.
     package var keys = Set<Key>()
+    /// What is still down, and what a key that stays down repeats with this picture.
+    package var heldKeys = Set<Key>(), repeatedKeys = Set<Key>()
+    /// The way of the left stick from -64 to 64, to the right and down.
+    package var stick = SIMD2<Int>.zero
+    package var view = ProgramView()
+    /// The bones of Harry that a scene may ask for, by `e_HarryBone`.
+    package var bones = [Int: BonePlace]()
+    /// The bones of Dahlia in the last room, which burn: `g_NpcBoneCoords`.
+    package var victimBones = [BonePlace]()
+    /// The bone of the last boss that the light around it follows: `npcBoneCoordBuffer[1]`.
+    package var bossChest: BonePlace?
     package var fade = Fade.clear
+    /// Whether ``fade`` is one to white instead of black.
+    package var isFadeWhite = false
     /// Whether ``fade`` starts over, whatever the picture looks like now.
     package var restartsFade = false
     /// Q12 shares of the picture in a second, or zero for the usual speed. Only the functions change it.
@@ -40,6 +54,8 @@ package struct ProgramState: Sendable, Equatable {
     package var lightShare: Float?
     /// The health of the enemies around Harry, Q12.
     package var healthAround = [Int]()
+    /// Cybil during the fight on the merry-go-round, who is the only one of ``healthAround`` then.
+    package var rider: CarouselRider?
     /// Whether the functions keep new enemies away.
     package var bansEnemies = false
     package var isHarryVisible = true
@@ -47,6 +63,8 @@ package struct ProgramState: Sendable, Equatable {
     package internal(set) var isWorldHidden = false
     /// Whether a scene moves Harry.
     package var isHarryDirected = false
+    /// The ending that the player has seen, as a bit of `e_GameEndingFlags`. The game is over then.
+    package internal(set) var ending: Int?
 
     package init(
         _ situation: MapSituation, enemies: [UInt32], height: Float = 0, yaw: Int = 0,

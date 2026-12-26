@@ -82,9 +82,10 @@ extension Library {
     }
 
     /// A whole picture.
-    func picture(_ path: String) throws -> DiscPicture {
+    func picture(_ path: String, palette: Int = 0, mixes: Bool = false) throws -> DiscPicture {
         let data = try file(path)
-        return try DiscPicture(data, palette: 0, origin: .zero, size: DiscPicture.size(of: data))
+        return try DiscPicture(
+            data, palette: palette, origin: .zero, size: DiscPicture.size(of: data), mixes: mixes)
     }
 
     /// - Parameters:

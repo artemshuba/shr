@@ -39,8 +39,14 @@ struct EnvironmentPreset: Equatable {
         let light = preset.environment
         self.init(
             light: light.world, tint: light.tint, fog: preset.fog, distance: light.fogDistance, snow: preset.snow.x,
-            rain: preset.rain.x, brightness: preset.isAdjustable ? 4096 : 0, spot: light.spot,
+            rain: preset.rain.x, brightness: preset.brightness, spot: light.spot,
             levelMax: light.levelLimit, hasFog: light.hasFog)
+    }
+
+    /// The light of a scene in a dark map. The lamp there flickers.
+    init(_ night: LightEnvironment, of preset: LightPreset) {
+        self.init(preset)
+        spot = night.spot
     }
 
     private init(

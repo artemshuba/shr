@@ -13,7 +13,7 @@ struct BloodColor {
     init(_ blood: BloodSource) {
         switch blood {
         case .harry, .groaner, .splitHead, .air, .romper, .mumbler, .puppet, .monsterCybil,
-            .monsterIncubator:
+            .monsterIncubator, .incubus:
             main = [0.3, 0.008, 0.01]
             accent = [0.13, 0.003, 0.005]
             accentShare = 0.4

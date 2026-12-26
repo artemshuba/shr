@@ -278,7 +278,7 @@ struct EventDispatcher: Sendable {
     }
 }
 
-/// Timed PAL J0 pages in MAP0_S00. Gfx_MapMsg_Draw spends one call on setup.
+/// Timed PAL J0 and J1 pages. Gfx_MapMsg_Draw spends one call on setup.
 /// Drawing the page installs its timer after the countdown phase. Reaching
 /// another page yields until the next call, without carrying excess time.
 struct Dialogue: Sendable {
@@ -287,6 +287,8 @@ struct Dialogue: Sendable {
     private var remaining: Int?
     private(set) var text: String?
     private(set) var rollout: TextRollout?
+    /// Whether a press turns the page that is on, and whether one has.
+    private var isSkippable = false, isTurned = false
 
     init(id: Int) { page = id - 16 }
 
@@ -299,7 +301,8 @@ struct Dialogue: Sendable {
             let isTyped = rollout?.isComplete == true
             rollout?.advance(raw: raw)
             self.remaining = max(0, remaining - raw)
-            guard remaining <= raw && isTyped else { return false }
+            guard isTurned || remaining <= raw && isTyped else { return false }
+            isTurned = false
             text = nil
             rollout = nil
             self.remaining = nil
@@ -307,6 +310,7 @@ struct Dialogue: Sendable {
             page += 1
         } else {
             text = message.text
+            isSkippable = message.isSkippable
             rollout = TextRollout(message.text)
             if message.isInstant { rollout?.complete() }
             remaining = Int(message.duration * 4096)
@@ -314,6 +318,8 @@ struct Dialogue: Sendable {
         return false
     }
 
-    /// A press shows the whole page. Its voice cannot be skipped.
-    mutating func complete() { rollout?.complete() }
+    /// A press shows the whole page. Another one turns it, but only if the page lets it.
+    mutating func complete() {
+        if isSkippable && rollout?.isComplete == true { isTurned = true } else { rollout?.complete() }
+    }
 }

@@ -23,6 +23,14 @@ public final class RenderStage {
     public let runtime: SceneRuntime
     public let scene = AtomicBase.Scene()
     public let camera: Node
+    /// The size of the last picture without a window.
+    private var imageSize: CGSize?
+
+    /// The size of the picture, in pixels.
+    public var pictureSize: SIMD2<Int> {
+        let size = imageSize ?? runtime.renderLoop.drawableSize
+        return [Int(size.width), Int(size.height)]
+    }
 
     public init(tick: @escaping @MainActor (Double) -> Void) throws {
         // One brief muzzle flash casts shadows at a time. Atomic's default budget would allocate 96 MB for it.
@@ -55,6 +63,7 @@ public final class RenderStage {
     }
 
     public func renderImage(size: CGSize, shaderTime: Float? = nil) async -> RenderedImage? {
+        imageSize = size
         runtime.renderer.applySceneRenderSettings(scene.renderSettings)
         return await runtime.renderer.renderImage(scene: scene, camera: camera, size: size,
             options: RenderImageOptions(shaderTimeOverride: shaderTime))

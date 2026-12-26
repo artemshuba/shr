@@ -4,7 +4,7 @@ import SH1Assets
 /// What a stream of acid can run into, and the light and the picture that it is in.
 struct AcidRange {
     /// The whole texture, in 1/128.
-    private static let daylight = 128
+    static let daylight = 128
 
     let collision: TownCollision
     let harry: BodyVolume

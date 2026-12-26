@@ -1,7 +1,6 @@
-import Foundation
 import simd
 
-/// The model of a ``StoryItem``, a TMD with one object.
+/// The model of a ``StoryItem``, or of a thing that a scene turns: one object of a TMD with its picture.
 package struct ItemModel: Sendable {
     package struct Corner: Sendable {
         /// In the units of the file, with Y down.
@@ -18,28 +17,10 @@ package struct ItemModel: Sendable {
         .healthDrink, .firstAidKit, .ampoule, .knife, .pipe, .hammer, .chainsaw, .axe, .handgun, .rifle, .shotgun,
         .handgunBullets, .rifleShells, .shotgunShells, .flashlight, .radio,
     ]
-
-    /// A face of the file. Every one is a triangle with a normal at each corner.
-    private struct Face {
-        /// The words of the header, without the bit for faces that mix their colors: the drawing sets it for the whole
-        /// thing.
-        static let textured = 0x3400_0609, plain = 0x3000_0406
-        static let mixing = 0x0200_0000
-
-        let isTextured: Bool
-        /// The bytes with its header.
-        var size: Int { isTextured ? 28 : 20 }
-        /// Where the normals and vertices begin.
-        var indices: Int { isTextured ? 16 : 8 }
-
-        init(header: Int) throws {
-            switch header & ~Self.mixing {
-            case Self.textured: isTextured = true
-            case Self.plain: isTextured = false
-            default: throw FormatError("Unexpected face of an item model.")
-            }
-        }
-    }
+    /// Below the picture of the file, where ``DiscPicture/addingRow(gray:)`` puts the color of the plain faces.
+    private static let plainTexel = SIMD2<Float>(0, 256)
+    /// The rows of the palettes in the word of a face.
+    private static let rowShift = 6
 
     /// Three for each triangle.
     package let corners: [Corner]
@@ -48,77 +29,48 @@ package struct ItemModel: Sendable {
     /// How it leans in front of the camera, around the X and Z axes in radians.
     package let tilt: SIMD2<Float>
 
-    /// The file and the only object start with words that say how much follows.
-    private static let header = 12, objectSize = 28
-    private static let vertexSize = 8
-    /// Below the picture of the file, where ``DiscPicture/addingRow(gray:)`` puts the color of the plain faces.
-    private static let plainTexel = SIMD2<Float>(0, 256)
-    /// 1.0 of a normal.
-    private static let unit: Float = 4096
-
     /// - Parameter map: The things of a chapter share a picture of their own.
     init(_ item: StoryItem, map: MapName, in library: Library) throws {
         let data = try library.file(library.path(ofFile: library.program.modelFile(ofItem: item.rawValue)))
-        try data.check(0, Self.header + Self.objectSize)
-        guard data.u32(0) == 0x41, data.u32(4) == 0, data.u32(8) == 1 else {
-            throw FormatError("Unexpected item model.")
-        }
+        let mesh = try ItemMesh(data)
+        guard let palette = mesh.palette, let page = mesh.page else { throw FormatError("Empty item model.") }
 
-        let object = Self.header
-        let vertices = object + data.u32(object), normals = object + data.u32(object + 8)
-        let vertexCount = data.u32(object + 4), normalCount = data.u32(object + 12)
-        try data.check(vertices, vertexCount * Self.vertexSize)
-        try data.check(normals, normalCount * Self.vertexSize)
-
-        func vector(_ offset: Int) -> SIMD3<Float> {
-            SIMD3(Float(data.i16(offset)), Float(data.i16(offset + 2)), Float(data.i16(offset + 4)))
-        }
-
-        var corners = [Corner](), sheet: ItemSheet?, plainColor: UInt8?, start = object + data.u32(object + 16)
-        for _ in 0..<data.u32(object + 20) {
-            try data.check(start, 4)
-            let face = try Face(header: data.u32(start))
-            try data.check(start, face.size)
-            if face.isTextured, sheet == nil {
-                sheet = try ItemSheet(palette: data.u16(start + 6), page: data.u16(start + 10))
-            }
-
-            for corner in 0..<3 {
-                let texel = start + 4 + corner * 4, indices = start + face.indices + corner * 4
-                let normal = data.u16(indices), vertex = data.u16(indices + 2)
-                guard normal < normalCount, vertex < vertexCount else {
-                    throw FormatError("Invalid corner of an item model.")
-                }
-
-                // Only the gasoline tank has faces without a texture, six of them in one gray.
-                if !face.isTextured { plainColor = data[start + 4] }
-                let uv = SIMD2<Float>(SIMD2(Int(data[texel]), Int(data[texel + 1])) &- (sheet?.origin ?? .zero))
-                corners.append(
-                    Corner(
-                        position: vector(vertices + vertex * Self.vertexSize),
-                        normal: vector(normals + normal * Self.vertexSize) / Self.unit,
-                        uv: face.isTextured ? uv : Self.plainTexel, isTranslucent: false))
-            }
-            start += face.size
-        }
-        guard !corners.isEmpty, let sheet else { throw FormatError("Empty item model.") }
-
+        let sheet = try ItemSheet(palette: palette, page: page)
         var picture = try sheet.picture(for: map, mixes: !Self.solids.contains(item), in: library)
-        if let plainColor { picture = picture.addingRow(gray: plainColor) }
+        if let plainColor = mesh.plainColor { picture = picture.addingRow(gray: plainColor) }
+        try self.init(
+            mesh, picture: picture, origin: sheet.origin, tilt: library.program.tilt(ofItem: item.rawValue))
+    }
+
+    /// A thing of a scene. The picture mixes all of its colors that are marked for it.
+    init(_ thing: ThingPicture.Thing, in library: Library) throws {
+        let mesh = try ItemMesh(library.file(library.path(ofFile: thing.file)), part: thing.part)
+        guard let palette = mesh.palette else { throw FormatError("Empty item model.") }
+
+        let texture = thing.texture
+        let picture = try library.picture(
+            library.path(ofFile: texture.file), palette: (palette >> Self.rowShift) - texture.firstRow, mixes: true)
+        try self.init(mesh, picture: picture, origin: texture.origin, tilt: .zero)
+    }
+
+    /// - Parameter origin: What the texels of the faces count from, in the picture.
+    private init(_ mesh: ItemMesh, picture: DiscPicture, origin: SIMD2<Int>, tilt: SIMD2<Float>) throws {
         let size = SIMD2(Float(picture.width), Float(picture.height))
-        guard corners.allSatisfy({ all($0.uv .>= 0) && all($0.uv .< size) }) else {
+        let texels = mesh.corners.map { $0.texel.map { SIMD2<Float>($0 &- origin) } ?? Self.plainTexel }
+        guard texels.allSatisfy({ all($0 .>= 0) && all($0 .< size) }) else {
             throw FormatError("An item model reaches beyond its picture.")
         }
 
-        self.corners = corners.indices.map { index in
-            let corner = corners[index], face = corners[index / 3 * 3..<index / 3 * 3 + 3]
+        corners = mesh.corners.indices.map { index in
+            let corner = mesh.corners[index], face = texels[index / 3 * 3..<index / 3 * 3 + 3]
             return Corner(
-                position: corner.position, normal: corner.normal, uv: (corner.uv + 0.5) / size,
-                isTranslucent: Self.mixes(face.map(\.uv), in: picture))
+                position: corner.position, normal: corner.normal, uv: (texels[index] + 0.5) / size,
+                isTranslucent: Self.mixes(Array(face), in: picture))
         }
         self.picture = picture
-        tilt = try library.program.tilt(ofItem: item.rawValue)
+        self.tilt = tilt
     }
+
     /// Whether the part of a picture around a face has colors that let half through.
     private static func mixes(_ texels: [SIMD2<Float>], in picture: DiscPicture) -> Bool {
         let low = texels.reduce(texels[0], simd_min), high = texels.reduce(texels[0], simd_max)

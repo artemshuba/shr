@@ -1,6 +1,6 @@
 import SH1Assets
 
-/// One bolt of the Incubator, `s_800F3DAC` in the decompilation. It is laid out at once. Then its head runs along it,
+/// One bolt, `s_800F3DAC` in the decompilation. It is laid out at once. Then its head runs along it,
 /// and after half of its life its tail follows.
 struct LightningBolt: Sendable {
     enum Kind: Int, Sendable {
@@ -79,6 +79,17 @@ struct LightningBolt: Sendable {
         count = path.count
         timer = form.life
         self.joint = joint
+    }
+
+    /// What there is to see of a bolt that a function of the map moves.
+    init(_ bolt: MapEffects.Bolt) {
+        kind = .landed
+        form = Form(length: bolt.width, life: 0, turn: 0)
+        segments = bolt.segments.map { Segment(bone: $0.bone, roll: $0.roll, light: $0.light) }
+        count = segments.count
+        head = count
+        timer = 0
+        joint = nil
     }
 
     /// func_800DC3EC

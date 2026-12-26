@@ -2,7 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 
-/// An optional addition to the outdoor locations that lives outside the base game.
+/// An optional addition to the locations that lives outside the base game.
 ///
 /// The game never asks which mods exist. The app hands them to ``Stage``, which offers each one as an option and gives
 /// what it adds the lighting and fog of the street. All of them belong to the Enhanced preset.
@@ -19,9 +19,8 @@ package protocol StreetMod: Sendable {
     /// Whether the option is offered only in locations where Harry can fight.
     var needsCombat: Bool { get }
 
-    /// Whether the option is offered in interiors too. Their ``StreetScene`` holds the map of the room, and they have
-    /// neither a sky nor surfaces for a mod.
-    var worksIndoors: Bool { get }
+    /// Where the mod works. The other locations do not offer it.
+    var locations: ModLocations { get }
 
     /// The shader of a layer over the surfaces of the street, or `nil` for a mod without one. It is compiled into the
     /// shaders of the street, so ``Stage`` asks once at the start.
@@ -47,7 +46,7 @@ extension StreetMod {
     package var hasSwitch: Bool { true }
     package var needsEnhancedLighting: Bool { false }
     package var needsCombat: Bool { false }
-    package var worksIndoors: Bool { false }
+    package var locations: ModLocations { .everywhere }
 
     package func surfaceLayer() throws -> SurfaceLayer? { nil }
 

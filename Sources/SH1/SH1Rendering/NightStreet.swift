@@ -37,12 +37,14 @@ final class NightStreet {
         case translucentBody = "shr.night.translucent-body"
         /// Faces that add their texture to the picture behind them.
         case glow = "shr.night.glow"
+        /// Faces that mix with the picture behind them, half of each. See ``VeiledBody``.
+        case veil = "shr.night.veil"
 
         fileprivate var vertexFunction: String {
             switch self {
             case .street: "night_street_vertex"
             case .crown: "night_crown_vertex"
-            case .body, .translucentBody, .glow: "night_body_vertex"
+            case .body, .translucentBody, .glow, .veil: "night_body_vertex"
             }
         }
 
@@ -51,6 +53,7 @@ final class NightStreet {
             case .street, .crown, .body: "night_surface"
             case .translucentBody: "night_translucent"
             case .glow: "night_glow"
+            case .veil: "night_veil"
             }
         }
     }
@@ -98,9 +101,12 @@ final class NightStreet {
     /// Whether the material belongs to the night now.
     static func draws(_ material: ShaderMaterial) -> Bool { Surface(rawValue: material.shaderID) != nil }
 
+    /// - Parameters:
+    ///   - brightness: What the brightness screen adds to every pixel, 8 bits.
+    ///   - haze: The 8-bit color of the fog.
     static func light(
         _ material: ShaderMaterial, _ light: LightEnvironment, lamp: Lamp, fog: Bool = true,
-        brightness: Float = NightStreet.brightness
+        brightness: Float = NightStreet.brightness, haze: SIMD3<Float> = .zero
     ) {
         let spot = Float(light.spot) / 4096
         // Each field with the precision the packets keep.
@@ -111,6 +117,7 @@ final class NightStreet {
         material.parameters.vector6 = SIMD4(
             Float(light.world >> 5) / 128, Float(light.spot >> 8),
             light.hasFog && fog ? 4096 / Float(light.fogDistance) : 0, brightness)
+        material.parameters.vector7 = SIMD4(haze, 0)
     }
 
     /// Takes a material of the street until ``restore()``.
@@ -128,9 +135,12 @@ final class NightStreet {
         originals.removeAll()
     }
 
-    func update(_ light: LightEnvironment, lamp: Lamp, fog: Bool, brightness: Float) {
+    func update(
+        _ light: LightEnvironment, lamp: Lamp, fog: Bool, brightness: Float = NightStreet.brightness,
+        haze: SIMD3<Float> = .zero
+    ) {
         for original in originals {
-            Self.light(original.material, light, lamp: lamp, fog: fog, brightness: brightness)
+            Self.light(original.material, light, lamp: lamp, fog: fog, brightness: brightness, haze: haze)
         }
     }
 }

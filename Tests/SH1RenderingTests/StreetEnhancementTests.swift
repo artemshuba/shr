@@ -59,8 +59,7 @@ func streetRaysFindTheVisibleSurface() throws {
 
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
     let cafe = stage.settings(for: .enhanced)
-    // Its light comes from a mod, and this stage has none.
-    #expect(cafe.fog == .original && cafe.lighting == .original && !stage.supportsEnhancedLighting)
+    #expect(cafe.fog == .layered && cafe.lighting == .enhanced)
 
     stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
     let room = stage.settings(for: .enhanced)

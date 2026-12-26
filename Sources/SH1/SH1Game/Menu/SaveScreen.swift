@@ -220,7 +220,7 @@ package struct SaveScreen: Sendable {
         }
         guard case .save(var record) = mode, let place = rows[selected].place else { return }
 
-        record.count = record.isNextFear ? 0 : record.count + savesDone + 1
+        record.count = record.isNextGame ? 0 : record.count + savesDone + 1
         savesDone += 1
         card.write(record, to: place)
         rows = Self.rows(of: card, mode: mode)

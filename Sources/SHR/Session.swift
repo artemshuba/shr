@@ -43,6 +43,8 @@ final class Session {
     /// The demo that loads behind the main menu.
     @ObservationIgnored private var demo: Task<World?, any Error>?
     @ObservationIgnored private var resetButtons = ResetButtons()
+    /// What the player has pressed something on last. Only a controller in use shakes.
+    @ObservationIgnored private var device = InputDevice.keyboard
     private var library: Library?
     private(set) var game: LocationSession?
     /// The logos, the main menu and what belongs to it. Nil while a game is on.
@@ -76,8 +78,6 @@ final class Session {
     /// Whether the player has not asked for the original picture.
     private var prefersFineMenus: Bool { graphics.preset != .original }
     let gamepad = GamepadMonitor()
-    /// The device that the player used last. The HUD names its buttons.
-    private(set) var device = InputDevice.keyboard
     /// Chosen by the player and kept between launches.
     var padLayout: PadLayout {
         didSet {
@@ -147,6 +147,7 @@ final class Session {
         gamepad.onChange = { [weak self] in self?.gamepadChanged(from: $0, to: $1) }
         do {
             saveCard = try saveFile.read()
+            options.rewards = saveCard.seenEndings
         } catch {
             isCardReadable = false
             self.error = "The saved games cannot be read. New ones will not be kept. \(error.localizedDescription)"
@@ -178,7 +179,7 @@ final class Session {
     func press(_ action: PlayerAction, on device: InputDevice) {
         guard accepts(action) else { return }
 
-        if self.device != device { self.device = device }
+        self.device = device
         if let title {
             title.input(action, down: true, from: device)
             return
@@ -239,16 +240,14 @@ final class Session {
             }
             press(padMap.actions(for: button).filter(accepts), on: .gamepad)
         }
-
-        if PlayerStick(tilt: current.leftStick).isEngaged && device != .gamepad { device = .gamepad }
     }
 
     // MARK: - Commands
 
     /// Leaves the game for the main menu.
     ///
-    /// - Parameter boots: Whether the logos and the first movie come before it.
-    func openTitle(boots: Bool = false) {
+    /// - Parameter beginning: What comes before it.
+    func openTitle(from beginning: FrontEnd.Beginning = .title) {
         guard let titleAssets, !loading else { return }
 
         game?.stopMoving()
@@ -260,7 +259,7 @@ final class Session {
         newGame = nil
         dropDemo()
         let front = FrontEnd(
-            boots: boots, choices: titleChoices, card: saveCard, autosave: autosave, options: options,
+            from: beginning, choices: titleChoices, card: saveCard, autosave: autosave, options: options,
             pages: settingsPages.map(\.page))
         let title = TitleSession(
             front, assets: titleAssets, isFine: prefersFineMenus, soundStyle: soundStyle,
@@ -312,9 +311,11 @@ final class Session {
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
-    /// - Parameter initial: Where the game starts. Nil for the logos and the main menu, or for the place of the
-    ///   practice encounter.
-    func open(_ url: URL, initial: Location? = nil, combat: Bool = false) {
+    /// - Parameters:
+    ///   - initial: Where the game starts. Nil for the logos and the main menu, or for the place of the practice
+    ///     encounter.
+    ///   - rules: The settings of the practice encounter.
+    func open(_ url: URL, initial: Location? = nil, combat: Bool = false, rules: CombatRules? = nil) {
         guard !loading else { return }
 
         let start = initial ?? (combat ? .opening : nil), language = options.language
@@ -326,14 +327,17 @@ final class Session {
                 let (disc, hero, assets, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)
                     var world: World?
-                    if let start { world = try await Self.load(disc, start, combat: combat, language: language) }
+                    if let start {
+                        world = try await Self.load(disc, start, combat: combat, rules: rules, language: language)
+                    }
                     return (disc, try disc.model("HERO"), try TitleAssets(disc), world)
                 }.value
                 let stage =
                     try self.stage
-                    ?? Stage(mods: EnabledMods.street, rooms: EnabledMods.rooms) { [weak owner = self] seconds in
-                        owner?.tick(seconds: seconds)
-                    }
+                    ?? Stage(
+                        mods: EnabledMods.street, rooms: EnabledMods.rooms,
+                        pictures: ModPictures.folders(near: SHRApp.projectRoots),
+                        tick: { [weak owner = self] seconds in owner?.tick(seconds: seconds) })
                 self.stage = stage
                 library = disc
                 self.hero = hero
@@ -344,7 +348,7 @@ final class Session {
                     visit(world, hero: hero, stage: stage)
                 } else {
                     forgetGame()
-                    openTitle(boots: true)
+                    openTitle(from: .logos)
                 }
             } catch {
                 loading = false
@@ -440,10 +444,13 @@ final class Session {
             // Demo_GameGlobalsRestore sets the volumes anew.
             options.heardMusicVolume = nil
             openTitle()
-        case .endGame:
+        case .endGame(.death):
             // MainMenu_SelectedOptionIdxReset
             titleChoices.entry = .resume
             openTitle()
+        case .endGame(.finished):
+            titleChoices.forgetIdleTurns()
+            openTitle(from: .movie)
         }
     }
 

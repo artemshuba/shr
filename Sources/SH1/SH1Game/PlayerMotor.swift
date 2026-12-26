@@ -98,6 +98,8 @@ struct PlayerMotor: Sendable {
     private(set) var steering = 0
     var heading: Int { (yaw + headingOffset) & 4095 }
     private(set) var lift: Int?
+    /// Whether the floor is not where Harry lands after a jump back.
+    private(set) var missesGround = false
     private(set) var skipFirstContact = false
     private(set) var skipSecondContact = false
 
@@ -179,6 +181,7 @@ struct PlayerMotor: Sendable {
         guard dt > 0 else { return }
         yaw = facing & 4095
         lift = nil
+        missesGround = false
         skipFirstContact = false
         skipSecondContact = false
         input.read(
@@ -262,8 +265,11 @@ struct PlayerMotor: Sendable {
                 reduce(2 * brake)
             }
             if !legs.linking && key == 246 {
-                state = .idle
-                if grounded { lift = 0 }
+                missesGround = !grounded
+                if grounded {
+                    state = .idle
+                    lift = 0
+                }
             }
             headingOffset = 2048
         }

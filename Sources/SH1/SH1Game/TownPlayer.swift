@@ -60,7 +60,7 @@ package struct TownPlayer: Sendable {
     /// Whether the right arm holds up the lighter over every animation.
     package private(set) var carriesLighter = false
     /// The raised right hand from Harry's feet, with the arm in the pose of the lighter and Harry facing -Z.
-    private static let raisedHand = SIMD3<Float>(0.03, 1.27, -0.35)
+    private static let raisedHand = SIMD3<Float>(0.03, 1.3, -0.35)
     /// Where the lighter burns, while he carries it.
     var lighterHand: SIMD3<Float>? {
         guard carriesLighter else { return nil }
@@ -77,9 +77,15 @@ package struct TownPlayer: Sendable {
     private var fallSpeedQ12 = 0
     /// How far the body of a boss moves him with his next step, native Q12.
     var shove = SIMD2<Int>.zero
+    /// How far he has gone on his own legs since the world has last read it.
+    var way = WalkedWay()
     /// The part of the last ``shove`` that a wall has taken, turned back.
     private(set) var recoil = SIMD2<Int>.zero
     private var lastFloorQ12: Int?
+    /// The floor that a room has everywhere, whatever is in its map, native Q12.
+    var levelFloorQ12: Int?
+    /// How his last step takes him over an edge.
+    private(set) var edge: PlayerFall?
     private(set) var floorMaterial = 1
     var grounded: Bool { lastFloorQ12.map { $0 == GroanerMovement.q(-position.y) } ?? true }
     private(set) var motor: PlayerMotor?
@@ -276,6 +282,7 @@ package struct TownPlayer: Sendable {
         let travel = GroanerMovement.offset((velocity * time.delta) >> 12, along: motion.heading)
         let offset = moveInCombat(time, travel: travel, actors: actors, collision: collision)
         motion.record(offset)
+        way.add(Double(simd_length(SIMD2(Float(offset.x), Float(offset.z)))) / 4096, as: action)
         motor = motion
     }
 
@@ -311,13 +318,20 @@ package struct TownPlayer: Sendable {
         recoil = Self.recoil(from: shove, way: way, taken: [result.offset.x, result.offset.z])
         shove = .zero
         let y = GroanerMovement.q(-position.y)
-        let floor = result.material == 0 ? (lastFloorQ12 ?? y) : result.height
+        let floor = result.material == 0 ? (lastFloorQ12 ?? y) : (levelFloorQ12 ?? result.height)
         lastFloorQ12 = floor
         floorMaterial = result.material
         let dy = y + result.offset.y
         if dy > floor { fallSpeedQ12 = 0 }
         position += SIMD3(Float(result.offset.x), 0, -Float(result.offset.z)) / 4096
         position.y = -GroanerMovement.metres(min(dy, floor))
+        edge = nil
+        if floor - min(dy, floor) >= PlayerFall.drop {
+            // Player_PositionUpdate looks where he has really gone. Somebody who stands goes along the axis.
+            let way = CombatAngles.angle(result.offset.x, result.offset.z)
+            edge = PlayerFall(way: way, facing: GroanerMovement.units(yaw))
+        }
+
         return result.offset
     }
 
@@ -500,6 +514,7 @@ package struct TownPlayer: Sendable {
         let distance = simd_distance(start, next)
         position.x = next.x
         position.z = next.y
+        way.add(Double(distance), as: action)
 
         if distance < speed * dt * 0.15 {
             if action == .run && speed > 2 && !blocked { change(.wallStop) }

@@ -5,7 +5,7 @@ import SH1Assets
 /// keep one order across the player and the enemies.
 struct CombatField: Sendable {
     /// Where a lasting sound is silent, metres from Harry.
-    private static let loopRange: Float = 16
+    static let loopRange: Float = 16
 
     var random: CombatRandom
     var effects = CombatEffects()
@@ -19,8 +19,10 @@ struct CombatField: Sendable {
     /// The noise that enemies hear. It halves on each player update.
     var noise: UInt8 = 0
 
-    /// XA voice 4731, Harry in the jaws of the Split Head. It sounds until ``CombatScene/clearSounds()``.
-    var harryScreams = false
+    /// The voice that the fight has begun since the last ``CombatScene/clearSounds()``, by its number for SD_Call.
+    var voiceCommand: Int?
+    /// What has happened since the world has last read it.
+    var count = FightCount()
 
     init(random: CombatRandom) {
         self.random = random

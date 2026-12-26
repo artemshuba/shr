@@ -10,6 +10,12 @@ package struct CharacterPose: Sendable {
 }
 
 extension CharacterPose {
+    /// The whole model larger or smaller, around its own origin.
+    package func scaled(by scale: SIMD3<Float>) -> CharacterPose {
+        let change = simd_float4x4(diagonal: SIMD4(scale, 1))
+        return CharacterPose(joints: joints.map { change * $0 }, variants: variants)
+    }
+
     init(_ skeleton: [Transform], variants: Set<Int> = []) {
         self.init(joints: skeleton.map { .metres(columns: $0.basis, offset: $0.offset) }, variants: variants)
     }
