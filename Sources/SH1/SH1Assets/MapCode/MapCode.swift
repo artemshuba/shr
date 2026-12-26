@@ -27,6 +27,10 @@ package struct MapCode: Sendable {
     let range: Range<UInt32>
     /// What runs in a ``MapProgram``: ``range`` without the functions that SHR replaces.
     let running: [Range<UInt32>]
+    /// Particle_EnvironmentSet of the map, by which a scene changes the weather.
+    let weatherChoice: UInt32
+    /// Whether the map has a function for any of the particles that SHR leaves to it.
+    let drawsParticles: Bool
     let mapNumber: Int
 
     init(overlay: Data, program: GameProgram, executable: Data, map: MapName) throws {
@@ -36,7 +40,13 @@ package struct MapCode: Sendable {
         try memory.load(program.data, at: GameProgram.base)
         try memory.load(overlay, at: Self.base)
         range = UInt32(Self.base)..<UInt32(Self.base + overlay.count)
-        running = map == Self.lastRoom ? LastRoomDrawing.cut(from: range) : [range]
+        weatherChoice = memory.word(Header.address(Header.weatherChoice))
+        let ownParticles = ParticleTable.Kind.allCases.compactMap(\.place)
+        drawsParticles =
+            ownParticles.contains { [memory] in memory.word(Header.address($0)) != 0 }
+            || Self.isCalled(ConsoleLayout.Particle.glow, in: range, of: memory)
+        let drawings = map == Self.lastRoom ? LastRoomDrawing.allCases.map(\.rawValue) : []
+        running = Self.cut(drawings + [weatherChoice], from: range)
 
         // SHR lets it rain and snow by itself. A scene that starts the weather would draw it.
         let weather = memory.word(Header.address(Header.weather))
@@ -45,8 +55,26 @@ package struct MapCode: Sendable {
                 memory.write(instruction, at: weather &+ 4 * UInt32(index))
             }
         }
+        memory.write(Work.fullLamp, at: Address.work &+ Work.lampIntensity)
         self.memory = memory
         mapNumber = MapName.all.firstIndex(of: map) ?? 0
+    }
+
+    /// What is left of the code of the map without some of its functions. A call to one of them leaves it then.
+    static func cut(_ functions: [UInt32], from range: Range<UInt32>) -> [Range<UInt32>] {
+        var rest = [Range<UInt32>](), start = range.lowerBound
+        for entry in functions.filter(range.contains).sorted() {
+            rest.append(start..<entry)
+            start = entry + 4
+        }
+        return rest + [start..<range.upperBound]
+    }
+
+    /// Whether any instruction calls a function.
+    private static func isCalled(_ function: UInt32, in range: Range<UInt32>, of memory: ConsoleMemory) -> Bool {
+        /// `jal`, whose lower bits are the word of the target.
+        let call = 0x0c00_0000 | (function & 0x0fff_ffff) >> 2
+        return stride(from: range.lowerBound, to: range.upperBound, by: 4).contains { memory.word($0) == call }
     }
 
     /// What the function behind a row of the event table does. Nil if the scene is the map's own.
@@ -243,14 +271,14 @@ extension MapCode {
         return UInt32(bitPattern: Int32(value.rounded()))
     }
 
-    /// Nil as long as no function has placed one.
+    /// Nil while Harry carries it: no function has placed one yet, or Game_FlashlightAttribsSet has given it back.
     static func lamp(in memory: ConsoleMemory) -> MapLamp? {
         func angle(_ address: UInt32) -> Float {
             Float(Int16(bitPattern: memory.half(Address.work &+ address))) * .pi / 2048
         }
 
         let position = memory.vector(at: Address.work &+ Work.lampPosition)
-        guard position != .zero else { return nil }
+        guard position != .zero, memory.word(Address.work &+ Work.lampBone) == 0 else { return nil }
 
         return MapLamp(
             position: position * [1, -1, -1],

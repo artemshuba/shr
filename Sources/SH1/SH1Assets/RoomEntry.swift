@@ -10,11 +10,15 @@ package struct RoomEntry: Equatable, Sendable {
     package let hasDoorCamera: Bool
     /// The paper map of the place, by `e_PaperMapIdx`. Nil keeps the one that Harry has come with.
     package let paperMap: Int?
+    /// `field_4_5`: the weather of the room behind a door. Nil keeps the one that Harry has come with.
+    package let weather: MapClimate.Weather?
     /// The point that Harry left through, if he keeps his distance from it on the other side.
     private let origin: SIMD2<Float>?
 
     /// The bits of a point that hold its paper map, and the number there for a place without one.
     private static let paperMapMask = 31, noPaperMap = 24
+    /// The bits of a point that hold its weather, which count from one.
+    private static let weatherShift = 5, weatherMask = 15
     /// The second parameter of a point that keeps Harry's offset from the trigger he has left through.
     private static let keepsOffset = 1
     /// Points with a second parameter above ``keepsOffset`` are door segments. Harry starts in front of them.
@@ -30,8 +34,10 @@ package struct RoomEntry: Equatable, Sendable {
         position = door + SIMD2(sin(yaw), -cos(yaw)) * (segment > Self.keepsOffset ? Self.doorstep : 0)
         self.yaw = yaw
         self.hasDoorCamera = hasDoorCamera
-        let map = data.i32(point + 4) & Self.paperMapMask
+        let bits = data.i32(point + 4), map = bits & Self.paperMapMask
         paperMap = map == 0 ? nil : map == Self.noPaperMap ? 0 : map
+
+        weather = MapClimate.Weather(rawValue: (bits >> Self.weatherShift & Self.weatherMask) - 1)
 
         guard segment == Self.keepsOffset, let origin else {
             self.origin = nil

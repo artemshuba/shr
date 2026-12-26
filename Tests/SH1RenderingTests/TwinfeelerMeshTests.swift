@@ -82,9 +82,10 @@ import simd
         mesh = TwinfeelerMesh(parent: output.scene.root, assets: assets)
     }
 
-    /// Where the camera has to be for a point beside the middle of an upright picture.
+    /// Where the camera has to be for a point beside the middle of an upright picture. In the world the picture is as
+    /// much lower as the console stretches everything.
     func eye(at offset: SIMD2<Float>) -> SIMD3<Float> {
-        [offset.x - Self.half, offset.y + Self.half, Self.distance]
+        [offset.x - Self.half, offset.y / PALCamera.stretch + Self.half, Self.distance]
     }
 
     /// The same for a mark on the floor. Its lines go to the north.

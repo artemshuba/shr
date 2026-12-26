@@ -58,18 +58,9 @@ package struct LightningPicture: Sendable {
             case splash
         }
 
-        /// What its first corner is counted from.
-        package enum Origin: Sendable {
-            /// The middle of the screen.
-            case screen
-            /// The place on the screen.
-            case place
-            /// The middle of the picture that the console makes, which shows the world higher than it is.
-            case console
-        }
-
         package let look: Look
-        package let origin: Origin
+        /// Whether its first corner is counted from its place on the screen, and not from the middle of the screen.
+        package let followsPlace: Bool
         /// The light at each corner of the grid, row by row. 8 bits
         package let grid: [UInt8]
         package let columns, rows: Int
@@ -181,14 +172,12 @@ extension LightningPicture.Wave {
         rows = grid.rows
         self.corner = SIMD2<Float>(corner)
         cell = SIMD2(repeating: Float(LightGrid.cell))
-        origin = .screen
+        followsPlace = false
         self.place = CombatSpace.world(place &<< 4)
     }
 
-    /// The pixels of the console are lower than wide.
     fileprivate init(_ grid: MapEffects.Grid) {
-        let pixel = SIMD2<Float>(1, 1 / ProgramView.stretch)
-        origin = grid.followsPlace ? .place : .console
+        followsPlace = grid.followsPlace
         look =
             switch grid.look {
             case .embers: .embers
@@ -198,8 +187,8 @@ extension LightningPicture.Wave {
         self.grid = grid.levels
         columns = grid.columns
         rows = grid.rows
-        corner = SIMD2<Float>(grid.corner) * (grid.followsPlace ? pixel : .one)
-        cell = Float(grid.cell) * pixel
+        corner = SIMD2<Float>(grid.corner)
+        cell = SIMD2(repeating: Float(grid.cell))
         place = CombatSpace.world(grid.place &<< 4)
     }
 }

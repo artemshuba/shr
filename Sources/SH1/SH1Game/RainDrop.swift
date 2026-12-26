@@ -6,4 +6,6 @@ package enum RainDrop: Equatable, Sendable {
     case falling(from: SIMD3<Float>, to: SIMD3<Float>)
     /// A ring on the ground. The step runs from 2 to 16 and may lie between two pictures.
     case splash(at: SIMD3<Float>, step: Float)
+    /// What runs down a wet surface. The step runs from 2 to 48.
+    case streak(from: SIMD3<Float>, to: SIMD3<Float>, step: Int)
 }

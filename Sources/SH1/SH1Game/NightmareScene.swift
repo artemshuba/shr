@@ -116,7 +116,7 @@ struct NightmareScene: Sendable {
         let cuts = walk == nil
         // The camera reads Harry before this tick moves him.
         command = .slowShot(
-            eye: Self.waitingEye, target: player.position + Self.chest, cuts: cuts ? .all : [], limits: Self.limits)
+            eye: Self.waitingEye, target: player.position + Self.chest, cuts: cuts, limits: Self.limits)
         if walk == nil {
             walk = FootstepMotion(route: Self.route, player: player, finalHeading: Self.finalHeading, gait: .walk)
             walk?.faceRoute(startsWalking: true)

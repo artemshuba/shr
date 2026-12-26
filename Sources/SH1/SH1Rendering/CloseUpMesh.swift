@@ -51,8 +51,9 @@ final class CloseUpMesh {
                 for (index, corner) in part.corners.enumerated() {
                     let point = turn.act(corner.position * closeUp.scale) + [0, Self.drop, Self.distance]
                     let depth = Self.depth * point.z / Self.distance
-                    let side = SIMD2(point.x, -point.y) / point.z * depth
-                    let place = view.eye + view.forward * depth + view.right * side.x + view.up * side.y
+                    // The picture shows it higher than it is, like all the world.
+                    let side = SIMD2(point.x, -point.y * PALCamera.stretch) / point.z * depth
+                    let place = view.point(at: [side.x, side.y, depth])
                     let light = Self.light(on: turn.act(corner.normal))
                     vertices[index].position = Vector3(place.x, place.y, place.z)
                     vertices[index].color = Vector3(light, light, light)

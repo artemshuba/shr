@@ -45,7 +45,8 @@ private let size = CGSize(width: 320, height: 240)
     #expect(fire.isVisible)
     fire.isVisible = false
     let dark = try #require(await stage.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
-    #expect(brightness(burning, x: 140..<180, y: 100..<140) > 3 * brightness(dark, x: 140..<180, y: 100..<140))
+    let flames = (x: 142..<178, y: 102..<138)
+    #expect(brightness(burning, x: flames.x, y: flames.y) > 3 * brightness(dark, x: flames.x, y: flames.y))
     #expect(brightness(burning, x: 0..<40, y: 0..<40) == brightness(dark, x: 0..<40, y: 0..<40))
 
     // No flashlight, so nothing shines into the camera.

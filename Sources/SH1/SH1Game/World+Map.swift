@@ -44,7 +44,8 @@ extension World {
     mutating func startVisit(from save: StorySave?) {
         guard let story = map.story, !isPractice else { return }
 
-        visit = MapVisit(story, map: map.location.name, enemies: save?.livingEnemies ?? [:])
+        visit = MapVisit(
+            story, map: map.location.name, weather: map.climate.weather, enemies: save?.livingEnemies ?? [:])
         if save == nil {
             screen = .black
             screen.start(.reveals)
@@ -64,6 +65,7 @@ extension World {
 
         let situation = situation
         if let song = visit?.pickSong(behind: door.song, in: situation) { storyMusic?.swap(to: song) }
+        if case .room(let entry) = door.target, let weather = entry.weather { visit?.weather = weather }
         settle(isNewMap: false)
         playDoor(map.story?.sounds(of: door.sound).closes)
     }
@@ -81,7 +83,7 @@ extension World {
         visit?.findRoom(at: player.groundPosition)
         enterProgram(isNewMap: isNewMap)
         recallEnemies()
-        startSnow(in: visit?.room ?? 0)
+        startWeather(visit?.weather ?? map.climate.weather, in: visit?.room ?? 0)
         look(raw: 0)
         spawnEnemies(isArriving: true)
     }

@@ -11,7 +11,7 @@ struct SceneFigure: Sendable {
 
     private(set) var clip: SceneClip
     private(set) var blend = PoseBlend()
-    /// Keys since the start of the clip.
+    /// Keys since the first one of the clip. A clip that runs backward begins at its last one.
     private var progress = 0.0
     /// The sounds of the clip that have played, by their places in it.
     private var played = Set<Int>()
@@ -23,7 +23,7 @@ struct SceneFigure: Sendable {
     /// Whether the clip has taken over from the one before it.
     var isActive: Bool { blend.weight == 1 }
     /// AnimPlaybackState_End.
-    var isOver: Bool { isActive && !clip.loops && key == clip.keys.upperBound }
+    var isOver: Bool { isActive && !clip.loops && progress == (clip.rate < 0 ? 0 : clip.length) }
     var sample: PoseSample {
         let next = key < clip.keys.upperBound ? key + 1 : clip.loops ? clip.keys.lowerBound : key
         return PoseSample(frame: key, next: next, fraction: Float(progress - progress.rounded(.down)))
@@ -37,7 +37,7 @@ struct SceneFigure: Sendable {
     mutating func play(_ next: SceneClip) {
         blend = next.blendRate == nil ? PoseBlend() : PoseBlend(from: sample, weight: 0)
         clip = next
-        progress = 0
+        progress = next.rate < 0 ? next.length : 0
         played = []
     }
 
@@ -62,11 +62,11 @@ struct SceneFigure: Sendable {
 
         let noise = listen()
         progress += seconds * clip.rate
-        let last = Double(clip.keys.count - 1)
         if clip.loops {
-            progress = progress.truncatingRemainder(dividingBy: last + 1)
+            let count = clip.length + 1
+            progress = (progress + count).truncatingRemainder(dividingBy: count)
         } else {
-            progress = min(progress, last)
+            progress = min(max(progress, 0), clip.length)
         }
         return noise
     }

@@ -15,7 +15,7 @@ final class StormMesh {
     static let id = "shr.map7_s03.storm"
 
     /// What a packet does to the picture behind it. The shader has the same numbers.
-    private enum Kind: Float { case plain, adds, covers }
+    enum Kind: Float { case plain, adds, covers }
 
     /// Something in the room, which is drawn in the order of its distance.
     private struct Layer {
@@ -47,11 +47,9 @@ final class StormMesh {
         let brightness: Float
 
         /// The distance of the screen, in pixels.
-        var projection: Float { 0.5 * StormMesh.logicalLines / tan(fov * .pi / 360) }
+        var projection: Float { 1 / PALCamera.pixel(fov: fov) }
     }
 
-    /// The picture of the original is this many lines high.
-    nonisolated private static let logicalLines: Float = 255
     private static let triangles = [0, 1, 2, 2, 1, 3]
     /// The part of the picture that a piece of a bolt shows, in texels.
     private static let pieceSize = SIMD2<Float>(64, 127)
@@ -86,14 +84,19 @@ final class StormMesh {
         part.castsShadows = false
         let image = TextureAsset(
             width: LightningSheets.side, height: LightningSheets.height, bytes: assets.lightningSheets.rgba)
-        material = ShaderMaterial(
-            shaderID: Self.id, textures: [.generated(image, colorEncoding: .linear)],
-            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
+        material = Self.material(image)
         part.material = material
         node.addComponent(part)
         node.isVisible = false
         parent.addChild(node)
         ShaderWarmup.add([Self.id], to: parent)
+    }
+
+    /// Pictures of `image` that do what the ``Kind`` in the second coordinates of their corners says.
+    static func material(_ image: TextureAsset) -> ShaderMaterial {
+        ShaderMaterial(
+            shaderID: id, textures: [.generated(image, colorEncoding: .linear)],
+            fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
     }
 
     static func register(on renderer: MetalRenderer) throws {
@@ -128,7 +131,7 @@ final class StormMesh {
 
     private func layer(of piece: LightningPicture.Piece, palette: Int, shot: Shot) -> Layer? {
         let corners = piece.corners.map { $0 - shot.origin }
-        let depth = simd_dot(corners.reduce(.zero, +) / Float(corners.count) - shot.view.eye, shot.view.forward)
+        let depth = shot.view.depth(of: corners.reduce(.zero, +) / Float(corners.count))
         guard depth > 0 else { return nil }
 
         let first = SIMD2<Float>(0, piece.isOdd ? 0 : Self.pieceSize.y)
@@ -144,7 +147,7 @@ final class StormMesh {
 
     private func layer(of spark: LightningPicture.Spark, shot: Shot) -> Layer? {
         let view = shot.view, center = spark.position - shot.origin
-        let depth = simd_dot(center - view.eye, view.forward)
+        let depth = view.depth(of: center)
         guard depth > 0, spark.light > 0 else { return nil }
 
         let frame = spark.frame, size = SIMD2<Float>(frame.size)
@@ -170,7 +173,7 @@ final class StormMesh {
         let scale = spark.size / 256, start = -SIMD2<Float>(spark.frame.anchor) * scale
         return (0..<4).map { index in
             let place = start + SIMD2(Float(index % 2), Float(index / 2)) * SIMD2<Float>(spark.frame.size) * scale
-            return center + view.right * place.x - view.up * place.y
+            return center + view.pictureRight * place.x - view.pictureUp * place.y
         }
     }
 
@@ -190,7 +193,7 @@ final class StormMesh {
     /// func_800DF418, func_800D77E4, func_800D625C and func_800D6C0C. The grid lies on the screen, as far away as the
     /// middle of the wave. The rows of the embers come closer from the top to the bottom.
     private func layers(of wave: LightningPicture.Wave, shot: Shot) -> [Layer] {
-        let middle = simd_dot(wave.place - shot.origin - shot.view.eye, shot.view.forward)
+        let middle = shot.view.depth(of: wave.place - shot.origin)
         guard let palette = waveColors[wave.look], middle > 0 || wave.look == .embers else { return [] }
 
         let colors = wave.grid.map { palette[Int($0)] }, first = corner(of: wave, shot: shot)
@@ -216,17 +219,7 @@ final class StormMesh {
 
     /// The first corner of a grid from the middle of the screen, in pixels.
     private func corner(of wave: LightningPicture.Wave, shot: Shot) -> SIMD2<Float> {
-        guard wave.origin != .screen else { return wave.corner }
-
-        let place = wave.place - shot.origin, middle = project(place, shot: shot)
-        if wave.origin == .place { return middle.pixel + wave.corner }
-
-        // vbSetWorldScreenMatrix stretches the world before it turns it, so the error depends on where the camera looks.
-        let stretch = SIMD3<Float>(1, ProgramView.stretch, 1), pixel = SIMD2<Float>(1, 1 / ProgramView.stretch)
-        let eye = shot.view.eye, stretched = project(eye + (place - eye) * stretch, shot: shot)
-        guard middle.depth > 0, stretched.depth > 0 else { return wave.corner * pixel }
-
-        return middle.pixel + (wave.corner - stretched.pixel) * pixel
+        wave.followsPlace ? project(wave.place - shot.origin, shot: shot).pixel + wave.corner : wave.corner
     }
 
     /// func_800D87D4
@@ -273,9 +266,9 @@ final class StormMesh {
 
     /// `Vw_TransformAndProjectPoint`. The pixel of a point from the middle of the screen, to the right and down.
     private func project(_ point: SIMD3<Float>, shot: Shot) -> (pixel: SIMD2<Float>, depth: Float) {
-        let view = shot.view, way = point - view.eye, depth = simd_dot(way, view.forward)
+        let place = shot.view.place(of: point), depth = place.z
         let scale = depth * 256 > shot.projection / 2 ? shot.projection / (depth * 256) : Self.mostScale
-        let pixel = SIMD2(simd_dot(way, view.right), -simd_dot(way, view.up)) * 256 * scale
+        let pixel = SIMD2(place.x, -place.y) * 256 * scale
         let edge = SIMD2(repeating: Self.screen)
         return (simd_clamp(pixel, -edge, edge - 1), depth)
     }
@@ -283,7 +276,7 @@ final class StormMesh {
     /// The point behind a pixel.
     private func point(at pixel: SIMD2<Float>, depth: Float, shot: Shot) -> SIMD3<Float> {
         let place = pixel * depth / shot.projection
-        return shot.view.eye + shot.view.forward * depth + shot.view.right * place.x - shot.view.up * place.y
+        return shot.view.point(at: [place.x, -place.y, depth])
     }
 
     // MARK: - Packets

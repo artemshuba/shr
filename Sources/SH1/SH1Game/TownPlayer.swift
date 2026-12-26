@@ -84,6 +84,8 @@ package struct TownPlayer: Sendable {
     private var lastFloorQ12: Int?
     /// The floor that a room has everywhere, whatever is in its map, native Q12.
     var levelFloorQ12: Int?
+    /// Where a scene has him climb a ladder, away from any floor.
+    private var climbingHeight: Float?
     /// How his last step takes him over an edge.
     private(set) var edge: PlayerFall?
     private(set) var floorMaterial = 1
@@ -442,7 +444,17 @@ package struct TownPlayer: Sendable {
         travel(dt, forward: input.forward > 0, collision: collision)
     }
 
+    /// A scene keeps him at a height of its own, or lets him go to the floor.
+    mutating func lift(to height: Float?, collision: TownCollision) {
+        defer { climbingHeight = height }
+        guard height != nil || climbingHeight != nil else { return }
+
+        position.y = height ?? collision.ground(groundPosition) ?? position.y
+    }
+
     private mutating func settle(_ dt: Float, collision: TownCollision) {
+        guard climbingHeight == nil else { return }
+
         let height = collision.ground([position.x, position.z]) ?? position.y
         position.y += (height - position.y) * min(1, dt * 22)
     }

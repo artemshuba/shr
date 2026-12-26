@@ -133,7 +133,7 @@ struct AlleyCameraTests {
                 camera.apply(
                     .slowShot(
                         eye: [-254.63, 0.77, -219.56], target: scene([point.x, 0, point.y]) + [0, 0.6, 0],
-                        cuts: step == 0 ? .all : [], limits: NightmareScene.limits))
+                        cuts: step == 0, limits: NightmareScene.limits))
             }
 
             camera.update(

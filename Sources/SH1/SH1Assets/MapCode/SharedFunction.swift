@@ -185,10 +185,10 @@ package enum SharedFunction: UInt32, Sendable {
     case mixModel = 0x8003_cf98  // WorldGfx_CharaModelMaterialSet
 
     case spillBlood = 0x8005_f138  // func_8005F6B0
-
-    // What SHR does not show yet.
     /// A place among the particles.
     case newParticle = 0x8005_e268  // Particle_FreeSlotGet
+
+    // What SHR does not show yet.
     case clearParticles = 0x8005_e194  // func_8005E70C
     case splashBlood = 0x8006_2090  // func_800625F4
     /// The colour of a shape in the light of the map.
@@ -199,8 +199,6 @@ package enum SharedFunction: UInt32, Sendable {
     case lampShare = 0x8005_57fc  // func_80055D78
     /// The parts of a character that show, by their bones.
     case shownParts = 0x8003_b898  // WorldGfx_CharaModelBoneNodesGet
-    /// A round light over a lamp.
-    case drawGlow = 0x8006_49a4  // func_80064F04
     /// The image that covers a surface of the map.
     case surfaceImage = 0x8004_1bc0  // WorldMap_ActiveTextureInfoGet
     /// The people who have made the game, from STF_ROLL.BIN.
@@ -231,8 +229,8 @@ package enum SharedFunction: UInt32, Sendable {
     /// Whether the story goes on without what this one shows.
     var isMissing: Bool {
         switch self {
-        case .newParticle, .splashBlood, .lightColor, .fogColor, .fogDepth, .shownParts,
-            .drawGlow, .surfaceImage, .drawSpaceCredits:
+        case .splashBlood, .lightColor, .fogColor, .fogDepth, .shownParts,
+            .surfaceImage, .drawSpaceCredits:
             true
         default: false
         }

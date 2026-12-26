@@ -11,9 +11,9 @@ struct CameraCutTests {
     private static let step: Float = 1 / 120
 
     @Test func eyeAndViewCutAlone() {
-        let start = Self.camera().pose, whole = Self.camera(cutting: .all).pose
-        let eye = Self.camera(cutting: .eye).pose, view = Self.camera(cutting: .view).pose,
-            none = Self.camera(cutting: []).pose
+        let start = Self.camera().pose, whole = Self.camera(cutting: (true, true)).pose
+        let eye = Self.camera(cutting: (true, false)).pose, view = Self.camera(cutting: (false, true)).pose,
+            none = Self.camera(cutting: (false, false)).pose
 
         #expect(eye.position == whole.position && view.position != whole.position && none.position != whole.position)
         #expect(
@@ -24,24 +24,34 @@ struct CameraCutTests {
     /// The fixed shot of a staircase asks for its cut in every picture.
     @Test func aCutToTheSamePlaceIsNone() {
         var camera = Self.camera()
-        #expect(!Self.show(Self.first, cuts: .all, by: &camera))
-        #expect(Self.show(Self.second, cuts: .all, by: &camera))
-        #expect(!Self.show(Self.second, cuts: .all, by: &camera))
+        #expect(!Self.show(Self.first, cuts: (true, true), by: &camera))
+        #expect(Self.show(Self.second, cuts: (true, true), by: &camera))
+        #expect(!Self.show(Self.second, cuts: (true, true), by: &camera))
+    }
+
+    /// vcUserCamTarget takes back the cut of a release in the same picture, and vcUserWatchTarget does not.
+    @Test func onlyANewEyeTakesBackACut() {
+        var shot = SceneShot(cutsEye: true, cutsTarget: true)
+        let takesEye = shot.take(.eye(Self.first.eye, limits: CameraLimits().move, cuts: false))
+        let takesTarget = shot.take(.target(Self.first.target, limits: CameraLimits().turn, cuts: false))
+        #expect(takesEye && takesTarget && !shot.cutsEye && shot.cutsTarget)
     }
 
     /// The camera at the first shot, or one step behind the change to the second one.
-    private static func camera(cutting cuts: CameraCut? = nil) -> RoadCamera {
+    private static func camera(cutting cuts: (eye: Bool, view: Bool)? = nil) -> RoadCamera {
         var camera = RoadCamera(zones: [])
-        show(first, cuts: .all, by: &camera)
+        show(first, cuts: (true, true), by: &camera)
         if let cuts { show(second, cuts: cuts, by: &camera) }
         return camera
     }
 
     @discardableResult
     private static func show(
-        _ shot: (eye: SIMD3<Float>, target: SIMD3<Float>), cuts: CameraCut, by camera: inout RoadCamera
+        _ shot: (eye: SIMD3<Float>, target: SIMD3<Float>), cuts: (eye: Bool, view: Bool),
+        by camera: inout RoadCamera
     ) -> Bool {
-        camera.apply(.slowShot(eye: shot.eye, target: shot.target, cuts: cuts, limits: CameraLimits()))
+        camera.apply(
+            .part(SceneShot(eye: shot.eye, target: shot.target, cutsEye: cuts.eye, cutsTarget: cuts.view)))
         return camera.update(
             CameraSubject(position: .zero, yaw: 0, speed: 0, turnRate: 0, heading: 0), seconds: step)
     }

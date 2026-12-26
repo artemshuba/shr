@@ -48,7 +48,7 @@ final class VeiledBody {
             let middle = vertices[first..<first + 3].reduce(SIMD3<Float>.zero) {
                 $0 + SIMD3($1.position.x, $1.position.y, $1.position.z)
             }
-            return (first, depth: simd_dot(middle / 3 - view.eye, view.forward))
+            return (first, depth: view.depth(of: middle / 3))
         }
         let sorted = faces.sorted { $0.depth > $1.depth }.flatMap { vertices[$0.0..<$0.0 + 3] }
         part.mesh.mutateVertices { $0 = sorted }

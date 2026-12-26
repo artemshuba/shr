@@ -8,12 +8,6 @@ struct SnowField: Sendable {
     private static let widening = 2
     /// Flakes for each one of the original.
     static let density = widening * widening
-    /// Metres around the middle.
-    static let reach = 5 * widening
-    /// New flakes per picture.
-    static let spawnLimit = 3 * density
-    /// Q12 metres.
-    private static let height = 6 * 4096
     /// A flake moves by four times its drift and by twice its speed per picture, in Q12 metres.
     private static let startSpeed = 100
     /// Pictures from the landing to the last one that shows the flake.
@@ -23,7 +17,7 @@ struct SnowField: Sendable {
     /// Q12 metres. The original lets a flake sink into a curb of this height and draws it over the curb. Here it would
     /// be hidden, so it stops on top.
     private static let curb = 819
-    /// With this many flakes of the original or fewer, the snow is turning into rain and new flakes fall faster.
+    /// While the snow turns into rain, new flakes fall faster with this many of the original or fewer.
     private static let thinSnow = StreetWeather.particleCount / 2
     private static let heavySpeeds = 5...1000
     /// The share of the wind that a flake takes on, from the heaviest to the lightest.
@@ -33,12 +27,26 @@ struct SnowField: Sendable {
     /// WeatherParticle_SnowInit runs this many pictures before the first one.
     private static let warmUp = 150
 
+    /// What the code of each map says for itself.
+    struct Manner: Equatable, Sendable {
+        /// Metres around the middle in the original. ``SnowField/widening`` stretches it.
+        let reach: Int
+        /// Where the flakes start, in Q12 metres.
+        let height: Int
+        /// Whether a flake lies on the ground for a while. Otherwise it is gone at once.
+        let rests: Bool
+
+        static let usual = Manner(reach: 5, height: 6 * 4096, rests: true)
+        /// MAP1_S06, the school after the nightmare.
+        static let school = Manner(reach: 6, height: 10 * 4096, rests: false)
+    }
+
     private struct Flake {
         var place: SIMD2<Float>
         var drift = SIMD2<Int>.zero
         var speed = SnowField.startSpeed
         /// Q12 metres.
-        var height = SnowField.height
+        var height: Int
         /// `nil` in the air.
         var restStep: Int?
         let isHeavy: Bool
@@ -69,8 +77,11 @@ struct SnowField: Sendable {
     private var random = CombatRandom()
     /// Pictures that have not passed yet, less than one.
     private var remainder = 0.0
+    private let manner: Manner
     /// Nil on ground that stays where it is.
     let stream: Stream?
+    /// Whether Harry is in a room without any snow. The flakes wait for him.
+    var isPaused = false
     /// Seconds since the snow began.
     private var age = 0.0
 
@@ -78,18 +89,22 @@ struct SnowField: Sendable {
     /// it.
     var cover: Float? { stream.flatMap { age > $0.coverDelay ? $0.cover : nil } }
 
-    private var reach: Int { stream.map { $0.reach * Self.widening } ?? Self.reach }
+    /// Metres around the middle.
+    var reach: Int { (stream?.reach ?? manner.reach) * Self.widening }
 
     /// The flakes at the current time, one picture behind it.
     var flakes: [SnowFlake] {
+        guard !isPaused else { return [] }
+
         let fraction = Float(remainder)
         return zip(last, slots).compactMap { old, new in
             old.flatMap { flake(from: $0, to: new, at: fraction) }
         }
     }
 
-    init(walls: SnowWalls = SnowWalls(), stream: Stream? = nil) {
+    init(walls: SnowWalls = SnowWalls(), manner: Manner = .usual, stream: Stream? = nil) {
         self.walls = walls
+        self.manner = manner
         self.stream = stream
     }
 
@@ -100,6 +115,8 @@ struct SnowField: Sendable {
         seconds: Double, weather: StreetWeather, camera: CameraPose, wind: AirFlow? = nil,
         floor: (SIMD2<Float>) -> Float
     ) {
+        guard !isPaused else { return }
+
         if view == nil {
             for _ in 0..<Self.warmUp { step(weather, camera: camera, wind: wind, floor: floor) }
         }
@@ -130,12 +147,12 @@ struct SnowField: Sendable {
         var spawned = 0
         for index in 0..<count {
             guard var flake = slots[index] else {
-                guard spawned < Self.spawnLimit else { continue }
+                guard spawned < weather.snowSpawns * Self.density else { continue }
 
                 spawned += 1
                 slots[index] = Flake(
-                    place: randomPlace(in: now, shared: shared),
-                    isHeavy: weather.flakes <= Self.thinSnow)
+                    place: randomPlace(in: now, shared: shared), height: manner.height,
+                    isHeavy: weather.isChanging && weather.flakes <= Self.thinSnow)
                 continue
             }
 
@@ -156,7 +173,7 @@ struct SnowField: Sendable {
             }
             // The original counts Z the other way.
             flake.place += SIMD2(Float(flake.drift.x), -Float(flake.drift.y)) * 4 / 4096
-            if let wind { flake.place += Self.drift(of: index, at: flake.height, in: wind(flake.place)) }
+            if let wind { flake.place += drift(of: index, at: flake.height, in: wind(flake.place)) }
             flake.height -= (flake.speed >> 1) * 4
             if now.isOutside(flake.place, reach: reach) {
                 flake.jumped = true
@@ -165,13 +182,14 @@ struct SnowField: Sendable {
                     ? randomPlace(in: now, shared: shared) : now.mirrored(flake.place)
             }
             Self.land(&flake, on: floor)
-            slots[index] = flake
+            let isGone = flake.restStep != nil && !manner.rests
+            slots[index] = isGone ? nil : flake
         }
     }
 
     /// The wider area of a scene is more than the draws cover, so it takes the places of the original and spreads them.
     private mutating func randomPlace(in view: WeatherView, shared: Int) -> SIMD2<Float> {
-        guard let stream else { return view.randomPlace(reach: Self.reach, shared: shared, random: &random) }
+        guard let stream else { return view.randomPlace(reach: reach, shared: shared, random: &random) }
 
         return view.randomPlace(
             reach: stream.reach, scale: Float(Self.widening), shared: shared, random: &random)
@@ -194,10 +212,10 @@ struct SnowField: Sendable {
     }
 
     /// How far the wind carries a flake in one picture. Equal flakes would move like a sheet.
-    private static func drift(of index: Int, at height: Int, in flow: SIMD2<Float>) -> SIMD2<Float> {
+    private func drift(of index: Int, at height: Int, in flow: SIMD2<Float>) -> SIMD2<Float> {
         let share = (Float(index) * 0.618_034).truncatingRemainder(dividingBy: 1)
-        let weight = lightness.lowerBound + (lightness.upperBound - lightness.lowerBound) * share
-        let gain = 1 + aloft * Float(max(0, height)) / Float(Self.height)
+        let range = Self.lightness, weight = range.lowerBound + (range.upperBound - range.lowerBound) * share
+        let gain = 1 + Self.aloft * Float(max(0, height)) / Float(manner.height)
         return flow * weight * gain / Float(StreetWeather.framesPerSecond)
     }
 

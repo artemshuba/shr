@@ -23,8 +23,6 @@ final class TwinfeelerMesh {
     }
 
     private static let triangles = [0, 1, 2, 2, 1, 3]
-    /// The picture of the original is this many lines high.
-    private static let logicalLines: Float = 256
     /// Keeps a mark above the floor, metres.
     private static let lift: Float = 0.003
     /// Half of a scratch, a whole hole and whole dirt, metres.
@@ -182,12 +180,12 @@ final class TwinfeelerMesh {
     private func puff(
         at point: SIMD3<Float>, radius: Float, picture: Int, brightness: Int, shift: Int, pull: Float, shot: Shot
     ) -> Puff? {
-        let view = shot.view, ray = point - shot.origin - view.eye, depth = simd_dot(ray, view.forward)
+        let view = shot.view, ray = point - shot.origin - view.eye, depth = view.turn(ray).z
         guard depth > pull, brightness > 0 else { return nil }
 
         // Closer along the ray and smaller by the same share, it looks the same.
         let share = (depth - pull) / depth, center = view.eye + ray * share
-        let across = view.right * radius * share, up = view.up * radius * share
+        let across = view.pictureRight * radius * share, up = view.pictureUp * radius * share
         // The pictures stand on their heads.
         let corners = [center - across - up, center + across - up, center - across + up, center + across + up]
         var vertices = [Vertex]()
@@ -199,7 +197,7 @@ final class TwinfeelerMesh {
     /// func_800D0FD4
     private func puff(of column: DustColumn, light: FloorLight, shot: Shot) -> Puff? {
         let view = shot.view, center = column.point - shot.origin
-        let depth = simd_dot(center - view.eye, view.forward)
+        let depth = view.depth(of: center)
         guard column.isVisible, depth > 0 else { return nil }
 
         // The light counts at the height of the floor.
@@ -207,7 +205,7 @@ final class TwinfeelerMesh {
         let intensity = (level * column.strength) >> 12
         guard intensity > 0 else { return nil }
 
-        let pixel = depth * 2 * tan(shot.fov * .pi / 360) / Self.logicalLines
+        let pixel = depth * PALCamera.pixel(fov: shot.fov)
         let cell = ((Self.dustCell / pixel).rounded(.down) + 1) * pixel
         let columns = Self.dustColumns + 1
         var points = [SIMD3<Float>](), colors = [SIMD3<Float>]()
@@ -215,7 +213,8 @@ final class TwinfeelerMesh {
             for place in 0..<columns {
                 let offset = SIMD2(Float(place) - Self.dustCenter, Float(Self.dustLines - line)) * cell
                 points.append(
-                    Self.overFloor(center + view.right * offset.x + view.up * offset.y, eye: view.eye, shot: shot))
+                    Self.overFloor(
+                        center + view.pictureRight * offset.x + view.pictureUp * offset.y, eye: view.eye, shot: shot))
                 let isBorder = line == Self.dustLines || place == 0 || place == Self.dustColumns
                 colors.append(isBorder ? dust[0] : color(of: column, line: line, cell: place, intensity: intensity))
             }

@@ -84,18 +84,19 @@ final class Snowfall {
     ///   - beam: What lights some of them more.
     ///   - cover: The flakes behind this distance lie over everything that is farther away. Nil if all of them have
     ///     their own place in the picture.
+    ///   - setback: How much farther away than they are the picture sorts them.
     ///   - isRound: Whether they are round dots instead of the original's pixels.
     func update(
         _ flakes: [SnowFlake], view: CameraView, origin: SIMD3<Float>, fov: Float, color: SIMD3<Float>,
-        beam: SnowBeam? = nil, cover: Float? = nil, isRound: Bool
+        beam: SnowBeam? = nil, cover: Float? = nil, setback: Float = 0, isRound: Bool
     ) {
-        let halfPixel = tan(fov * .pi / 360) / 255
+        let halfPixel = PALCamera.pixel(fov: fov) / 2
         self.isRound = isRound
         if let pixels { part.material = isRound ? dots : pixels }
         sprites.removeAll(keepingCapacity: true)
         for flake in flakes {
             let point = flake.point - origin
-            let depth = simd_dot(point - view.eye, view.forward)
+            let depth = view.depth(of: point)
             guard depth > Self.nearest else { continue }
 
             // The size follows the ordering-table depth (gte_stszotz then >> 1, i.e. GTE Z >> 3). Keep it stable
@@ -106,9 +107,9 @@ final class Snowfall {
             // The flake stands on its point, so that the ground does not cover half of it.
             // The renderer decodes the color of a vertex from sRGB, so this is the factor of the original.
             let color = color + (beam?.light(at: point) ?? .zero)
-            // Closer to the eye, but in the same pixels.
-            let share = cover.map { min($0 / depth, 1) } ?? 1
-            let middle = view.eye + (point + view.up * radius - view.eye) * share
+            // Closer to the eye or farther away, but in the same pixels.
+            let share = cover.map { min($0 / depth, 1) } ?? (depth + setback) / depth
+            let middle = view.eye + (point + view.pictureUp * radius - view.eye) * share
             sprites.append(
                 Sprite(
                     middle: middle, radius: radius * share, depth: depth * share, flake: sprite,
@@ -137,7 +138,7 @@ final class Snowfall {
             guard sprite.depth < ray.depth else { return nil }
 
             let offset = ray.eye + ray.way * (sprite.depth / ray.depth) - sprite.middle
-            let across = simd_dot(offset, view.right) / sprite.radius, down = -simd_dot(offset, view.up) / sprite.radius
+            let seen = view.turn(offset) / sprite.radius, across = seen.x, down = -seen.y
             guard abs(across) < 1, abs(down) < 1, let level = level(of: sprite, across, down) else { return nil }
 
             let light = level * sprite.shade
@@ -152,7 +153,7 @@ final class Snowfall {
             let shade = sprite.shade * (level / FlakeSprite.white) * unit, tint = Vector3(shade.x, shade.y, shade.z)
             for corner in [0, 1, 2, 2, 1, 3] {
                 let u = Float(corner % 2 * 2 - 1), v = Float(corner / 2 * 2 - 1)
-                let place = middle + (view.right * u - view.up * v) * radius
+                let place = middle + (view.pictureRight * u - view.pictureUp * v) * radius
                 vertices.append(
                     Vertex(
                         position: Vector3(place.x, place.y, place.z), color: tint,

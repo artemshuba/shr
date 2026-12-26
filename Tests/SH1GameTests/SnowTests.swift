@@ -6,6 +6,8 @@ import simd
 @testable import SH1Assets
 @testable import SH1Game
 
+/// New flakes of heavy snow per picture.
+private let newFlakes = StreetWeather().snowSpawns * SnowField.density
 private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
 
 // Particle_Spawn and Particle_MovementUpdate. A flake starts at 6 m with speed 100 and gains one unit per picture on
@@ -16,11 +18,11 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     field.step(weather, camera: still) { _ in 0 }
     #expect(field.flakes.isEmpty)
     field.step(weather, camera: still) { _ in 0 }
-    #expect(field.flakes.count == SnowField.spawnLimit)
+    #expect(field.flakes.count == newFlakes)
     #expect(field.flakes.allSatisfy { $0.point.y == 6 && $0.brightness == 1 })
 
     // The first flakes keep the front of the buffer.
-    var landings = [Int](repeating: 0, count: SnowField.spawnLimit)
+    var landings = [Int](repeating: 0, count: newFlakes)
     for picture in 1...110 {
         for (index, flake) in field.flakes.prefix(landings.count).enumerated()
         where flake.brightness < 1 && landings[index] == 0 {
@@ -153,7 +155,7 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     #expect(field.flakes.count > 600)
     #expect(
         field.flakes.allSatisfy {
-            abs($0.point.x - 100) + abs($0.point.z - 47) <= Float(SnowField.reach) + 0.001
+            abs($0.point.x - 100) + abs($0.point.z - 47) <= Float(field.reach) + 0.001
         })
 }
 
@@ -193,7 +195,7 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         calm.step(weather, camera: still) { _ in 0 }
         windy.step(weather, camera: still, wind: wind) { _ in 0 }
     }
-    let ways = zip(windy.flakes, calm.flakes).prefix(SnowField.spawnLimit).map { $0.point - $1.point }
+    let ways = zip(windy.flakes, calm.flakes).prefix(newFlakes).map { $0.point - $1.point }
     #expect(ways.allSatisfy { $0.y == 0 })
     let carried = ways.map(\.x).filter { (1.6...3.2).contains($0) }.sorted()
     #expect(carried.count >= 9 && (carried.last ?? 0) - (carried.first ?? 0) > 0.4, "\(ways)")

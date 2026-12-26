@@ -1,0 +1,24 @@
+import simd
+
+/// The particles that the functions of a map draw themselves in one picture. The axes are those of the renderer.
+package struct ParticlePicture: Sendable {
+    /// One picture on four corners, in the order of a `POLY_FT4`. It is added to what is behind it.
+    package struct Packet: Sendable {
+        package let sheet: ParticleSheets.Sheet
+        package let corners: [Corner]
+    }
+
+    package struct Corner: Sendable {
+        /// On the map, in metres.
+        package let place: SIMD3<Float>
+        /// How far from there it is on the screen, to the right and up. Metres at the distance of the place
+        package let offset: SIMD2<Float>
+        package let texel: SIMD2<Float>
+        /// Where 128 keeps the color of the picture.
+        package let light: SIMD3<Float>
+    }
+
+    package internal(set) var packets = [Packet]()
+
+    package init() {}
+}

@@ -87,7 +87,7 @@ func environmentPresetsMatchTheDisc() throws {
     var weather = StreetWeather(), field = RainField()
     weather.startRain()
     weather.advance(raw: 70_000)
-    for _ in 0..<60 { field.step(weather, camera: camera) { _ in 0 } }
+    for _ in 0..<60 { field.step(weather, camera: camera) { _ in (0, 0) } }
     let drops = field.drops(at: 0.5)
     let wet = try await picture(1, drops: drops)
     #expect(zip(wet, dark).allSatisfy { Int($0) >= Int($1) - 1 } && mean(wet) > mean(dark))

@@ -132,6 +132,7 @@ extension World {
         change(from: before, to: state, picture: scene.picture)
         scene.requests.forEach { perform($0) }
         directCamera(scene.requests)
+        showGlance(in: scene.requests)
         scene.text.sound.map { playInterface($0) }
         if scene.text.stopsVoice { stopVoice() }
         if let ending = state.ending { finishGame(ending) }
@@ -199,6 +200,7 @@ extension World {
             player.place(at: new.situation.position, facing: yaw, collision: collision)
             previousStep = nil
         }
+        player.lift(to: new.keepsHeight ? new.height : nil, collision: collision)
         screen.follow(new)
         if new.bars != old.bars { lens.jump(to: new.bars) }
         framesProgram = new.bars == .appear || new.bars == .shown
@@ -219,6 +221,7 @@ extension World {
                 vibration.play(Vibration.Request(script: script, strength: strength))
             }
         case .flare(let isOn): visit?.hidesFlare = !isOn
+        case .weather(let kind): startWeather(kind, in: visit?.room ?? 0)
         case .song(let song): storyMusic?.swap(to: song)
         case .spill(let place, let isLiquid):
             encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }
@@ -241,38 +244,49 @@ extension World {
 
     /// vcUserCamTarget and vcUserWatchTarget. Whoever gives only one of them keeps the other.
     private mutating func directCamera(_ requests: [ProgramRequest]) {
-        var shot = visit?.shot ?? MapVisit.Shot(), hasChanged = false, cuts: CameraCut = []
+        var shot = (visit?.shot ?? SceneShot()).settled, hasChanged = false
         for request in requests {
             if case .releaseCamera(let cut) = request {
-                shot = MapVisit.Shot()
+                shot = SceneShot(cutsEye: cut, cutsTarget: cut)
                 hasChanged = false
-                // A shot in the same picture takes back the cut of the eye, but not that of the view.
-                if cut { cuts = .view }
                 visit?.projection = nil
                 roadCamera.apply(.release(cuts: cut))
-            } else if let cut = shot.take(request) {
+            } else if shot.take(request) {
                 hasChanged = true
-                cuts.formUnion(cut)
             }
         }
         visit?.shot = shot
-        guard hasChanged, let command = shot.command(cuts: cuts) else { return }
+        guard hasChanged else { return }
 
-        roadCamera.apply(command)
-        // The camera cuts even while the world stands still.
-        if !cuts.isEmpty && isFrozen {
-            roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
-            camera = roadCamera.pose
+        roadCamera.apply(.part(shot))
+        if shot.cuts { cutWhileFrozen() }
+    }
+
+    /// Vc_SetLookAtMatFromBoneCoord counts for one picture, whatever else the scene tells the camera.
+    private mutating func showGlance(in requests: [ProgramRequest]) {
+        let glances = requests.compactMap { request -> CameraPose? in
+            guard case .lookFromBone(let place, let axes) = request else { return nil }
+
+            return CameraPose(position: place, angles: ViewAngles(rotation: simd_quatf(axes)))
         }
+        if roadCamera.glance(from: glances.last) { cutWhileFrozen() }
+    }
+
+    /// The camera cuts even while the world stands still.
+    private mutating func cutWhileFrozen() {
+        guard isFrozen else { return }
+
+        roadCamera.update(CameraSubject(player), seconds: 0, lens: lens)
+        camera = roadCamera.pose
     }
 
     /// func_800D6C88 of MAP1_S06 has vcExecCamera show a shot while the map loads and gives the camera back at once.
     ///
     /// - Returns: Where the road camera sets out from. Nil for its usual place behind Harry.
-    private static func arrivalShot(in requests: [ProgramRequest]) -> MapVisit.Shot? {
-        var shot = MapVisit.Shot()
+    private static func arrivalShot(in requests: [ProgramRequest]) -> SceneShot? {
+        var shot = SceneShot()
         requests.forEach { _ = shot.take($0) }
-        return shot.command(cuts: .all) == nil ? nil : shot
+        return shot.isEmpty ? nil : shot
     }
 
     /// The arrow for Harry on the paper map of a number.

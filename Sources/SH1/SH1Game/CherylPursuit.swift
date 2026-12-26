@@ -37,10 +37,10 @@ struct CherylPursuit: Sendable {
         let view = CameraView(eye)
         var low = SIMD2<Float>(repeating: .infinity), high = -low
         for i in 0..<8 {
-            let d = point - view.eye + SIMD3(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? 0 : 1.5, i & 4 == 0 ? -1 : 1)
-            let depth = simd_dot(d, view.forward)
+            let seen = view.place(of: point + SIMD3(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? 0 : 1.5, i & 4 == 0 ? -1 : 1))
+            let depth = seen.z
             guard depth >= 1 / 64 && depth < 256 else { continue }
-            let xy = SIMD2(simd_dot(d, view.right), simd_dot(d, view.up)) * (projection / depth)
+            let xy = SIMD2(seen.x, seen.y) * (projection / depth)
             low = simd_min(low, xy)
             high = simd_max(high, xy)
         }

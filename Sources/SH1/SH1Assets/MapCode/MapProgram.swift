@@ -40,6 +40,9 @@ package struct MapProgram: Sendable {
         0x8005_4eb8..<0x8005_4f14,
         // Math_AngleNormalizeSigned
         0x8005_b9bc..<0x8005_b9dc,
+        // func_8005E89C, which prepares and draws the particles.
+        ConsoleLayout.Particle.update..<ConsoleLayout.Particle.updateEnd,
+        ConsoleLayout.Particle.glow..<ConsoleLayout.Particle.glowEnd,
         // Chara_NpcIdxGet, Chara_CollisionShapeOffsetsUpdate and Chara_MovementUpdate0.
         0x8005_c254..<0x8005_c5a4,
         // Player_VariableAnimDurationGet
@@ -89,6 +92,10 @@ package struct MapProgram: Sendable {
     /// The clips of every map in which he stands still or idles. SHR knows them itself.
     private static let idleClips: Set<UInt8> = [0, 1, 52, 53, 54, 55]
 
+    /// sharedFunc_800D1C38_0_s00: the values of `e_PlayerState` in which a scene keeps his height itself. He goes up and
+    /// down a ladder, and rides the clock tower down into the other school.
+    private static let climbingStates: Set<Int> = [87, 88, 106]
+
     private let code: MapCode
     private var machine: MapMachine
     private var decoder: CallDecoder
@@ -100,7 +107,9 @@ package struct MapProgram: Sendable {
     package private(set) var actors = [ProgramActor]()
     /// What the functions of the last room have drawn in the last picture.
     package private(set) var effects = MapEffects()
-    /// The same for the picture that they are at. A scene draws before the world does.
+    /// The particles that the map draws itself, as of the last picture.
+    package private(set) var particles = ParticlePicture()
+    /// The same as ``effects`` for the picture that they are at. A scene draws before the world does.
     private var drawing = LastRoomReader()
     /// How many functions have broken off, which none of the original does. The tests watch it.
     package private(set) var failures = 0
@@ -167,6 +176,7 @@ extension MapProgram {
             call(machine.memory.word(Header.address(header)), answer: answer)
         }
         moveActors(answer: answer)
+        drawParticles(answer: answer)
         surroundings.lamp = MapCode.lamp(in: machine.memory)
         let last = effects.afterimage
         effects = drawing.effects
@@ -304,6 +314,10 @@ extension MapProgram {
 
         var decoder = decoder, notes = surroundings, drawing = drawing
         let result = try? machine.run(function, arguments: arguments) { call, memory in
+            if call.address == code.weatherChoice {
+                MapClimate.Weather(rawValue: call.number(0)).map { _ = answer(.weather($0)) }
+                return 0
+            }
             if code.range.contains(call.address) {
                 LastRoomDrawing(rawValue: call.address).map { drawing.read($0, call, in: &memory) }
                 return 0
@@ -415,6 +429,8 @@ extension MapProgram {
         state.worldTime = memory.signedWord(Address.worldTime)
         state.fadeSpeed = memory.signedWord(Address.fadeSpeed)
         state.isHarryDirected = memory.byte(Address.isHarryDirected) != 0
+        state.keepsHeight =
+            state.isHarryDirected && Self.climbingStates.contains(memory.signedWord(work &+ Work.harryState))
         state.isHarryVisible = memory.half(harry &+ Character.clipFlags) & 2 != 0
         state.isWorldHidden = memory.word(work &+ Work.pictureFlags) & 1 != 0
         state.bansEnemies = memory.word(work &+ Work.sceneFlags) & Self.banBit != 0
@@ -452,6 +468,47 @@ extension MapProgram {
     }
 
     private func memoryWord(_ address: UInt32) -> UInt32 { machine.memory.word(address) }
+}
+
+/// The particles of the map.
+extension MapProgram {
+    /// func_8005E89C. It runs once without any particle, which prepares what they share and draws the running water.
+    /// Then each of them draws on its own, so that its packets and its points belong together.
+    private mutating func drawParticles(answer: Answer) {
+        let table = ParticleTable(in: machine.memory)
+        guard table.isInUse(in: machine.memory) else {
+            particles = ParticlePicture()
+            return
+        }
+
+        var reader = ParticleReader()
+        let size = Header.address(Header.particleCount)
+        machine.memory.write(UInt16(0), at: size)
+        draw(ConsoleLayout.Particle.update, answer: answer)
+        reader.read(.stream, machine.geometry.projections, from: machine.memory)
+        machine.memory.write(UInt16(table.count), at: size)
+
+        for slot in 0..<table.count {
+            guard let kind = table.kind(of: slot, in: machine.memory) else { continue }
+
+            let number = UInt32(slot), function = ParticleTable.function(of: kind, in: machine.memory)
+            guard let sheet = kind.sheet else {
+                call(function, arguments: [number], answer: answer)
+                continue
+            }
+
+            draw(function, arguments: [Address.packetPointer, number], answer: answer)
+            reader.read(sheet, machine.geometry.projections, from: machine.memory)
+        }
+        particles = reader.picture
+    }
+
+    /// Lets a function begin its packets at the usual place.
+    private mutating func draw(_ function: UInt32, arguments: [UInt32] = [], answer: Answer) {
+        machine.memory.write(Address.packets, at: Address.packetPointer)
+        machine.geometry.forgetProjections()
+        call(function, arguments: arguments, answer: answer)
+    }
 }
 
 /// Harry in a scene.
@@ -512,6 +569,8 @@ extension MapProgram {
         let memory = machine.memory
         let first = memory.signedHalf(clip &+ ConsoleLayout.Clip.first)
         let last = memory.signedHalf(clip &+ ConsoleLayout.Clip.last)
+        // Where the clip will begin, which is its last key if it runs backward.
+        let goal = memory.signedHalf(link &+ ConsoleLayout.Clip.last)
         let share = Double(memory.signedHalf(model &+ Character.clipShare)) / 4096
         return HarryMotion(
             clip: HarryClip(
@@ -520,7 +579,7 @@ extension MapProgram {
                 loops: memory.word(clip &+ ConsoleLayout.Clip.player) == Self.loop,
                 blendRate: blendRate),
             isHeld: memory.half(model &+ Character.clipFlags) & 1 == 0,
-            key: isBlending ? Double(first) : Double(memory.signedWord(model &+ Character.clipTime)) / 4096,
+            key: isBlending ? Double(goal) : Double(memory.signedWord(model &+ Character.clipTime)) / 4096,
             share: isBlending ? share : 1)
     }
 

@@ -236,6 +236,8 @@ package struct World: Sendable {
     private var rain = RainField()
     /// `nil` where it never snows.
     private var snow: SnowField?
+    /// The walls of the last snow, for the next one.
+    private var snowWalls = SnowWalls()
     /// Carries the snow. Only a mod brings wind, the original has none here.
     package var wind: AirFlow?
     package private(set) var lighter = Lighter()
@@ -355,6 +357,16 @@ package struct World: Sendable {
     package var snowflakes: [SnowFlake] { snow?.flakes ?? [] }
     /// The distance from the camera beyond which the flakes cover the picture. Nil where they never do.
     package var snowCover: Float? { snow?.cover }
+    /// How much farther away than they are the picture sorts the flakes, in metres.
+    package var snowSetback: Float { snow?.walls.setback ?? 0 }
+    /// What the functions of the map draw themselves. Nil in a map without a story of its own.
+    package var particles: ParticlePicture? { visit?.program.particles }
+    /// Whether a scene keeps the rays of the lamp out of the picture.
+    package var hidesFlare: Bool { visit?.hidesFlare ?? false }
+    /// The color of the drops where the map has a light of its own, WorldEnv_SnowRainColorGet.
+    package var rainColor: SIMD3<Int>? {
+        visit?.lights.map { encounter?.scene.night?.isOn == false ? $0.off.rain : $0.on.rain }
+    }
     package var defaultFOV: Float {
         guard controlling else { return 66 }
         return PALCamera.fov()
@@ -512,7 +524,8 @@ package struct World: Sendable {
         rainMix = nil
         rain = RainField()
         snow = nil
-        startSnow(in: 0)
+        snowWalls = SnowWalls()
+        startWeather(map.climate.weather, in: 0)
         lighter = Lighter()
         wheelchair = Wheelchair()
         insects = AlleyInsects()
@@ -986,13 +999,13 @@ package struct World: Sendable {
         trail = CameraTrail()
         let subject = encounter?.scene.cameraSubject(player, turnRate: 0, elapsed: 0) ?? CameraSubject(player)
         pursuit.command.map { roadCamera.apply($0) }
-        if let arrival = visit?.arrivalShot?.command(cuts: .all) {
+        if let arrival = visit?.arrivalShot {
             visit?.arrivalShot = nil
-            roadCamera.apply(arrival)
+            roadCamera.apply(.part(arrival))
             roadCamera.update(withHead(subject), seconds: 0, lens: lens)
             roadCamera.apply(.release(cuts: false))
         }
-        visit?.shot.command(cuts: .all).map { roadCamera.apply($0) }
+        if let shot = visit?.shot, !shot.isEmpty { roadCamera.apply(.part(shot)) }
         aimCarousel(looksAhead: false, isNew: true, seconds: 0)
         roadCamera.update(withHead(subject), seconds: 0, lens: lens)
         camera = roadCamera.pose
@@ -1074,9 +1087,13 @@ package struct World: Sendable {
         if let cue { darknessCue = cue }
         if cue == .deepens { weather.startRain() }
         lighter.update(raw: raw, flickers: events.flags.contains(LighterScene.litFlag), random: &random)
+        updateRain(raw: raw)
+    }
+
+    private mutating func updateRain(raw: Int) {
         let eye = eye, height = player.position.y
         weather.advance(raw: raw) { weather in
-            rain.step(weather, camera: eye) { collision.ground($0) ?? height }
+            rain.step(weather, camera: eye) { (collision.ground($0) ?? height, collision.material(at: $0)) }
         }
         rainMix = weather.rainAttenuation.map {
             CombatMix(attenuation: $0, balance: CombatMix.pan(player.position, eye))
@@ -1308,16 +1325,24 @@ package struct World: Sendable {
         insects.update(raw: raw, player: player.groundPosition, flame: player.lighterHand)
     }
 
-    /// WeatherParticle_SystemUpdate as a room loads.
-    mutating func startSnow(in room: Int) {
-        guard map.location.hasWeather, map.climate.weather == .heavySnow else {
+    /// Particle_EnvironmentSet and WeatherParticle_SystemUpdate as a room loads, or in a scene that changes the weather.
+    mutating func startWeather(_ kind: MapClimate.Weather, in room: Int) {
+        guard map.location.hasWeather else {
             snow = nil
             return
         }
 
-        var walls = snow?.walls ?? SnowWalls()
-        walls.enter(room, of: map.location)
-        snow = SnowField(walls: walls)
+        weather = StreetWeather(kind)
+        if let last = snow?.walls { snowWalls = last }
+        rain = RainField(isUnderWay: weather.drops > 0, hasRunningStreaks: map.location == .otherSchoolRoof)
+        guard weather.flakes > 0 else {
+            snow = nil
+            return
+        }
+
+        // The walls of the last room stay where the new one has none.
+        snowWalls.enter(room, of: map.location)
+        snow = SnowField(walls: snowWalls, manner: map.location == .schoolAfter ? .school : .usual)
     }
 
     /// WeatherParticle_SystemUpdate in the last scene, where the ground goes by under Harry.
@@ -1345,6 +1370,7 @@ package struct World: Sendable {
         guard snow?.stream == nil else { return }
 
         let harry = CombatSpace.native(player.position), room = visit?.room ?? 0, location = map.location
+        snow?.isPaused = !SnowWalls.open(room, of: location)
         snow?.walls.follow(harry, in: room, of: location)
         let height = player.position.y
         snow?.advance(seconds: seconds, weather: weather, camera: camera, wind: wind) {
@@ -1534,6 +1560,7 @@ package struct World: Sendable {
         updateEnemies(raw: raw)
         countFight()
         updateVisit()
+        if visit != nil { updateRain(raw: isFrozen ? 0 : raw) }
     }
 
     /// Harry's native X and Z before he moves, Q12.

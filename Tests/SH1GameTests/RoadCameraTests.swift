@@ -68,7 +68,7 @@ struct RoadCameraTests {
                 // the event. Check the lens during the last active frame.
                 if !world.inCutscene { break }
                 if frame == 1 { #expect(fov > 50) }
-                if frame >= hz { #expect(abs(fov - 37.463) < 0.001) }
+                if frame >= hz { #expect(abs(fov - 35.401) < 0.001) }
                 if world.visiblePlayer?.action == .run { running += 1 }
                 if running == hz * 2 {
                     let actor = try #require(world.visiblePlayer)

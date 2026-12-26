@@ -22,14 +22,4 @@ enum LastRoomDrawing: UInt32, CaseIterable {
 
     /// The function that leaves the last picture in the new one draws with it, and nothing else in the map does.
     static let trail = SharedFunction.drawMode
-
-    /// What is left of the code of the map without them. A call to one of them leaves it then.
-    static func cut(from range: Range<UInt32>) -> [Range<UInt32>] {
-        var rest = [Range<UInt32>](), start = range.lowerBound
-        for entry in allCases.map(\.rawValue).sorted() {
-            rest.append(start..<entry)
-            start = entry + 4
-        }
-        return rest + [start..<range.upperBound]
-    }
 }

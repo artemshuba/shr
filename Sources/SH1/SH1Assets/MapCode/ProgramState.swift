@@ -64,6 +64,8 @@ package struct ProgramState: Sendable, Equatable {
     package internal(set) var isWorldHidden = false
     /// Whether a scene moves Harry.
     package var isHarryDirected = false
+    /// Whether Harry stays at ``height``, away from the floor.
+    package internal(set) var keepsHeight = false
     /// The ending that the player has seen, as a bit of `e_GameEndingFlags`. The game is over then.
     package internal(set) var ending: Int?
 

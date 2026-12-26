@@ -116,12 +116,12 @@ func darknessFallsInTheCourtyard() throws {
     #expect(weather.drops == 300)
 
     // Ten drops start with each picture, and each picture shows the last one until the next is complete.
-    field.step(weather, camera: eye) { _ in -0.7 }
+    field.step(weather, camera: eye) { _ in (-0.7, 0) }
     #expect(field.drops(at: 0).isEmpty)
-    field.step(weather, camera: eye) { _ in -0.7 }
+    field.step(weather, camera: eye) { _ in (-0.7, 0) }
     #expect(field.drops(at: 0).count == 10)
 
-    for _ in 0..<60 { field.step(weather, camera: eye) { _ in -0.7 } }
+    for _ in 0..<60 { field.step(weather, camera: eye) { _ in (-0.7, 0) } }
     var falling = 0, splashes = 0, near = 0
     for drop in field.drops(at: 0.5) {
         switch drop {
@@ -131,6 +131,7 @@ func darknessFallsInTheCourtyard() throws {
         case .splash(let point, let step):
             splashes += 1
             #expect(point.y == -0.7 && (2...16).contains(step))
+        case .streak: Issue.record("There is no wet surface.")
         }
         let offset = drop.place - center, distance = abs(offset.x) + abs(offset.y)
         #expect(distance <= 6.001)
@@ -147,18 +148,18 @@ func darknessFallsInTheCourtyard() throws {
     weather.startRain()
     weather.advance(raw: 70_000)
     var field = RainField(), camera = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
-    for _ in 0..<60 { field.step(weather, camera: camera) { _ in 0 } }
+    for _ in 0..<60 { field.step(weather, camera: camera) { _ in (0, 0) } }
 
     let before = field.drops(at: 0)
     camera.position.x += 0.1
-    field.step(weather, camera: camera) { _ in 0 }
-    field.step(weather, camera: camera) { _ in 0 }
+    field.step(weather, camera: camera) { _ in (0, 0) }
+    field.step(weather, camera: camera) { _ in (0, 0) }
     let after = Set(field.drops(at: 0).map(\.key))
     #expect(before.filter { after.contains($0.key) }.count > before.count * 7 / 10)
 
     // A cut scatters them around the new place at once.
     camera.position = [100, 2, 50]
-    for _ in 0..<2 { field.step(weather, camera: camera) { _ in 0 } }
+    for _ in 0..<2 { field.step(weather, camera: camera) { _ in (0, 0) } }
     let moved = field.drops(at: 0)
     #expect(!moved.isEmpty)
     #expect(moved.allSatisfy { abs($0.place.x - 100) + abs($0.place.y - 47) <= 6.001 })
@@ -168,7 +169,7 @@ private extension RainDrop {
     var place: SIMD2<Float> {
         let point =
             switch self {
-            case .falling(_, let to): to
+            case .falling(_, let to), .streak(_, let to, _): to
             case .splash(let center, _): center
             }
         return [point.x, point.z]

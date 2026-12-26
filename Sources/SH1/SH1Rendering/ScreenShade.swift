@@ -51,10 +51,10 @@ final class ScreenShade {
         node.isVisible = levels != .zero
         guard levels != .zero else { return }
 
-        let center = view.eye + view.forward * Self.distance
+        let center = view.point(at: [0, 0, Self.distance])
         part.mesh.mutateVertices { vertices in
             for (index, corner) in Self.corners.enumerated() {
-                let point = center + (view.right * corner.x + view.up * corner.y) * Self.reach
+                let point = center + (view.pictureRight * corner.x + view.pictureUp * corner.y) * Self.reach
                 vertices[index].position = Vector3(point.x, point.y, point.z)
             }
         }

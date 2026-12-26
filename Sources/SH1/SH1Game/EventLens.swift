@@ -5,10 +5,14 @@ import simd
 
 /// PAL uses 320 pixels and 255 progressive lines with a 240-unit projection distance.
 /// The framing guard uses half the angle to a full screen, unlike the lens.
-enum PALCamera {
+package enum PALCamera {
     static let projection: Float = 240
     static let width: Float = 320
     static let height: Float = 255
+    /// GsIDMATRIX2 stretches the world upward, so that the lines of PAL fill a screen of 4 by 3.
+    package static let stretch = ProgramView.stretch
+    /// The height of the whole picture in pixels, if they were as high as they are wide.
+    package static let squareLines = height / stretch
 
     /// What is closer than 4 units of Q8 has no place on the screen.
     private static let nearest: Float = 4.0 / 256
@@ -19,13 +23,16 @@ enum PALCamera {
     private static let mostScale: Float = 131071.0 / 65536, screen: ClosedRange<Float> = -1024...1023
 
     static func fov(projection: Float = projection) -> Float {
-        2 * atan(0.5 * height / projection) * 180 / .pi
+        2 * atan(0.5 * squareLines / projection) * 180 / .pi
     }
+
+    /// The width of a pixel at a distance of one metre, in metres.
+    package static func pixel(fov: Float) -> Float { 2 * tan(fov * .pi / 360) / squareLines }
 
     /// Whether the GTE can divide by the distance of a point, which half the projection distance is too little for.
     static func isAhead(_ point: SIMD3<Float>, of camera: CameraPose) -> Bool {
         let view = CameraView(camera)
-        return simd_dot(point - view.eye, view.forward) > projection / 2 / 256
+        return view.depth(of: point) > projection / 2 / 256
     }
 
     /// RotTransPers. The pixel of a point from the middle of the screen, to the right and down.
@@ -34,10 +41,9 @@ enum PALCamera {
     static func project(
         _ point: SIMD3<Float>, from camera: CameraPose, projection: Float = projection
     ) -> SIMD2<Int> {
-        let view = CameraView(camera), way = point - view.eye
-        let depth = simd_dot(way, view.forward) * 256
+        let place = CameraView(camera).place(of: point), depth = place.z * 256
         let scale = depth > projection / 2 ? projection / depth : mostScale
-        let pixel = SIMD2(simd_dot(way, view.right), -simd_dot(way, view.up)) * 256 * scale
+        let pixel = SIMD2(place.x, -place.y) * 256 * scale
         return SIMD2(Int(clamp(pixel.x).rounded(.down)), Int(clamp(pixel.y).rounded(.down)))
     }
 
@@ -54,10 +60,10 @@ enum PALCamera {
         for corner in 0..<8 {
             let point = SIMD3(
                 corner & 1 == 0 ? low.x : high.x, corner & 2 == 0 ? low.y : high.y, corner & 4 == 0 ? low.z : high.z)
-            let way = CombatSpace.world(point) - view.eye, depth = simd_dot(way, view.forward)
-            guard depth >= nearest else { continue }
+            let seen = view.place(of: CombatSpace.world(point))
+            guard seen.z >= nearest else { continue }
 
-            let place = SIMD2(simd_dot(way, view.right), simd_dot(way, view.up)) * projection / depth
+            let place = SIMD2(seen.x, seen.y) * projection / seen.z
             least = simd_min(least, place)
             most = simd_max(most, place)
         }
@@ -136,7 +142,7 @@ struct EventLens: Sendable {
     func fov(gameplay: Float) -> Float {
         guard openingShade == nil, shade > 0 else { return gameplay }
         if shade == 1 { return PALCamera.fov(projection: Self.closeProjection) }
-        let base = PALCamera.height * 0.5 / tan(gameplay * .pi / 360)
+        let base = 1 / PALCamera.pixel(fov: gameplay)
         return PALCamera.fov(projection: blendedProjection(from: base))
     }
 }

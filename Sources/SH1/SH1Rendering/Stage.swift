@@ -163,6 +163,7 @@ package final class Stage {
     private let pictures: PictureFolders
     private var snow: Snowfall?
     private var rain: Rainfall?
+    private var mapParticles: ParticleMesh?
     private var insects: InsectSwarm?
     private var glass: GlassMesh?
     private var closeUp: CloseUpMesh?
@@ -346,7 +347,7 @@ package final class Stage {
             NightStreet.Lamp(position: $0.position - renderOrigin, direction: $0.direction)
         }
         camera.getComponent(CameraComponent.self)?.near = map.sectors.isEmpty ? 0.05 : 0.01
-        let hasSnow = world.hasSnow || map.location == .nowhere
+        let hasSnow = map.location.hasSnow || map.location == .nowhere
         if combatAssets != nil || hasSnow, hasCombatPalette == nil, let metal = runtime.renderer as? MetalRenderer {
             hasCombatPalette = (try? CombatPalette.register(on: metal)) ?? false
             hasTranslucentBody = (try? TranslucentBody.register(on: metal)) != nil
@@ -363,7 +364,8 @@ package final class Stage {
         // The last scene of the last room is out in the snow.
         snow = hasSnow ? Snowfall(parent: root, programmable: hasCombatPalette == true) : nil
         draftSnow = draft.map { DraftSnow($0, map: map, parent: root) }
-        rain = map.opening.map { Rainfall(parent: root, sprites: $0.rainSprites) }
+        rain = map.rainSprites.map { Rainfall(parent: root, sprites: $0) }
+        mapParticles = map.story?.particleSheets.map { ParticleMesh(parent: root, sheets: $0) }
         insects = map.opening.map { InsectSwarm(parent: root, sprites: $0.insectSprites) }
         glass = map.cafe.map { GlassMesh(parent: root, picture: $0.glass) }
         closeUp = map.events.isEmpty ? nil : CloseUpMesh(parent: root) { map.item($0) }
@@ -554,13 +556,14 @@ package final class Stage {
     }
 
     /// In every ``LightingMode`` it adds its colors to the picture, without light and fog.
-    private func installGlow(_ batch: MapScene.Batch, under root: Node) {
+    private func installGlow(_ batch: MapScene.Batch, under root: Node, origin: SIMD3<Float> = .zero) {
         let atlas = batch.atlas, color = Self.plainColor
         let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
-        let vertices = batch.corners.map {
-            Vertex(
-                position: Vector3($0.position.x, $0.position.y, $0.position.z), color: Vector3(color, color, color),
-                uv: Vector2($0.uv.x, $0.uv.y))
+        let vertices = (batch.corners + batch.overlays).map { corner in
+            let point = corner.position - origin
+            return Vertex(
+                position: Vector3(point.x, point.y, point.z), color: Vector3(color, color, color),
+                uv: Vector2(corner.uv.x, corner.uv.y))
         }
         let part = MeshComponent(mesh: Mesh(vertices: vertices))
         if hasCombatPalette == true {
@@ -657,6 +660,7 @@ package final class Stage {
         for batch in objectModels.batches(of: object) {
             install(batch, under: node, origin: renderOrigin) { [SurfaceGroup(corners: $0)] }
         }
+        for batch in objectModels.glows(of: object) { installGlow(batch, under: node, origin: renderOrigin) }
         for draw in openingMaterials[first...] {
             light(draw)
             applyLight(to: draw.shader)
@@ -1336,9 +1340,12 @@ package final class Stage {
         for mesh in [harry, item] { mesh.castsShadows = !holdsLight }
     }
 
-    /// - Parameter cover: See ``World/snowCover``.
+    /// - Parameters:
+    ///   - cover: See ``World/snowCover``.
+    ///   - setback: See ``World/snowSetback``.
     private func updateSnow(
-        _ flakes: [SnowFlake], cover: Float?, night: NightLight?, lamp: NightStreet.Lamp?, view: CameraView, fov: Float
+        _ flakes: [SnowFlake], cover: Float?, setback: Float, night: NightLight?, lamp: NightStreet.Lamp?,
+        view: CameraView, fov: Float
     ) {
         // Preset 1 has a grey for the snow, the others a color.
         var color = night.map { SIMD3<Float>($0.snow) } ?? SIMD3(repeating: light.snow)
@@ -1350,6 +1357,7 @@ package final class Stage {
 
         snow?.update(
             flakes, view: view, origin: renderOrigin, fov: fov, color: color, beam: beam, cover: cover,
+            setback: setback,
             isRound: lightingMode != .original)
     }
 
@@ -1690,13 +1698,15 @@ package final class Stage {
     package func render(
         camera pose: CameraPose, fov: Float, player: TownPlayer?, hero: CharacterModel,
         sceneTime: Double = 0, cheryl: OpeningCheryl? = nil, combat: CombatScene? = nil,
-        weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [], flakes: [SnowFlake] = [],
-        snowCover: Float? = nil, figures: [StoryFigure] = [], prop: CharacterModel? = nil,
+        weather: StreetWeather = StreetWeather(), darkness: Float = 0, drops: [RainDrop] = [],
+        rainColor: SIMD3<Int>? = nil, flakes: [SnowFlake] = [], particles picture: ParticlePicture? = nil,
+        snowCover: Float? = nil, snowSetback: Float = 0, figures: [StoryFigure] = [], prop: CharacterModel? = nil,
         parts: Set<MapProp.Kind> = [], lighter: Lighter = Lighter(),
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
         shards: [GlassShard] = [], closeUp shownItem: ItemCloseUp? = nil, pit: FirePit? = nil,
         objects: [PlacedObject] = [],
-        day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hasChangedSector: Bool = false,
+        day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hidesFlare: Bool = false,
+        hasChangedSector: Bool = false,
         lostLevels: Int = 0, tint: SIMD3<Int> = .zero, afterimage: Afterimage? = nil, blackness: Float = 0,
         isFreeCamera: Bool = false
     ) {
@@ -1765,16 +1775,18 @@ package final class Stage {
         beamMesh?.isDark = night?.isOn == false
         beamMesh?.update(
             combat?.effects.beam, cord: combat?.effects.starterCord, view: view, origin: renderOrigin, fov: fov)
-        updateSnow(flakes, cover: snowCover, night: night, lamp: lamp, view: view, fov: fov)
+        updateSnow(
+            flakes, cover: snowCover, setback: snowSetback, night: night, lamp: lamp, view: view, fov: fov)
         draftSnow?.update(
             parts: showsDraft && lightingMode == .enhanced ? parts : [], time: sceneTime, view: view,
             origin: renderOrigin, fov: fov, color: SIMD3(repeating: light.snow))
         if let lamp, let light = night?.environment {
             // After everything that can stand in front of the lamp.
             let effects = LampOcclusion.Effects(particles: combatParticles, beams: beamMesh, snow: snow)
+            let shines = !hidesFlare && (placedLamp == nil || night?.hasFlare == true)
             lensFlare?.matchesLamp = lightingMode != .original
             lensFlare?.update(
-                lamp: lamp, intensity: placedLamp == nil || night?.hasFlare == true ? Float(light.flare) / 4096 : 0,
+                lamp: lamp, intensity: shines ? Float(light.flare) / 4096 : 0,
                 camera: pose, view: view,
                 fov: fov, time: sceneTime
             ) {
@@ -1784,7 +1796,10 @@ package final class Stage {
         }
         rain?.update(
             drops, view: CameraView(pose), origin: renderOrigin, fov: fov, splashShift: weather.splashShift,
-            light: light, isLit: lighter.isBurning)
+            color: rainColor.map { SIMD3<Float>($0) }
+                ?? (lighter.isBurning ? Rainfall.litDrop : SIMD3(repeating: light.rain)),
+            isLit: lighter.isBurning)
+        mapParticles?.update(picture, view: view, origin: renderOrigin)
         insects?.update(swarm, view: CameraView(pose), origin: renderOrigin, fov: fov, light: light)
         glass?.update(shards, view: view, origin: renderOrigin, fov: fov)
         closeUp?.update(shownItem, view: view)
@@ -1818,9 +1833,9 @@ package final class Stage {
             lastAngles = pose.angles
             part.mesh.mutateVertices { vertices in
                 for (i, sprite) in layer.sprites.enumerated() {
-                    let x = view.right * sprite.halfWidth, y = view.up * sprite.halfHeight
+                    let x = view.pictureRight * sprite.halfWidth, y = view.pictureUp * sprite.halfHeight
                     for (k, offset) in [y, x, -x, -x, x, -y].enumerated() {
-                        let v = sprite.center - renderOrigin + offset
+                        let v = sprite.foot - renderOrigin + y + offset
                         vertices[i * 6 + k].position = Vector3(v.x, v.y, v.z)
                         // Rounded toward the viewer at night, so that the flashlight finds a side to light.
                         let normal = simd_normalize(simd_normalize(offset) - view.forward)
@@ -1830,6 +1845,6 @@ package final class Stage {
                 }
             }
         }
-        output.present(camera: pose, origin: renderOrigin, fov: fov)
+        output.present(camera: pose, origin: renderOrigin, fov: fov, stretch: PALCamera.stretch)
     }
 }

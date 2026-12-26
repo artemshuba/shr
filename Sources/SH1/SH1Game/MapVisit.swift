@@ -1,40 +1,7 @@
 import SH1Assets
-import simd
 
 /// What the story of a map keeps while Harry is there, for the maps whose tables and functions tell it.
 struct MapVisit: Sendable {
-    /// What the functions have told the camera last. It holds until they release the camera or Harry leaves the room.
-    struct Shot: Sendable {
-        var eye, target: SIMD3<Float>?
-        var limits = CameraLimits()
-
-        /// Nil until the functions have given both.
-        func command(cuts: CameraCut) -> CameraCommand? {
-            guard let eye, let target else { return nil }
-
-            return .slowShot(eye: eye, target: target, cuts: cuts, limits: limits)
-        }
-
-        /// - Returns: What cuts. Nil for a request that has nothing for the shot.
-        mutating func take(_ request: ProgramRequest) -> CameraCut? {
-            switch request {
-            case .eye(let place, let limits, let cut):
-                eye = place
-                self.limits.move = limits
-                return cut ? .eye : []
-            case .target(let place, let limits, let cut):
-                target = place
-                self.limits.turn = limits
-                return cut ? .view : []
-            case .lookFromBone(let place, let axes):
-                eye = place
-                target = place - axes.columns.2
-                return .all
-            default: return nil
-            }
-        }
-    }
-
     /// The pictures of the original in a second. Its maps look at the world once for each. Without the world the game
     /// is done within one blank of the television instead of two.
     private static let frameRate = 25, worldlessRate = 50
@@ -56,13 +23,16 @@ struct MapVisit: Sendable {
     var isHarryDirected = false
     /// How far the light has gone over to another one, from 0 to 1.
     var lightShare: Float?
-    var shot = Shot()
+    /// What the functions have told the camera last. It holds until they release the camera or Harry leaves the room.
+    var shot = SceneShot()
     /// What the camera shows for a moment as Harry arrives, before the road takes over.
-    var arrivalShot: Shot?
+    var arrivalShot: SceneShot?
     /// Whether the player holds the view button in this tick.
     var holdsViewButton = false
     /// The same as the functions see it, once for each picture.
     private(set) var viewButton = ViewButton()
+    /// `field_2349`: what falls from the sky in the next room.
+    var weather: MapClimate.Weather
     /// The movie of the last row that has shown one.
     var movie: StoryMedia?
     /// The seconds that are left of a voice.
@@ -74,7 +44,7 @@ struct MapVisit: Sendable {
     /// The number of what Harry holds in a scene instead of his weapon, and its model if it is no weapon.
     private(set) var heldItem: Int?
     private(set) var heldModel: CharacterModel?
-    /// Whether the lamp does not shine into the camera. The picture does not have that flare yet.
+    /// Whether the lamp does not shine into the camera. A scene can ask for it.
     var hidesFlare = false
     /// The Q12 seconds of a picture of the original. Nil for a tick without a picture.
     private(set) var frame: Int?
@@ -108,9 +78,12 @@ struct MapVisit: Sendable {
 
     private let number: Int
 
-    /// - Parameter enemies: The maps without an entry still have all of theirs.
-    init(_ story: MapStory, map: MapName, enemies: [MapName: UInt32] = [:]) {
+    /// - Parameters:
+    ///   - weather: What falls as Harry comes into the map.
+    ///   - enemies: The maps without an entry still have all of theirs.
+    init(_ story: MapStory, map: MapName, weather: MapClimate.Weather, enemies: [MapName: UInt32] = [:]) {
         self.story = story
+        self.weather = weather
         program = story.program()
         self.enemies = MapName.all.map { enemies[$0] ?? .max }
         number = MapName.all.firstIndex(of: map) ?? 0
@@ -139,7 +112,7 @@ struct MapVisit: Sendable {
 
     /// vcSetFirstCamWork. The camera of a room knows nothing of the one before.
     mutating func resetCamera() {
-        shot = Shot()
+        shot = SceneShot()
         viewButton = ViewButton()
         updateViewButton()
     }

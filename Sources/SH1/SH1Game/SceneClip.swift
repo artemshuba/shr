@@ -17,7 +17,7 @@ struct SceneClip: Sendable {
     static let usualBlend = 10.0
 
     let keys: ClosedRange<Int>
-    /// Keys a second.
+    /// Keys a second. A negative one runs from the last key to the first.
     var rate: Double
     var loops = false
     /// How fast the clip takes over from the pose before it. Nil for one that starts at once.
@@ -26,6 +26,9 @@ struct SceneClip: Sendable {
     var contacts: Contacts?
     /// Take the place of ``contacts`` as soon as the clip has left the first of them.
     var laterContacts: Contacts?
+
+    /// From the first key to the last.
+    var length: Double { Double(keys.count - 1) }
 }
 
 /// Harry in MAP0_S01, by the states that the callbacks give to `Event_CharaAnimCmdExecute`.
