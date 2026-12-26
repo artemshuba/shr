@@ -22,9 +22,11 @@ struct RootView: View {
                         .keyboardShortcut(.defaultAction)
                 }
             }
-            if session.loading { ProgressView().controlSize(.small) }
+            if let screen = session.loadingScreen { LoadingView(screen: screen, options: session.options) }
+            if session.isReadingDisc { ProgressView().controlSize(.small) }
         }
-        .disabled(session.loading)
+        // The place behind the loading screen has to get the keys as it appears.
+        .disabled(session.loading && session.loadingScreen == nil)
         .alert("SHR", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
         } message: {

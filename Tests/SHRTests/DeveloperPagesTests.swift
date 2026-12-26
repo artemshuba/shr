@@ -18,7 +18,7 @@ struct DeveloperPagesTests {
     }
 
     private static func load(_ session: Session) async throws {
-        while session.loading { try await Task.sleep(for: .milliseconds(10)) }
+        try await session.finishLoading()
         #expect(session.error == nil)
     }
 

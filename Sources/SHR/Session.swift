@@ -12,7 +12,7 @@ import SHInput
 final class Session {
     /// Why the game is held. It runs only while no reason remains.
     private enum Suspension {
-        case inactive, panel
+        case inactive, panel, loading
     }
 
     private static let padLayoutKey = "gamepadLayout"
@@ -25,6 +25,7 @@ final class Session {
     private static let presetKey = "graphicsPreset"
     private static let viewKey = "fieldOfView"
     private static let frameRateKey = "showFPS"
+    private static let logosKey = "skipsLogosAtOnce"
 
     private let defaults: UserDefaults
     private let isMuted: Bool
@@ -50,6 +51,10 @@ final class Session {
     /// The logos, the main menu and what belongs to it. Nil while a game is on.
     private(set) var title: TitleSession?
     private(set) var loading = false
+    /// Whether ``loading`` is about a disc. The game itself never shows that the player has to wait.
+    private(set) var isReadingDisc = false
+    /// Covers everything while a new game or a saved one loads.
+    private(set) var loadingScreen: LoadingScreen?
     var error: String?
     var showFPS: Bool {
         didSet { defaults.set(showFPS, forKey: Self.frameRateKey) }
@@ -109,6 +114,10 @@ final class Session {
             defaults.set(soundStyle.rawValue, forKey: Self.soundKey)
         }
     }
+    /// Counts from the next start of SHR, and is kept as well.
+    var skipsLogosAtOnce: Bool {
+        didSet { defaults.set(skipsLogosAtOnce, forKey: Self.logosKey) }
+    }
     let isDeveloper: Bool
     /// What the next practice encounter starts with.
     var practiceRules = CombatRules()
@@ -144,6 +153,7 @@ final class Session {
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
         soundStyle = defaults.string(forKey: Self.soundKey).flatMap(SoundStyle.init) ?? .original
         showFPS = defaults.object(forKey: Self.frameRateKey) as? Bool ?? false
+        skipsLogosAtOnce = defaults.object(forKey: Self.logosKey) as? Bool ?? true
         fieldOfView = defaults.object(forKey: Self.viewKey) as? Float
         options = Self.read(forKey: Self.optionsKey, from: defaults) ?? GameOptions()
         graphics =
@@ -257,7 +267,7 @@ final class Session {
         dropDemo()
         let front = FrontEnd(
             from: beginning, choices: titleChoices, card: saveCard, autosave: autosave, options: options,
-            pages: settingsPages.map(\.page))
+            pages: settingsPages.map(\.page), skipsLogosAtOnce: skipsLogosAtOnce)
         let title = TitleSession(
             front, assets: titleAssets, isFine: prefersFineMenus, soundStyle: soundStyle,
             isMuted: isMuted,
@@ -306,7 +316,9 @@ final class Session {
         game?.stopMoving()
         title?.isPaused = true
         loading = true
+        isReadingDisc = true
         Task {
+            defer { isReadingDisc = false }
             do {
                 let (disc, hero, assets, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)
@@ -402,6 +414,7 @@ final class Session {
 
     /// The game goes on from a save, which is also what CONTINUE leads to from now on.
     private func load(_ record: SaveRecord) {
+        guard let library, !loading else { return }
         guard let location = record.location else {
             error = "This saved game is from a map that is not known."
             if title == nil { restart() } else { openTitle() }
@@ -411,7 +424,53 @@ final class Session {
         remember()
         game?.world.autosave = record
         autosave = record
-        select(location, fadesIn: true, arrival: record.story)
+        let story = record.story, language = options.language
+        let world = Task.detached(priority: .userInitiated) {
+            var world = try await Self.load(library, location, combat: false, arrival: story, language: language)
+            world.fadeIn()
+            return world
+        }
+        enter(world, holding: story.weaponInHand)
+    }
+
+    /// Harry runs until the world is there, and the game begins from the black after him.
+    ///
+    /// - Parameter weapon: What he has in his hand.
+    private func enter(_ world: Task<World, any Error>, holding weapon: Weapon?) {
+        guard let library, let hero, let stage, !loading else { return }
+
+        game?.stopMoving()
+        title?.releaseAll()
+        loading = true
+        suspensions.insert(.loading)
+        let screen = LoadingScreen(), isFine = prefersFineMenus
+        loadingScreen = screen
+        Task {
+            do {
+                let painter = try await Task.detached(priority: .userInitiated) {
+                    let model = try weapon.map { ($0, try CombatAssets(library)[$0].model) }
+                    return RunPainter(hero: hero, weapon: model, isFine: isFine)
+                }.value
+                screen.begin(with: painter)
+                let world = try await world.value
+                await screen.finishRun()
+                screen.dissolve()
+                play(world, hero: hero, stage: stage)
+                await screen.finish()
+                endLoading()
+            } catch {
+                endLoading()
+                self.error = error.localizedDescription
+                // The main menu has ended with its last choice.
+                if title != nil { openTitle() }
+            }
+        }
+    }
+
+    private func endLoading() {
+        loadingScreen = nil
+        loading = false
+        suspensions.remove(.loading)
     }
 
     private func answer(_ request: LocationRequest) {
@@ -463,23 +522,8 @@ final class Session {
 
     /// The first map, once its movie is over. It has had the time of the movie to load.
     private func startNewGame(_ difficulty: CombatDifficulty) {
-        guard let hero, let stage else { return }
-
         if newGame == nil { prepareNewGame(difficulty) }
-        guard let newGame else { return }
-
-        loading = true
-        Task {
-            do {
-                let world = try await newGame.value
-                loading = false
-                play(world, hero: hero, stage: stage)
-            } catch {
-                loading = false
-                self.error = error.localizedDescription
-                openTitle()
-            }
-        }
+        if let newGame { enter(newGame, holding: nil) }
     }
 
     // MARK: - Demos
@@ -662,6 +706,7 @@ final class Session {
 
     private func tick(seconds: Double) {
         guard !loading else {
+            loadingScreen?.countFrame()
             updateVibration()
             return
         }

@@ -56,6 +56,15 @@ struct ScreenCanvas {
     /// Color and texel of a corner.
     private typealias Values = SIMD8<Float>
 
+    /// A triangle on the canvas.
+    private struct Area {
+        /// In pixels.
+        let points: [SIMD2<Float>]
+        /// At the first point, and what a pixel to the right and one down adds.
+        let start, right, down: Values
+        let rows: Range<Int>
+    }
+
     static let columns = 320
     private static let white: Float = 255
     private static let black = Pixel(0, 0, 0, 255)
@@ -74,19 +83,22 @@ struct ScreenCanvas {
     private var openRows: Range<Int>
 
     /// - Parameters:
+    ///   - columns: How many columns the canvas has in the middle of the picture.
     ///   - rows: How many rows the picture of the original has.
     ///   - scale: Pixels for one of the original.
-    init(rows: Int, scale: SIMD2<Int>) {
+    init(columns: Int = Self.columns, rows: Int, scale: SIMD2<Int>) {
         self.scale = scale
-        width = Self.columns * scale.x
+        width = columns * scale.x
         height = rows * scale.y
-        middle = SIMD2(Float(Self.columns), Float(rows)) / 2
+        middle = SIMD2(Float(columns), Float(rows)) / 2
         pixels = [Pixel](repeating: Self.black, count: width * height)
         openRows = 0..<height
     }
 
     /// Whether pictures are smoothed because they have more pixels here than on the disc.
     var isFine: Bool { scale.x > 1 }
+
+    var isBlack: Bool { pixels.allSatisfy { $0 == Self.black } }
 
     /// The bytes of all pixels, RGBA.
     var rgba: Data { pixels.withUnsafeBytes { Data($0) } }
@@ -107,6 +119,16 @@ struct ScreenCanvas {
         pixels.replaceSubrange(place, with: backdrop.pixels[place])
         paint(&self)
         openRows = 0..<height
+    }
+
+    /// Takes the same amount off every color of the whole canvas.
+    mutating func darken(by amount: UInt8) {
+        guard amount > 0 else { return }
+
+        let loss = Pixel(amount, amount, amount, 0)
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            for index in pixels.indices { pixels[index] = pointwiseMax(pixels[index], loss) &- loss }
+        }
     }
 
     // MARK: - Shapes
@@ -135,44 +157,80 @@ struct ScreenCanvas {
     mutating func triangle(
         _ first: Corner, _ second: Corner, _ third: Corner, texture: Texture? = nil, blend: Blend = .opaque
     ) {
-        let corners = [first, second, third], points = corners.map { place($0.point) }
+        guard let area = area(of: [first, second, third], hasTexture: texture != nil) else { return }
+
+        let rows = area.rows.clamped(to: openRows), width = width, smooth = isFine
+        pixels.withUnsafeMutableBufferPointer {
+            Self.fill(area, rows: rows, of: $0, width: width, texture: texture, smooth: smooth, blend: blend)
+        }
+    }
+
+    /// Many triangles with textures, in the order in which they cover each other.
+    ///
+    /// - Parameter faces: Three corners each, and the number of a texture.
+    mutating func triangles(_ faces: [(corners: [Corner], texture: Int)], textures: [Texture]) {
+        let areas = faces.compactMap { face in
+            area(of: face.corners, hasTexture: true).map { (area: $0, texture: textures[face.texture]) }
+        }
+        let open = openRows, width = width, smooth = isFine
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            // The threads write to rows of their own.
+            nonisolated(unsafe) let target = pixels
+            DispatchQueue.concurrentPerform(iterations: (open.count + Self.band - 1) / Self.band) { band in
+                let first = open.lowerBound + band * Self.band
+                let rows = first..<min(first + Self.band, open.upperBound)
+                for (area, texture) in areas where area.rows.overlaps(rows) {
+                    Self.fill(
+                        area, rows: area.rows.clamped(to: rows), of: target, width: width, texture: texture,
+                        smooth: smooth, blend: .opaque)
+                }
+            }
+        }
+    }
+
+    /// Nil for a triangle without any width.
+    private func area(of corners: [Corner], hasTexture: Bool) -> Area? {
+        let points = corners.map { place($0.point) }
         let along = points[1] - points[0], across = points[2] - points[0]
-        let area = along.x * across.y - along.y * across.x
-        guard area != 0 else { return }
+        let size = along.x * across.y - along.y * across.x
+        guard size != 0 else { return nil }
 
         let values = corners.map { corner -> Values in
-            let shade = texture == nil ? corner.color : corner.color / Corner.neutral
+            let shade = hasTexture ? corner.color / Corner.neutral : corner.color
             return [shade.x, shade.y, shade.z, corner.texel.x, corner.texel.y, 0, 0, 0]
         }
         let one = values[1] - values[0], two = values[2] - values[0]
-        let right = (one * across.y - two * along.y) / area, down = (two * along.x - one * across.x) / area
-
         let top = points.map(\.y).min() ?? 0, bottom = points.map(\.y).max() ?? 0
-        let rows = Self.pixels(from: top, to: bottom, limit: height).clamped(to: openRows)
-        let width = width, smooth = isFine
-        pixels.withUnsafeMutableBufferPointer { pixels in
-            for y in rows {
-                let line = Float(y) + 0.5
-                guard let span = Self.span(of: points, at: line) else { continue }
+        return Area(
+            points: points, start: values[0], right: (one * across.y - two * along.y) / size,
+            down: (two * along.x - one * across.x) / size, rows: Self.pixels(from: top, to: bottom, limit: height))
+    }
 
-                let columns = Self.pixels(from: span.x, to: span.y, limit: width)
-                let first = SIMD2(Float(columns.lowerBound) + 0.5, line) - points[0]
-                var value = values[0] + right * first.x
-                value += down * first.y
-                for x in columns {
-                    defer { value += right }
-                    let index = y * width + x
-                    guard let texture else {
-                        pixels[index] = Self.mix(SIMD4(value[0], value[1], value[2], 0), 0, over: pixels[index], blend)
-                        continue
-                    }
+    private static func fill(
+        _ area: Area, rows: Range<Int>, of pixels: UnsafeMutableBufferPointer<Pixel>, width: Int, texture: Texture?,
+        smooth: Bool, blend: Blend
+    ) {
+        for y in rows {
+            let line = Float(y) + 0.5
+            guard let span = span(of: area.points, at: line) else { continue }
 
-                    let texel = Self.read(texture, at: SIMD2(value[3], value[4]), smooth: smooth)
-                    guard texel.w >= Self.hole else { continue }
-
-                    let color = texel * SIMD4(value[0], value[1], value[2], 1)
-                    pixels[index] = Self.mix(color, 1 - texel.w / Self.white, over: pixels[index], blend)
+            let columns = Self.pixels(from: span.x, to: span.y, limit: width)
+            let first = SIMD2(Float(columns.lowerBound) + 0.5, line) - area.points[0]
+            var value = area.start + area.right * first.x
+            value += area.down * first.y
+            for x in columns {
+                defer { value += area.right }
+                let index = y * width + x
+                guard let texture else {
+                    pixels[index] = mix(SIMD4(value[0], value[1], value[2], 0), 0, over: pixels[index], blend)
+                    continue
                 }
+
+                let texel = read(texture, at: SIMD2(value[3], value[4]), smooth: smooth)
+                guard texel.w >= hole else { continue }
+
+                let color = texel * SIMD4(value[0], value[1], value[2], 1)
+                pixels[index] = mix(color, 1 - texel.w / white, over: pixels[index], blend)
             }
         }
     }
