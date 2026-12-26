@@ -17,6 +17,14 @@ struct MapBuilder {
         case shining = 2
     }
 
+    /// The save pad of BG_ITEM.PLM has no texture of its own. GameFs_CommonItemsTextureLoad gives it a part of a sheet
+    /// that the game keeps in memory, `IMAGE_ETC`.
+    private enum SharedSheet {
+        static let name = "BG_ETC", path = "TIM/BG_ETC.TIM"
+        /// Where the part begins, in texels. The description counts four of them as one across.
+        static let corner = SIMD2(32 * 4, 64)
+    }
+
     let library: Library
     /// The folder of the textures.
     var folder: String
@@ -93,7 +101,8 @@ struct MapBuilder {
     mutating func batch(_ texture: String) throws -> Int {
         if let index = batches[sectorStart...].firstIndex(where: { $0.texture == texture }) { return index }
         guard batches.count < Limit.batches else { throw FormatError("Too many background textures.") }
-        let atlas = try atlases[texture] ?? Atlas(library.file("\(folder)/\(texture).TIM"))
+        let path = texture == SharedSheet.name ? SharedSheet.path : "\(folder)/\(texture).TIM"
+        let atlas = try atlases[texture] ?? Atlas(library.file(path))
         atlases[texture] = atlas
         batches.append(MapScene.Batch(texture: texture, atlas: atlas))
         models.append([])
@@ -166,6 +175,7 @@ struct MapBuilder {
                 let index = try batch(texture)
                 let street = priority == 0 && (texture == "THR0001F" || texture == "THR2201F")
                 let palette = (d.u16(p + 2) >> 6) & 511
+                let corner = texture == SharedSheet.name ? SharedSheet.corner : .zero
                 let order = d[p + 15] == 255 ? [2, 1, 0] : [2, 1, 0, 1, 2, 3]
                 corners += order.count
                 guard corners <= Limit.corners else { throw FormatError("Too many map triangles.") }
@@ -188,10 +198,10 @@ struct MapBuilder {
                     // One strip of the wreck uses U 247...255 on the second half
                     // of a PS1 texture page. THRB502H stores only the 128 px tile.
                     let u = texture == "THRB502H" ? d.u8(uv) & 127 : d.u8(uv)
-                    let coord = try batches[index].atlas.uv(u, d.u8(uv + 1), palette)
+                    let coord = try batches[index].atlas.uv(corner.x + u, corner.y + d.u8(uv + 1), palette)
                     let position = street ? Self.streetEdge(points[v]) : points[v]
-                    let corner = MapScene.Corner(position: position, normal: normals[n], uv: coord)
-                    if overlay { batches[index].overlays.append(corner) } else { batches[index].corners.append(corner) }
+                    let point = MapScene.Corner(position: position, normal: normals[n], uv: coord)
+                    if overlay { batches[index].overlays.append(point) } else { batches[index].corners.append(point) }
                 }
             }
         }

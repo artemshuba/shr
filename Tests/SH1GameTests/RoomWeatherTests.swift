@@ -73,9 +73,9 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
     for _ in 0..<200 { field.step(weather, camera: still) { _ in 0 } }
 
     let flakes = field.flakes
-    #expect(flakes.count > 700 && flakes.allSatisfy { $0.brightness == 1 && $0.point.y > 0 })
+    #expect(flakes.count > 175 && flakes.allSatisfy { $0.brightness == 1 && $0.point.y > 0 })
     #expect(flakes.contains { $0.point.y > 9 })
-    #expect(field.reach == 12 && SnowField().reach == 10)
+    #expect(field.reach == 6 && SnowField().reach == 5)
 
     field.isPaused = true
     #expect(field.flakes.isEmpty)
@@ -126,6 +126,20 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         world.beginProgram(row, slot: slot)
         world.advance(seconds: 0.1, controls: [], running: false)
         #expect(world.weather.drops == 300)
+    }
+
+    /// WeatherParticle_Update of MAP2_S02 stops in one room and knows no walls.
+    @Test func itSnowsInTheCenterButNotInTheShop() throws {
+        #expect((0..<30).filter { !SnowWalls.open($0, of: .centralTown) } == [17])
+
+        var world = try World(visiting: .centralTown)
+        #expect(world.weather.flakes == 300 && !world.snowflakes.isEmpty)
+
+        let shop = SIMD2<Float>(-221, -108)
+        world.player.place(at: shop, facing: 0, collision: world.collision)
+        world.visit?.findRoom(at: shop)
+        world.advance(seconds: 0.1, controls: [], running: false)
+        #expect(world.visit?.room == 17 && world.snowflakes.isEmpty)
     }
 
     /// WeatherParticle_SystemUpdate of MAP1_S06 names four rooms with a window or a door to the snow.

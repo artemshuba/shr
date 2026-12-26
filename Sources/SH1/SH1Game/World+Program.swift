@@ -31,6 +31,7 @@ extension World {
             return 0
         }
         keep(state)
+        state.changedFadeSpeed.map { screen.changeSpeed(to: $0) }
         hasCameraCut = false
         // SHR has the sounds of the merry-go-round itself while it runs the fight there.
         if ridesCarousel { requests.removeAll(where: \.isSound) }

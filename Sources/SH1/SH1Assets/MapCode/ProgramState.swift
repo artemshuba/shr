@@ -49,6 +49,8 @@ package struct ProgramState: Sendable, Equatable {
     package var restartsFade = false
     /// Q12 shares of the picture in a second, or zero for the usual speed. Only the functions change it.
     package internal(set) var fadeSpeed = 0
+    /// The speed that the update of the map gives to the fade that goes on, in shares like ``fadeSpeed``.
+    package internal(set) var changedFadeSpeed: Int?
     package var bars = Bars.hidden
     /// How far the light has gone over to that of ``ProgramRequest/lightChange(_:)``, from 0 to 1.
     package var lightShare: Float?

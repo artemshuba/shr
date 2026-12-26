@@ -137,7 +137,9 @@ extension World {
         if let light = world.combat?.night?.preset, lights.last != light { lights.append(light) }
     }
     #expect((120 * 24...120 * 34).contains(ticks), "\(ticks)")
-    #expect(voices == [IncubusFinale.song] && fires > 40 && flakes > 1000, "\(voices) \(fires) \(flakes)")
+    #expect(voices == [IncubusFinale.song] && fires > 40, "\(voices) \(fires)")
+    // particle.c has 300 flakes for heavy snow.
+    #expect((280...300).contains(flakes), "\(flakes)")
     #expect(
         whitest == 1 && hasSong && hasLeftHer && isHidden && places == [.otherWay, .otherDepths, .realWay], "\(places)")
     #expect(world.movieNumber == LastMovie.escape.rawValue && world.events.flags.isSuperset(of: [575, 585, 587]))

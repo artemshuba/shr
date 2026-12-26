@@ -1466,8 +1466,8 @@ package final class Stage {
                 weight: action != nil ? 1 - combat.actionBlend : fadingTorso != nil ? 1 - player.blend : 1,
                 pitch: combat.pitch, yaw: combat.twist,
                 running: running && combat.overlay == nil && action == nil,
-                mapBank: combat.reacting
-                    ? combatAssets?.bank(combat.reaction, story: heroKeys) : player.isStaged ? sceneKeys?.bank : nil,
+                mapBank: (combat.reacting ? combat.reaction : player.leftReaction)
+                    .flatMap { combatAssets?.bank($0, story: heroKeys) } ?? (player.isStaged ? sceneKeys?.bank : nil),
                 story: player.leavesScene ? sceneKeys : nil, style: style)
             updateActor(
                 item, model: arm.model, pose: pose, at: player.position,
@@ -1476,6 +1476,10 @@ package final class Stage {
             pose = combatAssets.deathPose(
                 action, from: combat.actionFrom, blend: combat.actionBlend,
                 reaction: combat.reaction, story: heroKeys, raisesLighter: player.carriesLighter)
+        } else if let reaction = player.leftReaction, let combatAssets {
+            pose = combatAssets.deathPose(
+                player.sample, from: player.previous, blend: player.blend, reaction: reaction, story: heroKeys,
+                raisesLighter: player.carriesLighter)
         } else {
             pose = hero.pose(
                 sample: player.sample, from: player.previous, blend: player.blend,

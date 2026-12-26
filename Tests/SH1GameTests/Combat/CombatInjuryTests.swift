@@ -74,6 +74,36 @@ import Testing
     }
 }
 
+/// Player_ExtraStateSet leaves exhaustionTimer alone, so a blow gives Harry no breath back.
+@Test func blowLeavesHarryTired() throws {
+    var f = RangeFixture(distance: 20, second: [-5.5, -120])
+    f.advance(240, controls: [.forward, .left], running: true)
+    let tired = try #require(f.player.locomotion?.exhaustion.timer)
+    #expect(tired > 4096)
+
+    f.scene.injury.contact(4096, from: 1)
+    f.advance(1)
+    #expect(f.scene.reacting && f.player.locomotion == nil)
+    for _ in 0..<240 where f.scene.reacting { f.advance(1) }
+    #expect(f.player.locomotion?.exhaustion.timer == tired)
+}
+
+/// Player_LowerBodyUpdate 4953 turns his legs only once HarryAnim_Idle is active, after a link of 0.2 s. His heading
+/// turns at once, Player_CharaRotate.
+@Test func harryStandsUpBeforeHeTurns() {
+    var f = RangeFixture(distance: 20, second: [-5.5, -120])
+    f.scene.injury.contact(4096, from: 1)
+    f.advance(1)
+    for _ in 0..<240 where f.scene.reacting { f.advance(1) }
+    let yaw = f.player.yaw
+    #expect(f.player.leftReaction == .torso && f.player.previous?.frame == 732)
+
+    f.advance(23, controls: [.left])
+    #expect(f.player.action == .idle && f.player.leftReaction == .torso && f.player.yaw != yaw)
+    f.advance(4, controls: [.left])
+    #expect(f.player.action == .turnLeft && f.player.leftReaction == nil)
+}
+
 // ae9ba34 EUR GameState_InGame_Update 161–183, Combat_HitApply,
 // Player_Update 885–928, Player_ReceiveDamage and Player_ExtraStateSet.
 // Inject the NPC's queued, already rolled contact after player processing
@@ -101,7 +131,7 @@ import Testing
         f.advance(1, controls: [.left])
         #expect(!f.scene.reacting && f.player.action == .idle)
         f.advance(1, controls: [.left])
-        #expect(f.player.action == .turnLeft && f.scene.phase == .lowered)
+        #expect(f.player.leftReaction == .torso && f.scene.phase == .lowered)
     }
 
     for shift in -1...1 {

@@ -21,6 +21,8 @@ struct SnowWalls: Equatable, Sendable {
         13: SnowWall([145, 24], [132, 24]), schoolDoor: SnowWall([96.5, 15], [103.5, 15]),
     ]
     private static let schoolDoor = 14
+    /// The antique shop of MAP2_S02 has neither a window nor snow.
+    private static let antiqueShop = 17
     /// The snow in ``schoolDoor`` has its place 256 steps of the ordering table farther away, in metres.
     private static let doorDepth: Float = 8
 
@@ -37,7 +39,11 @@ struct SnowWalls: Equatable, Sendable {
 
     /// Whether a room of the map shows any snow.
     static func open(_ room: Int, of location: Location) -> Bool {
-        location != .schoolAfter || schoolWindows[room] != nil
+        switch location {
+        case .schoolAfter: schoolWindows[room] != nil
+        case .centralTown: room != antiqueShop
+        default: true
+        }
     }
 
     /// WeatherParticle_SystemUpdate as a room loads.
@@ -52,7 +58,7 @@ struct SnowWalls: Equatable, Sendable {
         case (.town, 23): set([SnowWall([-186, 301], [-188, 301])], hasRoof: true)
         case (.town, 37): set([SnowWall([121, 223], [114, 223]), SnowWall([128.3, 215], [128.3, 220])])
         case (.town, 40): set(Self.box([-48, 349], [-48, 343], [-39, 343], [-39, 349]))
-        case (.town, _): set([])
+        case (.town, _), (.centralTown, _): set([])
         case (.schoolAfter, _):
             guard let window = Self.schoolWindows[room] else { return }
 

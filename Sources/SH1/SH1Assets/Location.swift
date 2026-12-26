@@ -20,6 +20,8 @@ extension Location {
     /// The arena of the Split Head, under the school of the nightmare. Only Combat Test goes there.
     public static let boilerRoom = Self(MapName(1, 5))
     public static let town = Self(MapName(2, 0))
+    /// The streets around the hospital and the police station, by day.
+    package static let centralTown = Self(MapName(2, 2))
     /// The nightmare of the shopping center. The hall of the Twinfeeler in it is an arena of Combat Test.
     public static let mall = Self(MapName(4, 3))
     /// The roof over the shopping center, the arena of the Floatstinger. Its story leads there as well.
@@ -113,7 +115,7 @@ extension Location {
     /// Whether SHR has the snow and the rain of the map. Each map has code of its own that keeps them out of its houses.
     package var hasWeather: Bool {
         Self.places.contains(self)
-            || [.townHouses, .school, .otherSchool, .otherSchoolRoof, .schoolAfter].contains(self)
+            || [.townHouses, .school, .otherSchool, .otherSchoolRoof, .schoolAfter, .centralTown].contains(self)
     }
 
     /// Whether the code of the map can draw rain and snow, among those of ``hasWeather``.

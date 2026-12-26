@@ -171,6 +171,7 @@ extension MapProgram {
         beginPicture(state)
         surroundings.objects = []
         surroundings.turnsFlashlightOff = false
+        let fadeSpeed = machine.memory.signedWord(Address.fadeSpeed)
         for header in [Header.updateObjects, Header.updateShapes] {
             call(machine.memory.word(Header.address(header)), answer: answer)
         }
@@ -183,6 +184,7 @@ extension MapProgram {
             after: last, isLeft: effects.leavesTrail, isNear: effects.grids.contains { $0.look == .beam })
         drawing = LastRoomReader()
         read(&state)
+        if state.fadeSpeed != fadeSpeed { state.changedFadeSpeed = state.fadeSpeed }
     }
 
     /// A row of the enemies' table that brings somebody whom the map itself moves.
@@ -365,7 +367,7 @@ extension MapProgram {
         machine.memory.write(UInt32(state.elapsed), at: Address.realTime)
         machine.memory.write(UInt32(state.worldTime), at: Address.worldTime)
         machine.memory.write(UInt32(Double(state.elapsed) * Self.gravity), at: Address.gravity)
-        machine.memory.write(UInt32(state.fade.rawValue) | (state.isFadeWhite ? Fade.white : 0), at: Address.fade)
+        writeFade(state)
         machine.memory.write(UInt32(state.bars.rawValue), at: work &+ Work.bars)
         machine.memory.write(UInt32(0), at: work &+ Work.pictureFlags)
         write(state.keys.union(state.heldKeys), to: ConsoleLayout.Game.held)
@@ -435,6 +437,14 @@ extension MapProgram {
         state.lightShare = decoder.lightShare(in: memory)
         readFade(&state)
         readBars(&state)
+    }
+
+    /// Screen_FadeReset forgets the speed once the picture is clear again.
+    private mutating func writeFade(_ state: ProgramState) {
+        let hasEnded = state.fade == .clear && Fade.reveals.contains(memoryWord(Address.fade) & Fade.states)
+        if hasEnded { machine.memory.write(UInt32(0), at: Address.fadeSpeed) }
+
+        machine.memory.write(UInt32(state.fade.rawValue) | (state.isFadeWhite ? Fade.white : 0), at: Address.fade)
     }
 
     /// Screen_FadeUpdate goes on from the state that a function has set.

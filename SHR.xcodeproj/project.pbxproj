@@ -236,6 +236,7 @@
 		D4566C41F2527435E7D1141F /* StoryRiddle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AAEBBDB5B6CB7F2FD5CDAE /* StoryRiddle.swift */; };
 		D49D335DB6265387F8CDC3B0 /* StarShapeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1952AB7BD4780F1647FF3C20 /* StarShapeTests.swift */; };
 		D5B7430F9BBC5F640F67E044 /* BloodTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADDF04CDC6DA5ACDA13B6507 /* BloodTests.swift */; };
+		D803B30D5D3F04C5F83AB3A5 /* CentralTownTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 786153504DD9723AC2E71957 /* CentralTownTests.swift */; };
 		D94FE4CD78E64F11DD0CB13E /* SHRApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20FBD583AED8A4A3B5B48419 /* SHRApp.swift */; };
 		DA4B99314F558C72B2B5956F /* BloodsuckerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0B325BD68E1F0AE2AB4A83 /* BloodsuckerTests.swift */; };
 		DB49AB4AD8E14349CE95E91A /* SplitHeadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFAE6FC70EEB259F7F3C60BD /* SplitHeadTests.swift */; };
@@ -422,6 +423,7 @@
 		772DA5C5AF3FD1AB3122FDE0 /* CafeAssetsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CafeAssetsTests.swift; sourceTree = "<group>"; };
 		781A07BFB2FD339A7AAC548F /* StreetLitterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetLitterTests.swift; sourceTree = "<group>"; };
 		7828132EA9893B4E6B758429 /* CombatAimTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CombatAimTests.swift; sourceTree = "<group>"; };
+		786153504DD9723AC2E71957 /* CentralTownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CentralTownTests.swift; sourceTree = "<group>"; };
 		790087B1AD7D0392A6DE0B90 /* LastRoomDrawingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastRoomDrawingTests.swift; sourceTree = "<group>"; };
 		79A33413989C89FDDD7E4ADB /* PlayerJoltTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerJoltTests.swift; sourceTree = "<group>"; };
 		79E56262E3BB37D3896485EA /* MenuPictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPictureTests.swift; sourceTree = "<group>"; };
@@ -613,6 +615,7 @@
 				FCA0F0AC79B1B9C3DD082064 /* CafeStoryTests.swift */,
 				37F29CB61582BC70EA091FCB /* CafeTalkTests.swift */,
 				EC5ADF04DBAF6DC9B698BA6B /* CameraSteeringTests.swift */,
+				786153504DD9723AC2E71957 /* CentralTownTests.swift */,
 				5B196029B0B0CB3EB8B04093 /* CombatTests.swift */,
 				57BA6CB496C175E6EC21A05B /* ConsolePictureTests.swift */,
 				5D3CE4B679BB1AB21A6AD7C9 /* CreeperTests.swift */,
@@ -1158,6 +1161,7 @@
 				1D8DB7850C370FC74394C77F /* CarouselRescuePictureTests.swift in Sources */,
 				DCD2101FCAAC58E4D1F3DFB0 /* CarouselTests.swift in Sources */,
 				61EF53B091B95D170059F452 /* CeilingTests.swift in Sources */,
+				D803B30D5D3F04C5F83AB3A5 /* CentralTownTests.swift in Sources */,
 				60FDB99E1982875B86A1897A /* CharacterBlendTests.swift in Sources */,
 				5F4D5ECCB7F1D0A886F5549B /* CharacterSkinningTests.swift in Sources */,
 				1686F18BC764A2CF6A4BCD82 /* ChoppingBlock.swift in Sources */,

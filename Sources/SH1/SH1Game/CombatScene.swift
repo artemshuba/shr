@@ -101,7 +101,11 @@ package struct CombatScene: Sendable {
     package var overlay: PoseSample? { arms.overlay }
     package var torsoPose: PoseSample? { arms.torsoPose }
     package var fullBody: PoseSample? {
-        injury.pin?.playback.pose ?? (reacting ? injury.animation?.pose : finisher?.playback.pose)
+        reactionPose ?? finisher?.playback.pose
+    }
+    /// What a blow, a hold or a fall makes of him while he lives.
+    private var reactionPose: PoseSample? {
+        injury.pin?.playback.pose ?? (injury.reacting ? injury.animation?.pose : nil)
     }
     /// Whether the weapon is in the picture.
     package var showsWeapon: Bool { isArmed && fall == nil && !isWeaponHidden }
@@ -320,7 +324,7 @@ package struct CombatScene: Sendable {
         arms.input.trigger.sample(poll: poll, aimedGun: !weapon.isMelee && phase != .lowered && phase != .lowering)
         arms.input.sampleAim(
             poll: poll, isHeeded: phase == .aiming || phase == .lowered && player.motor?.canReady != false)
-        let injured = injury.animation != nil
+        let injured = injury.animation != nil, reactionPose = self.reactionPose, bank = reaction
         let pressed = struggle.sample(
             StruggleInput.buttons(
                 controls: controls, aim: arms.input.isAimHeld, run: running != player.habits.reversesRun,
@@ -368,6 +372,7 @@ package struct CombatScene: Sendable {
                 collision: collision, demoSeed: demoSeed)
         }
 
+        if let reactionPose, !reacting, !injury.dead { player.recover(from: reactionPose, in: bank) }
         fallFromEdge(&player, collision: collision)
         injury.shove.recoil = player.recoil
         field.random.restoreDemoSeed(demoSeed)
@@ -483,10 +488,12 @@ package struct CombatScene: Sendable {
         guard let assets = rig.assets else { return nil }
 
         let action = fullBody ?? fall
+        let bank = reacting || injury.dead ? reaction : player.leftReaction
         return assets[weapon].pose(
             hero: assets.hero, locomotion: action ?? player.sample, from: action == nil ? player.previous : actionFrom,
             blend: action == nil ? player.blend : actionBlend, upper: action == nil ? torsoPose : actionUpper,
-            weight: 1, pitch: pitch, yaw: twist, mapBank: reacting || injury.dead ? assets.bank(reaction) : nil)
+            weight: 1, pitch: pitch, yaw: twist,
+            mapBank: bank.map { assets.bank($0) })
     }
 
     /// The origin of his skeleton.

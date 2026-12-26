@@ -48,6 +48,11 @@ struct BlackScreen: Equatable, Sendable {
 
     private init(level: Int) { self.level = level }
 
+    /// g_ScreenFadeTimestep, where zero stands for the usual speed.
+    private static func speed(_ step: Int) -> Double {
+        step == 0 ? usualSpeed : Double(step) / 4096
+    }
+
     mutating func start(_ next: Fade, speed: Double = usualSpeed, isWhite: Bool = false) {
         fade = next
         self.isWhite = isWhite
@@ -57,7 +62,7 @@ struct BlackScreen: Equatable, Sendable {
 
     /// Goes on from what a function of a map has made of g_Screen_FadeStatus.
     mutating func follow(_ state: ProgramState) {
-        let speed = state.fadeSpeed == 0 ? Self.usualSpeed : Double(state.fadeSpeed) / 4096
+        let speed = Self.speed(state.fadeSpeed)
         switch state.fade {
         case .clear: self = .clear
         case .black:
@@ -70,6 +75,15 @@ struct BlackScreen: Equatable, Sendable {
             if state.restartsFade { level = Self.covered }
             start(.reveals, speed: speed, isWhite: state.isFadeWhite)
         }
+    }
+
+    /// Map_WorldObjectsUpdate changes g_ScreenFadeTimestep while a fade goes on.
+    ///
+    /// - Parameter next: Q12 shares of the picture in a second.
+    mutating func changeSpeed(to next: Int) {
+        guard fade != nil else { return }
+
+        speed = Self.speed(next)
     }
 
     mutating func advance(raw: Int) {
