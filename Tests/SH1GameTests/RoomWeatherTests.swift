@@ -156,6 +156,42 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         let inside = walls.place(of: SIMD2(58, 136) &* 4096, height: 0), outside = SIMD2(58, 138) &* 4096
         #expect(Set([inside, walls.place(of: outside, height: 0)]).count == 1)
     }
+
+    /// WeatherParticle_SystemUpdate of MAP3_S00, S01 and S06 names five rooms with windows.
+    @Test(arguments: [0, 1, 6])
+    func onlyFiveRoomsOfTheHospitalShowItsSnow(section: Int) throws {
+        let hospital = Location(MapName(3, section))
+        #expect((0..<30).filter { SnowWalls.open($0, of: hospital) } == [3, 5, 8, 9, 11])
+        #expect(hospital.hasSnow && !hospital.hasRain)
+        #expect(!Location(MapName(3, 2)).hasWeather)
+
+        // Room 5 has windows on two sides, and each of them sends back what is behind it.
+        var walls = SnowWalls()
+        walls.enter(5, of: hospital)
+        let corner = walls.place(of: SIMD2(19, 14) &* 4096, height: 0)
+        #expect(SIMD2<Double>(corner) / 4096 == [Double(Int(17.7 * 4096) * 2) / 4096 - 19, 16])
+        #expect(walls.setback == 0)
+
+        walls.enter(9, of: hospital)
+        #expect(walls.place(of: SIMD2(101, 59) &* 4096, height: 0) == SIMD2(107, 59) &* 4096)
+        #expect(walls.setback == 8)
+
+        walls.enter(4, of: hospital)
+        #expect(walls.walls.isEmpty && walls.setback == 0)
+    }
+
+    @Test func itSnowsBehindTheWindowsOfTheHospital() throws {
+        var world = try World(visiting: Location(MapName(3, 1)))
+        #expect(world.weather.flakes == 150)
+
+        for (place, room, snows) in [(SIMD2<Float>(101.5, -59), 9, true), ([59, -21], 13, false)] {
+            world.player.place(at: place, facing: 0, collision: world.collision)
+            world.visit?.findRoom(at: place)
+            for _ in 0..<50 { world.advance(seconds: 0.02, controls: [], running: false) }
+            #expect(world.visit?.room == room)
+            #expect(world.snowflakes.isEmpty != snows)
+        }
+    }
 }
 
 extension World {

@@ -27,8 +27,6 @@ package struct ProgramState: Sendable, Equatable {
     /// The time that has passed for the world. A function stops it with a zero.
     package var worldTime: Int
     package var isStanding = true
-    /// The floor under Harry's feet, a value of `e_FloorType`.
-    package var floor = 0
     /// What went down since the last picture.
     package var keys = Set<Key>()
     /// What is still down, and what a key that stays down repeats with this picture.

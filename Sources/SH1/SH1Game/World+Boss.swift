@@ -166,6 +166,9 @@ extension World {
         map.location == .nowhere ? visit?.program.effects.afterimage : nil
     }
 
+    /// Whether a scene shows its picture out of focus.
+    package var isSoft: Bool { visit?.program.effects.isSoft == true }
+
     /// Whether snow falls around Harry as he runs away in the last scene.
     var snowsInLastRoom: Bool { visit?.program.effects.snows == true }
 

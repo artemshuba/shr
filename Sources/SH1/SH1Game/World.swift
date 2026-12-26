@@ -1180,7 +1180,7 @@ package struct World: Sendable {
         }
 
         admitEnemies()
-        let step = combatStep(raw: raw)
+        let step = combatStep(raw: paced(raw))
         collision.gatherCeilings(around: ceilingCenter)
         encounter?.scene.tickEnemies(
             step, player: player, collision: collision, camera: camera, demoSeed: demo?.seed)
@@ -1373,7 +1373,9 @@ package struct World: Sendable {
         snow?.isPaused = !SnowWalls.open(room, of: location)
         snow?.walls.follow(harry, in: room, of: location)
         let height = player.position.y
-        snow?.advance(seconds: seconds, weather: weather, camera: camera, wind: wind) {
+        snow?.advance(
+            seconds: seconds * (visit?.pace ?? 1), weather: weather, camera: camera, wind: wind
+        ) {
             collision.ground($0) ?? height
         }
     }
@@ -1560,7 +1562,7 @@ package struct World: Sendable {
         updateEnemies(raw: raw)
         countFight()
         updateVisit()
-        if visit != nil { updateRain(raw: isFrozen ? 0 : raw) }
+        if visit != nil { updateRain(raw: isFrozen ? 0 : paced(raw)) }
     }
 
     /// Harry's native X and Z before he moves, Q12.

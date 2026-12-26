@@ -622,6 +622,7 @@ final class LocationSession {
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon, hidesFlare: world.hidesFlare,
             hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint,
             afterimage: world.afterimage, blackness: Float(world.blackOpacity),
+            isSoft: world.isSoft,
             isFreeCamera: !world.controlling && !world.inCutscene)
     }
 

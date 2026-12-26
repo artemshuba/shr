@@ -13,6 +13,7 @@ package enum PALCamera {
     package static let stretch = ProgramView.stretch
     /// The height of the whole picture in pixels, if they were as high as they are wide.
     package static let squareLines = height / stretch
+    package static var lines: Float { height }
 
     /// What is closer than 4 units of Q8 has no place on the screen.
     private static let nearest: Float = 4.0 / 256

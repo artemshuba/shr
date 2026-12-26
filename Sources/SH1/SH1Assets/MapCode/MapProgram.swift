@@ -220,8 +220,10 @@ extension MapProgram {
         write(state)
         guard let slot = bring(spawn, floor: height, to: enemy.slot) else { return nil }
 
+        let floor = ProgramFloor(height: Int((-height * 4096).rounded()), kind: 0)
+        func answer(_ request: ProgramRequest) -> Int { if case .floor = request { floor.answer } else { 0 } }
         // The first call prepares it, and what it starts with has no place in a fight that is over.
-        moveActors { _ in 0 }
+        moveActors(answer: answer)
         let place = ConsoleMemory.character(in: slot), position = ConsoleMemory.fixed(spawn.position)
         machine.memory.write(position.x, at: place &+ Character.x)
         machine.memory.write(ConsoleMemory.fixed(-height), at: place &+ Character.y)
@@ -235,7 +237,7 @@ extension MapProgram {
                 machine.memory.write(UInt8(value), at: place &+ Character.control)
             }
         }
-        moveActors { _ in 0 }
+        moveActors(answer: answer)
         read(&state)
         return slot
     }
@@ -324,9 +326,9 @@ extension MapProgram {
                 LastRoomDrawing(rawValue: call.address).map { drawing.read($0, call, in: &memory) }
                 return 0
             }
-            if call.function == LastRoomDrawing.trail { drawing.leaveTrail() }
+            drawing.follow(call)
             MapCode.note(call, in: memory, names: &decoder.names, surroundings: &notes)
-            switch decoder.decode(call, in: &memory) {
+            switch decoder.decode(call, in: &memory, floor: { ProgramFloor(answer: answer(.floor(at: $0))) }) {
             case .answer(let value): return value
             case .request(let request):
                 let value = answer(request)
@@ -382,8 +384,6 @@ extension MapProgram {
         machine.geometry.setScreen(distance: state.view.projection)
         writeBones(state)
         decoder.isCameraSteady = !state.view.hasCut
-        decoder.floor = state.floor
-        decoder.floorHeight = -state.height
         decoder.bones = state.bones
         decoder.victimBones = state.victimBones
     }

@@ -116,7 +116,11 @@ extension Location {
     package var hasWeather: Bool {
         Self.places.contains(self)
             || [.townHouses, .school, .otherSchool, .otherSchoolRoof, .schoolAfter, .centralTown].contains(self)
+            || isHospitalOfFog
     }
+
+    /// Whether this is one of the three maps of the hospital with windows to the street: MAP3_S00, S01 and S06.
+    package var isHospitalOfFog: Bool { name.chapter == 3 && [0, 1, 6].contains(name.section) }
 
     /// Whether the code of the map can draw rain and snow, among those of ``hasWeather``.
     package var hasRain: Bool { [.opening, .otherSchool, .otherSchoolRoof].contains(self) }

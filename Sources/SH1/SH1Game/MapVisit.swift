@@ -48,6 +48,8 @@ struct MapVisit: Sendable {
     var hidesFlare = false
     /// The Q12 seconds of a picture of the original. Nil for a tick without a picture.
     private(set) var frame: Int?
+    /// How fast the world goes until the next picture. Only a scene changes it.
+    var pace = 1.0
     /// `mapRoomIdx`
     private(set) var room = 0
     /// The light without and with the flashlight.
@@ -101,11 +103,15 @@ struct MapVisit: Sendable {
         }
 
         phase -= World.hz
+        pace = 1
         frame = hidesWorld ? Self.worldlessLength : Self.pictureLength
     }
 
     /// The same for a demo, which has a picture in every tick.
-    mutating func tick(length: Int) { frame = length }
+    mutating func tick(length: Int) {
+        pace = 1
+        frame = length
+    }
 
     /// vcPreSetDataInVC_WORK
     mutating func updateViewButton() { viewButton.update(isHeld: holdsViewButton) }

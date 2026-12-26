@@ -172,6 +172,7 @@ package final class Stage {
     private var shade: ScreenShade?
     /// Only in the last room.
     private var afterimageLayer: AfterimageLayer?
+    private var softFocus: SoftFocusLayer?
     private var flameMotion = FlameMotion()
     /// The light of the streets, which fades in the alley.
     private var light = OpeningLight.street
@@ -233,6 +234,7 @@ package final class Stage {
             try LighterFire.register(on: metal)
             try ScreenShade.register(on: metal)
             try AfterimageLayer.register(on: metal)
+            try SoftFocusLayer.register(on: metal)
             try PitFireMesh.register(on: metal)
             try PitFlame.register(on: metal)
             try PitSurface.register(on: metal)
@@ -376,6 +378,9 @@ package final class Stage {
         afterimageLayer =
             map.location == .nowhere
             ? (runtime.renderer as? MetalRenderer).flatMap { AfterimageLayer(parent: root, renderer: $0) } : nil
+        softFocus =
+            map.story == nil
+            ? nil : (runtime.renderer as? MetalRenderer).flatMap { SoftFocusLayer(parent: root, renderer: $0) }
         pitFire = map.fire.map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = map.location == .mall || map.location == .roof
@@ -1712,7 +1717,7 @@ package final class Stage {
         day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hidesFlare: Bool = false,
         hasChangedSector: Bool = false,
         lostLevels: Int = 0, tint: SIMD3<Int> = .zero, afterimage: Afterimage? = nil, blackness: Float = 0,
-        isFreeCamera: Bool = false
+        isSoft: Bool = false, isFreeCamera: Bool = false
     ) {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
@@ -1813,6 +1818,9 @@ package final class Stage {
             levels: hasTint ? tint : SIMD3(repeating: lostLevels), brightness: hasTint ? grey : 0, view: view)
         afterimageLayer?.update(
             afterimage, time: sceneTime, blackness: blackness, size: output.pictureSize, view: view)
+        softFocus?.update(
+            isOn: isSoft, size: output.pictureSize,
+            brightness: lightingMode == .original ? (night == nil ? 0 : NightStreet.brightness) : nil, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
         drool?.update(

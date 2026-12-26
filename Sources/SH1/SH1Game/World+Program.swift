@@ -11,7 +11,10 @@ extension World {
     /// The enemies of a room that Harry has come into, and in a new map its objects too.
     mutating func enterProgram(isNewMap: Bool) {
         var state = programState(raw: 0), requests = [ProgramRequest]()
+        let floor = programFloor
         visit?.program.enter(&state, isNewMap: isNewMap) { request in
+            if case .floor(let place) = request { return floor(place).answer }
+
             requests.append(request)
             return 0
         }
@@ -25,13 +28,16 @@ extension World {
     mutating func updateProgram(raw: Int) {
         if raw > 0, !isFrozen { visit?.updateViewButton() }
         var state = programState(raw: raw), requests = [ProgramRequest]()
-        if isFrozen { state.worldTime = 0 }
-        let lampLevel = lampLevel
+        state.worldTime = isFrozen ? 0 : paced(raw)
+        let lampLevel = lampLevel, floor = programFloor
         visit?.program.updateWorld(&state) { request in
-            if case .lampLevel(let place) = request { return lampLevel(place) }
-
-            requests.append(request)
-            return 0
+            switch request {
+            case .lampLevel(let place): return lampLevel(place)
+            case .floor(let place): return floor(place).answer
+            default:
+                requests.append(request)
+                return 0
+            }
         }
         keep(state)
         state.changedFadeSpeed.map { screen.changeSpeed(to: $0) }
@@ -75,6 +81,7 @@ extension World {
         }
 
         if !scene.holdsTime {
+            let raw = paced(raw)
             scene.advanceHarry(seconds: Double(raw) / 4096)
             holdHarry(raw: raw)
             scene.figure.map { player.hold($0.sample, blend: $0.blend) }
@@ -122,11 +129,12 @@ extension World {
             isSpeaking: (visit?.voiceTime ?? 0) > 0, song: storyMusic?.song,
             isMusicFading: storyMusic?.isFadingOut ?? false,
             balance: { CombatMix(storySoundAt: $0, player: listener.player, camera: listener.camera).balance },
-            lampLevel: lampLevel)
+            lampLevel: lampLevel, floor: programFloor)
         scene.beginPicture()
         let isOver = visit?.program.runScene(slot: scene.slot, &state) { scene.answer($0, in: context) } ?? true
 
         scene.holdsTime = state.worldTime == 0
+        visit?.pace = Double(state.worldTime) / Double(raw)
         scene.hidesWorld = state.isWorldHidden || scene.picture != nil
         scene.direct(visit?.program.harry, from: player.sample)
         keep(state)
@@ -148,7 +156,6 @@ extension World {
             yaw: GroanerMovement.units(player.yaw), health: encounter?.scene.condition.health ?? 100 << 12,
             elapsed: raw)
         state.isStanding = player.speed == 0
-        state.floor = collision.material(at: player.groundPosition)
         state.fade = screen.programFade
         state.isFadeWhite = screen.isWhite
         state.bars = lens.bars
@@ -174,6 +181,17 @@ extension World {
     private var lampLevel: (SIMD3<Float>) -> Int {
         { [encounter, player] in encounter?.scene.lampLevel(at: $0, player: player) ?? AcidRange.daylight }
     }
+
+    /// Collision_SurfaceGet
+    private var programFloor: (SIMD2<Float>) -> ProgramFloor {
+        { [collision] place in
+            let surface = collision.streetSurface([GroanerMovement.q(place.x), GroanerMovement.q(-place.y)])
+            return ProgramFloor(height: surface.height, kind: surface.material)
+        }
+    }
+
+    /// Q12 seconds of the world in as many of the console: a scene can change `g_DeltaTime` for all who come after it.
+    func paced(_ raw: Int) -> Int { Int((Double(raw) * (visit?.pace ?? 1)).rounded()) }
 
     /// The head and the right hand, `HarryBone_Head` and `HarryBone_RightHand`.
     private static let sceneBones = [HeadView.bone, 10]
@@ -226,6 +244,11 @@ extension World {
         case .song(let song): storyMusic?.swap(to: song)
         case .spill(let place, let isLiquid):
             encounter?.scene.affect { $0.effects.spill(at: place, isLiquid: isLiquid, random: &$0.random) }
+        case .pool(let place, let size, let kind, let isGrown):
+            encounter?.scene.affect {
+                $0.effects.pour(at: place, size: size, kind: kind, isGrown: isGrown, random: &$0.random)
+            }
+        case .clearBlood: encounter?.scene.affect { $0.effects.clearBlood() }
         case .spawn(let spawn): bring(spawn)
         case .prepareCredits(let ending): visit?.ending = ending
         case .startCredits: playEndingSong()
@@ -321,10 +344,10 @@ extension World {
             let cue = StorySounds.Cue(rawValue: id)
             sceneSounds.append(
                 StorySound(cue: cue, mix: placed(cue, at: place, volume: volume, pitch: nil, fades: fades)))
-        case .step(let id, let volume, let pitch):
+        case .step(let id, let place, let volume, let pitch):
             let cue = StorySounds.Cue(rawValue: id)
             sceneSounds.append(
-                StorySound(cue: cue, mix: placed(cue, at: player, volume: volume, pitch: pitch, fades: true)))
+                StorySound(cue: cue, mix: placed(cue, at: place, volume: volume, pitch: pitch, fades: true)))
         case .plainSound(let id, let balance, let attenuation):
             let cue = StorySounds.Cue(rawValue: id)
             let mix = CombatMix(attenuation: attenuation, balance: balance, trim: trim(of: cue))

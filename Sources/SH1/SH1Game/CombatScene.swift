@@ -958,8 +958,10 @@ package struct CombatScene: Sendable {
     /// A scene cuts to another place. Harry stands, and func_8005E70C clears the blood and the smoke.
     mutating func clearForScene() {
         raiseHarry()
-        field.effects.clearBlood()
+        clearBlood()
     }
+
+    mutating func clearBlood() { field.effects.clearBlood() }
 
     /// Player_ControlFreeze and func_8007FD4C. Whatever Harry goes through ends.
     mutating func raiseHarry() {

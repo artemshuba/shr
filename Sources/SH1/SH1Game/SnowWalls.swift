@@ -23,11 +23,24 @@ struct SnowWalls: Equatable, Sendable {
     private static let schoolDoor = 14
     /// The antique shop of MAP2_S02 has neither a window nor snow.
     private static let antiqueShop = 17
-    /// The snow in ``schoolDoor`` has its place 256 steps of the ordering table farther away, in metres.
+    /// The snow in ``schoolDoor`` and behind most windows of the hospital has its place 256 steps of the ordering table
+    /// farther away, in metres.
     private static let doorDepth: Float = 8
+
+    /// The windows of the hospital by the rooms of MAP3_S00, S01 and S06. No other room there has snow.
+    private static let hospitalWindows = [
+        3: [SnowWall([101.5, 100], [101.5, 105])],
+        hospitalCorner: [SnowWall([17.7, 30], [17.7, 17]), SnowWall([17.5, 15], [15, 15])],
+        8: [SnowWall([63.5, 57], [63.5, 63])], 9: [SnowWall([104, 56], [104, 61.5])],
+        11: [SnowWall([143.8, 18], [143.8, 22])],
+    ]
+    /// The room with windows on two sides. Its snow has its usual place in the ordering table.
+    private static let hospitalCorner = 5
 
     /// A flake behind all of them appears in front of the last one.
     private(set) var walls = [SnowWall]()
+    /// Whether every wall sends back what is behind it, whatever the others hide.
+    private var actsAlone = false
     /// Whether the first wall is one under a roof.
     private var hasRoof = false
     /// Q12, with Y down. No room but one sets it, and it stays from then on.
@@ -40,6 +53,7 @@ struct SnowWalls: Equatable, Sendable {
     /// Whether a room of the map shows any snow.
     static func open(_ room: Int, of location: Location) -> Bool {
         switch location {
+        case _ where location.isHospitalOfFog: hospitalWindows[room] != nil
         case .schoolAfter: schoolWindows[room] != nil
         case .centralTown: room != antiqueShop
         default: true
@@ -64,6 +78,11 @@ struct SnowWalls: Equatable, Sendable {
 
             set([window])
             setback = room == Self.schoolDoor ? Self.doorDepth : 0
+        case _ where location.isHospitalOfFog:
+            let windows = Self.hospitalWindows[room]
+            set(windows ?? [])
+            setback = windows == nil || room == Self.hospitalCorner ? 0 : Self.doorDepth
+            actsAlone = true
         default: break
         }
     }
@@ -85,6 +104,7 @@ struct SnowWalls: Equatable, Sendable {
     func place(of flake: SIMD2<Int>, height: Int) -> SIMD2<Int> {
         guard var last = walls.last else { return flake }
 
+        if actsAlone { return walls.reduce(flake) { $1.hides($0) ? $1.mirrored($0) : $0 } }
         if hasRoof && height >= roofHeight { last = last.moved(toZ: last.start.y + Self.roofDepth + height >> 2) }
         let isHidden = last.hides(flake) && walls.dropLast().allSatisfy { $0.hides(flake) }
         return isHidden ? last.mirrored(flake) : flake

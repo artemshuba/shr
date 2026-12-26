@@ -109,6 +109,8 @@ package struct CombatEffects: Sendable {
     private static let dropSize = 16
     /// How many drops of blood a scene spills at once.
     private static let leakDrops = 3
+    /// The kind of blood in func_8005F55C whose color no option changes.
+    private static let plainKind = 15
 
     private var slots = Array(repeating: Particle.empty, count: 200)
     private var cursor = 0
@@ -176,11 +178,12 @@ package struct CombatEffects: Sendable {
         return nil
     }
 
-    /// func_8005E70C. Nothing but acid stays.
+    /// func_8005E70C. Nothing but acid and the pools of the map stays.
     mutating func clearBlood() {
         for slot in slots.indices {
             switch slots[slot] {
             case .empty, .acid, .spray: break
+            case .pool(let pool) where pool.isOfMap: break
             default: release(slot)
             }
         }
@@ -380,6 +383,24 @@ package struct CombatEffects: Sendable {
         }
     }
 
+    /// func_800625F4: particle type 4, a pool on the floor that is there without anybody who bleeds.
+    ///
+    /// - Parameters:
+    ///   - size: Q8 metres from the middle to a side.
+    ///   - kind: The number of a ``BloodSource``, or ``plainKind``.
+    ///   - isGrown: Whether it has its size at once.
+    mutating func pour(
+        at place: SIMD3<Float>, size: Int, kind: Int, isGrown: Bool, random: inout CombatRandom
+    ) {
+        guard let slot = freeSlot() else { return }
+
+        let source = kind == Self.plainKind ? nil : BloodSource(rawValue: kind)
+        slots[slot] = .pool(
+            Pool(
+                slot: slot, position: ParticlePoint(particle: place), pattern: random.rand16(.poolSpawn) & 3,
+                palette: source?.palette(in: bloodColor) ?? 0, limit: size, isGrown: isGrown))
+    }
+
     /// The picture of a drop and how it is turned.
     private static func sprayPattern(random: inout CombatRandom) -> Int {
         random.rand16(.blood) & 1 != 0
@@ -465,7 +486,7 @@ package struct CombatEffects: Sendable {
             switch slots[i] {
             case .empty: break
             case .pool(let pool):
-                guard pool.owner < ownerCount else {
+                guard pool.isOfMap || pool.owner < ownerCount else {
                     release(i)
                     continue
                 }

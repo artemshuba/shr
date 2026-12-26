@@ -7,29 +7,14 @@ import simd
 @MainActor
 final class ScreenShade {
     private static let id = "shr.shade"
-    /// Just beyond the near plane.
-    private static let distance: Float = 0.052
-    /// Half the size of the layer. It covers any window from this close.
-    private static let reach: Float = 1
-    /// The corners of the layer in its two triangles.
-    private static let corners: [SIMD2<Float>] = [[-1, 1], [1, 1], [-1, -1], [-1, -1], [1, 1], [1, -1]]
 
-    private let node = Node(name: "Shade")
-    private let part: MeshComponent
+    private let cover: ScreenCover
     private let material: ShaderMaterial
 
     init(parent: Node) {
-        let empty = Vertex(position: .zero, color: .zero, uv: .zero)
-        part = MeshComponent(mesh: Mesh(vertices: Array(repeating: empty, count: Self.corners.count)))
-        part.castsShadows = false
-        // After everything else, the rain included.
-        part.renderLayer = .foreground
         material = ShaderMaterial(
             shaderID: Self.id, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
-        part.material = material
-        node.addComponent(part)
-        node.isVisible = false
-        parent.addChild(node)
+        cover = ScreenCover(name: "Shade", parent: parent, material: material)
         ShaderWarmup.add([Self.id], to: parent)
     }
 
@@ -43,21 +28,20 @@ final class ScreenShade {
             MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "screen_shade", library: library))
     }
 
+    /// The level of black behind the brightness screen, of 31.
+    static func black(_ brightness: Float) -> Float { (max(0, brightness - 4) / 8).rounded(.down) }
+
     /// - Parameters:
     ///   - levels: How many of its 31 levels red, green and blue lose.
     ///   - brightness: What the brightness screen adds to every pixel afterwards, of 255. Nothing gets darker than it.
     ///   - view: In the renderer's space.
     func update(levels: SIMD3<Int>, brightness: Float = 0, view: CameraView) {
-        node.isVisible = levels != .zero
-        guard levels != .zero else { return }
-
-        let center = view.point(at: [0, 0, Self.distance])
-        part.mesh.mutateVertices { vertices in
-            for (index, corner) in Self.corners.enumerated() {
-                let point = center + (view.pictureRight * corner.x + view.pictureUp * corner.y) * Self.reach
-                vertices[index].position = Vector3(point.x, point.y, point.z)
-            }
+        guard levels != .zero else {
+            cover.hide()
+            return
         }
-        material.parameters.vector0 = SIMD4(SIMD3<Float>(levels), (max(0, brightness - 4) / 8).rounded(.down))
+
+        cover.place(before: view)
+        material.parameters.vector0 = SIMD4(SIMD3<Float>(levels), Self.black(brightness))
     }
 }

@@ -109,8 +109,8 @@ package enum ProgramRequest: Sendable, Equatable {
     case isMusicFading
     /// The answer is the balance of a sound at a place, from -127 to 127.
     case balance(of: SIMD3<Float>)
-    /// A foot of Harry lands.
-    case step(Int, volume: Int, pitch: Int)
+    /// A foot lands, that of Harry or of somebody else.
+    case step(Int, at: SIMD3<Float>, volume: Int, pitch: Int)
     /// The controller shakes, by the number of the script in `e_VibScriptIdx`. 128 is the usual strength.
     case shake(script: Int, strength: Int)
 
@@ -126,6 +126,8 @@ package enum ProgramRequest: Sendable, Equatable {
     /// The answer is how much of the lamp gets to a place, in 1/128: ``LampLevel``.
     case lampLevel(at: SIMD3<Float>)
     case surfaces(on: Int, off: Int)
+    /// The answer is the floor at a place on the map: ``ProgramFloor/answer``.
+    case floor(at: SIMD2<Float>)
     /// Other weather begins at once.
     case weather(MapClimate.Weather)
     /// An enemy that SHR moves comes.
@@ -133,6 +135,15 @@ package enum ProgramRequest: Sendable, Equatable {
 
     /// Somebody bleeds without a wound, or Harry pours something out.
     case spill(at: SIMD3<Float>, isLiquid: Bool)
+    /// A pool of blood that is nobody's lies on the floor.
+    ///
+    /// - Parameters:
+    ///   - size: Q8 metres from the middle to a side.
+    ///   - kind: Whose blood it is, by its number in Combat_HitApply.
+    ///   - isGrown: Whether it has its size at once.
+    case pool(at: SIMD3<Float>, size: Int, kind: Int, isGrown: Bool)
+    /// The blood and the smoke go.
+    case clearBlood
 
     // MARK: The end of the game
 

@@ -166,17 +166,18 @@ final class CombatParticles {
             for i in 0..<6 { add(flash.tile, flash.strip(i).map { $0 - origin }) }
         }
 
-        // The PS1 packet carries a +12 depth bias. Keep the floor
+        // The PS1 packet carries a depth bias of 12, or 256 for a pool of the map. Keep the floor
         // geometry above coplanar pavement and bias its ordering bucket.
         let lift = V(0, 0.003, 0)
         for pool in effects.pools {
+            let bias: Float = pool.isOfMap ? 1 : 12.0 / 256
             for z in 0..<4 {
                 for x in 0..<4 {
                     let corners = [
                         pool.vertex(x, z), pool.vertex(x + 1, z),
                         pool.vertex(x, z + 1), pool.vertex(x + 1, z + 1),
                     ].map { $0 - origin + lift }
-                    add(pool.tile(x, z), corners, bias: 12.0 / 256)
+                    add(pool.tile(x, z), corners, bias: bias)
                 }
             }
         }

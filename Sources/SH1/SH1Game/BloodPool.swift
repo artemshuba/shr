@@ -59,8 +59,14 @@ extension CombatEffects {
     /// Particle type 3 belongs to a map slot until the model is unloaded.
     /// A dead enemy can stop taking hits while its model is still present.
     package struct Pool: Sendable, Equatable {
+        /// The owner of a pool that a function of the map has put on the floor: particle type 4.
+        private static let map = -1
+        /// Q12 seconds until it has its size.
+        private static let growth = 20480
+
         let slot, owner: Int
-        let layout: BloodLayout
+        /// Nil for a pool of the map.
+        let layout: BloodLayout?
         let position: ParticlePoint
         let pattern: Int
         let palette: Int
@@ -69,6 +75,7 @@ extension CombatEffects {
         private(set) var waiting = true
         private(set) var sample = 0
         private(set) var radius = 0
+        package var isOfMap: Bool { owner == Self.map }
 
         init(
             slot: Int, owner: Int, layout: BloodLayout, position: ParticlePoint, pattern: Int, palette: Int = 0,
@@ -82,6 +89,19 @@ extension CombatEffects {
             self.palette = palette
             self.limit = limit
             self.time = time
+        }
+
+        /// A pool of the map, which nobody has to wait for.
+        init(slot: Int, position: ParticlePoint, pattern: Int, palette: Int, limit: Int, isGrown: Bool) {
+            self.slot = slot
+            self.position = position
+            self.pattern = pattern
+            self.palette = palette
+            self.limit = limit
+            owner = Self.map
+            layout = nil
+            time = isGrown ? Self.growth : 0
+            waiting = false
         }
 
         // func_80062708 tests the incoming age. Keep the extra hidden

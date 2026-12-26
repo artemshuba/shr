@@ -84,6 +84,7 @@
 		4E535EA8082673EEF4716258 /* GasWeaponTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C1BC76F6CE4C5428055F4E /* GasWeaponTests.swift */; };
 		50593C24F06973C48144040D /* BoilerRoomPictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74977E34B5FB3ECE9D0F9303 /* BoilerRoomPictureTests.swift */; };
 		53301843D05EFE2BD822B81E /* EveryLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D80EF728B065C3F12CCD69 /* EveryLocationTests.swift */; };
+		543E1FF0278E58EBF54A9744 /* HospitalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70117A48AC432DA07DCA83C1 /* HospitalTests.swift */; };
 		54E5E7FBB3BA0CEEA40CD59D /* CombatRayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32B5695FDCF546F0C5049E0 /* CombatRayTests.swift */; };
 		56E2E885DD389B9BD9E62F58 /* StaffRollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF5B739FB7C5C36263C27CFC /* StaffRollTests.swift */; };
 		57DEEADCDF9F332407F224BC /* MapStoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47FFE906907B7AF5304DD17E /* MapStoryTests.swift */; };
@@ -204,6 +205,7 @@
 		B3AC53F302ADC93E4193E03D /* CybilRescueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823D8CAEFE789A14C2B810C2 /* CybilRescueTests.swift */; };
 		B3E9768928D4724AB1E6174C /* DarknessAssetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC24B50B309938F687DBEE03 /* DarknessAssetTests.swift */; };
 		B4C8EC61B49E72D736C0FC45 /* DiscTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E48088ACDAEA27913033566C /* DiscTests.swift */; };
+		B5A6D1203B8EC1BB94B1022C /* SoftFocusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E5CF990192ABB667E7342E9 /* SoftFocusTests.swift */; };
 		B8DD429B5D638772CE1A79D2 /* AlleyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DC5727B66C1183463B99A09 /* AlleyTests.swift */; };
 		B90C2EA1E390AA073EA571B0 /* GameResultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F714C4A69F317D911D23B64E /* GameResultTests.swift */; };
 		B94BD7BA6B7650E98CA635B7 /* MapLookSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3D0767150CF76A430143D22 /* MapLookSurface.swift */; };
@@ -328,6 +330,7 @@
 		1C8876A9BA9677E3D42D52E7 /* PuppetEncounterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PuppetEncounterTests.swift; sourceTree = "<group>"; };
 		1DC5727B66C1183463B99A09 /* AlleyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlleyTests.swift; sourceTree = "<group>"; };
 		1DDCC68316714911C09740ED /* TwinfeelerMeshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwinfeelerMeshTests.swift; sourceTree = "<group>"; };
+		1E5CF990192ABB667E7342E9 /* SoftFocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftFocusTests.swift; sourceTree = "<group>"; };
 		1FAAE80560FE4D35FCD89DD4 /* TownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TownTests.swift; sourceTree = "<group>"; };
 		2029C0E764E12D76F6A8ECBC /* FloorLightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorLightTests.swift; sourceTree = "<group>"; };
 		20FBD583AED8A4A3B5B48419 /* SHRApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SHRApp.swift; sourceTree = "<group>"; };
@@ -418,6 +421,7 @@
 		67218D601D78885C19426EC6 /* FallingFiresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FallingFiresTests.swift; sourceTree = "<group>"; };
 		6B6F77DAF79FCFB0ADA8A934 /* OvercastSkyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvercastSkyTests.swift; sourceTree = "<group>"; };
 		6B912FF9214E2A10D51B5EA1 /* DroolMeshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroolMeshTests.swift; sourceTree = "<group>"; };
+		70117A48AC432DA07DCA83C1 /* HospitalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HospitalTests.swift; sourceTree = "<group>"; };
 		711BD048C4EAF68F59E4D8D4 /* StoryRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryRoute.swift; sourceTree = "<group>"; };
 		713B75894CA9A98AF3E2A13D /* EventLensTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLensTests.swift; sourceTree = "<group>"; };
 		72C62B3E1612379C4B68895D /* WorldCameraCallTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldCameraCallTests.swift; sourceTree = "<group>"; };
@@ -641,6 +645,7 @@
 				4568050BB5C52A9AE86D52CC /* FreeSteeringTests.swift */,
 				8E12A499A7F35B9FE9095B8A /* FrontEndTests.swift */,
 				F714C4A69F317D911D23B64E /* GameResultTests.swift */,
+				70117A48AC432DA07DCA83C1 /* HospitalTests.swift */,
 				10F604998331A71C1582D4EE /* IncubatorHoldTests.swift */,
 				D54923E657F9DF0A5B8EB2FF /* IncubusEncounterTests.swift */,
 				F8EA259B15699BBD1BA4E452 /* IncubusTests.swift */,
@@ -994,6 +999,7 @@
 				B7AB3D284A3220882803188E /* ScreenCanvasTests.swift */,
 				B8D866DF74F38834AA97D9B0 /* SectorNodesTests.swift */,
 				FD1A3A37882375F8FE976C42 /* SnowfallTests.swift */,
+				1E5CF990192ABB667E7342E9 /* SoftFocusTests.swift */,
 				C461404BF57764BEC88B9356 /* StaffRollPictureTests.swift */,
 				1952AB7BD4780F1647FF3C20 /* StarShapeTests.swift */,
 				8650B0A0298D9C3807802497 /* StreetEnhancementTests.swift */,
@@ -1222,6 +1228,7 @@
 				84A6A70286143B2F230190C3 /* GroanerTests.swift in Sources */,
 				2E565D20C762E07955E7038F /* GunfireTests.swift in Sources */,
 				F2F807F39585F564CEDDCAE2 /* HeroStanceTests.swift in Sources */,
+				543E1FF0278E58EBF54A9744 /* HospitalTests.swift in Sources */,
 				309C67B5DA97D62EDFCE72BB /* IncubatorFinaleTests.swift in Sources */,
 				9026A4F94A01E81F254D1C92 /* IncubatorHoldTests.swift in Sources */,
 				31D405FD63BDF8A942831F82 /* IncubusEncounterTests.swift in Sources */,
@@ -1318,6 +1325,7 @@
 				08FC51C4DE2CBACDBCAE5AE5 /* SelfViewTests.swift in Sources */,
 				3C42A8D3E2D82509B36721CF /* SnowTests.swift in Sources */,
 				AA6B2C02C4A63971067C443E /* SnowfallTests.swift in Sources */,
+				B5A6D1203B8EC1BB94B1022C /* SoftFocusTests.swift in Sources */,
 				5E6B5DD86CEA213104E139EB /* SongTests.swift in Sources */,
 				9AC8652D47F1393195558E12 /* SoundCatalogTests.swift in Sources */,
 				7921A285F8B2443E7DBEDDB7 /* SplitHeadAssetTests.swift in Sources */,
