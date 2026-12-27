@@ -61,15 +61,16 @@ func pressTurnsTheTalkOfTheRescue() throws {
         onSoundFailure: { _ in }, onRequest: { _ in })
     func run(_ updates: Int) { for _ in 0..<updates { game.tick(seconds: 1 / 60) } }
     func press() {
-        game.input(.interact, down: true, from: .keyboard)
+        game.input(.accept, down: true, from: .keyboard)
         run(2)
-        game.input(.interact, down: false, from: .keyboard)
+        game.input(.accept, down: false, from: .keyboard)
         run(10)
     }
 
     run(2)
     let line = try #require(game.subtitle)
-    #expect(game.accepts(.interact) && !game.accepts(.menu(.inventory)) && !game.accepts(.attack))
+    #expect(game.accepts(.accept) && !game.accepts(.interact))
+    #expect(!game.accepts(.menu(.inventory)) && !game.accepts(.attack))
     press()
     #expect(game.subtitle == line)
     press()

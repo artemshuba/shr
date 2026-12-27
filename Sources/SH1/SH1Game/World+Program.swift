@@ -129,10 +129,11 @@ extension World {
         state.keys = Set(keys.map(\.programKey))
         scene.pad.update(menuInput.ways)
         state.heldKeys = Set(scene.pad.held.compactMap(\.programKey))
+        if skipButton.isDown { state.heldKeys.insert(.skip) }
         state.repeatedKeys = Set(scene.pad.pulsed.compactMap(\.programKey))
         let before = state, listener = (player: player.position, camera: eye)
         let context = ProgramScene.Context(
-            story: story, raw: raw, keys: keys, items: state.situation.items,
+            story: story, raw: raw, keys: withSkipButton(keys), items: state.situation.items,
             harry: harryOnPaperMaps,
             marks: { [events, map] page, flag in
                 (map.menus?.paperMaps.marks(on: page) ?? []).filter { mark in

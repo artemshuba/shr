@@ -48,6 +48,7 @@ package struct World: Sendable {
     var script: ActiveScript?
     private var pursuit = CherylPursuit()
     private var confirmPrompt = false
+    var skipButton = SkipButton()
     /// Cheryl vanishing at the end of the alley.
     package private(set) var alleyCue: CombatMix?
     package private(set) var doorCue: DoorCue?
@@ -753,7 +754,7 @@ package struct World: Sendable {
     }
 
     /// Shows the rest of a voiced line. Most of them end on their own.
-    private mutating func completeLine() {
+    mutating func completeLine() {
         if var rescue = carousel?.rescue {
             rescue.completeLine()
             carousel?.stage = .rescues(rescue)
@@ -797,19 +798,43 @@ package struct World: Sendable {
     }
 
     private var awaitsConfirmation: Bool {
+        if case .picture(let scene) = script { return scene.awaitsConfirmation }
+        return readsText
+    }
+
+    /// Whether a text of the map waits for the player. ``skipCutscene()`` turns its page as well.
+    private var readsText: Bool {
         switch script {
         case .pursuit(let scene): scene.subtitle != nil
         case .message(let scene): scene.subtitle != nil
         case .lighter(let scene): scene.subtitle != nil
         case .remark(let scene): scene.page != nil
-        case .picture(let scene): scene.awaitsConfirmation
+        case .picture(let scene): scene.page != nil
         default: false
         }
     }
 
+    /// Whether a text, a question or a picture waits for the player.
+    package var awaitsAnswer: Bool { takesPresses || awaitsConfirmation || subtitle != nil }
+
     mutating func takeConfirmation() -> Bool {
         defer { confirmPrompt = false }
-        return confirmPrompt
+        return confirmPrompt || readsText && skipButton.repeats()
+    }
+
+    /// The button that skips a scene has gone down or up. A text goes on as long as it is down. It answers a question only
+    /// if it accepts as well, as START does.
+    package mutating func skipKey(down: Bool) { skipButton.set(down: down) }
+
+    /// Says no to a question. A text takes it for any other press.
+    package mutating func decline() {
+        if takesPresses {
+            presses.append(.decline)
+        } else if awaitsConfirmation {
+            confirmPrompt = true
+        } else if subtitle != nil {
+            completeLine()
+        }
     }
 
     mutating func completeEvent() {
@@ -820,6 +845,13 @@ package struct World: Sendable {
         confirmPrompt = false
         events.returnToGameplay(at: player.groundPosition, yaw: player.yaw)
         prepareSelection()
+    }
+
+    /// Whether the scene stops its voices itself, once the player can hurry them.
+    package var endsVoices: Bool {
+        if case .program = script { return true }
+        // The café does it once the picture is black.
+        return map.location == .cafe
     }
 
     package mutating func skipCutscene() {
@@ -843,8 +875,8 @@ package struct World: Sendable {
         }
 
         if takesPresses {
-            // A question wants an answer.
-            if gameOver != nil { decline() }
+            // A question wants an answer, but the rest of its text can show at once.
+            presses.append(.skip)
             return
         }
         if isStaged {
@@ -853,7 +885,7 @@ package struct World: Sendable {
         }
         switch script {
         case .message, .lighter, .remark, .picture:
-            confirmPrompt = awaitsConfirmation
+            confirmPrompt = confirmPrompt || readsText
             return
         // Neither the voice over the bird nor a door can be hurried.
         case .aftermath: return
@@ -1827,10 +1859,10 @@ package struct World: Sendable {
 
     private mutating func advancePursuit(_ incoming: PursuitScene, raw: Int) {
         var scene = incoming
+        let confirm = takeConfirmation()
         let done = scene.tick(
-            raw: raw, confirm: confirmPrompt, player: &player,
+            raw: raw, confirm: confirm, player: &player,
             child: &cheryl, events: &events, collision: collision)
-        confirmPrompt = false
         scene.command.map { roadCamera.apply($0) }
         if done { completeEvent() } else { script = .pursuit(scene) }
     }
@@ -1850,18 +1882,17 @@ package struct World: Sendable {
 
     mutating func advanceMessage(_ incoming: MessageScene, raw: Int) {
         var scene = incoming
-        let done = scene.tick(
-            raw: raw, confirm: confirmPrompt, isFrozen: isFrozen, player: &player, collision: collision)
-        confirmPrompt = false
+        let confirm = takeConfirmation()
+        let done = scene.tick(raw: raw, confirm: confirm, isFrozen: isFrozen, player: &player, collision: collision)
         if done { completeEvent() } else { script = .message(scene) }
     }
 
     private mutating func advanceLighter(_ incoming: LighterScene, raw: Int, eye: CameraPose) {
         var scene = incoming
+        let confirm = takeConfirmation()
         let done = scene.tick(
-            raw: raw, confirm: confirmPrompt, isFramed: lens.shade == 1, player: &player, lighter: &lighter,
+            raw: raw, confirm: confirm, isFramed: lens.shade == 1, player: &player, lighter: &lighter,
             events: &events, collision: collision)
-        confirmPrompt = false
         if scene.strikes {
             lighterCue = CombatMix(
                 storySoundAt: player.position, trim: Self.lighterTrim, player: player.position, camera: eye)

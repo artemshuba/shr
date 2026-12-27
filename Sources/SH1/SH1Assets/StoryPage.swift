@@ -51,14 +51,17 @@ package struct StoryPage: Sendable, Equatable {
         self.endsGroup = endsGroup
     }
 
-    /// The pages of a message, up to the one that ends it.
+    /// The pages of a message, up to the one that ends it or to the question after them.
     static func group(from id: Int, in messages: MapMessages) throws -> [Self] {
         /// More than any message has.
         let longest = 16
         let first = messages[id]
         var pages = [Self]()
         while pages.count < longest {
-            let page = try Self(marked: messages.text(at: first + pages.count))
+            let text = try messages.text(at: first + pages.count)
+            guard try MarkedText(text).question == nil else { return pages }
+
+            let page = try Self(marked: text)
             pages.append(page)
             if page.endsGroup { return pages }
         }

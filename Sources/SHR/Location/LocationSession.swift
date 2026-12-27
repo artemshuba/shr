@@ -323,8 +323,7 @@ final class LocationSession {
 
     func skipCutscene() {
         stopMoving()
-        // The café ends a voice itself, once the picture is black.
-        if map.location != .cafe { voiceAudio.stop() }
+        if !world.endsVoices { voiceAudio.stop() }
         world.skipCutscene()
         if world.spottedCheryl { discardMovie() }
         render()
@@ -375,11 +374,12 @@ final class LocationSession {
         case .menu(.options): !controlling || !inCutscene && world.hasOptions
         case .menu: false
         case .skip: inCutscene
-        case .decline: world.takesPresses
+        case .accept: controlling && world.awaitsAnswer
+        case .decline: world.awaitsAnswer
         case .move(.farView): controlling
         case .move, .run: true
         case .toggleRun: !inCutscene
-        case .interact: controlling && (combatStatus == nil || subtitle != nil)
+        case .interact: controlling && combatStatus == nil && !world.awaitsAnswer
         case .flashlight: controlling && combatStatus?.flashlight != nil
         case .attack, .aim, .reload, .select, .nextWeapon, .previousWeapon:
             controlling && !inCutscene && world.canFight
@@ -395,6 +395,8 @@ final class LocationSession {
         if down {
             guard !isPaused, accepts(action), !isLocked || !action.isContinuous else { return }
         }
+        // Skipping lets go of everything that is held, so this release counts for itself.
+        if action == .skip && !down { world.skipKey(down: false) }
         guard held.set(action, down: down, from: device) else { return }
         // These buttons lead back from the free camera.
         guard controlling || action != .pause && action != .menu(.options) else {
@@ -413,14 +415,18 @@ final class LocationSession {
             world.combatKey(.aim, down: down)
         case .toggleRun:
             if down { runningOn = !runningOn && PlayerStick(tilt: gamepad.leftStick).sustainsRun(movement) }
-        case .interact: if down { interact() }
+        case .interact, .accept: if down { interact() }
         case .attack: world.combatKey(.attack, down: down)
         case .reload: world.combatKey(.reload, down: down)
         case .select(let weapon): world.combatKey(.select(weapon), down: down)
         case .nextWeapon: if down { world.cycleWeapon(by: 1) }
         case .previousWeapon: if down { world.cycleWeapon(by: -1) }
         case .flashlight: if down { world.toggleFlashlight() }
-        case .skip: if down { skipCutscene() }
+        case .skip:
+            guard down else { break }
+
+            skipCutscene()
+            world.skipKey(down: true)
         case .decline: if down { world.decline() }
         case .menu(let button): world.menuKey(button, down: down)
         }
@@ -524,6 +530,7 @@ final class LocationSession {
         dragTilt = .zero
         world.stopCombatInput()
         world.releaseMenuKeys()
+        world.skipKey(down: false)
     }
 
     /// Called once per display update, also while ``isPaused``. Hold the simulation until

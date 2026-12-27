@@ -34,6 +34,13 @@ struct MarkedText {
     let colors: [TextColor]
     let codes: [Code]
 
+    /// The kind of the question that the text asks. Nil for a page.
+    var question: Int? {
+        codes.lazy.compactMap { code in
+            if case .question(let kind) = code { kind } else { nil }
+        }.first
+    }
+
     init(_ raw: String) throws {
         var rest = raw.replacingOccurrences(of: "\t", with: "")[...]
         var text = "", colors = [TextColor](), codes = [Code](), color = TextColor.white

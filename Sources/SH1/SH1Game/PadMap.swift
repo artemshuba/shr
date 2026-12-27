@@ -19,10 +19,10 @@ package struct PadMap: Equatable, Sendable {
         .leftShoulder: [.menu(.leftShoulder), .move(.stepLeft)],
         .rightShoulder: [.menu(.rightShoulder), .move(.stepRight)],
         .leftTrigger: [.menu(.leftTrigger), .aim], .rightTrigger: [.menu(.rightTrigger), .attack],
-        .south: [.menu(.enter), .menu(.action), .interact], .east: [.menu(.cancel), .decline, .run],
+        .south: [.menu(.enter), .menu(.action), .accept, .interact], .east: [.menu(.cancel), .decline, .run],
         .west: [.reload], .north: [.flashlight], .options: [.menu(.inventory)],
         .leftStick: [.toggleRun], .rightStick: [.move(.farView)],
-        .menu: [.menu(.enter), .skip, .pause],
+        .menu: [.menu(.enter), .accept, .skip, .pause],
     ]
 
     package var layout: PadLayout
@@ -51,7 +51,7 @@ package struct PadMap: Equatable, Sendable {
 
     private static func actions(for action: PadAction) -> [PlayerAction] {
         switch action {
-        case .enter: [.menu(.enter)]
+        case .enter: [.menu(.enter), .accept]
         case .cancel: [.menu(.cancel), .decline]
         case .skip: [.skip]
         case .action: [.menu(.action), .interact, .attack]

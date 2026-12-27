@@ -12,6 +12,8 @@ struct ProgramText: Sendable {
     /// The message that is on.
     private var message: Int?
     private var content = Content.nothing
+    /// What the message asks after its last page.
+    private var prompt: StoryPrompt?
     private var typing: TextRollout?
     /// `mapMsgTimer`: Q12 seconds that a page has left. Nil until the page has shown once, or if it has no limit.
     private var remaining: Int?
@@ -71,16 +73,23 @@ struct ProgramText: Sendable {
 
     private mutating func open(_ message: Int, of story: MapStory) {
         self.message = message
+        prompt = story.question(message)
         let pages = story.pages(from: message)
-        if let prompt = story.question(message) {
-            var reader = PromptReader(prompt)
-            // The call that sets the message up.
-            _ = reader.tick(raw: 0, keys: [])
-            content = .question(reader)
+        if let first = pages.first {
+            content = .pages(pages, index: 0)
+            begin(first)
+        } else if let prompt {
+            ask(prompt)
         } else {
-            content = pages.isEmpty ? .nothing : .pages(pages, index: 0)
-            pages.first.map { begin($0) }
+            content = .nothing
         }
+    }
+
+    private mutating func ask(_ prompt: StoryPrompt) {
+        var reader = PromptReader(prompt)
+        // The call that sets the question up.
+        _ = reader.tick(raw: 0, keys: [])
+        content = .question(reader)
     }
 
     private mutating func begin(_ page: StoryPage) {
@@ -108,14 +117,17 @@ struct ProgramText: Sendable {
     }
 
     private mutating func turn(_ pages: [StoryPage], from index: Int) -> ProgramRequest.MessageAnswer {
-        guard index + 1 < pages.count else {
+        if index + 1 < pages.count {
+            content = .pages(pages, index: index + 1)
+            begin(pages[index + 1])
+        } else if let prompt {
+            ask(prompt)
+        } else {
             message = nil
             stopsVoice = true
             return .ends
         }
 
-        content = .pages(pages, index: index + 1)
-        begin(pages[index + 1])
         guard !pages[index].sharesVoice else { return .goesOn }
 
         stopsVoice = true

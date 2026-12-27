@@ -18,8 +18,9 @@ enum KeyBindings {
         kVK_ANSI_D: .move(.right), kVK_ANSI_Q: .move(.stepLeft), kVK_ANSI_E: .move(.stepRight),
         kVK_ANSI_F: .move(.farView),
     ]
-    private static let story: [Int: PlayerAction] = [
-        kVK_Space: .skip, kVK_Return: .interact, kVK_Escape: .decline,
+    /// The space bar stands for START, and Return for the cross.
+    private static let story: [Int: [PlayerAction]] = [
+        kVK_Space: [.accept, .skip], kVK_Return: [.accept, .interact], kVK_Escape: [.decline],
     ]
     private static let combat: [Int: PlayerAction] = [
         kVK_Space: .attack, kVK_ANSI_Z: .aim, kVK_ANSI_R: .reload, kVK_ANSI_L: .flashlight,
@@ -35,7 +36,9 @@ enum KeyBindings {
 
     /// One key can serve several moments, by ``PlayerAction/performed(of:)``.
     static func actions(for keyCode: UInt16) -> [PlayerAction] {
-        (menus[Int(keyCode)] ?? []) + [shared, story, combat].compactMap { $0[Int(keyCode)] }
+        let key = Int(keyCode)
+        return [menus[key], shared[key].map { [$0] }, story[key], combat[key].map { [$0] }].compactMap(\.self)
+            .flatMap(\.self)
     }
 
     /// The graphics that a key chooses at any time, without the options.

@@ -189,14 +189,16 @@ extension World {
         sceneSounds.append(StorySound(cue: cue, mix: mix))
     }
 
-    /// Says no to a question.
-    package mutating func decline() {
-        if takesPresses { presses.append(.decline) }
-    }
-
     mutating func takePresses() -> [PromptReader.Key] {
         defer { presses = [] }
         return presses
+    }
+
+    /// The presses for a text. The button that skips counts as long as it is down.
+    mutating func takeTextPresses() -> [PromptReader.Key] { withSkipButton(takePresses()) }
+
+    func withSkipButton(_ presses: [PromptReader.Key]) -> [PromptReader.Key] {
+        skipButton.isDown && !presses.contains(.skip) ? presses + [.skip] : presses
     }
 
     mutating func holdHarry(raw: Int) {
@@ -208,7 +210,7 @@ extension World {
     mutating func advance(_ incoming: ItemTakeScene, raw: Int) {
         var scene = incoming
         holdHarry(raw: raw)
-        let step = scene.tick(raw: raw, keys: takePresses())
+        let step = scene.tick(raw: raw, keys: takeTextPresses())
         step.sound.map { playInterface($0) }
         if scene.hidesThing { events.setFlag(scene.flag) } else { events.clearFlag(scene.flag) }
         guard let outcome = step.outcome else {
@@ -227,7 +229,7 @@ extension World {
     mutating func advance(_ incoming: MapTakeScene, raw: Int) {
         var scene = incoming
         holdHarry(raw: raw)
-        scene.tick(raw: raw, keys: takePresses(), screen: screen)
+        scene.tick(raw: raw, keys: takeTextPresses(), screen: screen)
         script = .paperMap(scene)
         scene.sound.map { playInterface($0) }
         for effect in scene.effects {

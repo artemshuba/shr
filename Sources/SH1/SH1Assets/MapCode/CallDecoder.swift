@@ -26,6 +26,8 @@ struct CallDecoder: Sendable {
 
     /// `SfxFlag_NoDistAtten` and `SfxFlag_UpdateAttribs`
     private static let staysLoud = 2, adjusts = 4
+    /// Q12 seconds that the console reads a picture of the whole screen, about 30 vertical blanks in PCSX-Redux.
+    private static let pictureReadingTime = 2458
     /// `s_CollisionSurface.slopeGradientX`, `.slopeGradientZ` and `.floorType`
     private static let floorSlope: (x: UInt32, z: UInt32) = (4, 6), floorKind: UInt32 = 8
     /// The surface in `s_CollisionResult`.
@@ -83,6 +85,8 @@ struct CallDecoder: Sendable {
     private let skeletons: [Int: [SIMD3<Int>]]
     /// The files behind the pictures in the memory of the screen, by the addresses of their records.
     private(set) var pictures = [UInt32: Int]()
+    /// Q12 seconds that the console would still need for the last picture of the disc.
+    private var readingTime = 0
     private var progress: Progress?
     private var things = ThingReader()
 
@@ -105,7 +109,11 @@ struct CallDecoder: Sendable {
         return min(max(share, 0), 1)
     }
 
-    mutating func beginPicture(projection: Int) { things.beginPicture(projection: projection) }
+    /// - Parameter elapsed: Q12 seconds since the last picture.
+    mutating func beginPicture(projection: Int, elapsed: Int) {
+        readingTime = max(0, readingTime - elapsed)
+        things.beginPicture(projection: projection)
+    }
 
     /// - Returns: Nil for a picture without things.
     mutating func endPicture(in memory: ConsoleMemory) -> ThingPicture? { things.endPicture(in: memory) }
@@ -121,7 +129,8 @@ struct CallDecoder: Sendable {
         case .linkThing, .placeThing, .setLight, .setAmbientLight, .drawThing:
             readThing(call, in: &memory)
         case .drawCursor: .request(.cursor(at: [Self.half(call, 0), Self.half(call, 1)]))
-        case .areFilesLoaded, .isFileLoaded, .loadCharacters: .done
+        case .areFilesLoaded: .answer(hasLoaded(in: memory) ? 1 : 0)
+        case .isFileLoaded, .loadCharacters: .done
         case .loadCharacter: reload(call.number(1), bones: call.arguments[2], in: &memory)
         case .readModel: reload(call.number(0), bones: 0, in: &memory)
         case .loadFile: load(call.number(0), at: call.arguments[1], in: &memory)
@@ -283,6 +292,7 @@ struct CallDecoder: Sendable {
         switch call.function {
         case .readPicture:
             pictures[call.arguments[2]] = call.number(0)
+            readingTime = Self.pictureReadingTime
             return .nothing
         case .drawPicture, .drawFlatPicture:
             guard let file = pictures[call.arguments[0]] else { return .nothing }
@@ -471,6 +481,13 @@ struct CallDecoder: Sendable {
 
         let point = Self.point(goal(0, ConsoleLayout.Character.x), goal(8, ConsoleLayout.Character.z))
         return leave(floor(point), at: surface, in: &memory)
+    }
+
+    /// Fs_QueueChunksLoad. SHR has every file at once. But a scene that reads a picture while the screen goes black
+    /// goes on from the black screen, because the console reads for longer than that.
+    private func hasLoaded(in memory: ConsoleMemory) -> Bool {
+        let isCovering = Fade.hides.contains(memory.word(ConsoleLayout.Address.fade) & Fade.states)
+        return !isCovering || readingTime == 0
     }
 
     /// Fs_QueueStartRead, which SHR does not keep anybody waiting for.

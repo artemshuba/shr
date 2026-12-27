@@ -15,14 +15,15 @@ package struct StoryPrompt: Sendable {
     /// How many answers there are.
     package var count: Int { answers?.count ?? 2 }
 
-    /// - Parameter id: The index of a message that ends with a choice.
-    init(_ id: Int, in messages: MapMessages) throws {
-        let place = messages[id], message = try MarkedText(messages.text(at: place))
-        let kind = message.codes.lazy.compactMap { code -> Int? in
-            if case .question(let kind) = code { kind } else { nil }
-        }.first
+    /// - Parameters:
+    ///   - id: The index of a message that ends with a choice.
+    ///   - pageCount: How many pages the message has before it.
+    init(_ id: Int, after pageCount: Int = 0, in messages: MapMessages) throws {
+        let place = messages[id] + pageCount, message = try MarkedText(messages.text(at: place))
         // The pictures behind a text of half the height have twice the lines, which makes it look as always.
-        guard let kind, !message.text.isEmpty, kind == Self.yesOrNo || Self.choices.contains(kind) else {
+        guard let kind = message.question, !message.text.isEmpty,
+            kind == Self.yesOrNo || Self.choices.contains(kind)
+        else {
             throw FormatError("Message \(id) is not a question.")
         }
 

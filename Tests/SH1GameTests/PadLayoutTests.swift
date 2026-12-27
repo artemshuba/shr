@@ -6,12 +6,13 @@ import Testing
 // DEFAULT_CONTROLLER_CONFIGS[0], settings_reset.c 43–58, PAL branch.
 @Test func padFollowsTheOriginalLayout() {
     let layout: [(GamepadButton, [PlayerAction])] = [
-        (.south, [.menu(.enter), .menu(.action), .interact, .attack]), (.west, [.menu(.cancel), .decline, .run]),
+        (.south, [.menu(.enter), .accept, .menu(.action), .interact, .attack]),
+        (.west, [.menu(.cancel), .decline, .run]),
         (.east, [.menu(.cancel), .decline, .flashlight]), (.north, [.menu(.cancel), .decline, .menu(.map)]),
         (.rightTrigger, [.menu(.rightTrigger), .aim]), (.leftTrigger, [.menu(.leftTrigger), .move(.farView)]),
         (.leftShoulder, [.menu(.leftShoulder), .move(.stepLeft)]),
         (.rightShoulder, [.menu(.rightShoulder), .move(.stepRight)]),
-        (.menu, [.menu(.enter), .skip, .pause]), (.options, [.menu(.inventory), .nextWeapon]),
+        (.menu, [.menu(.enter), .accept, .skip, .pause]), (.options, [.menu(.inventory), .nextWeapon]),
     ]
     let pad = PadMap(.original)
     for (button, actions) in layout { #expect(pad.actions(for: button) == actions) }
@@ -71,6 +72,9 @@ import Testing
     #expect(map.actions(for: .north) == [.menu(.cancel), .decline, .menu(.options)])
     #expect(map.bindings.toggle(.cross, for: .run) == .refused(by: .action))
     #expect(map.actions(for: .south).contains(.interact))
+    // A text asks for the buttons that enter, whatever else they do.
+    #expect(map.bindings.toggle(.cross, for: .enter) == .accepted)
+    #expect(map.actions(for: .south) == [.menu(.action), .interact, .attack])
 }
 
 /// A menu looks at one button under all of its names.
@@ -79,5 +83,7 @@ import Testing
         PlayerAction.performed(of: [.menu(.enter), .menu(.action), .interact]) == [.menu(.enter), .menu(.action)])
     #expect(PlayerAction.performed(of: [.menu(.up), .menu(.map)]) == [.menu(.up)])
     #expect(PlayerAction.performed(of: [.interact, .attack]) == [.interact, .attack])
+    #expect(PlayerAction.performed(of: [.accept, .interact, .attack]) == [.accept])
+    #expect(PlayerAction.performed(of: [.accept, .skip, .pause]) == [.accept, .skip])
     #expect(PlayerAction.performed(of: [.skip, .pause]) == [.skip] && PlayerAction.performed(of: []).isEmpty)
 }

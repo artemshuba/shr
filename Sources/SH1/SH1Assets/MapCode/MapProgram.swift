@@ -475,7 +475,7 @@ extension MapProgram {
         write(state)
         machine.memory.write(Address.packets, at: Address.packetPointer)
         if code.drawsFaces || code.drawsShapes { DrawingTable.clear(in: &machine.memory) }
-        decoder.beginPicture(projection: state.view.projection)
+        decoder.beginPicture(projection: state.view.projection, elapsed: state.elapsed)
     }
 
     private mutating func write(_ state: ProgramState) {

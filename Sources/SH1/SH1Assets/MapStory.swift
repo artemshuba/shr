@@ -131,7 +131,7 @@ package final class MapStory: Sendable {
 
 /// What the events show. The game reads it as it needs it, like the original.
 extension MapStory {
-    /// Empty for a message that is none.
+    /// Empty for a message that is none, or for one that only asks.
     package func pages(from message: Int) -> [StoryPage] {
         (try? StoryPage.group(from: message, in: texts)) ?? []
     }
@@ -152,7 +152,13 @@ extension MapStory {
 
     package func staffRoll() -> StaffRoll? { try? library.staffRoll() }
 
-    package func question(_ message: Int) -> StoryPrompt? { try? StoryPrompt(message, in: texts) }
+    /// What a message asks after its pages, if it has any.
+    package func question(_ message: Int) -> StoryPrompt? {
+        let pages = pages(from: message)
+        guard pages.last?.endsGroup != true else { return nil }
+
+        return try? StoryPrompt(message, after: pages.count, in: texts)
+    }
 
     package func item(_ item: StoryItem) -> ItemModel? { try? ItemModel(item, map: map, in: library) }
 

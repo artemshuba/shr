@@ -351,7 +351,7 @@ extension World {
 
     mutating func advance(_ incoming: PaperMapScene, raw: Int) {
         var scene = incoming
-        scene.tick(raw: raw, keys: takePresses(), screen: screen)
+        scene.tick(raw: raw, keys: takeTextPresses(), screen: screen)
         script = .foundMap(scene)
         scene.sound.map { playInterface($0) }
         for effect in scene.effects {

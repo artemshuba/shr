@@ -56,7 +56,7 @@ func keysAnswerAQuestion() throws {
 }
 
 @Test func keysServeSeveralMoments() {
-    #expect(KeyBindings.actions(for: UInt16(kVK_Space)) == [.menu(.enter), .menu(.action), .skip, .attack])
+    #expect(KeyBindings.actions(for: UInt16(kVK_Space)) == [.menu(.enter), .menu(.action), .accept, .skip, .attack])
     #expect(KeyBindings.actions(for: UInt16(kVK_Escape)) == [.menu(.cancel), .decline, .pause])
     #expect(KeyBindings.actions(for: UInt16(kVK_F1)).isEmpty)
 }
