@@ -16,6 +16,8 @@ struct TownCollision: Sendable {
     /// Those of ``ceilings`` that push bodies away. See ``gatherCeilings(around:)``.
     var nearbyCeilings = [AirFrames.Ceiling]()
     private(set) var area: MapArea?
+    /// The part of the streets that the original would have in memory. Nil where all of the map counts.
+    var loaded: LoadedSectors?
     private let barriers: [StreetBarrier]
     private var grid = CollisionGrid()
 
@@ -33,6 +35,7 @@ struct TownCollision: Sendable {
         ceilings = map.ceilings
         nearbyCeilings = map.ceilings
         area = map.area
+        loaded = LoadedSectors(map)
         if map.isArena { surfaces = map.location.arenaSurfaces }
         // The café's chair outlines are only 92/256 m tall. Exclude the
         // doormat at floor level, but keep the chairs and the booth bases.

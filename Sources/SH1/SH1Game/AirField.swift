@@ -71,6 +71,12 @@ struct AirField {
     var lowerLimit: Int { min(-12288, player.y - 8192) }
 
     func ground(_ p: Vector) -> CombatMove { collision.streetSurface([p.x, p.z]) }
+    /// Whether the original has this part of the streets in memory.
+    func isLoaded(_ p: Vector) -> Bool {
+        let place = CombatSpace.world(p)
+        return collision.loaded?.hasGround(at: [place.x, place.z]) != false
+    }
+
     func floor(_ p: Vector) -> Int { ground(p).height }
     func landable(_ p: Vector) -> Bool {
         let surface = ground(p)

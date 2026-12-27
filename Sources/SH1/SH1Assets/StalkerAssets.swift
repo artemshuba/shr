@@ -37,15 +37,37 @@ package struct StalkerAssets: Sendable {
             throw FormatError("Unexpected \(model.name) skeleton or animation bank.")
         }
 
-        let overlay = try library.file("VIN/\(map.rawValue).BIN"), offsets = map.offsets
-        try Self.validate(overlay, as: map)
-        tracks = try EnemyTracks(overlay, at: offsets.tracks, frames: rig.frames)
-        shapes = overlay.subdata(in: offsets.shapes..<(offsets.shapes + Self.shapeCount * 20))
+        let overlay = try library.file("VIN/\(map.rawValue).BIN")
+        (tracks, shapes) = try Self.rows(of: overlay, as: map, frames: rig.frames)
 
         let hold = map == .map7S02 ? overlay : try library.file("VIN/MAP7_S02.BIN")
         try Self.validateHold(hold)
         harryBank = try library.file("ANIM/HB_M7S02.ANM")
         try harryBank.check(0, (862 - HeroKeys.first) * HeroAnimation.keySize)
+    }
+
+    /// The same enemy in another map, with the motions and the volumes of that map's copy.
+    init(_ library: Library, _ other: Self, in map: StalkerMap) throws {
+        guard map.species == other.map.species else {
+            throw FormatError("\(map.rawValue) holds another enemy than \(other.map.rawValue).")
+        }
+
+        self.map = map
+        model = other.model
+        harryBank = other.harryBank
+        (tracks, shapes) = try Self.rows(
+            of: library.file("VIN/\(map.rawValue).BIN"), as: map, frames: model.motion.frames)
+    }
+
+    private static func rows(
+        of overlay: Data, as map: StalkerMap, frames: Int
+    ) throws -> (tracks: EnemyTracks<StalkerMotion>, shapes: Data) {
+        try validate(overlay, as: map)
+        let offsets = map.offsets
+        return (
+            try EnemyTracks(overlay, at: offsets.tracks, frames: frames),
+            overlay.subdata(in: offsets.shapes..<(offsets.shapes + shapeCount * 20))
+        )
     }
 
     static func validate(_ overlay: Data, as map: StalkerMap) throws {

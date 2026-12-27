@@ -85,6 +85,7 @@ extension World {
         enterProgram(isNewMap: isNewMap)
         recallEnemies()
         startWeather(visit?.weather ?? map.climate.weather, in: visit?.room ?? 0)
+        loadSectors()
         look(raw: 0)
         spawnEnemies(isArriving: true)
     }
@@ -95,6 +96,7 @@ extension World {
     mutating func updateVisit() {
         guard gameOver == nil, !holdsFrames, nextLocation == nil, !hidesWorld, let frame = visit?.frame else { return }
 
+        loadSectors()
         look(raw: frame)
         if script == nil { visit?.findRoom(at: player.groundPosition) }
         removeEnemies()
@@ -109,6 +111,10 @@ extension World {
         guard gameOver == nil, !holdsFrames, nextLocation == nil, !hidesWorld, visit?.frame != nil else { return }
 
         spawnEnemies(isArriving: demo?.isFirstUpdate == true)
+    }
+
+    private mutating func loadSectors() {
+        collision.loaded?.follow(player.groundPosition, heading: player.travelHeading, speed: player.speed)
     }
 
     /// Map_WorldObjectsUpdate

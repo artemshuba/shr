@@ -341,7 +341,10 @@ package struct World: Sendable {
         return rollout?.length ?? 0
     }
     private var feet = PlayerFootsteps()
+    /// Without an encounter. See ``sharedRandom``.
     var random = CombatRandom()
+    /// Where the random numbers are now. The next map goes on with them.
+    package var sharedRandom: CombatRandom { encounter?.scene.field.random ?? random }
     /// Footsteps since the last display update, in simulation order.
     package private(set) var footsteps: [StoryFootstep] = []
     private var clock = SimulationClock(hz: World.hz)
@@ -520,6 +523,9 @@ package struct World: Sendable {
         screen = .black
         if movieFrame == nil { screen.start(.reveals) }
     }
+
+    /// A new game takes over the random numbers of the main menu.
+    package mutating func goOn(with random: CombatRandom) { self.random = random }
 
     /// - Parameter save: What the map starts with. Nil for its beginning.
     mutating func restart(rules: CombatRules? = nil, from save: StorySave? = nil) {

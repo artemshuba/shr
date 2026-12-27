@@ -63,6 +63,9 @@ public struct MapScene: Sendable {
         /// In sectors along X and Z of the original. See ``MapArea/sector(at:)``.
         package let place: SIMD2<Int>
         package let batches: Range<Int>
+        /// How many of its textures take half a page: `WorldMap_ChunkHalfPageMaterialCountGet`, by the H that their
+        /// names end with. The original drops the sectors with the most of them first.
+        package let halfPages: Int
     }
 
     /// The parts of one sector that add their texture to the picture, such as the pattern on the lighthouse.
@@ -183,7 +186,10 @@ extension Library {
                     glows.append(glow)
                 }
                 if files == nil, let place = area.sector(named: id) {
-                    sectors.append(.init(place: place, batches: builder.sectorStart..<builder.batches.count))
+                    sectors.append(
+                        .init(
+                            place: place, batches: builder.sectorStart..<builder.batches.count,
+                            halfPages: chunk.local.textures.count { $0.hasSuffix("H") }))
                     banks[place] = chunk.local
                 }
                 for kind in MapProp.Kind.allCases where kind.sector == id && kind.location == location {

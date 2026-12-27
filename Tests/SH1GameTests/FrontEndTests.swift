@@ -76,6 +76,9 @@ private func card(_ record: SaveRecord) -> SaveCard {
 }
 
 struct FrontEndTests {
+    /// A second of the menu.
+    private static let menuPictures = 50
+
     /// Measured on PAL SLES-01514 in PCSX-Redux, in pictures: 64 up, 234 full, 27 down for the warning, 87 up and 85
     /// down for one logo, 76 up and 75 down for the other.
     @Test func bootTakesItsTime() {
@@ -176,6 +179,17 @@ struct FrontEndTests {
         #expect(front.title?.choices.entry == .options)
         front.press(.down)
         #expect(front.title?.choices.entry == .start && front.sounds == [.choice, .choice])
+    }
+
+    /// `g_RngSeed` lasts as long as the program. Only the fog of the menu draws from it here.
+    @Test func randomNumbersGoOn() {
+        let start = CombatRandom(seed: 7), fog = TitleFog(random: start)
+        var end = FrontEnd(
+            from: .title, choices: TitleChoices(), card: SaveCard(), autosave: nil, random: start)
+        #expect(end.random.seed == fog.random.seed)
+
+        for _ in 0..<Self.menuPictures { end.advance(seconds: 1.0 / 50, controls: [], stick: .neutral) }
+        #expect(end.random.seed != fog.random.seed)
     }
 
     @Test func newGameAsksForItsDifficulty() {

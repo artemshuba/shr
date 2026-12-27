@@ -24,6 +24,8 @@ extension Twinfeeler: CombatEnemy {
     var lowAimPriority: Bool { control.isDying }
     /// Twinfeeler_Init sets CharaFlag_Hit.
     var hasDetectedPlayer: Bool { true }
+    /// Twinfeeler_Init sets CharaFlag_NoRadioStatic.
+    var isSilentOnRadio: Bool { true }
     var leaping: Bool { false }
     var cameraAnchor: CameraAnchor { CameraAnchor(lift: Self.cameraLift) }
     var musicBoss: MusicScene.Boss? { MusicScene.Boss(health: healthQ12, height: positionQ12.y) }

@@ -378,6 +378,8 @@ package final class CombatAssets: Sendable {
     package let angle: AngleTable
     /// The Grey Child of the prologue, as European discs show it.
     package let child: StalkerAssets
+    /// The Mumblers of the story, as every map with them holds them.
+    private let mumblers: [StalkerMap: StalkerAssets]
     package let nurse, doctor: PuppetAssets
     package let hero: CharacterModel
     package let cues: [CombatCue: SoundEffect]
@@ -408,6 +410,11 @@ package final class CombatAssets: Sendable {
     package let lensFlare: LensFlareAtlas
     private let weapons: [Armament]
     package subscript(_ weapon: Weapon) -> Armament { weapons[weapon.rawValue] }
+
+    /// The Mumbler of a map. A map without one of its own gets that of the school.
+    package func mumbler(in map: MapName) -> StalkerAssets {
+        StalkerMap(rawValue: map.id).flatMap { mumblers[$0] } ?? mumbler
+    }
 
     package func footStrike(_ sample: PoseSample, position: SIMD3<Float>, heading: Float, weapon: Weapon? = nil) -> (
         foot: SIMD3<Float>, toe: SIMD3<Float>
@@ -495,7 +502,11 @@ package final class CombatAssets: Sendable {
         creeper = try CreeperAssets(library)
         romper = try RomperAssets(library)
         stalker = try StalkerAssets(library)
-        mumbler = try StalkerAssets(library, map: .map1S00)
+        let mumbler = try StalkerAssets(library, map: .map1S00)
+        self.mumbler = mumbler
+        mumblers = try StalkerMap.allCases.filter { $0.species == .mumbler }.reduce(into: [:]) { copies, map in
+            copies[map] = try StalkerAssets(library, mumbler, in: map)
+        }
         larvalStalker = try LarvalStalkerAssets(library)
         bloodsucker = try BloodsuckerAssets(library)
         splitHead = try SplitHeadAssets(library)

@@ -23,11 +23,15 @@ struct StoryWalker {
     var arrivalFlags = Set<Int>()
     private var pictures = 0
 
-    init(_ location: Location, at place: SIMD2<Float>, flags: Set<Int> = [], items: [Int] = []) throws {
+    init(
+        _ location: Location, at place: SIMD2<Float>, flags: Set<Int> = [], items: [Int] = [],
+        difficulty: CombatDifficulty = .normal
+    ) throws {
         var belongings = Belongings(), condition = StoryCondition()
         for item in items { belongings.take(StoryItem(rawValue: item), count: 1) }
         condition.isFlashlightOn = true
-        let save = StorySave(flags: flags, position: place, yaw: 0, belongings: belongings, condition: condition)
+        var save = StorySave(flags: flags, position: place, yaw: 0, belongings: belongings, condition: condition)
+        save.playthrough.difficulty = difficulty
         world = World(
             map: try TestDisc.map(location), combatAssets: try TestDisc.combatAssets(), isPractice: false,
             arrival: save)

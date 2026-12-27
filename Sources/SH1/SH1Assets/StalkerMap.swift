@@ -36,6 +36,9 @@ package enum StalkerMap: String, CaseIterable, Sendable {
     /// Half as much health again on every difficulty but Easy.
     package var toughened: Bool { self == .map6S03 }
 
+    /// CharaFlag_NoRadioStatic, which only this copy of Stalker_Init sets.
+    package var isSilentOnRadio: Bool { self == .map6S03 }
+
     var offsets: Offsets {
         switch self {
         case .map0S00: Offsets(update: 0x990c, grab: 0xc3a8, swipe: 0xd7f8, tracks: 0x13fac, shapes: 0x145ac)

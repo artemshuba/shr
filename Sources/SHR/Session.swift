@@ -36,6 +36,8 @@ final class Session {
     @ObservationIgnored private var isCardReadable = true
     /// What the game has kept by itself, and the hints that the player has seen. Both last until the app ends.
     @ObservationIgnored private var autosave: SaveRecord?
+    /// Where the last game or menu has left the random numbers. A demo has its own.
+    @ObservationIgnored private var random = CombatRandom()
     @ObservationIgnored private var seenTips = Set<Int>()
     @ObservationIgnored private var titleChoices = TitleChoices()
     @ObservationIgnored private var titleAssets: TitleAssets?
@@ -266,8 +268,8 @@ final class Session {
         newGame = nil
         dropDemo()
         let front = FrontEnd(
-            from: beginning, choices: titleChoices, card: saveCard, autosave: autosave, options: options,
-            pages: settingsPages.map(\.page), skipsLogosAtOnce: skipsLogosAtOnce)
+            from: beginning, choices: titleChoices, card: saveCard, autosave: autosave, random: random,
+            options: options, pages: settingsPages.map(\.page), skipsLogosAtOnce: skipsLogosAtOnce)
         let title = TitleSession(
             front, assets: titleAssets, isFine: prefersFineMenus, soundStyle: soundStyle,
             isMuted: isMuted,
@@ -424,9 +426,11 @@ final class Session {
         remember()
         game?.world.autosave = record
         autosave = record
-        let story = record.story, language = options.language
+        var story = record.story
+        story.random = random
+        let arrival = story, language = options.language
         let world = Task.detached(priority: .userInitiated) {
-            var world = try await Self.load(library, location, combat: false, arrival: story, language: language)
+            var world = try await Self.load(library, location, combat: false, arrival: arrival, language: language)
             world.fadeIn()
             return world
         }
@@ -511,10 +515,12 @@ final class Session {
         guard let library else { return }
 
         newGame?.cancel()
-        let language = options.language
+        remember()
+        let language = options.language, random = random
         newGame = Task.detached(priority: .userInitiated) {
             var world = try await Self.load(
                 library, .opening, combat: false, difficulty: difficulty, language: language)
+            world.goOn(with: random)
             world.fadeIn()
             return world
         }
@@ -638,9 +644,13 @@ final class Session {
 
     /// Keeps what outlives a map.
     private func remember() {
-        if let title { titleChoices = title.front.choices }
+        if let title {
+            titleChoices = title.front.choices
+            random = title.front.random
+        }
         guard let game, !showsDemo else { return }
 
+        random = game.world.sharedRandom
         seenTips = game.world.seenTips
         if !game.world.isPractice { autosave = game.world.autosave }
     }

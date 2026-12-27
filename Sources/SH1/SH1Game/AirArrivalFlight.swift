@@ -45,7 +45,7 @@ extension AirScreamer {
             point.y = min(ground.height, 0) - altitude
             positionQ12 = point
             heading += stride
-            if ground.material != 0
+            if ground.material != 0 && field.isLoaded(point)
                 && route(field).probe([harry.x, point.y, harry.z], save: false, random: &random).clear
             {
                 found = true
@@ -96,7 +96,7 @@ extension AirScreamer {
             let ground = field.ground(point)
             point.y = ground.height - Self.glideAltitude
             guard point.y >= harry.y - Self.glideAltitude, point.y <= harry.y, point.y >= field.lowerLimit,
-                ground.material != 0
+                ground.material != 0, field.isLoaded(point)
             else { continue }
 
             positionQ12 = point

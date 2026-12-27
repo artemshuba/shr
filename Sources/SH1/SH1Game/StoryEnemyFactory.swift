@@ -63,7 +63,7 @@ struct StoryEnemyFactory {
                 at: point, yaw: yaw, player: CombatSpace.native(player.position), assets: assets.larvalStalker)
         case .stalker: return stalker(assets.stalker, spawn, at: point, yaw: yaw)
         // European discs have Mumblers in the place of all Grey Children.
-        case .greyChild, .mumbler: return stalker(assets.mumbler, spawn, at: point, yaw: yaw)
+        case .greyChild, .mumbler: return stalker(assets.mumbler(in: map), spawn, at: point, yaw: yaw)
         case .hangedScratcher:
             return ScratcherSpawn(step: spawn.start).map {
                 var scratcher = HangedScratcher(

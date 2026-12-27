@@ -24,7 +24,7 @@ package struct TitleScreen: Sendable {
     package private(set) var choices: TitleChoices
     /// What the menu offers, from the top.
     package let entries: [Entry]
-    package private(set) var fog = TitleFog()
+    package private(set) var fog: TitleFog
     /// Pictures since the menu has opened.
     package private(set) var frame = 0
     private(set) var effects = [MenuEffect]()
@@ -45,8 +45,10 @@ package struct TitleScreen: Sendable {
     /// - Parameters:
     ///   - saves: How many saved games there are.
     ///   - hasAutosave: Whether the game has kept one of its own since it was started.
-    init(_ choices: TitleChoices, saves: Int, hasAutosave: Bool) {
+    ///   - random: What the fog goes on with.
+    init(_ choices: TitleChoices, saves: Int, hasAutosave: Bool, random: CombatRandom = CombatRandom()) {
         self.choices = choices
+        fog = TitleFog(random: random)
         entries = Entry.allCases.filter { entry in
             switch entry {
             case .load: saves > 0

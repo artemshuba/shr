@@ -48,6 +48,8 @@ package struct FrontEnd: Sendable {
     private var settingsPages: [SettingsPage]
     /// The new game that comes after the movie.
     private var upcoming: CombatDifficulty?
+    /// Without the menu, whose fog is all that draws random numbers.
+    private var restingRandom: CombatRandom
     private let card: SaveCard
     private let autosave: SaveRecord?
     private let skipsLogosAtOnce: Bool
@@ -64,6 +66,8 @@ package struct FrontEnd: Sendable {
         card.seenEndings & GameResult.Ending.goodPlus.rawValue != 0 ? .laterIntro : .intro
     }
 
+    /// Where the random numbers are now. The game goes on with them.
+    package var random: CombatRandom { if case .title(let title) = page { title.fog.random } else { restingRandom } }
     package var blackOpacity: Double { screen.opacity }
     /// The demo that the host has to load behind the menu, by the number of its files.
     package var awaitedDemo: Int? { if case .title(let title) = page { title.awaitedDemo } else { nil } }
@@ -77,13 +81,16 @@ package struct FrontEnd: Sendable {
     /// - Parameters:
     ///   - choices: What the player chose in the menu before.
     ///   - autosave: What the game has kept by itself.
+    ///   - random: Where the game before has left the random numbers.
     ///   - pages: What the host adds to the options.
     ///   - skipsLogosAtOnce: Whether a button ends the warning or a logo as soon as it goes down. The original reads
     ///     none during the warning, waits until the whole logo is there, and lets it go slowly.
     package init(
         from beginning: Beginning, choices: TitleChoices, card: SaveCard, autosave: SaveRecord?,
-        options: GameOptions = GameOptions(), pages: [SettingsPage] = [], skipsLogosAtOnce: Bool = false
+        random: CombatRandom = CombatRandom(), options: GameOptions = GameOptions(), pages: [SettingsPage] = [],
+        skipsLogosAtOnce: Bool = false
     ) {
+        restingRandom = random
         self.options = options
         settingsPages = pages
         self.choices = choices
@@ -254,6 +261,7 @@ package struct FrontEnd: Sendable {
     // MARK: - Pages
 
     private mutating func show(_ page: Page) {
+        restingRandom = random
         self.page = page
         screen = .black
         frame = 0
@@ -272,7 +280,7 @@ package struct FrontEnd: Sendable {
     }
 
     private mutating func showTitle() {
-        show(.title(TitleScreen(choices, saves: card.count, hasAutosave: autosave != nil)))
+        show(.title(TitleScreen(choices, saves: card.count, hasAutosave: autosave != nil, random: random)))
         screen.start(.reveals, speed: Self.titleSpeed)
     }
 }

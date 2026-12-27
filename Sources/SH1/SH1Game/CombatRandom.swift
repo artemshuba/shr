@@ -1,6 +1,7 @@
-/// One Rng_Rand32 state for a normal encounter. Only demo playback
-/// restores the seed between game systems. Rendering never advances it.
-struct CombatRandom: Sendable {
+/// `g_RngSeed`, the one Rng_Rand32 state of the whole game. It goes on from the main menu to a new game and from map to
+/// map, so no two visits bring the same enemies. Only demo playback restores the seed between game systems. Rendering
+/// never advances it.
+package struct CombatRandom: Sendable {
     enum Caller: Sendable {
         case sample, spawn, footsteps, flash, smokeSpawn, smokeUpdate
         case spread, radius, angle, blaster, damage, blood, replacement, drop, landing
@@ -18,6 +19,9 @@ struct CombatRandom: Sendable {
     private(set) var seed: UInt32
     private(set) var draws: [Draw]?
     var actor: Int?
+
+    /// The numbers of a program that has just started.
+    package init() { self.init(seed: 1514) }
 
     init(seed: UInt32 = 1514, recording: Bool = false) {
         self.seed = seed

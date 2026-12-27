@@ -16,6 +16,8 @@ struct SewerTests {
     private static let arrived = 355, keyTaken = 354
     /// func_800D6B00
     private static let keyScene = 5
+    /// The row of the Hanged Scratcher that func_800D6B00 adds.
+    private static let waitingRow = 14
     /// The steps in which func_800D6490 and func_800D6414 throw up the water.
     private static let spraySteps: Set<Int> = [13, 14]
 
@@ -61,6 +63,20 @@ struct SewerTests {
         let left = walker.world.encounter?.scene.enemies.compactMap { $0 as? HangedScratcher } ?? []
         #expect(left.count >= 3 && left.allSatisfy { $0.control != .triggeredEntry && $0.healthQ12 > 0 })
         #expect(walker.world.particles?.spray.isEmpty == true)
+    }
+
+    /// Another one waits by the way out, but not on EASY. Then its row, which nothing else brings, stays empty.
+    @Test(arguments: [CombatDifficulty.easy, .normal, .hard])
+    func oneMoreScratcherWaits(on difficulty: CombatDifficulty) throws {
+        var walker = try StoryWalker(Self.sewer, at: Self.water, flags: [Self.arrived], difficulty: difficulty)
+        try walker.start(slot: Self.keyScene)
+
+        var waits = false
+        walker.playScene { world, _ in
+            let slots = world.encounter?.scene.enemies.indices ?? 0..<0
+            waits = waits || slots.contains { world.visit?.spawner.row(in: $0) == Self.waitingRow }
+        }
+        #expect(walker.flags.contains(Self.keyTaken) && waits == (difficulty != .easy))
     }
 
     /// The scene on the ladder of row 11 sets the height itself. The floor may not pull Harry down.

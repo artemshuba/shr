@@ -112,6 +112,7 @@ extension World {
         var save = StorySave(
             flags: events.flags, position: position, yaw: yaw, hasDoorCamera: hasDoorCamera,
             belongings: belongings, condition: encounter?.scene.condition ?? StoryCondition())
+        save.random = sharedRandom
         save.saveCount = saveCount
         save.playTime = playTime
         save.playthrough = playthrough
@@ -133,6 +134,7 @@ extension World {
 
     /// What a map does as it loads with a save.
     mutating func resume(_ save: StorySave) {
+        if let shared = save.random { random = shared }
         belongings = save.belongings
         saveCount = save.saveCount
         playTime = save.playTime

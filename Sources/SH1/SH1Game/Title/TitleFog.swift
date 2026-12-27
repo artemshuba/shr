@@ -18,7 +18,7 @@ package struct TitleFog: Sendable {
     package private(set) var steps = 0
     private var angle = 0
     private var picture = 0
-    private var random: CombatRandom
+    private(set) var random: CombatRandom
 
     init(random: CombatRandom = CombatRandom()) {
         self.random = random
