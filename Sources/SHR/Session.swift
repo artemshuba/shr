@@ -12,7 +12,7 @@ import SHInput
 final class Session {
     /// Why the game is held. It runs only while no reason remains.
     private enum Suspension {
-        case inactive, panel, loading
+        case inactive, panel, loading, quickMenu
     }
 
     private static let padLayoutKey = "gamepadLayout"
@@ -26,6 +26,7 @@ final class Session {
     private static let viewKey = "fieldOfView"
     private static let frameRateKey = "showFPS"
     private static let logosKey = "skipsLogosAtOnce"
+    private static let recentKey = "recentSettings"
 
     private let defaults: UserDefaults
     private let isMuted: Bool
@@ -57,6 +58,12 @@ final class Session {
     private(set) var isReadingDisc = false
     /// Covers everything while a new game or a saved one loads.
     private(set) var loadingScreen: LoadingScreen?
+    /// Every setting in one list over the picture. Nil while it is closed.
+    private(set) var quickMenu: QuickMenuSession?
+    /// What the player has changed last, by the entries of the settings.
+    @ObservationIgnored var recentSettings: [SettingsPage.Entry.ID] {
+        didSet { defaults.set(recentSettings, forKey: Self.recentKey) }
+    }
     var error: String?
     var showFPS: Bool {
         didSet { defaults.set(showFPS, forKey: Self.frameRateKey) }
@@ -156,6 +163,7 @@ final class Session {
         soundStyle = defaults.string(forKey: Self.soundKey).flatMap(SoundStyle.init) ?? .original
         showFPS = defaults.object(forKey: Self.frameRateKey) as? Bool ?? false
         skipsLogosAtOnce = defaults.object(forKey: Self.logosKey) as? Bool ?? true
+        recentSettings = defaults.stringArray(forKey: Self.recentKey) ?? []
         fieldOfView = defaults.object(forKey: Self.viewKey) as? Float
         options = Self.read(forKey: Self.optionsKey, from: defaults) ?? GameOptions()
         graphics =
@@ -243,6 +251,8 @@ final class Session {
         game?.gamepad = current
         title?.gamepad = current
         for button in current.released(since: previous) { release(button, in: padMap) }
+        guard !pressQuickMenu(from: previous, to: current) else { return }
+
         for button in current.pressed(since: previous) {
             if !loading, suspensions.isEmpty {
                 game?.padPress(PadButton(button))
@@ -258,6 +268,7 @@ final class Session {
     ///
     /// - Parameter beginning: What comes before it.
     func openTitle(from beginning: FrontEnd.Beginning = .title) {
+        closeQuickMenu()
         guard let titleAssets, !loading else { return }
 
         game?.stopMoving()
@@ -600,8 +611,32 @@ final class Session {
 
     // MARK: - Settings
 
+    /// The game waits behind the menu.
+    func openQuickMenu() {
+        guard quickMenu == nil, isReady, let titleAssets else { return }
+
+        // Any button ends a demo.
+        if showsDemo { openTitle() }
+        suspensions.insert(.quickMenu)
+        quickMenu = QuickMenuSession(
+            QuickMenu(quickSections, recent: recentSettings), font: titleAssets.font, pad: gamepad.state)
+    }
+
+    func closeQuickMenu() {
+        quickMenu = nil
+        suspensions.remove(.quickMenu)
+    }
+
+    func changeOptions(_ change: (inout GameOptions) -> Void) {
+        var options = options
+        change(&options)
+        game?.updateOptions(options)
+        title?.updateOptions(options)
+    }
+
     /// Tells the options what the pages of SHR show now.
     func showSettings() {
+        quickMenu?.update(quickSections)
         let pages = settingsPages.map(\.page)
         game?.world.updateSettings(pages)
         title?.updateSettings(pages)

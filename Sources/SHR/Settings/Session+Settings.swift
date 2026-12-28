@@ -5,6 +5,9 @@ import SHRendering
 
 /// The settings that the original does not have.
 extension Session {
+    /// The entry that sets all graphics at once.
+    static let presetSetting = "preset"
+
     private static let narrowestView = 35, widestView = 90, viewStep = 5
 
     /// The pages with their values as they are now.
@@ -22,8 +25,16 @@ extension Session {
             case .choose(let id, let choice): (id, choice)
             case .perform(let id): (id, 0)
             }
-        settingsPages.flatMap(\.settings).first { $0.entry.id == id }?.change(choice)
+        // Found before the change, which can take it away.
+        let setting = hostSetting(id)
+        recall(id)
+        setting?.change(choice)
         showSettings()
+    }
+
+    /// One of the pages or of ``originalSettings``.
+    func hostSetting(_ id: SettingsPage.Entry.ID) -> HostSetting? {
+        (settingsPages.flatMap(\.settings) + originalSettings).first { $0.entry.id == id }
     }
 
     // MARK: - REBUILD Options
@@ -71,7 +82,7 @@ extension Session {
         let isCustom = graphics.isCustom
         let words = presets.map(\.0) + (isCustom ? ["Custom"] : [])
         let selected = isCustom ? presets.count : presets.firstIndex { $0.1 == current } ?? 0
-        return HostSetting(SettingsPage.Entry("preset", "Graphics", .choice(words, selected: selected))) {
+        return HostSetting(SettingsPage.Entry(Self.presetSetting, "Graphics", .choice(words, selected: selected))) {
             [weak self] choice in
             if presets.indices.contains(choice) { self?.choose(presets[choice].1) }
         }

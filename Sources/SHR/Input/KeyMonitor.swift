@@ -34,6 +34,13 @@ final class KeyMonitor {
             if event.type == .keyDown, !event.isARepeat { host.choose(preset) }
             return nil
         }
+        if event.type == .keyDown, isForGame(event),
+            host.pressQuickMenu(
+                event.keyCode, text: event.charactersIgnoringModifiers,
+                hasShift: event.modifierFlags.contains(.shift), isRepeat: event.isARepeat)
+        {
+            return nil
+        }
         let actions = KeyBindings.actions(for: event.keyCode)
         guard !actions.isEmpty else { return event }
 
@@ -41,9 +48,8 @@ final class KeyMonitor {
             for action in actions { host.release(action, on: .keyboard) }
             return event
         }
-        guard event.window?.isKeyWindow == true, !(event.window?.firstResponder is NSTextView),
-            event.modifierFlags.intersection([.command, .control, .option]).isEmpty
-        else { return event }
+        guard isForGame(event) else { return event }
+
         // An unused key would beep, which a paused game should not do.
         let accepted = actions.filter(host.accepts)
         guard !accepted.isEmpty else { return host.isPaused ? nil : event }
@@ -51,6 +57,11 @@ final class KeyMonitor {
         setRunning(event, for: host)
         if !event.isARepeat { host.press(accepted, on: .keyboard) }
         return nil
+    }
+
+    private static func isForGame(_ event: NSEvent) -> Bool {
+        event.window?.isKeyWindow == true && !(event.window?.firstResponder is NSTextView)
+            && event.modifierFlags.isDisjoint(with: [.command, .control, .option])
     }
 
     private static func setRunning(_ event: NSEvent, for host: Session) {

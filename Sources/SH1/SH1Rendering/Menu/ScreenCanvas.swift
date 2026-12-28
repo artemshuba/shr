@@ -103,6 +103,14 @@ struct ScreenCanvas {
     /// The bytes of all pixels, RGBA.
     var rgba: Data { pixels.withUnsafeBytes { Data($0) } }
 
+    /// The bytes of all pixels for a picture that lies over another one. The black lets it through, a light pixel does
+    /// not, and what is between them adds its light.
+    ///
+    /// - Parameter shade: The least alpha.
+    func rgba(over shade: UInt8) -> Data {
+        pixels.map { SIMD4($0.x, $0.y, $0.z, max(shade, $0.x, $0.y, $0.z)) }.withUnsafeBytes { Data($0) }
+    }
+
     private var factor: SIMD2<Float> { SIMD2<Float>(scale) }
 
     private func place(_ point: SIMD2<Float>) -> SIMD2<Float> { (point + middle) * factor }

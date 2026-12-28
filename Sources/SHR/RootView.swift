@@ -23,6 +23,7 @@ struct RootView: View {
                 }
             }
             if let screen = session.loadingScreen { LoadingView(screen: screen, options: session.options) }
+            if let menu = session.quickMenu { QuickMenuView(menu: menu, host: session) }
             if session.isReadingDisc { ProgressView().controlSize(.small) }
         }
         // The place behind the loading screen has to get the keys as it appears.

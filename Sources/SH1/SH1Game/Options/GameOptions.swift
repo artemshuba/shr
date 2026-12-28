@@ -55,7 +55,7 @@ package struct GameOptions: Codable, Equatable, Sendable {
     /// WorldEnv_Apply: what the grey picture over everything adds, in 8-bit levels.
     package var screenLift: Int { brightness * 8 + 4 }
     /// Whether the last two of the extra options are there.
-    var hasRewards: Bool { rewards != 0 }
+    package var hasRewards: Bool { rewards != 0 }
     /// `g_ExtraOptionsMenu_BulletMultMax`
-    var bulletFactors: Int { 1 + (0..<Self.longestBulletFactor - 1).count { rewards & 1 << $0 != 0 } }
+    package var bulletFactors: Int { 1 + (0..<Self.longestBulletFactor - 1).count { rewards & 1 << $0 != 0 } }
 }

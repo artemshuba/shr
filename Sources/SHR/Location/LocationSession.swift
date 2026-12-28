@@ -565,11 +565,7 @@ final class LocationSession {
 
     private func askHost() {
         if let card = world.savedCard { onRequest(.save(card)) }
-        if options != world.options {
-            options = world.options
-            chip?.levels = SoundLevels(options)
-            onRequest(.keepOptions(options))
-        }
+        keepOptions()
         for request in world.settingsRequests { onRequest(.change(request)) }
         guard !isLeaving else { return }
 
@@ -586,6 +582,21 @@ final class LocationSession {
             isLeaving = true
             onRequest(.load(record))
         }
+    }
+
+    /// The host has changed the options itself.
+    func updateOptions(_ options: GameOptions) {
+        world.updateOptions(options)
+        render()
+        keepOptions()
+    }
+
+    private func keepOptions() {
+        guard options != world.options else { return }
+
+        options = world.options
+        chip?.levels = SoundLevels(options)
+        onRequest(.keepOptions(options))
     }
 
     func render() {

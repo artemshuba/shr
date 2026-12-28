@@ -128,6 +128,15 @@ package struct FrontEnd: Sendable {
         for _ in 0..<clock.steps(for: seconds) where outcome == nil { tick() }
     }
 
+    /// The host has changed the options itself, also while their screen is open.
+    package mutating func updateOptions(_ options: GameOptions) {
+        self.options = options
+        guard case .options(var screen) = page else { return }
+
+        screen.update(options)
+        page = .options(screen)
+    }
+
     /// The host has other pages now, or other values on them.
     package mutating func updateSettings(_ pages: [SettingsPage]) {
         settingsPages = pages

@@ -17,9 +17,16 @@ struct HostSetting {
         Self(.toggle(id, title, isOn: isOn, isEnabled: isEnabled)) { change($0 != 0) }
     }
 
-    /// One of several values, each with its word. The current one can be missing among them.
     static func choice<Value: Equatable & Sendable>(
         _ id: String, _ title: String, _ values: KeyValuePairs<String, Value>, current: Value, isEnabled: Bool = true,
+        change: @escaping @MainActor (Value) -> Void
+    ) -> Self {
+        choice(id, title, values.map { ($0.key, $0.value) }, current: current, isEnabled: isEnabled, change: change)
+    }
+
+    /// One of several values, each with its word. The current one can be missing among them.
+    static func choice<Value: Equatable & Sendable>(
+        _ id: String, _ title: String, _ values: [(key: String, value: Value)], current: Value, isEnabled: Bool = true,
         change: @escaping @MainActor (Value) -> Void
     ) -> Self {
         let selected = values.firstIndex { $0.value == current } ?? 0

@@ -273,6 +273,15 @@ extension World {
         reveal()
     }
 
+    /// The host has changed the options itself, also while their screen is open.
+    package mutating func updateOptions(_ options: GameOptions) {
+        self.options = options
+        guard case .options(var page, let inventory) = menu?.page else { return }
+
+        page.update(options)
+        menu?.page = .options(page, inventory: inventory)
+    }
+
     /// The host has other pages now, or other values on them.
     package mutating func updateSettings(_ pages: [SettingsPage]) {
         settingsPages = pages

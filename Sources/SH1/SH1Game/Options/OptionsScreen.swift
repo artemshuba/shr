@@ -74,6 +74,9 @@ package struct OptionsScreen: Sendable {
         if case .settings = page, cursor.selected >= count { cursor.move(to: 0) }
     }
 
+    /// The host has changed the options itself.
+    mutating func update(_ options: GameOptions) { self.options = options }
+
     mutating func tick(_ pad: MenuPad, screen: BlackScreen) {
         effects = []
         request = nil

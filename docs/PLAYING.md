@@ -66,6 +66,20 @@ Two entries stand below those of the original:
 
 The menu bar of macOS has none of these. SHR remembers all options.
 
+### Quick menu
+
+The key left of the **1**, usually **~**, opens one list with everything at any moment, also over the logos and the main menu. It has the graphics, the mods, what is on REBUILD Options, the options of the original and, with `--developer`, the locations and the tools. The game stays in sight and waits, so a change shows at once. Only while something loads the menu stays closed.
+
+- **Type** a part of a name to find it: `blo` for Blood, `2_0` or `school` for a location, `fog` for the fog. A value finds its setting too. The letters work with every keyboard layout. **Delete** takes a letter back.
+- **Up** and **Down** choose. **Return** or **Right** turns a value, and **Left** turns it back. **Return** also opens a location or starts what the line names, and closes the menu.
+- **Recent**, at the top, has the last settings and places. So **~** and **Return** turn the last one again.
+- **Tab** jumps to the next section, and **Shift-Tab** to the one before.
+- **~** or **Esc** closes the menu.
+
+On a controller, L3 and R3 together open and close it. The D-pad or the left stick chooses, A or Cross confirms, B or Circle closes, and LB and RB jump between the sections. There is no search.
+
+**Controller Config**, **Screen Position** and **Language** are only in the [options](#options).
+
 ### Developer page
 
 With `--developer`, which the **SHR macOS** scheme turns on, **REBUILD Options** ends with a link to the **Developer** page. It has the list of **Locations**, the [Combat Test](#combat-test), **Free Camera**, **Restart Scene** and **Save Frame**, which saves a 1280 × 800 PNG without overlays.

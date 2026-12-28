@@ -93,6 +93,13 @@ final class TitleSession {
 
     func updateSettings(_ pages: [SettingsPage]) { front.updateSettings(pages) }
 
+    /// The host has changed the options itself.
+    func updateOptions(_ options: GameOptions) {
+        front.updateOptions(options)
+        render()
+        keepOptions()
+    }
+
     func releaseAll() {
         held.removeAll()
         front.releaseKeys()
@@ -137,11 +144,7 @@ final class TitleSession {
             awaitedDemo = front.awaitedDemo
             onRequest(awaitedDemo.map(TitleRequest.prepareDemo) ?? .dropDemo)
         }
-        if options != front.options {
-            options = front.options
-            audio.levels = SoundLevels(options)
-            onRequest(.keepOptions(options))
-        }
+        keepOptions()
         for request in front.settingsRequests { onRequest(.change(request)) }
         switch front.outcome {
         case .prepare(let difficulty): onRequest(.prepare(difficulty))
@@ -153,6 +156,14 @@ final class TitleSession {
             onRequest(.load(record))
         case nil: break
         }
+    }
+
+    private func keepOptions() {
+        guard options != front.options else { return }
+
+        options = front.options
+        audio.levels = SoundLevels(options)
+        onRequest(.keepOptions(options))
     }
 
     private func render() {
