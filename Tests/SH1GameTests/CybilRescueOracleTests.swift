@@ -74,7 +74,8 @@ struct CybilRescueOracleTests {
             shots = [:]
             let before = scene.stepNumber
             scene.tick(
-                raw: CybilRescueOracleTests.picture, skip: skip, screen: screen, angle: angle, player: &player)
+                raw: CybilRescueOracleTests.picture, skip: skip, screen: screen, angle: angle, voices: nil,
+                player: &player)
             // Both sides wait for the same texts and fades.
             let hasMoved = scene.stepNumber != before
 

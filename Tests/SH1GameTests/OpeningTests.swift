@@ -378,7 +378,7 @@ func cherylCameraAndWait() throws {
     for _ in 0..<3840 {
         let step = scene.steps.main
         seen.insert(step)
-        let done = scene.tick(raw: 32, seconds: 1 / 128, player: &actor, collision: collision)
+        let done = scene.tick(raw: 32, seconds: 1 / 128, voices: nil, player: &actor, collision: collision)
         if step == 3 {
             wait += 32
             if wait == 6144 { #expect(scene.steps.main == 3) }

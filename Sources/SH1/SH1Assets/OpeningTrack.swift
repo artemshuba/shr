@@ -37,6 +37,8 @@ public struct OpeningTrack: Sendable {
     package static let lighterFrames = 973...993
     /// The two remarks of MapEven_CutsceneAlleyGetsDarker.
     package static let darkerMessage = 26, lighterMessage = 31
+    /// The first timed line of the map, and the first of the two in the nightmare.
+    package static let firstMessage = 16, nightmareMessage = 28
 
     init(
         dms: Data, animation: Data, overlay: Data, texts: MapMessages, font: Data, bank: Data, baseBank: Data,
@@ -56,8 +58,8 @@ public struct OpeningTrack: Sendable {
         heroKeys = try HeroKeys(bank: animation, story: [Self.searchFrames, Self.lighterFrames])
         subtitleFont = try .subtitles(font)
         events = try MapEvent.decodeCrashSite(overlay)
-        messages = try StoryMessage.timed(16...24, in: texts)
-        nightmareMessages = try StoryMessage.timed(28...29, in: texts)
+        messages = try StoryMessage.timed(Self.firstMessage...24, in: texts)
+        nightmareMessages = try StoryMessage.timed(Self.nightmareMessage...29, in: texts)
         // PAL 25 is an untimed page. It waits for the action button.
         let prompt = try texts.text(at: texts[25])
         guard prompt.hasSuffix("{E}") else { throw FormatError("Invalid redirect message.") }

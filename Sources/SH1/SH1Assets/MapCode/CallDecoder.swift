@@ -122,7 +122,10 @@ struct CallDecoder: Sendable {
     mutating func decode(_ call: MapCall, in memory: inout ConsoleMemory, floor: Floor) -> Reply {
         switch call.function {
         case .message:
-            .request(.message(call.number(0), isSilent: memory.word(Self.answerFlags) & Work.silentAnswer != 0))
+            .request(
+                .message(
+                    call.number(0), isSilent: memory.word(Self.answerFlags) & Work.silentAnswer != 0,
+                    isVoiced: memory.word(ConsoleLayout.Address.work &+ Work.pictureFlags) & Work.voicedMessage != 0))
         case .readPicture, .drawPicture, .drawFlatPicture, .blendPictures, .drawPaperMap, .drawMarks, .drawHarryOnMap,
             .drawFrames:
             decodePicture(call, in: &memory)
@@ -145,7 +148,8 @@ struct CallDecoder: Sendable {
         case .cameraEye, .cameraTarget, .releaseCamera, .projection, .lookFromBone, .lookFromHead,
             .isCameraSteady:
             decodeCamera(call, in: memory)
-        case .audioState: .request(.isSpeaking)
+        case .audioState: .request(.voiceState)
+        case .loadVoice: .request(.prepareVoice(call.number(0) & 0xffff))
         case .musicState: .request(.isMusicFading)
         case .isOtherSong: .request(.isOtherSong(call.number(0)))
         case .setSong: .request(.song(call.number(0)))

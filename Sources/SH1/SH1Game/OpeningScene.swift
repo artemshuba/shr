@@ -107,9 +107,8 @@ package struct OpeningScene: Sendable {
     mutating func tick(raw: Int, effective: Int, skip: Bool) -> OpeningSequence.Effect {
         var completed = false
         if let id = sequence.messageID, !skip {
-            if dialogue == nil {
-                dialogue = Dialogue(id: id)
-            } else if dialogue?.poll(raw: raw, messages: track.messages) == true {
+            if dialogue == nil { dialogue = Dialogue(id: id) }
+            if dialogue?.poll(raw: raw, messages: track.messages) == .ends {
                 completed = true
                 dialogue = nil
             }

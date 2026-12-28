@@ -110,13 +110,13 @@ extension World {
         var scene = incoming
         for index in 0..<limit {
             let isOver = run(&scene, raw: frame, keys: index.isMultiple(of: 2) ? [.accept] : [])
+            voices.tick(raw: frame, picture: frame)
             script = .program(scene)
             screen = screen.finished
             if isOver { break }
         }
         sceneSounds = []
-        voiceCommand = nil
-        stopsVoice = true
+        cutVoice()
         screen = .clear
     }
 
@@ -124,7 +124,6 @@ extension World {
     private mutating func run(_ scene: inout ProgramScene, raw: Int, keys: [PromptReader.Key]) -> Bool {
         guard let story = visit?.story else { return true }
 
-        visit?.voiceTime -= Double(raw) / 4096
         var state = programState(raw: raw)
         state.keys = Set(keys.map(\.programKey))
         scene.pad.update(menuInput.ways)
@@ -141,7 +140,7 @@ extension World {
                     return events.flags.contains(mark.flag)
                 }
             },
-            isSpeaking: (visit?.voiceTime ?? 0) > 0, song: storyMusic?.song,
+            voices: voices.state, song: storyMusic?.song,
             isMusicFading: storyMusic?.isFadingOut ?? false,
             balance: { CombatMix(storySoundAt: $0, player: listener.player, camera: listener.camera).balance },
             lampLevel: lampLevel, floor: programFloor)
@@ -154,11 +153,11 @@ extension World {
         scene.direct(visit?.program.harry, from: player.sample)
         keep(state)
         change(from: before, to: state, picture: scene.picture)
+        if scene.text.stopsVoice { voices.stop() }
         scene.requests.forEach { perform($0) }
         directCamera(scene.requests)
         showGlance(in: scene.requests)
         scene.text.sound.map { playInterface($0) }
-        if scene.text.stopsVoice { stopVoice() }
         if let ending = state.ending { finishGame(ending) }
         if state.isGameOver { beginGameOver() }
         return isOver
@@ -305,6 +304,7 @@ extension World {
         case .prepareCredits(let ending): visit?.ending = ending
         case .startCredits: playEndingSong()
         case .showCredits(let isWhite): showStaffRoll(isWhite: isWhite)
+        case .prepareVoice(let number): voices.prepare(voiceLine(.command(number), number: number))
         case _ where request.isSound: play(request)
         // The rest belongs to the scene, the camera or the light of the map.
         default: break
@@ -439,11 +439,8 @@ extension World {
     /// SD_Call
     mutating func call(_ number: Int) {
         switch SoundCommand(number) {
-        case .voice:
-            voiceCommand = number
-            let length = visit?.story.voiceLength(number) ?? 0
-            visit?.voiceTime = length
-        case .stopVoice: stopVoice()
+        case .voice: speak(command: number)
+        case .stopVoice: voices.stop()
         case .sound(let cue): playDoor(cue)
         case .stopSound(let cue): stop(cue)
         case .stopMusic: storyMusic?.fadeOut()
@@ -453,12 +450,6 @@ extension World {
 
     private mutating func stop(_ cue: StorySounds.Cue) {
         sceneSounds.append(StorySound(cue: cue, mix: CombatMix(attenuation: 255), order: .stops))
-    }
-
-    mutating func stopVoice() {
-        voiceCommand = nil
-        stopsVoice = true
-        visit?.voiceTime = 0
     }
 }
 

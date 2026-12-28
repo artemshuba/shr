@@ -97,7 +97,9 @@ struct IncubusDeathScene: LastScene {
             steps.increment()
             fallthrough
         case 1: run(Pictures.faces, raw: raw)
-        case 2: steps.wait(Self.pause, raw: raw)
+        case 2:
+            effects.append(.preparesVoice(IncubusFinale.death))
+            steps.wait(Self.pause, raw: raw)
         case 3:
             effects += [.speaks(IncubusFinale.death), .kills]
             steps.increment()

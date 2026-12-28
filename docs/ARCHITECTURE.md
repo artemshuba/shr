@@ -90,7 +90,7 @@ To add a mod, create its folder in `Sources/Mods`, add its type to EnabledMods a
 
 ## Sound
 
-One [SoundChip](../Sources/SH1/SH1Game/Music/SoundChip.swift) makes every sound of a location except the voices and the movie. [VoiceAudio](../Sources/SHR/Audio/VoiceAudio.swift) plays the voices of the scenes and of the fight, one at a time as the original does. [ChipAudio](../Sources/SHR/Audio/ChipAudio.swift) collects the commands of an update, and `LocationSession.render` hands them over with the camera of the picture.
+One [SoundChip](../Sources/SH1/SH1Game/Music/SoundChip.swift) makes every sound of a location except the voices and the movie. [VoiceAudio](../Sources/SHR/Audio/VoiceAudio.swift) plays the voices of the scenes and of the fight, one at a time. [VoiceStream](../Sources/SH1/SH1Game/VoiceStream.swift) decides when each one begins, fades and ends, as the driver of the original does. [ChipAudio](../Sources/SHR/Audio/ChipAudio.swift) collects the commands of an update, and `LocationSession.render` hands them over with the camera of the picture.
 
 [ChipPlayer](../Sources/SHR/Audio/ChipPlayer.swift) stands between the game and the audio thread. The audio thread never waits: it takes the commands that are due at the start of a block, or leaves them for the next one if the game is writing.
 

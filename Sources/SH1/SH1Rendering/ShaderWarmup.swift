@@ -10,6 +10,7 @@ package enum ShaderWarmup {
     /// the viewer is clear, so the vertices need normals.
     package static let clear = SurfaceProperties(transmission: 1, ior: 1)
 
+    static let nodeName = "Shader warm-up"
     /// In metres. Keeps the empty triangle in view wherever the camera looks.
     private static let reach: Float = 10_000
 
@@ -17,17 +18,21 @@ package enum ShaderWarmup {
     /// - Parameters:
     ///   - parent: Must be visible from the start.
     ///   - blending: Of the materials that use the shaders. Each way of blending is compiled on its own.
+    ///   - textures: What the shaders read, if it is anything but plain pictures.
     package static func add(
-        _ shaderIDs: [String], to parent: Node, blending: ShaderMaterialRasterBlendMode = .alphaBlend
+        _ shaderIDs: [String], to parent: Node, blending: ShaderMaterialRasterBlendMode = .alphaBlend,
+        textures: [TextureReference] = []
     ) {
         for id in shaderIDs {
             let point = Vertex(position: .zero, color: .zero, uv: .zero)
             let part = MeshComponent(mesh: Mesh(vertices: [point, point, point]))
-            part.material = ShaderMaterial(
+            let material = ShaderMaterial(
                 shaderID: id, fallbackLightingEnabled: false, rasterBlendMode: blending, cullMode: .none)
+            material.textures = textures
+            part.material = material
             part.castsShadows = false
             part.boundsPadding = reach
-            let node = Node(name: "Shader warm-up")
+            let node = Node(name: nodeName)
             node.addComponent(part)
             parent.addChild(node)
         }

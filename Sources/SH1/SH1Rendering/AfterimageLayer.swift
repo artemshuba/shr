@@ -39,7 +39,7 @@ final class AfterimageLayer {
         material = ShaderMaterial(
             shaderID: Self.id, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
         cover = ScreenCover(name: "Afterimage", parent: parent, material: material)
-        ShaderWarmup.add([Self.id], to: parent)
+        PictureMemory.warmUp(Self.id, under: parent, on: renderer)
     }
 
     static func register(on renderer: MetalRenderer) throws {
@@ -109,22 +109,13 @@ final class AfterimageLayer {
         if let history, history.width == size.x, history.height == size.y, hasKept || !keeps { return true }
 
         clear()
-        guard size.x > 0, size.y > 0 else { return false }
+        guard let memory = PictureMemory("Afterimage", size: size, pictures: keeps ? 2 : 1, on: renderer) else {
+            return false
+        }
 
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type2DArray
-        descriptor.pixelFormat = .rgba8Unorm
-        descriptor.width = size.x
-        descriptor.height = size.y
-        descriptor.arrayLength = max(1, renderer.rasterSampleCount) * (keeps ? 2 : 1)
-        descriptor.usage = [.shaderRead, .shaderWrite]
-        descriptor.storageMode = .private
-        guard let texture = renderer.device.makeTexture(descriptor: descriptor) else { return false }
-
-        texture.label = "Afterimage"
-        history = texture
+        history = memory.texture
         hasKept = keeps
-        material.textures = [.external(ExternalTextureHandle(texture: texture), colorEncoding: .linear)]
+        material.textures = [memory.material]
         return true
     }
 

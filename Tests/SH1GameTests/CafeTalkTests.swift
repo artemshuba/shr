@@ -18,18 +18,28 @@ private struct TalkRecord {
     var steps = 0
     var lines = [String]()
     var duration = 0.0
+    /// The seconds without a text between two lines of the talk.
+    var pauses = [Double]()
 }
 
 /// Runs the world until the scene gives control back.
 private func watch(_ world: inout World) -> TalkRecord {
-    var record = TalkRecord()
+    var record = TalkRecord(), silence = 0.0
     for _ in 0..<(120 * 300) where world.activeEvent != nil {
         world.advance(seconds: 1 / 120, controls: [.forward], running: false)
         record.duration += 1 / 120
         if let voice = world.voiceCue { record.voices.append(voice) }
         record.cues += world.sceneSounds.map(\.cue)
         record.steps += world.footsteps.count
-        if let line = world.subtitle, record.lines.last != line { record.lines.append(line) }
+        if let line = world.subtitle {
+            if record.lines.last != line {
+                record.pauses.append(silence)
+                record.lines.append(line)
+            }
+            silence = 0
+        } else {
+            silence += 1 / 120
+        }
     }
     return record
 }
@@ -52,7 +62,12 @@ func cafeTalkRunsToItsEnd() throws {
     // The slam, her pistol and his, the seat, the way up, the grip and the door.
     #expect(record.cues == [.seat, .rise, .slam, .pistol, .grip, .pistol, .cafeDoor])
     #expect(record.steps > 5)
-    #expect((140...155).contains(record.duration))
+    #expect((175...185).contains(record.duration), "\(record.duration)")
+    // A line shows once the disc has its voice: after 0.72 to 0.76 seconds, and three pictures later if the last voice
+    // has to fade first.
+    let hasted = zip(record.lines, record.pauses).filter { $1 < 0.7 }.map(\.0)
+    #expect(hasted.isEmpty, "\(hasted)")
+    #expect(record.pauses.count { $0 < 0.95 } > 35)
 
     #expect(world.events.flags.isSuperset(of: [39, 40, 49]) && world.figures.isEmpty)
     let player = try #require(world.visiblePlayer)

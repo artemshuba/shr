@@ -262,6 +262,24 @@ func combatBanks() throws {
     }
 }
 
+/// Harry keeps an empty weapon in his hand, and every pull of the trigger clicks.
+@Test(arguments: [Weapon.handgun, .shotgun]) func combatEmptyWeaponStaysInHand(_ weapon: Weapon) {
+    var f = RangeFixture(distance: 2)
+    f.scene.ammunition = CombatAmmunition(unlimited: false, inventory: [weapon: .init(loaded: 1, reserve: 0)])
+    f.tap(.select(weapon))
+
+    var sounds = [CombatSound.Sample]()
+    for _ in 0..<4 {
+        f.tap(.attack)
+        for _ in 0..<240 {
+            f.advance(1)
+            if let sound = f.scene.sound { sounds.append(sound) }
+        }
+        #expect(f.scene.isArmed && f.scene.weapon == weapon)
+    }
+    #expect(sounds == [.attack(weapon)] + Array(repeating: .empty(weapon), count: 3), "\(sounds)")
+}
+
 @Test func combatOcclusionRangeAndStop() {
     for (distance, wall) in [(Float(6), true), (13, false)] {
         var f = RangeFixture(distance: distance, blocked: wall)

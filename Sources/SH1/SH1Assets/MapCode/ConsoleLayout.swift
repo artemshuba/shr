@@ -112,6 +112,8 @@ enum ConsoleLayout {
         static let enemySlots: UInt32 = 0x2280, usualEnemySlots: UInt8 = 5
         /// `bgmStatusFlags`, whose lowest bit keeps the world out of the picture.
         static let pictureFlags: UInt32 = 0x22a0
+        /// BgmStatusFlag_VoiceDialog, the mark of Event_DisplayMapMsgWithAudio in `bgmStatusFlags`.
+        static let voicedMessage: UInt32 = 1 << 5
         static let sceneFlags: UInt32 = 0x22a4
         static let answerFlags: UInt32 = 0x2350, silentAnswer: UInt32 = 0xf0
         /// `lightBoneCoord`: the bone that carries the lamp. Zero for a lamp in the world.

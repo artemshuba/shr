@@ -282,6 +282,13 @@ struct EventDispatcher: Sendable {
 /// Drawing the page installs its timer after the countdown phase. Reaching
 /// another page yields until the next call, without carrying excess time.
 struct Dialogue: Sendable {
+    enum Step: Equatable, Sendable {
+        case goesOn
+        /// MapMsgState_Finish. ``page`` is another one, and its voice can begin.
+        case turns
+        case ends
+    }
+
     /// The page of the group's messages that is on or comes next.
     private(set) var page: Int
     private var remaining: Int?
@@ -289,25 +296,42 @@ struct Dialogue: Sendable {
     private(set) var rollout: TextRollout?
     /// Whether a press turns the page that is on, and whether one has.
     private var isSkippable = false, isTurned = false
+    /// `isMsgStringSet`
+    private var isOpen = false
+    /// `loadAudio`: whether the voice of the page has not got to the drive yet.
+    private var awaitsVoice = false
 
     init(id: Int) { page = id - 16 }
 
     init(page: Int) { self.page = page }
 
-    mutating func poll(raw: Int, messages: [StoryMessage]) -> Bool {
+    /// - Parameter voice: What the voices do, if the page has one: BgmStatusFlag_VoiceDialog. It shows once the disc
+    ///   is there, and until then no press counts.
+    mutating func poll(raw: Int, messages: [StoryMessage], voice: VoiceStream.State? = nil) -> Step {
+        guard isOpen else {
+            isOpen = true
+            awaitsVoice = true
+            return .turns
+        }
+        if voice == .isPending { awaitsVoice = false }
+        guard voice == nil || voice != .isPending && !awaitsVoice else { return .goesOn }
+
         let message = messages[page]
         if let remaining {
             // A page that is still being typed cannot end.
             let isTyped = rollout?.isComplete == true
             rollout?.advance(raw: raw)
             self.remaining = max(0, remaining - raw)
-            guard isTurned || remaining <= raw && isTyped else { return false }
+            guard isTurned || remaining <= raw && isTyped else { return .goesOn }
             isTurned = false
             text = nil
             rollout = nil
             self.remaining = nil
-            if message.endsGroup || page + 1 == messages.count { return true }
+            if message.endsGroup || page + 1 == messages.count { return .ends }
+
             page += 1
+            awaitsVoice = true
+            return .turns
         } else {
             text = message.text
             isSkippable = message.isSkippable
@@ -315,7 +339,7 @@ struct Dialogue: Sendable {
             if message.isInstant { rollout?.complete() }
             remaining = Int(message.duration * 4096)
         }
-        return false
+        return .goesOn
     }
 
     /// A press shows the whole page. Another one turns it, but only if the page lets it.

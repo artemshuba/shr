@@ -64,6 +64,7 @@ struct IncubatorDeathScene: LastScene {
 
     mutating func tick(_ moment: LastSceneMoment, player: inout TownPlayer) {
         let raw = moment.raw
+        speech.voice = moment.voices
         effects = []
         switch steps.main {
         case 0...4: sink(raw: raw, hasFallen: moment.hasFallen)
@@ -143,6 +144,7 @@ struct IncubatorDeathScene: LastScene {
 
     private mutating func say(_ message: Int, raw: Int) {
         let line = speech.say(message, raw: raw)
+        if line.stopsVoice { effects.append(.stopsVoice) }
         if let voice = line.voice { effects.append(.speaks(IncubatorFinale.voice(of: voice))) }
         if line.isOver { steps.increment() }
     }

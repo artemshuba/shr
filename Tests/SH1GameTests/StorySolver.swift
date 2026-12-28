@@ -33,7 +33,8 @@ struct StorySolver {
         }
         if hadCursor && world.page == nil && riddle.target(after: presses) != nil { return [] }
         if let question = world.question, !riddle.answers.isEmpty { return answer(question, in: &world, isDue: isDue) }
-        return nil
+        // A press in the picture that sets a question up would answer it unseen.
+        return riddle.answers.isEmpty || world.page != nil ? nil : []
     }
 
     private mutating func move(from cursor: SIMD2<Int>, in world: inout World, isDue: Bool) -> Set<Control> {

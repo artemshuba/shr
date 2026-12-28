@@ -25,7 +25,9 @@ struct SceneSpeechTests {
 
     @Test func secondPressTurnsThePage() {
         var speech = SceneSpeech(Self.messages, first: 10)
-        #expect(speech.say(11, raw: Self.raw).voice == 11 && speech.subtitle == "The first page.")
+        // The first call only sets the message up and asks for its voice.
+        #expect(speech.say(11, raw: Self.raw) == SceneSpeech.Line(voice: 11) && speech.subtitle == nil)
+        #expect(speech.say(11, raw: Self.raw) == SceneSpeech.Line() && speech.subtitle == "The first page.")
         // The first press shows all of the text.
         #expect(speech.rollout?.isComplete == false)
         #expect(Self.press(&speech, 11).voices.isEmpty && speech.rollout?.isComplete == true)
@@ -45,5 +47,34 @@ struct SceneSpeechTests {
         }
         // Two seconds at 25 pictures a second.
         #expect((49...52).contains(ticks), "\(ticks)")
+    }
+
+    @Test func pageWaitsForItsVoice() {
+        var speech = SceneSpeech(Self.messages, first: 10)
+        /// - Returns: What the scene has to do after some pictures with the voices in this state.
+        func pass(_ state: VoiceStream.State, _ pictures: Int = 1) -> [SceneSpeech.Line] {
+            speech.voice = state
+            return (0..<pictures).map { _ in speech.say(11, raw: Self.raw) }.filter { $0 != SceneSpeech.Line() }
+        }
+
+        #expect(pass(.isSilent) == [SceneSpeech.Line(voice: 11)])
+        // The last voice still leaves the disc, and then the new one has to come.
+        #expect(pass(.plays, 4).isEmpty && speech.subtitle == nil)
+        #expect(pass(.isPending, 10).isEmpty && speech.subtitle == nil)
+        speech.completeLine()
+        #expect(pass(.works).isEmpty && speech.subtitle == "The first page.")
+        // The press came too early to count.
+        #expect(speech.rollout?.isComplete == false)
+
+        #expect(pass(.plays, 30).isEmpty)
+        speech.completeLine()
+        #expect(pass(.plays, 2) == [SceneSpeech.Line(stopsVoice: true, voice: 12)] && speech.subtitle == nil)
+    }
+
+    @Test func textWithoutAVoiceShowsAtOnce() {
+        var speech = SceneSpeech(Self.messages, first: 10)
+        speech.voice = .isPending
+        #expect(speech.say(10, raw: Self.raw, isVoiced: false) == SceneSpeech.Line())
+        #expect(speech.say(10, raw: Self.raw, isVoiced: false) == SceneSpeech.Line() && speech.subtitle == "Wait.")
     }
 }

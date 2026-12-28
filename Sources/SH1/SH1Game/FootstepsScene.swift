@@ -75,9 +75,8 @@ struct FootstepsScene: Sendable {
             if motion.advance(seconds, player: &player, collision: collision) { phase = .speak }
         case .speak:
             player.stage(.idle, seconds: Float(seconds), collision: collision)
-            if dialogue == nil {
-                dialogue = Dialogue(id: 21)
-            } else if dialogue?.poll(raw: raw, messages: messages) == true {
+            if dialogue == nil { dialogue = Dialogue(id: 21) }
+            if dialogue?.poll(raw: raw, messages: messages) == .ends {
                 motion.faceRoute()
                 phase = .faceRoute
             }

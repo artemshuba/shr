@@ -118,7 +118,11 @@ struct CybilRescueScene: Sendable {
     ///   - skip: Whether the player has asked to skip the scene.
     ///   - screen: The black that the scene fades in and out.
     ///   - angle: How far the merry-go-round has turned.
-    mutating func tick(raw: Int, skip: Bool, screen: BlackScreen, angle: Int, player: inout TownPlayer) {
+    ///   - voices: What the voices do. Nil for a host that does not wait for them.
+    mutating func tick(
+        raw: Int, skip: Bool, screen: BlackScreen, angle: Int, voices: VoiceStream.State?, player: inout TownPlayer
+    ) {
+        speech.voice = voices
         effects = []
         noises = []
         tracksFumes = false
@@ -304,8 +308,8 @@ struct CybilRescueScene: Sendable {
 
     /// Event_DisplayMapMsgWithAudio. The voice ends with the text.
     private mutating func say(_ message: Int, raw: Int) {
-        let hadText = speech.subtitle != nil, line = speech.say(message, raw: raw)
-        if hadText && speech.subtitle == nil { effects.append(.stopVoice) }
+        let line = speech.say(message, raw: raw)
+        if line.stopsVoice { effects.append(.stopVoice) }
         if let voice = line.voice { effects.append(.speak(voice)) }
         if line.isOver { steps.increment() }
     }

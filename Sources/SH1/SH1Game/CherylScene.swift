@@ -139,8 +139,10 @@ package struct OpeningCheryl: Sendable {
 /// MAP0_S00 MapEvent_CutsceneCherylSpotted. Camera commands use the step
 /// and actor positions at callback entry, before either actor advances.
 struct CherylScene: Sendable {
-    private let messages: [StoryMessage]
-    private var dialogue: Dialogue?
+    /// "Cheryl? Is that you? Cheryl!", the first of three lines, each with its voice.
+    private static let firstLine = 22
+
+    private var speech: SceneSpeech
     private var elapsed = 0
     private var run: FootstepMotion?
     private(set) var steps = EventSteps()
@@ -149,12 +151,14 @@ struct CherylScene: Sendable {
     private var hasReleased = false
     private(set) var cheryl: OpeningCheryl
     private(set) var footstep = false
+    /// The voice that this tick asks for, and whether it ends the last one first.
     private(set) var voice: Int?
-    var subtitle: String? { dialogue?.text }
-    var rollout: TextRollout? { dialogue?.rollout }
+    private(set) var stopsVoice = false
+    var subtitle: String? { speech.subtitle }
+    var rollout: TextRollout? { speech.rollout }
 
     init(track: OpeningTrack, cheryl: OpeningCheryl) {
-        messages = track.messages
+        speech = SceneSpeech(track.messages, first: OpeningTrack.firstMessage)
         self.cheryl = cheryl
         frameCamera(0)
     }
@@ -176,11 +180,16 @@ struct CherylScene: Sendable {
         command = .shot(eye: eye, target: cheryl.position + [0, 1, 0], cuts: steps.main == 0)
     }
 
-    mutating func completeLine() { dialogue?.complete() }
+    mutating func completeLine() { speech.completeLine() }
 
-    mutating func tick(raw: Int, seconds: Double, player: inout TownPlayer, collision: TownCollision) -> Bool {
+    /// - Parameter voices: What the voices do. Nil for a host that does not wait for them.
+    mutating func tick(
+        raw: Int, seconds: Double, voices: VoiceStream.State?, player: inout TownPlayer, collision: TownCollision
+    ) -> Bool {
+        speech.voice = voices
         frameCamera(raw)
         voice = nil
+        stopsVoice = false
         footstep = false
         let step = steps.main
         if step != 3 && step != 4 && step != 10 { cheryl.advance(raw: raw) }
@@ -195,15 +204,10 @@ struct CherylScene: Sendable {
         case 1, 2, 8, 11:
             if step == 1 { steps.increment() }  // weather init falls through
             let index = step <= 2 ? 0 : (step == 8 ? 1 : 2)
-            if dialogue == nil {
-                // Gfx_MapMsg_Draw returns MapMsgState_Finish on setup.
-                // Event_DisplayMapMsgWithAudio issues SD_Call on this tick.
-                voice = index
-                dialogue = Dialogue(id: 22 + index)
-            } else if dialogue?.poll(raw: raw, messages: messages) == true {
-                dialogue = nil
-                steps.increment()
-            }
+            let line = speech.say(Self.firstLine + index, raw: raw)
+            voice = line.voice.map { $0 - Self.firstLine }
+            stopsVoice = line.stopsVoice
+            if line.isOver { steps.increment() }
         case 3, 4, 10:
             let result = cheryl.follow(running: step != 10, raw: raw, collision: collision)
             footstep = result.step

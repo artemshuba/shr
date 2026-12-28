@@ -11,6 +11,8 @@ struct VoiceClip: Sendable {
     }
 
     private static let channels = 8
+    /// What the driver adds to `audioLength`. Both count sixty to a second, on European discs as well.
+    private static let rest = 32, fieldRate = 60
     /// SD_Call commands with these upper bits play a voice. The rest is its row.
     private static let commands = 0x1000..<0x1700, rowMask = 0xfff
     /// `gSDXATable` in BODYPROG.BIN.
@@ -19,6 +21,8 @@ struct VoiceClip: Sendable {
     /// The place of the stream in `g_FileXaLoc`.
     let stream: Int
     private let sector, channel, file: Int
+    /// Q12 seconds after which the driver ends the voice: `xaAudioLength`.
+    let time: Int
 
     /// - Parameter command: What a map passes to SD_Call.
     init(command: Int, in program: GameProgram) throws {
@@ -31,6 +35,7 @@ struct VoiceClip: Sendable {
         sector = place & Row.valueMask
         channel = place >> Row.numberShift
         file = data.u32(row + Row.length) >> Row.numberShift
+        time = ((data.u32(row + Row.length) & Row.valueMask) + Self.rest) * 4096 / Self.fieldRate
         guard stream != 0, channel < Self.channels else { throw FormatError("Unknown voice \(command).") }
     }
 

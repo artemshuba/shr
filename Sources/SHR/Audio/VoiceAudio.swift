@@ -23,7 +23,7 @@ final class VoiceAudio {
 
     /// Plays the voice of the last simulation update.
     func play(_ world: World) {
-        defer { fade(to: world.masterVolume) }
+        defer { fade(to: world.masterVolume, level: world.voiceLevel) }
         guard !world.isSilenced else { return }
 
         if world.stopsVoice { stop() }
@@ -47,10 +47,11 @@ final class VoiceAudio {
         output.play(player, named: name)
     }
 
-    private func fade(to master: MasterVolume) {
+    /// - Parameter level: How far the line itself has faded.
+    private func fade(to master: MasterVolume, level: Float) {
         guard let player else { return }
 
-        let share = volume * Float(master.level) / Float(MasterVolume.full)
+        let share = level * volume * Float(master.level) / Float(MasterVolume.full)
         if player.volume != share { player.volume = share }
     }
 }

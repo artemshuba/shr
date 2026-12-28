@@ -177,12 +177,6 @@ extension MapStory {
         (try? library.path(ofFile: file)).flatMap { try? library.file($0) }.flatMap { HeroKeys(bank: $0) }
     }
 
-    /// The seconds of a line that SD_Call plays.
-    package func voiceLength(_ command: Int) -> Double {
-        // The header of a WAVE file ends with the number of its bytes.
-        (try? library.voice(command: command)).map { Double($0.u32(40)) / Double($0.u32(28)) } ?? 0
-    }
-
     package func paperMap(_ map: Int) -> DiscPicture? { library.paperMap(map) }
 
     /// The sounds of a door as Harry leaves and once he is there.

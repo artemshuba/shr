@@ -15,8 +15,8 @@ struct ProgramScene: Sendable {
         let harry: (Int) -> PaperMapPlace?
         /// The marks on the paper map of a number: that of one flag, or all that Harry has made.
         let marks: (Int, Int?) -> [PaperMapTables.Mark]
-        /// Whether a voice is on.
-        let isSpeaking: Bool
+        /// What the voices do.
+        let voices: VoiceStream.State
         /// The number of the song that is on, and whether it fades out.
         let song: Int?
         let isMusicFading: Bool
@@ -67,9 +67,11 @@ struct ProgramScene: Sendable {
 
     mutating func answer(_ request: ProgramRequest, in context: Context) -> Int {
         switch request {
-        case .message(let message, let isSilent):
-            return text.read(message, isSilent: isSilent, from: context.story, raw: context.raw, keys: context.keys)
-                .rawValue
+        case .message(let message, let isSilent, let isVoiced):
+            return text.read(
+                message, isSilent: isSilent, voice: isVoiced ? context.voices : nil, from: context.story,
+                raw: context.raw, keys: context.keys
+            ).rawValue
         case .picture(let file, let light): picture = StoryPicture(.file(file), light: light)
         case .blend(let file, let last, let share):
             picture = StoryPicture(.blend(file, over: last, share: Double(share) / 4096))
@@ -93,7 +95,7 @@ struct ProgramScene: Sendable {
         case .startCredits, .showCredits:
             requests.append(request)
             return 1
-        case .isSpeaking: return context.isSpeaking ? 1 : 0
+        case .voiceState: return context.voices.rawValue
         case .isMusicFading: return context.isMusicFading ? 1 : 0
         case .isOtherSong(let song): return SoundCatalog.songs.contains(song) && song != context.song ? 1 : 0
         default: requests.append(request)

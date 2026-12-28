@@ -187,11 +187,15 @@ package struct World: Sendable {
     }
     /// The story that SHR has written out changes over at once.
     private var isBlackForMovie: Bool { visit == nil || screen.isBlack }
+    /// The voice of ``MapScene/media`` that begins.
     package internal(set) var voiceCue: Int?
     /// The voice that a function of the map or the fight has begun, by its number for SD_Call.
     package internal(set) var voiceCommand: Int?
     /// Whether the voice that is on has to stop.
     package internal(set) var stopsVoice = false
+    /// How loud the voice is, as a share of its usual volume. It fades before another one begins.
+    package var voiceLevel: Float { voices.level }
+    var voices = VoiceStream()
     /// Whether a function of the map does not show what Harry holds: func_8003D03C.
     var hidesHeldThings = false
     /// Whether the scene of a function shows black bars, and whether it hides Harry.
@@ -604,6 +608,7 @@ package struct World: Sendable {
         isSilenced = false
         voiceCue = nil
         voiceCommand = nil
+        voices = VoiceStream()
         hidesHeldThings = false
         framesProgram = false
         hidesHarryInProgram = false
@@ -913,6 +918,8 @@ package struct World: Sendable {
     mutating func finishForExploration() {
         closeMenu()
         guard inCutscene, gameOver == nil else { return }
+
+        cutVoice()
         guard mothFall == nil else {
             finishMothFall()
             return
@@ -931,7 +938,6 @@ package struct World: Sendable {
         skipRequested = false
         screen = .clear
         if opening != nil { cheryl = OpeningCheryl(collision: collision) }
-        voiceCue = nil
         // Host shortcut. Commit each selected row in order and run the
         // remaining waypoint logic silently to preserve the normal exit pose.
         while let active = script {
@@ -947,7 +953,9 @@ package struct World: Sendable {
                 changeSector()
                 var timer = EventClock(hz: Self.hz)
                 for _ in 0..<(Self.hz * 60) {
-                    if scene.tick(raw: timer.tick(), eyes: player.position, player: &player, collision: collision) {
+                    if scene.tick(
+                        raw: timer.tick(), eyes: player.position, voices: nil, player: &player, collision: collision)
+                    {
                         break
                     }
                 }
@@ -999,7 +1007,9 @@ package struct World: Sendable {
             case .spotted(var scene):
                 var timer = EventClock(hz: World.hz)
                 for _ in 0..<(Self.hz * 60) {
-                    if scene.tick(raw: timer.tick(), seconds: clock.step, player: &player, collision: collision) {
+                    if scene.tick(
+                        raw: timer.tick(), seconds: clock.step, voices: nil, player: &player, collision: collision)
+                    {
                         break
                     }
                 }
@@ -1275,8 +1285,10 @@ package struct World: Sendable {
         }
 
         let eyes = combatAssets?.eyes(player.sample, position: player.position, heading: player.yaw)
-        let done = scene.tick(raw: raw, eyes: eyes ?? player.position, player: &player, collision: collision)
-        if let cue = scene.voice { voiceCue = cue }
+        let done = scene.tick(
+            raw: raw, eyes: eyes ?? player.position, voices: voices.state, player: &player, collision: collision)
+        if scene.stopsVoice { voices.stop() }
+        if let cue = scene.voice { speak(cue: cue) }
         scene.command.map { roadCamera.apply($0) }
         guard done else {
             script = .nightmare(scene)
@@ -1323,7 +1335,7 @@ package struct World: Sendable {
     private mutating func advanceTalk(_ incoming: CafeTalkScene, raw: Int) {
         var scene = incoming
         let ear = camera
-        scene.tick(raw: raw, skip: skipRequested, screen: screen, player: &player)
+        scene.tick(raw: raw, skip: skipRequested, screen: screen, voices: voices.state, player: &player)
         skipRequested = false
         script = .talk(scene)
         camera = CameraPose(scene.shot)
@@ -1331,8 +1343,9 @@ package struct World: Sendable {
         for effect in scene.effects {
             switch effect {
             case .fade(let fade): screen.start(fade)
-            case .speak(let message): voiceCue = CafeTrack.voice(of: message)
-            case .stopVoice: stopsVoice = true
+            case .speak(let message): speak(cue: CafeTrack.voice(of: message))
+            case .prepareVoice(let message): prepareVoice(cue: CafeTrack.voice(of: message))
+            case .stopVoice: voices.stop()
             // His pockets are filled as control returns, which a skip also comes to.
             case .giveHandgun: break
             case .leave:
@@ -1496,7 +1509,7 @@ package struct World: Sendable {
             demoSeed: demo?.seed)
         if !isPractice { admitEnemies() }
         encounter?.scene.tickOthers(step, player: player, collision: collision)
-        if let voice = encounter?.scene.voiceCommand { voiceCommand = voice }
+        if let voice = encounter?.scene.voiceCommand { speak(command: voice) }
     }
 
     private func trailPace(brisk: Bool) -> CameraTrail.Pace {
@@ -1600,6 +1613,7 @@ package struct World: Sendable {
         raw: Int, dt: Float, controls: Set<Control>, stick: PlayerStick, running: Bool, locked: Bool
     ) {
         defer {
+            advanceVoices(raw: raw)
             screen.advance(raw: raw)
             whiteScreen.advance(raw: raw)
             shake(raw: raw)
@@ -1846,9 +1860,11 @@ package struct World: Sendable {
 
     private mutating func advanceSpotted(_ incoming: CherylScene, raw: Int) {
         var scene = incoming
-        let done = scene.tick(raw: raw, seconds: clock.step, player: &player, collision: collision)
+        let done = scene.tick(
+            raw: raw, seconds: clock.step, voices: voices.state, player: &player, collision: collision)
         cheryl = scene.cheryl
-        if let cue = scene.voice { voiceCue = cue }
+        if scene.stopsVoice { voices.stop() }
+        if let cue = scene.voice { speak(cue: cue) }
         if scene.footstep {
             stepCheryl(
                 at: scene.cheryl.position, running: scene.cheryl.isRunning, eye: roadCamera.pose, scripted: true)

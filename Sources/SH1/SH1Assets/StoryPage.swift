@@ -11,7 +11,7 @@ package struct StoryPage: Sendable, Equatable {
     package let duration: Double?
     /// Whether a press can turn the page.
     package let isSkippable: Bool
-    /// Whether one voice belongs to this page and those after it.
+    /// Whether the page belongs to the voice of the one before it, which goes on.
     package let sharesVoice: Bool
     /// Whether the last page of its message.
     package let endsGroup: Bool

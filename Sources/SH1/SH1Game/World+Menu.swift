@@ -395,6 +395,7 @@ extension World {
         guard canOpenSavedGames else { return }
 
         closeMenu()
+        cutVoice()
         previousStep = nil
         encounter?.scene.stop()
         show(.saves(SaveScreen(.load, card: saveCard)))

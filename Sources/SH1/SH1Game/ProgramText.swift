@@ -19,10 +19,12 @@ struct ProgramText: Sendable {
     private var remaining: Int?
     /// Whether the last picture has shown all of the page.
     private var isComplete = false
-    /// Whether the scene has asked for the message in this picture.
+    /// Whether the scene has asked for the message in this picture, and the message shows.
     private(set) var isShown = false
     /// The sound of a press in this picture.
     private(set) var sound: StorySounds.Cue?
+    /// `loadAudio`: whether the voice of the page has not got to the drive yet.
+    private var awaitsVoice = false
     /// Whether the voice of a page ends in this picture.
     private(set) var stopsVoice = false
 
@@ -45,15 +47,35 @@ struct ProgramText: Sendable {
         stopsVoice = false
     }
 
-    /// - Parameter isSilent: Whether Harry agrees without a sound.
+    /// - Parameters:
+    ///   - isSilent: Whether Harry agrees without a sound.
+    ///   - voice: What the voices do, if the message has some: BgmStatusFlag_VoiceDialog. A page shows once the disc is
+    ///     there, and until then no press counts.
     mutating func read(
-        _ message: Int, isSilent: Bool, from story: MapStory, raw: Int, keys: [PromptReader.Key]
+        _ message: Int, isSilent: Bool, voice: VoiceStream.State?, from story: MapStory, raw: Int,
+        keys: [PromptReader.Key]
     ) -> ProgramRequest.MessageAnswer {
-        isShown = true
+        isShown = false
         if self.message != message {
             open(message, of: story)
+            awaitsVoice = true
             return .turns
         }
+
+        if voice == .isPending { awaitsVoice = false }
+        guard voice == nil || voice != .isPending && !awaitsVoice else { return .goesOn }
+
+        let answer = read(isSilent: isSilent, raw: raw, keys: keys)
+        // The picture that turns a page draws none.
+        isShown = answer == .goesOn
+        // SD_Call(19). After an answer the voice goes on.
+        stopsVoice = voice != nil && [.turns, .ends].contains(answer)
+        return answer
+    }
+
+    private mutating func read(
+        isSilent: Bool, raw: Int, keys: [PromptReader.Key]
+    ) -> ProgramRequest.MessageAnswer {
 
         switch content {
         case .pages(let pages, let index): return read(pages, at: index, raw: raw, keys: keys)
@@ -118,19 +140,19 @@ struct ProgramText: Sendable {
 
     private mutating func turn(_ pages: [StoryPage], from index: Int) -> ProgramRequest.MessageAnswer {
         if index + 1 < pages.count {
+            let next = pages[index + 1]
             content = .pages(pages, index: index + 1)
-            begin(pages[index + 1])
+            begin(next)
+            // The voice of the last page goes on.
+            if next.sharesVoice { return .goesOn }
         } else if let prompt {
             ask(prompt)
         } else {
             message = nil
-            stopsVoice = true
             return .ends
         }
 
-        guard !pages[index].sharesVoice else { return .goesOn }
-
-        stopsVoice = true
+        awaitsVoice = true
         return .turns
     }
 }

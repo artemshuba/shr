@@ -98,9 +98,10 @@ extension World {
         if let fade = world.combat?.figures.first??.fade { fades.append(fade) }
         #expect(world.borderOpacity > 0 && simd_distance(world.player.position, [139.7, 0, 104.1]) < 0.01)
     }
-    // About half a minute.
-    #expect((120 * 28...120 * 42).contains(ticks), "\(ticks)")
-    #expect(voices == Array(0...9) && stops == 1, "\(voices)")
+    // About half a minute, and the way of the disc to ten voices.
+    #expect((120 * 34...120 * 44).contains(ticks), "\(ticks)")
+    // Every page ends its voice, and most of those have ended before.
+    #expect(voices == Array(0...9) && stops >= 9, "\(voices) \(stops)")
     #expect(lines.first == "Thank you daddy." && lines.contains("...Cheryl!!") && lines.count == 7, "\(lines)")
     #expect(fades == fades.sorted() && fades.first == 0 && fades.last ?? 0 == 1 && world.boss == nil)
     #expect(most > 50 && flames > 10 && roars > 0, "\(most) \(flames) \(roars)")
@@ -151,7 +152,7 @@ extension World {
 @Test(.needsDisc) func incubatorFightRestarts() throws {
     var world = try nowhere()
     world.beat()
-    for _ in 0..<(120 * 20) { world.step() }
+    for _ in 0..<(120 * 25) { world.step() }
     #expect(world.combat?.fires != nil)
     world.reset()
     #expect(!world.inCutscene && world.boss?.control.isBeaten == false && world.combat?.fires == nil)

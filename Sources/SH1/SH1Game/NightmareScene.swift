@@ -34,25 +34,22 @@ struct NightmareScene: Sendable {
     private var phase = Phase.framing
     private var steps = EventSteps()
     private var walk: FootstepMotion?
-    private var dialogue: Dialogue
-    private let messages: [StoryMessage]
-    /// The line that has started last.
-    private var line = -1
+    private var speech: SceneSpeech
     private var isFirstPicture = true
 
     /// What the last tick told the camera.
     private(set) var command: CameraCommand?
-    /// The voice that begins with this tick.
+    /// The voice that this tick asks for, and whether it ends the last one first.
     private(set) var voice: Int?
+    private(set) var stopsVoice = false
     /// Whether the camera has taken the place of Harry's eyes.
     private(set) var hidesHarry = false
 
-    var subtitle: String? { phase == .looking ? dialogue.text : nil }
-    var rollout: TextRollout? { phase == .looking ? dialogue.rollout : nil }
+    var subtitle: String? { phase == .looking ? speech.subtitle : nil }
+    var rollout: TextRollout? { phase == .looking ? speech.rollout : nil }
 
     init(_ track: OpeningTrack) {
-        messages = track.nightmareMessages
-        dialogue = Dialogue(page: 0)
+        speech = SceneSpeech(track.nightmareMessages, first: OpeningTrack.nightmareMessage)
     }
 
     /// MapEvent_GreyChildrenSpawn. European discs show Mumblers. They wait without a picture, a body or a voice until
@@ -75,16 +72,20 @@ struct NightmareScene: Sendable {
         (-280 ..< -240).contains(point.x) && (-280 ..< -240).contains(point.y)
     }
 
-    mutating func completeLine() { dialogue.complete() }
+    mutating func completeLine() { speech.completeLine() }
 
     /// Returns true when Harry can move again.
     ///
-    /// - Parameter eyes: Where Harry's own eyes are now.
+    /// - Parameters:
+    ///   - eyes: Where Harry's own eyes are now.
+    ///   - voices: What the voices do. Nil for a host that does not wait for them.
     mutating func tick(
-        raw: Int, eyes: SIMD3<Float>, player: inout TownPlayer, collision: TownCollision
+        raw: Int, eyes: SIMD3<Float>, voices: VoiceStream.State?, player: inout TownPlayer, collision: TownCollision
     ) -> Bool {
+        speech.voice = voices
         command = nil
         voice = nil
+        stopsVoice = false
         let seconds = Double(raw) / 4096
 
         switch phase {
@@ -141,11 +142,9 @@ struct NightmareScene: Sendable {
             stop(Double(raw) / 4096, player: &player, collision: collision)
         }
 
-        let isOver = dialogue.poll(raw: raw, messages: messages)
-        if dialogue.page != line, dialogue.text != nil {
-            line = dialogue.page
-            voice = OpeningTrack.firstNightmareVoice + line
-        }
-        if isOver { phase = .leaving }
+        let line = speech.say(OpeningTrack.nightmareMessage, raw: raw)
+        voice = line.voice.map { $0 - OpeningTrack.nightmareMessage + OpeningTrack.firstNightmareVoice }
+        stopsVoice = line.stopsVoice
+        if line.isOver { phase = .leaving }
     }
 }

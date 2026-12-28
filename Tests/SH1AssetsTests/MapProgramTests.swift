@@ -122,6 +122,6 @@ struct MapProgramTests {
 }
 
 extension ProgramRequest {
-    fileprivate var page: Int? { if case .message(let page, _) = self { page } else { nil } }
+    fileprivate var page: Int? { if case .message(let page, _, _) = self { page } else { nil } }
     fileprivate var item: Int? { if case .give(let item, _) = self { item } else { nil } }
 }

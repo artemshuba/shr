@@ -133,7 +133,7 @@ extension World {
         scene.tick(
             LastSceneMoment(
                 raw: raw, hasFallen: hasFallen, isBlack: screen.isBlack, isWhite: whiteScreen.isBlack,
-                isChangingSong: storyMusic?.isChanging == true),
+                isChangingSong: storyMusic?.isChanging == true, voices: voices.state),
             player: &player)
         lastFight?.stage = .plays(scene)
         if scene.shakes { vibration.play(.rumble) }
@@ -163,8 +163,9 @@ extension World {
         case .fells: encounter?.scene.direct(MonsterIncubator.self) { $0.beginFall() }
         case .kills: encounter?.scene.direct(Incubus.self) { $0.die() }
         case .glows(let look): glow(look)
-        case .speaks(let voice): voiceCue = voice
-        case .stopsVoice: stopsVoice = true
+        case .speaks(let voice): speak(cue: voice)
+        case .preparesVoice(let voice): prepareVoice(cue: voice)
+        case .stopsVoice: voices.stop()
         case .steps: step(at: scene.harryPlace.position)
         case .burns(let place):
             let fires = combatAssets.map {

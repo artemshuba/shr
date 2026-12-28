@@ -15,6 +15,8 @@ struct AttackScene: Sendable {
         /// Bgm_CrossfadeToTrack.
         case changesSong
         case speak(Int)
+        /// SD_Call(19).
+        case stopVoice
         case breaksGlass(GlassPane)
         /// func_800D3AC0. The bird comes on.
         case callsBird
@@ -67,7 +69,9 @@ struct AttackScene: Sendable {
     /// - Parameters:
     ///   - raw: Q12 seconds.
     ///   - hasSong: Whether the song of the fight has taken over.
-    mutating func tick(raw: Int, hasSong: Bool, player: inout TownPlayer) {
+    ///   - voices: What the voices do. Nil for a host that does not wait for them.
+    mutating func tick(raw: Int, hasSong: Bool, voices: VoiceStream.State?, player: inout TownPlayer) {
+        speech.voice = voices
         effects = []
         noises = []
         let hasStopped = player.speed == 0
@@ -162,6 +166,7 @@ struct AttackScene: Sendable {
 
     private mutating func say(_ message: Int, raw: Int) {
         let line = speech.say(message, raw: raw)
+        if line.stopsVoice { effects.append(.stopVoice) }
         if let voice = line.voice { effects.append(.speak(voice)) }
         if line.isOver { steps.increment() }
     }

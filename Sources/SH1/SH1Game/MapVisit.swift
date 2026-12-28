@@ -7,7 +7,7 @@ struct MapVisit: Sendable {
     private static let frameRate = 25, worldlessRate = 50
     /// Q12 seconds of such a picture, as the chip counts its lines. The functions round with every picture, so that a
     /// length that changes by a tick would add up to other times.
-    private static let pictureLength = 162, worldlessLength = 81
+    static let pictureLength = 162, worldlessLength = 81
 
     /// Player_PositionUpdate. This room of the school is flat for Harry, whatever is in its map.
     private static let flatRoom = (map: MapName(1, 0), room: 13)
@@ -35,8 +35,6 @@ struct MapVisit: Sendable {
     var weather: MapClimate.Weather
     /// The movie of the last row that has shown one.
     var movie: StoryMedia?
-    /// The seconds that are left of a voice.
-    var voiceTime = 0.0
     /// `g_EndingIdx`: the ending whose song the staff roll has.
     var ending: Int?
     /// The distance to the picture that a scene has chosen. Nil for the usual one.

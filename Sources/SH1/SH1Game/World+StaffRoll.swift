@@ -21,16 +21,15 @@ extension World {
     mutating func advanceStaffRoll(raw: Int) {
         guard var scene = staffRoll else { return }
 
-        visit?.voiceTime -= Double(raw) / 4096
         tickMusic(isDead: false)
         let skips = takePresses().contains(.skip) && hasSeenEnding
         let effects = scene.tick(
-            raw: raw, isPlaying: (visit?.voiceTime ?? 0) > 0, isCovered: screen.isBlack, skips: skips)
+            raw: raw, isPlaying: voices.state != .isSilent, isCovered: screen.isBlack, skips: skips)
         staffRoll = scene
         for effect in effects {
             switch effect {
             case .stopMusic: storyMusic?.fadeOut()
-            case .stopSong: stopVoice()
+            case .stopSong: voices.stop()
             case .reveal: screen.start(.reveals, speed: StaffRollScene.revealSpeed, isWhite: scene.isWhite)
             case .cover: screen.start(.covers)
             case .end: staffRoll = nil

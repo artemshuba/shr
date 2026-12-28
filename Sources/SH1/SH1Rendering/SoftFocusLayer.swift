@@ -36,7 +36,7 @@ final class SoftFocusLayer {
         material = ShaderMaterial(
             shaderID: Self.id, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
         cover = ScreenCover(name: "Soft focus", parent: parent, material: material)
-        ShaderWarmup.add([Self.id], to: parent)
+        PictureMemory.warmUp(Self.id, under: parent, on: renderer)
     }
 
     static func register(on renderer: MetalRenderer) throws {
@@ -77,21 +77,12 @@ final class SoftFocusLayer {
         if let memory, memory.width == size.x, memory.height == size.y { return true }
 
         clear()
-        guard size.x > 0, size.y > 0 else { return false }
+        guard let memory = PictureMemory("Soft focus", size: size, pictures: Self.pictures, on: renderer) else {
+            return false
+        }
 
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type2DArray
-        descriptor.pixelFormat = .rgba8Unorm
-        descriptor.width = size.x
-        descriptor.height = size.y
-        descriptor.arrayLength = max(1, renderer.rasterSampleCount) * Self.pictures
-        descriptor.usage = [.shaderRead, .shaderWrite]
-        descriptor.storageMode = .private
-        guard let texture = renderer.device.makeTexture(descriptor: descriptor) else { return false }
-
-        texture.label = "Soft focus"
-        memory = texture
-        material.textures = [.external(ExternalTextureHandle(texture: texture), colorEncoding: .linear)]
+        self.memory = memory.texture
+        material.textures = [memory.material]
         return true
     }
 

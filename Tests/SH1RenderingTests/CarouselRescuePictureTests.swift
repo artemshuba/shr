@@ -88,7 +88,7 @@ struct CarouselRescuePictureTests {
     /// `func_800E74C4` takes the blue away, but the original's brightness screen comes after it and stays grey.
     @Test(.needsMetal, arguments: [false, true]) @MainActor func talkHasATint(isEnhanced: Bool) async throws {
         var show = try Show(isEnhanced: isEnhanced)
-        show.advance(120 * 40)
+        show.advance(120 * 45)
         #expect(show.world.tint == [0, 1, 6] && show.world.hidesHarry)
         let tinted = try await show.pixels(), plain = try await show.pixels(thing: nil, tint: .zero)
         #expect(Self.sum(tinted, channel: 2) < Self.sum(plain, channel: 2))

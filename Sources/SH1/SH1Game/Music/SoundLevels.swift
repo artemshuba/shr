@@ -29,9 +29,14 @@ package struct SoundLevels: Equatable, Sendable {
     /// How loud a line is, from 0 to 1.
     /// - Parameter command: Its number for SD_Call.
     package func volume(ofLine command: Int) -> Float {
+        Float(level(ofLine: command)) / Float(Self.lineVolume)
+    }
+
+    /// The same as the driver counts it: `volumeXaToSet`.
+    func level(ofLine command: Int) -> Int {
         let line = command & 0xfff
-        let volume = Self.effectLines.contains(line) ? (Self.lineVolume * effects) >> 7 : Self.quietLines[line]
-        return Float(volume ?? Self.lineVolume) / Float(Self.lineVolume)
+        return Self.effectLines.contains(line)
+            ? (Self.lineVolume * effects) >> 7 : Self.quietLines[line, default: Self.lineVolume]
     }
 
     /// The same command with the volumes that the player has chosen: Sd_BgmVolumeSet and Sd_SeVolumeGet.

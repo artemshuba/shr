@@ -10,6 +10,8 @@ struct CafeTalkScene: Sendable {
     enum Effect: Equatable, Sendable {
         case fade(BlackScreen.Fade)
         case speak(Int)
+        /// Sd_XaPreLoadAudioPreTaskAdd
+        case prepareVoice(Int)
         /// SD_Call(19).
         case stopVoice
         case giveHandgun
@@ -74,7 +76,11 @@ struct CafeTalkScene: Sendable {
     ///   - raw: Q12 seconds.
     ///   - skip: Whether the player has asked to skip the scene.
     ///   - screen: The black that the scene fades in and out.
-    mutating func tick(raw: Int, skip: Bool, screen: BlackScreen, player: inout TownPlayer) {
+    ///   - voices: What the voices do.
+    mutating func tick(
+        raw: Int, skip: Bool, screen: BlackScreen, voices: VoiceStream.State, player: inout TownPlayer
+    ) {
+        speech.voice = voices
         effects = []
         noises = []
         if skip && Self.skippable.contains(steps.main) {
@@ -184,7 +190,9 @@ struct CafeTalkScene: Sendable {
             harry.play(.walks)
             steps.increment()
             fallthrough
-        case 21: play(raw, rate: 10 * 4096, 141...159, continues: true)
+        case 21:
+            play(raw, rate: 10 * 4096, 141...159, continues: true)
+            effects.append(.prepareVoice(CafeTrack.shoutMessage))
         case 22:
             cybil?.change(to: .shouts)
             effects.append(.speak(CafeTrack.shoutMessage))
@@ -192,7 +200,7 @@ struct CafeTalkScene: Sendable {
             fallthrough
         case 23:
             play(raw, rate: 10 * 4096, 160...173)
-            // Its voice has already started.
+            // Its voice comes on its own.
             say(CafeTrack.shoutMessage, raw: raw, isVoiced: false)
         case 24:
             harry.play(.turnsBack)
@@ -312,8 +320,9 @@ struct CafeTalkScene: Sendable {
     }
 
     private mutating func say(_ message: Int, raw: Int, isVoiced: Bool = true) {
-        let line = speech.say(message, raw: raw)
-        if isVoiced, let voice = line.voice { effects.append(.speak(voice)) }
+        let line = speech.say(message, raw: raw, isVoiced: isVoiced)
+        if line.stopsVoice { effects.append(.stopVoice) }
+        if let voice = line.voice { effects.append(.speak(voice)) }
         if line.isOver { steps.increment() }
     }
 

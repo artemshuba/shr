@@ -46,8 +46,9 @@ package enum ProgramRequest: Sendable, Equatable {
 
     // MARK: Text and pictures
 
-    /// The answer is a ``MessageAnswer``. A silent one makes no sound as Harry agrees.
-    case message(Int, isSilent: Bool)
+    /// The answer is a ``MessageAnswer``. A silent one makes no sound as Harry agrees. Every page of a voiced one waits
+    /// for its voice.
+    case message(Int, isSilent: Bool, isVoiced: Bool)
     /// A picture of the disc in the place of the world. The light is a share of 128.
     case picture(file: Int, light: Int)
     /// One picture over another. The share of the first is Q12.
@@ -103,8 +104,10 @@ package enum ProgramRequest: Sendable, Equatable {
     /// Changes a sound that is on. It is silent from the range on, in metres.
     case adjustPlacedSound(Int, at: SIMD3<Float>, volume: Int, range: Float, pitch: Int)
     case stopSound(Int)
-    /// The answer is 1 while a voice is on.
-    case isSpeaking
+    /// The answer is a state of Sd_AudioStreamingCheck.
+    case voiceState
+    /// The disc goes to a voice that comes soon, by its number for SD_Call.
+    case prepareVoice(Int)
     /// A song begins, by its number.
     case song(Int)
     /// The answer is 1 if another song than this one is on.

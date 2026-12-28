@@ -333,7 +333,7 @@ extension World {
         let ear = camera
         // The original has no way to skip it.
         skipRequested = false
-        scene.tick(raw: raw, hasSong: storyMusic?.isChanging != true, player: &player)
+        scene.tick(raw: raw, hasSong: storyMusic?.isChanging != true, voices: voices.state, player: &player)
         script = .attack(scene)
         camera = CameraPose(scene.shot)
         for noise in scene.noises { play(noise, heardFrom: ear) }
@@ -344,10 +344,10 @@ extension World {
     mutating func finish(_ incoming: AttackScene) {
         var scene = incoming, timer = EventClock(hz: Self.hz)
         for _ in 0..<(Self.hz * 120) where script != nil {
-            scene.tick(raw: timer.tick(), hasSong: true, player: &player)
+            scene.tick(raw: timer.tick(), hasSong: true, voices: nil, player: &player)
             apply(scene)
         }
-        voiceCue = nil
+        cutVoice()
     }
 
     private mutating func apply(_ scene: AttackScene) {
@@ -358,7 +358,8 @@ extension World {
             case .startsRadio: cafe?.radioVolume = Self.radioVolume
             case .tunesRadio(let volume): cafe?.radioVolume = volume
             case .changesSong: storyMusic?.change(to: CafeMusic.fightSong)
-            case .speak(let message): voiceCue = CafeTrack.voice(of: message)
+            case .speak(let message): speak(cue: CafeTrack.voice(of: message))
+            case .stopVoice: voices.stop()
             case .breaksGlass(let pane): cafe?.shards.smash(pane, random: &random)
             case .callsBird: encounter?.scene.direct(AirScreamer.self) { $0.continueFlight() }
             case .leave: beginFight()
@@ -377,8 +378,9 @@ extension World {
     mutating func advance(_ incoming: AftermathScene, raw: Int) {
         var scene = incoming
         events.clearFlag(CafeFlag.radioNoise)
-        let isOver = scene.tick(raw: raw, player: &player, collision: collision)
-        if let voice = scene.voice { voiceCue = CafeTrack.voice(of: voice) }
+        let isOver = scene.tick(raw: raw, voices: voices.state, player: &player, collision: collision)
+        if scene.stopsVoice { voices.stop() }
+        if let voice = scene.voice { speak(cue: CafeTrack.voice(of: voice)) }
         script = .aftermath(scene)
         guard isOver else { return }
 

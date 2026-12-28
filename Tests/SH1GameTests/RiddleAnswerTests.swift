@@ -73,6 +73,8 @@ struct RiddleAnswerTests {
         player.decline()
         #expect(player.world.question == nil)
         player.decline()
+        // The picture that turns the page draws no text.
+        player.advance()
         #expect(player.world.question != nil)
     }
 

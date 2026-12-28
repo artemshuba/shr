@@ -139,8 +139,8 @@ struct CybilRescueTests {
     }
 
     private static func check(_ seen: Impression) {
-        // 98 s of the original at the pace of its timer and its texts.
-        #expect((120 * 97...120 * 100).contains(seen.ticks), "\(seen.ticks)")
+        // 98 s at the pace of its timer and its texts, and the way of the disc to 22 voices.
+        #expect((120 * 112...120 * 115).contains(seen.ticks), "\(seen.ticks)")
         #expect(seen.steps.isSuperset(of: 17...28) && seen.voices == Set(0..<23))
         #expect(seen.subtitles.count == 21, "\(seen.subtitles.count)")
         #expect(seen.drops > 20 && seen.puffs > 10 && seen.parasite > 120 * 5)

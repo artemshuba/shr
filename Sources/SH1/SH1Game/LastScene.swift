@@ -39,6 +39,8 @@ struct LastSceneMoment: Sendable {
     var isBlack = false, isWhite = false
     /// Whether the song still gives way to another one.
     var isChangingSong = false
+    /// What the voices do.
+    var voices = VoiceStream.State.isSilent
 
     var seconds: Double { Double(raw) / 4096 }
 }
@@ -53,6 +55,8 @@ enum LastSceneEffect: Equatable, Sendable {
     case glows(Halo.Look)
     /// A voice of ``MapScene/media``.
     case speaks(Int)
+    /// Sd_XaPreLoadAudioPreTaskAdd
+    case preparesVoice(Int)
     /// SD_Call(19)
     case stopsVoice
     /// Harry takes a step.

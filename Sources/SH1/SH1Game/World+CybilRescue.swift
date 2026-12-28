@@ -36,7 +36,8 @@ extension World {
     mutating func advance(_ incoming: CybilRescueScene, raw: Int) {
         var scene = incoming
         let ear = camera, step = combatClock.next(raw: raw), angle = cybil?.ride.angle ?? carousel?.ride.angle ?? 0
-        scene.tick(raw: raw, skip: skipRequested, screen: screen, angle: angle, player: &player)
+        scene.tick(
+            raw: raw, skip: skipRequested, screen: screen, angle: angle, voices: voices.state, player: &player)
         skipRequested = false
         previousStep = nil
         for effect in scene.effects { apply(effect, of: &scene, heardFrom: ear) }
@@ -86,8 +87,8 @@ extension World {
             encounter?.scene.direct(MonsterCybil.self) { $0.act(phase) }
             if phase == .suffers { fumeSource(.cybil).map { scene.startFumes(at: $0) } }
         case .setFlag(let flag): events.setFlag(flag)
-        case .speak(let message): voiceCue = CarouselRescue.voice(of: message)
-        case .stopVoice: stopsVoice = true
+        case .speak(let message): speak(cue: CarouselRescue.voice(of: message))
+        case .stopVoice: voices.stop()
         case .spawnsParasite: spawnParasite(at: scene.parasitePlace)
         case .dissolvesParasite: encounter?.scene.direct(Parasite.self) { $0.dissolve() }
         case .clearsParasite: encounter?.scene.direct(Parasite.self) { $0.leave() }

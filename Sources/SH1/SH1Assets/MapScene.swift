@@ -155,6 +155,13 @@ extension MapScene {
 
     /// A voice that SD_Call plays, as a WAVE file. A map without its story has them as well.
     package func voice(_ command: Int) -> Data? { try? disc?.voice(command: command) }
+
+    /// Q12 seconds after which the sound driver ends such a voice, a moment after its last word.
+    package func voiceTime(_ command: Int) -> Int {
+        guard let disc, let clip = try? VoiceClip(command: command, in: disc.program) else { return 0 }
+
+        return clip.time
+    }
 }
 
 extension Library {
