@@ -14,13 +14,8 @@ struct CafePatterns {
 
     let directory: URL
 
-    /// Nil without the picture.
-    var detail: RoomDetail? {
-        let surfaces = surfaces
-        return surfaces.isEmpty ? nil : RoomDetail(mod: HDTextures.id, strength: Self.strength, surfaces: surfaces)
-    }
-
-    private var surfaces: [RoomDetail.Surface] {
+    /// Empty without the picture.
+    var surfaces: [RoomDetail.Surface] {
         guard let sheet = Sheet(directory.appending(path: Self.sheetName)) else { return [] }
 
         let laminate = sheet.layer(1, 1, midpoint: 130, contrast: 1.55)

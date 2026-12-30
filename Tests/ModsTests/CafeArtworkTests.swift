@@ -118,3 +118,32 @@ func cafeKeepsItsFinishesWithoutPatterns() throws {
     stage.install(world)
     #expect(stage.modIDs == [id] && strengths().isEmpty)
 }
+
+/// A picture that is cut off, missing or not looked through leaves its palette to the next best one.
+@Test func cafeArtworkFallsBackByPalette() throws {
+    let folder = try pictures()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.removeItem(at: folder.appending(path: "CafeMaterials.png"))
+    func write(_ index: [[String: Any]], to name: String) throws -> URL {
+        let directory = folder.appending(path: name)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try JSONSerialization.data(withJSONObject: index).write(to: directory.appending(path: "index.json"))
+        return directory
+    }
+
+    // The sixth is cut off, the seventh is missing, and nobody has looked at the tenth.
+    let interior = try write(
+        [4, 6, 7, 10].map { ["page": "THRCF1", "index": $0, "bounds": [0, 0, 32, 32], "width": 256, "height": 256] },
+        to: "Interior")
+    for (index, count) in [(4, 256 * 256 * 4), (6, 16), (10, 256 * 256 * 4)] {
+        try Data(repeating: 92, count: count).write(to: interior.appending(path: "THRCF1-\(index).rgba"))
+    }
+    let sheets = try write(
+        [["page": "THRCF1", "file": "THRCF1.rgba", "side": 512, "palettes": [4, 6, 7, 10]]], to: "Atlases")
+    try Data(repeating: 85, count: 512 * 512 * 4).write(to: sheets.appending(path: "THRCF1.rgba"))
+
+    let detail = try #require(HDTextures().detail(of: .cafe, pictures: folder))
+    #expect(detail.surfaces.map(\.palette.index) == [4, 6, 7])
+    #expect(detail.surfaces.map(\.mode) == [.replaceColor, .multiply, .multiply])
+    #expect(detail.surfaces.allSatisfy { $0.layer.reference != nil })
+}
