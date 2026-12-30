@@ -17,23 +17,24 @@ import simd
     #expect(light.panels.allSatisfy { $0.direction.x == 1 && $0.middle.x < 1.1 })
 
     for location in TestDisc.locations where location != .cafe {
-        #expect(mod.lighting(of: location) == nil && mod.draft(in: location) == nil)
+        #expect(mod.lighting(of: location) == nil && Wind().draft(in: location) == nil)
     }
 }
 
-/// Every option can be switched alone, and Original after Enhanced leaves nothing behind.
+/// The light of the café is part of Enhanced and has no switch. The snow comes with the wind, and Original after Enhanced
+/// leaves nothing behind.
 @Test(.needsDisc, .needsMetal)
 @MainActor func cafeOffersItsOwnOptions() throws {
-    let title = "Snow Through Windows"
+    let wind = Wind().id
     let stage = try Stage(mods: EnabledMods.street, rooms: EnabledMods.rooms) { _ in }
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
     // The mods of the town's streets stay outside.
-    #expect(stage.modTitles == [title, SteadyStance().title] && stage.modNeedsEnhancedLighting(title))
+    #expect(stage.modIDs == [HDTextures.id, GroundedFeet().id, wind] && CafeLight().switches.isEmpty)
     #expect(stage.supportsEnhancedLighting && !stage.supportsDynamicLighting && stage.supportsLayeredFog)
 
     let enhanced = stage.settings(for: .enhanced), original = stage.settings(for: .original)
-    #expect(enhanced.lighting == .enhanced && enhanced.fog == .layered && enhanced[mod: title])
-    #expect(original.lighting == .original && !original[mod: title])
+    #expect(enhanced.lighting == .enhanced && enhanced.fog == .layered && enhanced[mod: wind])
+    #expect(original.lighting == .original && !original[mod: wind])
 
     let nodes = stage.output.scene.root.children.count
     try stage.setLighting(.enhanced)
@@ -44,14 +45,14 @@ import simd
     #expect(!stage.output.scene.renderSettings.shadow.isEnabled)
 
     stage.install(World(map: try TestDisc.map(.town, loadStory: false)))
-    #expect(!stage.modTitles.contains(title))
+    #expect(stage.modIDs.filter { $0 == wind }.count == 1)
 }
 
 /// It snows in only after the Air Screamer has broken the windows. The flakes stay near them and lie on what is there.
 @Test(.needsDisc, .needsMetal)
 @MainActor func snowComesThroughTheBrokenWindows() throws {
     let map = try TestDisc.map(.cafe, loadStory: false)
-    let draft = try #require(CafeLight().draft(in: .cafe))
+    let draft = try #require(Wind().draft(in: .cafe))
     let snow = DraftSnow(draft, map: map, parent: Node(name: "Room"))
     let view = CameraView(CameraPose(position: [5, 1.6, -270], yaw: 0, pitch: 0), origin: .zero)
     func run(_ parts: Set<MapProp.Kind>, from start: Int) {

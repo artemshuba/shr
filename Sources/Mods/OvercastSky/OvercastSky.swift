@@ -4,6 +4,7 @@ import SH1Rendering
 /// A sky that brightens above the fog, lights the street and reflects in it.
 struct OvercastSky: StreetMod {
     let title = "Overcast Sky"
+    let summary = "A bright sky above the town."
     let locations = ModLocations.foggyTown
     let needsEnhancedLighting = true
 

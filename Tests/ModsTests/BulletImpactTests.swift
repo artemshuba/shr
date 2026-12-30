@@ -15,10 +15,10 @@ import simd
     let resources = try TestDisc.combatAssets()
     let start = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     var world = start
-    let title = SurfaceImpacts().title
-    let plain = try Stage { _ in }, answering = try Stage(mods: [SurfaceImpacts()]) { _ in }
+    let id = BulletImpacts().id
+    let plain = try Stage { _ in }, answering = try Stage(mods: [BulletImpacts()]) { _ in }
     for stage in [plain, answering] { stage.install(world) }
-    try answering.setMod(title, enabled: true)
+    try answering.setMod(id, enabled: true)
 
     func advance(_ ticks: Int, _ controls: Set<Control> = []) {
         for _ in 0..<ticks { world.advance(seconds: 1.0 / 120, controls: controls, running: false) }
@@ -49,17 +49,17 @@ import simd
     #expect(bulletMarks(answering) == 1)
 
     // Switched off, the street is as if nothing had happened. Switched on, it does not answer old shots.
-    try answering.setMod(title, enabled: false)
+    try answering.setMod(id, enabled: false)
     #expect(try await pixels(answering, world) == pixels(plain, world))
-    try answering.setMod(title, enabled: true)
+    try answering.setMod(id, enabled: true)
     #expect(try await pixels(answering, world) == pixels(plain, world))
     #expect(bulletMarks(answering) == 0)
 
     // A new encounter starts on a clean street, and other locations have no such option.
     #expect(try await pixels(answering, start) == pixels(plain, start))
     answering.install(World(map: start.map))
-    #expect(answering.modTitles.isEmpty)
-    #expect(throws: StreetMods.ModError.self) { try answering.setMod(title, enabled: true) }
+    #expect(answering.modIDs.isEmpty)
+    #expect(throws: StreetMods.ModError.self) { try answering.setMod(id, enabled: true) }
 }
 
 /// Long shooting keeps a limited number of marks. The oldest shrink away, and only while the game runs.

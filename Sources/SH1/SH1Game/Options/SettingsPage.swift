@@ -14,18 +14,26 @@ package struct SettingsPage: Equatable, Sendable, Identifiable {
         package let id: String
         package let title: String
         package var kind: Kind
-        /// One that is off now is gray, and the line passes it by.
+        /// One that is off now is gray. The line passes it by, unless it has a note that says why.
         package let isEnabled: Bool
+        /// What the entry does, in a line or two. It shows while the entry is selected.
+        package let note: String?
 
-        package init(_ id: String, _ title: String, _ kind: Kind, isEnabled: Bool = true) {
+        /// Whether the line stops at the entry.
+        package var canBeSelected: Bool { isEnabled || note != nil }
+
+        package init(_ id: String, _ title: String, _ kind: Kind, isEnabled: Bool = true, note: String? = nil) {
             self.id = id
             self.title = title
             self.kind = kind
             self.isEnabled = isEnabled
+            self.note = note
         }
 
-        package static func toggle(_ id: String, _ title: String, isOn: Bool, isEnabled: Bool = true) -> Self {
-            Self(id, title, .choice(["Off", "On"], selected: isOn ? 1 : 0), isEnabled: isEnabled)
+        package static func toggle(
+            _ id: String, _ title: String, isOn: Bool, isEnabled: Bool = true, note: String? = nil
+        ) -> Self {
+            Self(id, title, .choice(["Off", "On"], selected: isOn ? 1 : 0), isEnabled: isEnabled, note: note)
         }
     }
 

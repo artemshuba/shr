@@ -15,8 +15,8 @@ import simd
     let resources = try TestDisc.combatAssets()
     let start = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     var world = start
-    let title = Gunfire().title
-    let plain = try Stage { _ in }, burning = try Stage(mods: [Gunfire()]) { _ in }
+    let id = MuzzleFlashAndSmoke().id
+    let plain = try Stage { _ in }, burning = try Stage(mods: [MuzzleFlashAndSmoke()]) { _ in }
     for stage in [plain, burning] { stage.install(world) }
 
     func pixels(_ stage: Stage, _ world: World) async throws -> [UInt8] {
@@ -33,7 +33,7 @@ import simd
     // Before a shot, the option changes nothing.
     advance(60)
     #expect(try await pixels(burning, world) == pixels(plain, world))
-    try burning.setMod(title, enabled: true)
+    try burning.setMod(id, enabled: true)
     #expect(try await pixels(burning, world) == pixels(plain, world))
 
     world.combatKey(.attack, down: true)
@@ -49,11 +49,11 @@ import simd
     #expect(try await smoke == pixels(burning, world))
 
     // Switched off, the sprites are back. Switched on, it does not answer old shots.
-    try burning.setMod(title, enabled: false)
+    try burning.setMod(id, enabled: false)
     #expect(try await pixels(burning, world) == pixels(plain, world))
 
     // A new encounter starts in clean air.
-    try burning.setMod(title, enabled: true)
+    try burning.setMod(id, enabled: true)
     #expect(try await pixels(burning, start) == pixels(plain, start))
 }
 
@@ -62,22 +62,22 @@ import simd
 @MainActor func gunfireWorksIndoors() throws {
     let resources = try TestDisc.combatAssets()
     let stage = try Stage(mods: EnabledMods.street) { _ in }
-    let title = Gunfire().title
+    let id = MuzzleFlashAndSmoke().id
     let cafe = try TestDisc.map(.cafe, loadStory: false)
     stage.install(World(map: cafe, combatAssets: resources))
-    #expect(stage.modTitles == [SurfaceImpacts().title, title, Blood().title, SteadyStance().title])
-    try stage.setMod(title, enabled: true)
+    #expect(stage.modIDs == [HDTextures.id, BulletImpacts().id, id, BloodSpray().id, GroundedFeet().id])
+    try stage.setMod(id, enabled: true)
 
     // Without a weapon there is nothing to replace.
     stage.install(World(map: cafe))
-    #expect(!stage.modTitles.contains(title))
+    #expect(!stage.modIDs.contains(id))
 }
 
 /// Smoke thins out by itself, moves with the wind while the game runs, and never fills the scene.
 @Test(.needsDisc, .needsMetal)
 @MainActor func gunSmokeDriftsAndFades() throws {
     let map = try TestDisc.map(.opening, loadStory: false)
-    let stage = try Stage(mods: [Gunfire()]) { _ in }
+    let stage = try Stage(mods: [MuzzleFlashAndSmoke()]) { _ in }
     let renderer = try #require(stage.output.runtime.renderer as? MetalRenderer)
     let effects = GunfireEffects(in: StreetScene(map: map, origin: .zero, renderer: renderer))
     let camera = CameraPose(position: [0, 1.4, 0], yaw: 0, pitch: 0), view = CameraView(camera)

@@ -91,6 +91,14 @@ struct QuickMenuTests {
         #expect(place.choose() == .perform("2-0") && place.choose(by: 1) == nil)
     }
 
+    /// A gray entry with a note can say why it is gray, but not change.
+    @Test func grayEntryWithANoteOnlyExplains() {
+        let sky = SettingsPage.Entry.toggle("sky", "Sky", isOn: false, isEnabled: false, note: "Needs light.")
+        let menu = QuickMenu([QuickMenu.Section("Mods", [sky])])
+        #expect(menu.selectedEntry == sky && menu.hasNotes && !Self.menu().hasNotes)
+        #expect(menu.choose() == nil && menu.choose(by: 1) == nil)
+    }
+
     /// What is closed now or no longer there does not count.
     @Test func lastUsedComesFirst() {
         var menu = Self.menu(recent: ["snow", "gone", "1-0", "2-0"])

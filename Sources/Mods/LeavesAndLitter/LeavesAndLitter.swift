@@ -2,8 +2,9 @@ import AtomicBase
 import SH1Rendering
 
 /// Leaves, paper and gutter dirt on the streets. The original streets are bare.
-struct StreetLitter: StreetMod {
+struct LeavesAndLitter: StreetMod {
     let title = "Leaves and Litter"
+    let summary = "Leaves, paper and dirt on the town's foggy streets."
     let locations = ModLocations.foggyTown
 
     /// The silt of ``StreetGutters``.

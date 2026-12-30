@@ -32,7 +32,7 @@ import simd
     #expect(room.stage.supportsEnhancedLighting && !room.stage.supportsDynamicLighting)
     var expected = GraphicsSettings()
     expected.lighting = .enhanced
-    #expect(room.stage.settings(for: .enhanced) == expected && room.stage.modTitles.isEmpty)
+    #expect(room.stage.settings(for: .enhanced) == expected && room.stage.modIDs.isEmpty)
     #expect(throws: LitStreet.LightingError.self) { try room.stage.setLighting(.dynamic) }
 
     let original = try await room.picture()
@@ -170,9 +170,9 @@ import simd
     let resources = try TestDisc.combatAssets()
     let stage = try Stage(mods: [Anywhere(), Outside()]) { _ in }
     stage.install(World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources))
-    #expect(stage.modTitles == ["Anywhere", "Outside"])
+    #expect(stage.modIDs == ["Anywhere", "Outside"])
     stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
-    #expect(stage.modTitles == ["Anywhere"])
+    #expect(stage.modIDs == ["Anywhere"])
 }
 
 /// A shot lights the room, as on the street.

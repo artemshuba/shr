@@ -1,41 +1,54 @@
 import AtomicBase
 import Metal
 import SH1Assets
+import SHRendering
 
-/// Finer patterns that a ``RoomMod`` lays over the surfaces of one interior. The texture of the disc keeps its colors,
-/// painted light and holes.
+/// Artwork for the surfaces of one interior. The disc always determines the cutouts.
 package struct RoomDetail {
-    /// The pattern of one palette.
+    /// How one palette uses its artwork before lighting.
     package struct Surface {
-        let palette: TexturePalette
-        let layer: TextureReference
+        package enum Mode {
+            /// A repeating linear multiplier that preserves the painted light on the disc.
+            case multiply
+            /// Display RGB with the edges clamped, for artwork with its own colors and shading.
+            case replaceColor
+        }
+
+        package let palette: TexturePalette
+        let layer: DeferredTexture
+        let mode: Mode
         let coordinates: (MapScene.Corner, Atlas) -> SIMD2<Float>
 
         /// - Parameters:
-        ///   - layer: Repeats. It multiplies the linear light of the texture, after ``RoomDetail/strength``.
+        ///   - layer: Supply linear multipliers or raw display RGB according to `mode`.
+        ///   - mode: Only multipliers use the magnitude of ``RoomDetail/strength``.
         ///   - coordinates: Where a corner lies in the layer, where 1 is its whole width or height.
         package init(
-            _ palette: TexturePalette, layer: TextureReference,
+            _ palette: TexturePalette, layer: DeferredTexture, mode: Mode = .multiply,
             coordinates: @escaping (MapScene.Corner, Atlas) -> SIMD2<Float>
         ) {
             self.palette = palette
             self.layer = layer
+            self.mode = mode
             self.coordinates = coordinates
         }
     }
 
     /// ``OpeningFog`` with the added detail.
     static let shaderID = "shr.room.detail"
+    /// Of the artwork among the textures of a material. That of the disc comes first.
+    static let slot = 1
 
-    let title: String
+    /// The ``ModSwitch/id`` of the mod.
+    let mod: String
     let strength: Float
     let surfaces: [Surface]
 
     /// - Parameters:
-    ///   - title: Names the option in the Graphics menu. Unique among the mods.
+    ///   - mod: The ``ModSwitch/id`` of the mod that it belongs to.
     ///   - strength: What a value of 1 in the layers stands for. Above 1, they can brighten the texture too.
-    package init(title: String, strength: Float, surfaces: [Surface]) {
-        self.title = title
+    package init(mod: String, strength: Float, surfaces: [Surface]) {
+        self.mod = mod
         self.strength = strength
         self.surfaces = surfaces
     }

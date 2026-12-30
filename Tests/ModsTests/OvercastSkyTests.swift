@@ -14,7 +14,7 @@ import Testing
     let resources = try TestDisc.combatAssets()
     let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
-    let title = OvercastSky().title
+    let id = OvercastSky().id
     let stage = try Stage(mods: [OvercastSky()]) { _ in }, bare = try Stage { _ in }
     for stage in [stage, bare] { stage.install(world) }
 
@@ -39,7 +39,7 @@ import Testing
     let original = try await livePicture(.original, of: stage)
     let flat = try await livePicture(.enhanced, of: stage)
     #expect(try await livePicture(.enhanced, of: bare).pixels == flat.pixels)
-    try stage.setMod(title, enabled: true)
+    try stage.setMod(id, enabled: true)
     let overcast = try await livePicture(.enhanced, of: stage)
     #expect(overcast.top > flat.top + 60)
 
@@ -50,14 +50,14 @@ import Testing
     #expect(try await livePicture(.enhanced, of: stage).pixels == overcast.pixels)
 
     // The other modes ignore it, and Enhanced returns to its flat fog.
-    #expect(stage.modNeedsEnhancedLighting(title))
+    #expect(OvercastSky().menuSwitch.needsEnhancedLighting)
     #expect(try await livePicture(.original, of: stage).pixels == original.pixels)
     #expect(try await livePicture(.enhanced, of: stage).pixels == overcast.pixels)
-    try stage.setMod(title, enabled: false)
+    try stage.setMod(id, enabled: false)
     #expect(try await livePicture(.enhanced, of: stage).pixels == flat.pixels)
 
     // A new location starts over.
-    try stage.setMod(title, enabled: true)
+    try stage.setMod(id, enabled: true)
     stage.install(world)
     #expect(try await livePicture(.enhanced, of: stage).pixels == flat.pixels)
 }

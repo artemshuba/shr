@@ -7,5 +7,5 @@ import Testing
     #expect(style.hasTrail)
     CleanLoadingScreen().change(&style)
     #expect(!style.hasTrail)
-    #expect(EnabledMods.switches.contains(ModSwitch(CleanLoadingScreen().title)))
+    #expect(EnabledMods.switches.contains(CleanLoadingScreen().menuSwitch))
 }

@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import Mods
 import SH1Assets
 import SH1TestSupport
 import SHCore
@@ -108,7 +109,7 @@ struct QuickMenuSessionTests {
         pad([])
         pad([.rightShoulder])
         pad([])
-        #expect(Self.selection(session)?.id == "mod \(try #require(session.quickSections[1].entries.first).title)")
+        #expect(Self.selection(session)?.id == "mod \(try #require(EnabledMods.switches.first).id)")
         pad([.leftShoulder])
         pad([.south])
         #expect(session.graphics.preset == .enhanced)
@@ -126,6 +127,15 @@ struct QuickMenuSessionTests {
             let values = if case .choice(let words, _) = entry.kind { words } else { [String]() }
             let width = font.width(of: entry.title) + (values.map { font.width(of: $0) + gap }.max() ?? 0)
             #expect(width <= QuickMenuPainter.entryWidth, "\(entry.title) takes \(width)")
+        }
+
+        // Every mod says what it does, below the lists of both menus, also with the reason why it is gray.
+        let quick = QuickMenuPainter(font: try TitleAssets(TestDisc.library()).font)
+        #expect(EnabledMods.switches.allSatisfy { !$0.summary.isEmpty })
+        for note in entries.compactMap(\.note) {
+            #expect(quick.noteLines(note).count < QuickMenuPainter.noteRows, "\(note)")
+            let lines = font.lines(of: note, room: OptionListPainter.noteWidth).count
+            #expect(lines <= OptionListPainter.noteRows, "\(note)")
         }
     }
 

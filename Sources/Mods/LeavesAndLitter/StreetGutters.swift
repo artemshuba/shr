@@ -3,7 +3,7 @@ import SH1Assets
 import SH1Rendering
 import simd
 
-/// Where rain has washed silt against the curbs. ``StreetLitter`` shows it.
+/// Where rain has washed silt against the curbs. ``LeavesAndLitter`` shows it.
 ///
 /// The road's own shader draws the silt from this map, so that it settles between the stones of the asphalt and is as
 /// sharp as they are.

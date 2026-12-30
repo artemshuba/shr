@@ -5,7 +5,7 @@ import simd
 
 /// The blood of one hit. Every part is a function of the age alone, so the picture does not depend on the frame rate
 /// and stands still while the game is paused.
-struct BloodSpray {
+struct BloodBurst {
     /// How much a hit throws.
     private struct Style {
         var drops, splashes, mists: Int

@@ -6,6 +6,7 @@ import SH1TestSupport
 import SHCore
 import Testing
 import simd
+import SHRendering
 @testable import SH1Game
 @testable import SH1Rendering
 
@@ -42,7 +43,7 @@ private struct PaintMod: StreetMod {
 @Test
 @MainActor func aStreetWithoutModsIsUntouched() throws {
     let mods = try StreetMods([])
-    #expect(mods.titles.isEmpty && mods.shaders.source.isEmpty && mods.materials.isEmpty)
+    #expect(mods.ids(in: .town, combat: true).isEmpty && mods.shaders.source.isEmpty && mods.materials.isEmpty)
 
     for fragment in ["OpeningFog", "LitStreet"] {
         let plain = try OpeningFog.source(header: "", fragment: fragment, shaders: mods.shaders)
@@ -57,7 +58,8 @@ private struct PaintMod: StreetMod {
 /// Mods that cannot work together are refused at the start instead of failing quietly.
 @Test
 @MainActor func conflictingModsAreRefused() throws {
-    #expect(try StreetMods([PaintMod(), PaintMod(title: "Objects", paints: false)]).titles == ["Paint", "Objects"])
+    let both = try StreetMods([PaintMod(), PaintMod(title: "Objects", paints: false)])
+    #expect(both.ids(in: .town, combat: true) == ["Paint", "Objects"])
     #expect(throws: StreetMods.ModError.self) { try StreetMods([PaintMod(), PaintMod(paints: false)]) }
     #expect(throws: StreetMods.ModError.self) { try StreetMods([PaintMod(), PaintMod(title: "Second")]) }
     #expect(throws: StreetMods.ModError.self) { try StreetMods([LookMod(), LookMod(title: "Second")]) }
@@ -168,7 +170,7 @@ private struct FrameMod: StreetMod {
     }
 
     stage.install(world)
-    #expect(stage.modTitles == ["Frames", "Paint"])
+    #expect(stage.modIDs == ["Frames", "Paint"])
     render()
     #expect(log.frames.isEmpty && log.built == 0)
     try stage.setMod("Frames", enabled: true)
@@ -184,7 +186,7 @@ private struct FrameMod: StreetMod {
     #expect(log.frames.count == 3 && log.built == 2)
 
     stage.install(World(map: world.map))
-    #expect(stage.modTitles == ["Paint"])
+    #expect(stage.modIDs == ["Paint"])
     #expect(stage.settings(for: .enhanced)[mod: "Paint"] && !stage.settings(for: .enhanced)[mod: "Frames"])
     #expect(throws: StreetMods.ModError.self) { try stage.setMod("Frames", enabled: true) }
 }
@@ -208,7 +210,7 @@ private struct LookMod: StreetMod {
     }
 
     var title = "Looks"
-    let hasSwitch = false
+    var hasSwitch = false
 
     func surfaceDetail() throws -> SurfaceDetail? {
         SurfaceDetail(
@@ -222,7 +224,9 @@ private struct LookMod: StreetMod {
                 """)
     }
 
-    func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] { [Road()] }
+    func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] {
+        [Road()]
+    }
 }
 
 /// Whether two pictures are the same. A shader that also holds the function of a mod can round a few values differently
@@ -248,7 +252,7 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
     }
 
     // A picker without a switch.
-    #expect(bare.surfaceNames.isEmpty && stage.surfaceNames == ["Road"] && stage.modTitles.isEmpty)
+    #expect(bare.surfaceNames.isEmpty && stage.surfaceNames == ["Road"] && stage.modIDs.isEmpty)
     #expect(stage.looks(of: "Road") == ["Green", "Blue"])
     #expect(stage.lookNeedsEnhancedLighting("Blue", of: "Road"))
     #expect(!stage.lookNeedsEnhancedLighting("Green", of: "Road"))
@@ -273,4 +277,103 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
     // An arena has a shader of its own.
     stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
     #expect(stage.surfaceNames.isEmpty)
+}
+
+/// A surface can belong to a switch. A remembered look stays dormant while it is off.
+@Test(.needsDisc, .needsMetal)
+@MainActor func groupedLooksRespectTheSwitch() throws {
+    let map = try TestDisc.map(.opening, loadStory: false)
+    let stage = try Stage(mods: [LookMod(hasSwitch: true)]) { _ in }
+    stage.install(World(map: map))
+    #expect(stage.mod(ofSurface: "Road") == "Looks")
+    var choices = GraphicsChoices(.original)
+    #expect(stage.settings(for: choices)[surface: "Road"] == nil)
+    choices[mod: "Looks"] = true
+    #expect(stage.settings(for: choices)[surface: "Road"] == "Green")
+    choices[surface: "Road"] = "Blue"
+    choices[mod: "Looks"] = false
+    #expect(stage.settings(for: choices)[surface: "Road"] == nil)
+    choices[mod: "Looks"] = true
+    #expect(stage.settings(for: choices)[surface: "Road"] == "Blue")
+    choices[surface: "Road"] = ""
+    #expect(stage.settings(for: choices)[surface: "Road"] == nil)
+}
+
+private struct CrownPaint: StreetMod {
+    let title = "Crown paint"
+
+    func addition(to street: StreetScene) throws -> StreetAddition {
+        StreetAddition(foliageTexture: TextureAsset(width: 1, height: 1, bytes: [255, 0, 0, 255]))
+    }
+}
+
+@Test(.needsDisc, .needsMetal)
+@MainActor func crownsRestoreTheirAtlasAcrossLightingModes() async throws {
+    let map = try TestDisc.map(.opening, loadStory: false)
+    let tree = try #require(map.foliage?.sprites.first)
+    let camera = CameraPose(position: tree.foot + [0, tree.halfHeight, 3], yaw: 0, pitch: 0)
+    let assets = try TestDisc.combatAssets()
+    let stage = try Stage(mods: [CrownPaint()]) { _ in }
+    stage.install(World(map: map, combatAssets: assets))
+    func pixels() async throws -> [UInt8] {
+        stage.render(camera: camera, fov: 1, player: nil, hero: assets.hero)
+        let size = CGSize(width: 320, height: 180)
+        return try #require(await stage.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
+    }
+    for mode in [LightingMode.original, .enhanced] {
+        try stage.setLighting(mode)
+        _ = try await pixels()
+        let plain = try await pixels()
+        try stage.setMod(CrownPaint().id, enabled: true)
+        let painted = try await pixels()
+        let changed = painted != plain
+        #expect(changed)
+        try stage.setMod(CrownPaint().id, enabled: false)
+        let restored = try await pixels() == plain
+        #expect(restored)
+    }
+}
+
+private struct RoomPaint: RoomMod {
+    static let id = "Floor paint"
+
+    let switches = [ModSwitch(id: id, title: "Floor paint")]
+
+    func detail(of location: Location, pictures directory: URL?) -> RoomDetail? {
+        let green = TextureAsset(width: 1, height: 1, bytes: [0, 255, 0, 255])
+        let floor = RoomDetail.Surface(
+            TexturePalette("THRCF1", 0), layer: DeferredTexture { .generated(green, colorEncoding: .linear) },
+            mode: .replaceColor
+        ) { _, _ in .zero }
+        return RoomDetail(mod: Self.id, strength: 1, surfaces: [floor])
+    }
+}
+
+/// A replacement can brighten even dark texels. Turning it off restores the unmodified room.
+@Test(.needsDisc, .needsMetal)
+@MainActor func roomColorRestoresTheDisc() async throws {
+    let assets = try TestDisc.combatAssets()
+    let world = World(map: try TestDisc.map(.cafe, loadStory: false), combatAssets: assets)
+    let stage = try Stage(rooms: [RoomPaint()]) { _ in }
+    let bare = try Stage { _ in }
+    for scene in [stage, bare] { scene.install(world) }
+
+    func pixels(_ scene: Stage) async throws -> [UInt8] {
+        let camera = CameraPose(position: [3.8, 1, -270], yaw: 0, pitch: 1.5)
+        scene.render(camera: camera, fov: 1, player: nil, hero: assets.hero, isFreeCamera: true)
+        let size = CGSize(width: 160, height: 100)
+        return try #require(await scene.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
+    }
+
+    let original = try await pixels(bare)
+    #expect(stage.modIDs == [RoomPaint.id])
+    #expect(try await matches(pixels(stage), original))
+    try stage.setMod(RoomPaint.id, enabled: true)
+    let painted = try await pixels(stage)
+    let center = 4 * (50 * 160 + 80)
+    #expect(painted[center + 1] > 200 && painted[center] < 30 && painted[center + 2] < 30)
+    try stage.setMod(RoomPaint.id, enabled: false)
+    #expect(try await matches(pixels(stage), original))
+    try stage.setMod(RoomPaint.id, enabled: true)
+    #expect(try await matches(pixels(stage), painted))
 }

@@ -8,6 +8,8 @@ extension Session {
     /// The entry that sets all graphics at once.
     static let presetSetting = "preset"
 
+    /// Follows the summary of a mod that is out of reach.
+    private static let lightingNote = "Needs Enhanced lighting."
     private static let narrowestView = 35, widestView = 90, viewStep = 5
 
     /// The pages with their values as they are now.
@@ -132,7 +134,11 @@ extension Session {
                 ) { [weak self] in self?.choose(\.shadows, \.shadows, $0) },
             ]
         }
-        if let stage { settings += stage.surfaceNames.map { surface($0, of: stage, shown: shown) } }
+        if let stage {
+            // One that just follows the switch of its mod has nothing to choose.
+            let names = stage.surfaceNames.filter { stage.mod(ofSurface: $0) == nil || stage.looks(of: $0).count > 1 }
+            settings += names.map { surface($0, of: stage, shown: shown) }
+        }
         return settings
     }
 
@@ -141,10 +147,13 @@ extension Session {
         let looks = stage.looks(of: name).filter {
             shown.lighting == .enhanced || shown[surface: name] == $0 || !stage.lookNeedsEnhancedLighting($0, of: name)
         }
+        let mod = stage.mod(ofSurface: name)
         let selected = shown[surface: name].flatMap(looks.firstIndex).map { $0 + 1 } ?? 0
         return HostSetting(
             SettingsPage.Entry("surface \(name)", name, .choice(["Original"] + looks, selected: selected))
         ) { [weak self] choice in
+            // A new look is part of a mod, which has to be on.
+            if let mod, choice > 0 { self?.setMod(mod, isOn: true) }
             self?.graphics[surface: name] = looks.indices.contains(choice - 1) ? looks[choice - 1] : ""
         }
     }
@@ -176,28 +185,29 @@ extension Session {
 
     /// The look of the loading screen with the mods that are on.
     var runStyle: RunStyle {
-        EnabledMods.loading.filter { isOn(ModSwitch($0.title)) }.reduce(into: RunStyle()) { $1.change(&$0) }
+        EnabledMods.loading.filter { isOn($0.menuSwitch) }.reduce(into: RunStyle()) { $1.change(&$0) }
     }
 
     private func setting(for mod: ModSwitch) -> HostSetting {
-        .toggle(
-            "mod \(mod.title)", mod.title, isOn: isOn(mod),
-            isEnabled: !mod.needsEnhancedLighting || shownGraphics.lighting == .enhanced
-                || game?.stage.supportsEnhancedLighting == false && Self.settings(for: graphics).lighting == .enhanced
-        ) { [weak self] in self?.setMod(mod.title, isOn: $0) }
+        let hasLight =
+            shownGraphics.lighting == .enhanced
+            || game?.stage.supportsEnhancedLighting == false && Self.settings(for: graphics).lighting == .enhanced
+        let isEnabled = !mod.needsEnhancedLighting || hasLight
+        let note = isEnabled ? mod.summary : "\(mod.summary) \(Self.lightingNote)"
+        return .toggle("mod \(mod.id)", mod.title, isOn: isOn(mod), isEnabled: isEnabled, note: note) {
+            [weak self] in self?.setMod(mod.id, isOn: $0)
+        }
     }
 
     /// Whether a mod is on wherever it has something to do.
     private func isOn(_ mod: ModSwitch) -> Bool {
-        graphics[mod: mod.title] ?? isOnFirst(mod)
+        graphics[mod: mod.id] ?? hasModsOn
     }
 
-    private func isOnFirst(_ mod: ModSwitch) -> Bool {
-        graphics.preset == .enhanced || graphics.preset == nil && mod.isShownFirst
-    }
+    /// What the preset does with the mods.
+    private var hasModsOn: Bool { graphics.preset == .enhanced }
 
-    func setMod(_ title: String, isOn: Bool) {
-        let usual = EnabledMods.switches.first { $0.title == title }.map(isOnFirst)
-        graphics[mod: title] = usual == isOn ? nil : isOn
+    func setMod(_ id: String, isOn: Bool) {
+        graphics[mod: id] = hasModsOn == isOn ? nil : isOn
     }
 }

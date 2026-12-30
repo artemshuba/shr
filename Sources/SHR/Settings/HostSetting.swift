@@ -12,9 +12,10 @@ struct HostSetting {
     }
 
     static func toggle(
-        _ id: String, _ title: String, isOn: Bool, isEnabled: Bool = true, change: @escaping @MainActor (Bool) -> Void
+        _ id: String, _ title: String, isOn: Bool, isEnabled: Bool = true, note: String? = nil,
+        change: @escaping @MainActor (Bool) -> Void
     ) -> Self {
-        Self(.toggle(id, title, isOn: isOn, isEnabled: isEnabled)) { change($0 != 0) }
+        Self(.toggle(id, title, isOn: isOn, isEnabled: isEnabled, note: note)) { change($0 != 0) }
     }
 
     static func choice<Value: Equatable & Sendable>(

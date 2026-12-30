@@ -14,6 +14,8 @@ package struct QuickMenuPainter {
     /// Where the search and the first row stand, and how far one row is from the next.
     private static let searchTop = 12, listTop = 40, spacing = 16
     private static let visibleRows = (rows - listTop - margin / 2) / spacing
+    /// How many of the rows make way for the note of the selected entry. It has a line less than that.
+    static let noteRows = 3
     /// How dark the pane makes the game, as an alpha.
     private static let pane: UInt8 = 200
     private static let bar = SIMD3<Float>(56, 44, 22)
@@ -31,6 +33,7 @@ package struct QuickMenuPainter {
             columns: Self.columns, rows: Self.rows, scale: SIMD2(repeating: Self.scale))
         paintSearch(menu, on: &canvas)
         paintRows(menu, on: &canvas)
+        if menu.hasNotes { paintNote(menu.selectedEntry?.note ?? "", on: &canvas) }
         return MenuPainter.Picture(width: canvas.width, height: canvas.height, rgba: canvas.rgba(over: Self.pane))
     }
 
@@ -39,10 +42,7 @@ package struct QuickMenuPainter {
         draw(
             isEmpty ? Self.hint : menu.query, at: [Self.margin, Self.searchTop], color: isEmpty ? .gray : .white,
             on: &canvas)
-        let line = Self.searchTop + Self.spacing + 2
-        canvas.line(
-            from: Self.place([Self.margin, line]), to: Self.place([Self.columns - Self.margin, line]), Self.silver,
-            Self.bronze)
+        paintLine(at: Self.searchTop + Self.spacing + 2, on: &canvas)
     }
 
     private func paintRows(_ menu: QuickMenu, on canvas: inout ScreenCanvas) {
@@ -52,7 +52,7 @@ package struct QuickMenuPainter {
         }
 
         // The selected entry stays in sight of a list that is too long.
-        let room = Self.visibleRows, count = menu.rows.count
+        let room = Self.visibleRows - (menu.hasNotes ? Self.noteRows : 0), count = menu.rows.count
         let hidden = max(0, min((menu.selected ?? 0) - room / 2, count - room))
         for index in hidden..<min(hidden + room, count) {
             let y = Self.listTop + Self.spacing * (index - hidden)
@@ -75,6 +75,22 @@ package struct QuickMenuPainter {
 
         let word = words[selected]
         draw(word, at: [left + Self.entryWidth - font.width(of: word), y], color: color, on: &canvas)
+    }
+
+    private func paintNote(_ note: String, on canvas: inout ScreenCanvas) {
+        let top = Self.listTop + Self.spacing * (Self.visibleRows - Self.noteRows)
+        paintLine(at: top + Self.spacing / 2, on: &canvas)
+        for (index, line) in noteLines(note).enumerated() {
+            draw(line, at: [Self.margin, top + Self.spacing * (index + 1)], color: .gray, on: &canvas)
+        }
+    }
+
+    func noteLines(_ note: String) -> [String] { font.lines(of: note, room: Self.columns - 2 * Self.margin) }
+
+    private func paintLine(at y: Int, on canvas: inout ScreenCanvas) {
+        canvas.line(
+            from: Self.place([Self.margin, y]), to: Self.place([Self.columns - Self.margin, y]), Self.silver,
+            Self.bronze)
     }
 
     private func draw(_ text: String, at place: SIMD2<Int>, color: TextColor, on canvas: inout ScreenCanvas) {

@@ -17,8 +17,8 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
     let resources = try TestDisc.combatAssets()
     let start = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     var world = start
-    let title = Blood().title
-    let plain = try Stage { _ in }, bleeding = try Stage(mods: [Blood()]) { _ in }
+    let id = BloodSpray().id
+    let plain = try Stage { _ in }, bleeding = try Stage(mods: [BloodSpray()]) { _ in }
     for stage in [plain, bleeding] { stage.install(world) }
 
     func pixels(_ stage: Stage, _ world: World) async throws -> [UInt8] {
@@ -33,7 +33,7 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
     for stage in [plain, bleeding] { _ = try await pixels(stage, world) }
 
     // Before a hit, the option changes nothing.
-    try bleeding.setMod(title, enabled: true)
+    try bleeding.setMod(id, enabled: true)
     #expect(try await pixels(bleeding, world) == pixels(plain, world))
 
     world.combatKey(.attack, down: true)
@@ -50,11 +50,11 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
     #expect(try await blood == pixels(bleeding, world))
 
     // Switched off, the sprites are back.
-    try bleeding.setMod(title, enabled: false)
+    try bleeding.setMod(id, enabled: false)
     #expect(try await pixels(bleeding, world) == pixels(plain, world))
 
     // A new encounter starts without blood.
-    try bleeding.setMod(title, enabled: true)
+    try bleeding.setMod(id, enabled: true)
     #expect(try await pixels(bleeding, start) == pixels(plain, start))
 }
 
@@ -62,7 +62,7 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
 @Test(.needsDisc, .needsMetal)
 @MainActor func bloodDoesNotPileUp() throws {
     let map = try TestDisc.map(.opening, loadStory: false)
-    let stage = try Stage(mods: [Blood()]) { _ in }
+    let stage = try Stage(mods: [BloodSpray()]) { _ in }
     let renderer = try #require(stage.output.runtime.renderer as? MetalRenderer)
     let effects = BloodEffects(in: StreetScene(map: map, origin: .zero, renderer: renderer))
     let camera = CameraPose(position: [0, 1.4, 0], yaw: 0, pitch: 0), view = CameraView(camera)
@@ -76,13 +76,13 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
     // The first frame only takes note of the hits before it.
     hit()
     update()
-    #expect(effects.sprays.isEmpty)
+    #expect(effects.bursts.isEmpty)
 
     for _ in 0..<100 {
         hit()
         update()
     }
-    #expect(effects.sprays.count > 1 && effects.sprays.count <= 40)
+    #expect(effects.bursts.count > 1 && effects.bursts.count <= 40)
 
     // A scene that cuts to another place clears it, and it bleeds on there.
     let step = CombatStep(delta: 4096 / 60, control: 0)
@@ -90,13 +90,13 @@ private func bare(_: SIMD2<Int>) -> BloodSurface { BloodSurface(height: 0, mater
     combat.advance(step, camera: camera, surface: bare, random: &random) { _ in .zero }
     hit()
     update()
-    #expect(effects.sprays.count == 1)
+    #expect(effects.bursts.count == 1)
 
     for _ in 0..<90 {
         combat.advance(step, camera: camera, surface: bare, random: &random) { _ in .zero }
         update()
     }
-    #expect(effects.sprays.isEmpty)
+    #expect(effects.bursts.isEmpty)
 }
 
 /// A bullet throws blood out of both sides of a body, and a blow throws it away from the body.
@@ -111,7 +111,7 @@ func bloodFliesAlongTheBullet() {
         wounds.add(at: point, body: body, size: 3, blood: .groaner, bullet: bullet)
         var quads = [ParticleQuad]()
         for wound in wounds.latest {
-            BloodSpray(wound).append(to: &quads, clock: 0.1, view: view, origin: .zero) { _ in .one }
+            BloodBurst(wound).append(to: &quads, clock: 0.1, view: view, origin: .zero) { _ in .one }
         }
         return quads.map(\.middle.x)
     }

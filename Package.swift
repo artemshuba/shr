@@ -33,10 +33,10 @@ let package = Package(
         .target(name: "Mods", dependencies: [
             core, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic, wind
         ], resources: [
-            .copy("StreetAsphalt/AsphaltDetail.metal"), .copy("StreetAsphalt/Materials"),
-            .copy("OvercastSky/StreetAir.metal"), .copy("StreetLitter/StreetSilt.metal"),
-            .copy("Litter/Litter.metal"), .copy("SurfaceImpacts/Impact.metal"),
-            .copy("Gunfire/Gunfire.metal"), .copy("Blood/Blood.metal")
+            .copy("HDTextures/AsphaltDetail.metal"), .copy("HDTextures/Materials"),
+            .copy("OvercastSky/StreetAir.metal"), .copy("LeavesAndLitter/StreetSilt.metal"),
+            .copy("Litter/Litter.metal"), .copy("BulletImpacts/Impact.metal"),
+            .copy("MuzzleFlashAndSmoke/Gunfire.metal"), .copy("BloodSpray/Blood.metal")
         ], swiftSettings: everyFrame),
         .executableTarget(name: "SHR", dependencies: [
             core, input, rendering, "SH1Assets", "SH1Game", "SH1Rendering", "Mods", atomic, sound

@@ -10,7 +10,7 @@ struct OptionListPainter {
         let width: Int
         /// A text and its left edge.
         var value: (String, x: Int)?
-        /// The tips of the arrows on both sides of the value.
+        /// The tips of the arrows on both sides of the value. Nil for one that cannot change now.
         var arrows: (left: Int, right: Int)?
         var color = TextColor.white
     }
@@ -21,6 +21,11 @@ struct OptionListPainter {
     static let mainTop = 48, extraTop = 64
     /// How many entries there is room for under each other.
     private static let visibleRows = 12, visibleExtraRows = 11
+    /// How many of these make way for the note of the selected entry.
+    static let noteRows = 2
+    /// How far a line of the note can go, and how far the lines are apart.
+    static let noteWidth = -2 * lineStart
+    private static let noteSpacing = 14
     private static let titleRow = 20, spacing = 16
     /// From the row of a text to its place from the middle of the picture.
     private static let middle = MenuFont.middle.y
@@ -52,7 +57,7 @@ struct OptionListPainter {
             var row = row(entry.title, color: entry.isEnabled ? .white : .gray)
             guard let reach, case .choice(let words, let selected) = entry.kind else { return row }
 
-            row.arrows = (middle - reach, middle + reach)
+            if entry.isEnabled { row.arrows = (middle - reach, middle + reach) }
             row.value = (words[selected], MenuFont.middle.x + middle - font.width(of: words[selected]) / 2)
             return row
         }
@@ -73,14 +78,17 @@ struct OptionListPainter {
     /// - Parameters:
     ///   - title: Of the page, with its left edge.
     ///   - top: Where the first entry stands.
+    ///   - hasNote: Whether ``paint(note:on:)`` has the place under the list.
     /// - Returns: The rows with the arrows, which look different in every picture. Nil without arrows.
     func paint(
-        _ rows: [Row], title: (String, x: Int), top: Int, _ screen: OptionsScreen, on canvas: inout ScreenCanvas
+        _ rows: [Row], title: (String, x: Int), top: Int, hasNote: Bool = false, _ screen: OptionsScreen,
+        on canvas: inout ScreenCanvas
     ) -> Range<Int>? {
         guard !rows.isEmpty else { return nil }
 
         // The selected entry stays in sight of a list that is too long.
-        let cursor = screen.cursor, room = top > Self.mainTop ? Self.visibleExtraRows : Self.visibleRows
+        let cursor = screen.cursor
+        let room = (top > Self.mainTop ? Self.visibleExtraRows : Self.visibleRows) - (hasNote ? Self.noteRows : 0)
         let hidden = max(0, min(cursor.selected - room / 2, rows.count - room))
         func place(of index: Int) -> Int { top + Self.spacing * (index - hidden) }
 
@@ -97,6 +105,15 @@ struct OptionListPainter {
             if let value = row.value { font.draw(value.0, at: [value.x, y], color: row.color, on: &canvas) }
         }
         return arrows.map { _ in arrowRow - Self.frameReach..<arrowRow + Self.frameReach + 1 }
+    }
+
+    /// What the selected entry of a page does. It stands under a list from ``extraTop``.
+    func paint(note: String, on canvas: inout ScreenCanvas) {
+        let top = Self.extraTop + Self.spacing * (Self.visibleExtraRows - Self.noteRows)
+        let left = MenuFont.middle.x + Self.lineStart
+        for (index, line) in font.lines(of: note, room: Self.noteWidth).enumerated() {
+            font.draw(line, at: [left, top + Self.noteSpacing * index], color: .gray, on: &canvas)
+        }
     }
 
     // MARK: - The line

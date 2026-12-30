@@ -1,7 +1,7 @@
 import SH1Assets
 import SH1Rendering
 
-/// The materials of the Café 5to2 that ``CafeTextures`` has a pattern for.
+/// The materials of the Café 5to2 that ``CafePatterns`` has a pattern for.
 enum CafeSurface: CaseIterable {
     case floor, panelling, uprightBoards, upholstery, counter, ceiling
 

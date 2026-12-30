@@ -162,13 +162,18 @@ final class LocationSession {
             stage.setShadows(settings.shadows)
             graphics.shadows = settings.shadows
         }
-        for name in stage.surfaceNames where settings[surface: name] != graphics[surface: name] {
+        let changed = stage.modIDs.filter { settings[mod: $0] != graphics[mod: $0] }
+        for id in changed {
+            try stage.setMod(id, enabled: settings[mod: id])
+            graphics[mod: id] = settings[mod: id]
+        }
+        for name in stage.surfaceNames {
+            // A switch gives its surfaces their usual looks, and the player can have chosen others.
+            let isReset = stage.mod(ofSurface: name).map(changed.contains) ?? false
+            guard isReset || settings[surface: name] != graphics[surface: name] else { continue }
+
             stage.setSurfaceLook(settings[surface: name], for: name)
             graphics[surface: name] = settings[surface: name]
-        }
-        for title in stage.modTitles where settings[mod: title] != graphics[mod: title] {
-            try stage.setMod(title, enabled: settings[mod: title])
-            graphics[mod: title] = settings[mod: title]
         }
     }
 
@@ -204,7 +209,6 @@ final class LocationSession {
         voiceAudio = VoiceAudio(map: world.map, chip: chip, output: sound)
         controlling = world.controlling
         stage.install(world)
-        for title in stage.shownModTitles { graphics[mod: title] = true }
         options = world.options
         chip?.levels = world.isDemo ? .demo(options) : SoundLevels(options)
         if world.openingAmbience { storyAudio.playAmbience() }

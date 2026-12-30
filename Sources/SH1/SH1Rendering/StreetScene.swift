@@ -1,4 +1,5 @@
 import AtomicBase
+import Foundation
 import Metal
 import SH1Assets
 
@@ -13,6 +14,8 @@ import SH1Assets
     /// The point of the disc's coordinates that is drawn at zero, in metres. Subtract it from every position.
     package let origin: SIMD3<Float>
     let renderer: MetalRenderer
+    /// Optional local artwork supplied by the app.
+    package var pictures: URL?
     package var device: MTLDevice { renderer.device }
 
     /// The source of a mod's own shader: Atomic's header, the functions of the street's shader, then `code`.

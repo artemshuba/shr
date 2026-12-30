@@ -7,10 +7,18 @@ import SH1Assets
 /// The game never asks which mods exist. The app hands them to ``Stage``, which offers each one as an option and gives
 /// what it adds the lighting and fog of the street. All of them belong to the Enhanced preset.
 package protocol StreetMod: Sendable {
-    /// Names the option in the Graphics menu. Unique among the mods.
+    /// Unique among the mods, except that a ``RoomMod`` can share the switch of a street. The choice of the player is
+    /// saved by it, so it stays when the title changes. The title itself serves until then.
+    var id: String { get }
+
+    /// Names the option on the Mods page.
     var title: String { get }
 
-    /// Whether the menu has a switch for the mod. One that only offers ``surfaces(of:pictures:)`` needs none.
+    /// What the mod does and where, in a line or two for the menu.
+    var summary: String { get }
+
+    /// Whether the menu has a switch for the mod. One that only offers ``surfaces(of:pictures:)`` needs none. The
+    /// surfaces of a mod with a switch show their looks only while it is on.
     var hasSwitch: Bool { get }
 
     /// Whether the option has an effect only with ``LightingMode/enhanced``. The menu then disables it in other modes.
@@ -43,10 +51,17 @@ package protocol StreetMod: Sendable {
 }
 
 extension StreetMod {
+    package var id: String { title }
+    package var summary: String { "" }
     package var hasSwitch: Bool { true }
     package var needsEnhancedLighting: Bool { false }
     package var needsCombat: Bool { false }
     package var locations: ModLocations { .everywhere }
+
+    /// What the menu shows.
+    package var menuSwitch: ModSwitch {
+        ModSwitch(id: id, title: title, summary: summary, needsEnhancedLighting: needsEnhancedLighting)
+    }
 
     package func surfaceLayer() throws -> SurfaceLayer? { nil }
 

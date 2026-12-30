@@ -47,9 +47,11 @@ public struct LayeredMaterial {
 
     private let definition: Definition
     private let directory: URL
-    private let textures: [TextureReference]
+    /// The detail and, if there is one, the wear.
+    public let textures: [DeferredTexture]
+    /// Whether all four maps of the physically based material are there and fit each other.
+    public let hasMaps: Bool
     public var hasWear: Bool { definition.wear != nil }
-    public var wearTexture: TextureReference? { hasWear ? textures.last : nil }
 
     /// The caller owns the source of the JSON. Image references are local filenames only.
     public init(json: Data, directory: URL) throws {
@@ -59,47 +61,32 @@ public struct LayeredMaterial {
             (spec.protectedStrength ?? 0) >= 0, spec.wear?.valid != false
         else { throw LoadError.invalidDefinition }
 
-        let count = spec.wear == nil ? 1 : 2
-        guard let sheet = CIImage(contentsOf: directory.appending(path: spec.sheet)),
-            (64...2048).contains(sheet.extent.height), sheet.extent.width == CGFloat(count) * sheet.extent.height
+        let count = spec.wear == nil ? 1 : 2, file = directory.appending(path: spec.sheet)
+        guard let size = PictureHeader.size(of: file), (64...2048).contains(size.y), size.x == count * size.y
         else { throw LoadError.invalidSheet }
 
         self.directory = directory
         definition = spec
-        let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
-        // Exclude the two pixels along each edge where scans meet.
-        let size = Int(sheet.extent.height)
-        let side = size - 4
+        hasMaps = spec.pbr?.valid == true && Self.isComplete(Self.maps(of: spec, in: directory))
         textures = (0..<count).map { column in
-            let bounds = CGRect(x: column * size + 2, y: 2, width: side, height: side)
-            var bytes = [UInt8](repeating: 0, count: side * side * 4)
-            context.render(sheet, toBitmap: &bytes, rowBytes: side * 4, bounds: bounds, format: .RGBA8, colorSpace: nil)
-            return .generated(TextureAsset(width: side, height: side, bytes: bytes), colorEncoding: .linear)
+            DeferredTexture { Self.texture(of: file, column: column, size: size.y) }
         }
     }
 
     /// Atomic samples the original tint at UV1 and projects the baked maps in world space.
     /// The tint must be opaque. Only opt in if all four linear maps form a complete set.
     @MainActor public func physicalMaterial(tint: TextureReference, cullMode: MaterialCullMode) -> TextureMaterial? {
-        guard let pbr = definition.pbr, pbr.valid else { return nil }
-        let stem = String(definition.sheet.dropLast(4))
-        func map(_ name: String) -> URL { directory.appending(path: "\(stem)-\(name).png") }
-        var side: CGFloat?
-        for name in ["Color", "Normal", "ORM", "Height"] {
-            guard let image = CIImage(contentsOf: map(name)), (64...4096).contains(image.extent.width),
-                image.extent.width == image.extent.height, side == nil || side == image.extent.width
-            else { return nil }
-            side = image.extent.width
-        }
+        guard hasMaps, let pbr = definition.pbr else { return nil }
 
+        let maps = Self.maps(of: definition, in: directory)
         let scale = 1 / pbr.meters
         let depth = (pbr.grainMillimeters + pbr.crackMillimeters) / 1000
         let material = TextureMaterial(
-            diffuse: .file(map("Color"), colorEncoding: .linear),
-            normal: .file(map("Normal"), colorEncoding: .linear),
-            occlusionRoughnessMetallicTexture: .file(map("ORM"), colorEncoding: .linear),
+            diffuse: .file(maps[0], colorEncoding: .linear),
+            normal: .file(maps[1], colorEncoding: .linear),
+            occlusionRoughnessMetallicTexture: .file(maps[2], colorEncoding: .linear),
             lightmapTexture: tint, lightLayerWeights: [4],
-            displacementTexture: .file(map("Height"), colorEncoding: .linear),
+            displacementTexture: .file(maps[3], colorEncoding: .linear),
             uvTransform: MaterialUVTransform(scale: Vector2(scale, scale)),
             textureFactors: MaterialTextureFactors(displacementScale: depth),
             specularStrength: 0.32, cullMode: cullMode)
@@ -108,8 +95,10 @@ public struct LayeredMaterial {
     }
 
     /// Bind after the base color at texture 18. LayeredSurface.metal uses slots 19–20
-    /// and vectors 4–8. Leave the effect disabled until the host selects a mode.
-    @MainActor public func bind(to material: ShaderMaterial) {
+    /// and vectors 4–8. Leave the effect disabled until the host selects a mode. The slots hold the base color until
+    /// then.
+    /// - Parameter hasRepaint: Whether ``show(_:repaint:on:)`` gets one.
+    @MainActor public func bind(to material: ShaderMaterial, hasRepaint: Bool = false) {
         let spec = definition
         let axis: Float =
             switch spec.projection {
@@ -117,7 +106,9 @@ public struct LayeredMaterial {
             case .xy: 1
             case .yz: 2
             }
-        material.textures = Array(material.textures.prefix(1)) + textures
+        if let base = material.textures.first {
+            material.textures = Array(repeating: base, count: 1 + (hasRepaint ? 2 : textures.count))
+        }
         material.parameters.vector4 = [0, axis, spec.detailMeters, spec.midpoint / 255]
         material.parameters.vector5 = [spec.strength, spec.protectedStrength ?? spec.strength, 0, 0]
         if let wear = spec.wear {
@@ -133,8 +124,19 @@ public struct LayeredMaterial {
         }
     }
 
-    @MainActor public static func setMode(_ mode: Mode, on material: ShaderMaterial) {
-        material.parameters.vector4.x = Float(mode.rawValue)
+    /// Shows a mode after ``bind(to:hasRepaint:)``, or the original if a picture cannot be read any more.
+    /// - Parameter repaint: Takes the place of the wear in ``Mode/upscaled``.
+    @MainActor public func show(_ mode: Mode, repaint: DeferredTexture? = nil, on material: ShaderMaterial) {
+        guard mode != .original else {
+            material.parameters.vector4.x = 0
+            return
+        }
+
+        var layers = textures
+        if mode == .upscaled, let repaint { layers = [textures[0], repaint] }
+        let references = layers.compactMap(\.reference), isComplete = references.count == layers.count
+        if isComplete { material.textures.replaceSubrange(1...references.count, with: references) }
+        material.parameters.vector4.x = Float(isComplete ? mode.rawValue : 0)
     }
 
     /// Concatenate after Atomic's public shader header and before the host's fragment.
@@ -143,5 +145,31 @@ public struct LayeredMaterial {
             let url = Bundle.module.url(forResource: "LayeredSurface", withExtension: "metal", subdirectory: "Shaders")
         else { throw LoadError.missingShader }
         return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Color, normals, ORM and height.
+    private static func maps(of definition: Definition, in directory: URL) -> [URL] {
+        let stem = definition.sheet.dropLast(4)
+        return ["Color", "Normal", "ORM", "Height"].map { directory.appending(path: "\(stem)-\($0).png") }
+    }
+
+    /// Whether the maps are squares of one size.
+    private static func isComplete(_ maps: [URL]) -> Bool {
+        let sizes = maps.map(PictureHeader.size)
+        guard let first = sizes.first ?? nil else { return false }
+
+        return (64...4096).contains(first.x) && first.x == first.y && sizes.allSatisfy { $0 == first }
+    }
+
+    /// One square of the sheet, without the pixels along its edges, where scans meet.
+    private static func texture(of file: URL, column: Int, size: Int) -> TextureReference? {
+        guard let sheet = CIImage(contentsOf: file) else { return nil }
+
+        let edge = 2, side = size - 2 * edge
+        let bounds = CGRect(x: column * size + edge, y: edge, width: side, height: side)
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false]).render(
+            sheet, toBitmap: &bytes, rowBytes: side * 4, bounds: bounds, format: .RGBA8, colorSpace: nil)
+        return .generated(TextureAsset(width: side, height: side, bytes: bytes), colorEncoding: .linear)
     }
 }

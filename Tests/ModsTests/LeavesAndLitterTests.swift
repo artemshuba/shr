@@ -81,7 +81,7 @@ func litterUsesThePapersOfTheDisc() throws {
     let resources = try TestDisc.combatAssets()
     var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     for _ in 0..<360 { world.advance(seconds: 1.0 / 120, controls: [.forward], running: true) }
-    let plain = try Stage { _ in }, littered = try Stage(mods: [StreetLitter()]) { _ in }
+    let plain = try Stage { _ in }, littered = try Stage(mods: [LeavesAndLitter()]) { _ in }
     for stage in [plain, littered] { stage.install(world) }
 
     func pixels(_ stage: Stage) async throws -> [UInt8] {
@@ -92,26 +92,26 @@ func litterUsesThePapersOfTheDisc() throws {
         return try #require(await stage.output.renderImage(size: size, shaderTime: 0)).rgba8Pixels
     }
 
-    let title = StreetLitter().title
+    let id = LeavesAndLitter().id
     let original = try await pixels(plain)
     #expect(try await pixels(littered) == original)
-    try littered.setMod(title, enabled: true)
+    try littered.setMod(id, enabled: true)
     let first = try await pixels(littered)
     #expect(first != original)
 
     // Changes made while it is hidden reach it as well.
-    try littered.setMod(title, enabled: false)
+    try littered.setMod(id, enabled: false)
     #expect(try await pixels(littered) == original)
     try littered.setFog(.off)
     try littered.setLighting(.dynamic)
-    try littered.setMod(title, enabled: true)
+    try littered.setMod(id, enabled: true)
     #expect(try await pixels(littered) != first)
     try littered.setFog(.original)
     try littered.setLighting(.original)
     #expect(try await pixels(littered) == first)
 
     // With the lighting changed, the mod's version of the other street shader must also draw the plain street.
-    try littered.setMod(title, enabled: false)
+    try littered.setMod(id, enabled: false)
     for stage in [plain, littered] { try stage.setLighting(.dynamic) }
     #expect(try await pixels(littered) == pixels(plain))
 
@@ -123,7 +123,7 @@ func litterUsesThePapersOfTheDisc() throws {
 @Test(.needsDisc, .needsMetal)
 @MainActor func enabledModsJoinTheEnhancedPreset() throws {
     let stage = try Stage(mods: EnabledMods.street) { _ in }
-    #expect(stage.modTitles.isEmpty)
+    #expect(stage.modIDs.isEmpty)
 
     let map = try TestDisc.map(.opening, loadStory: false)
     let peaceful = EnabledMods.street.filter { !$0.needsCombat }
@@ -132,14 +132,14 @@ func litterUsesThePapersOfTheDisc() throws {
         (World(map: try TestDisc.map(.town, loadStory: false)), peaceful),
     ] {
         stage.install(world)
-        #expect(stage.modTitles == mods.filter(\.hasSwitch).map(\.title))
+        #expect(stage.modIDs == mods.filter(\.hasSwitch).map(\.id))
         let enhanced = stage.settings(for: .enhanced), original = stage.settings(for: .original)
-        #expect(stage.modTitles.allSatisfy { enhanced[mod: $0] && !original[mod: $0] })
+        #expect(stage.modIDs.allSatisfy { enhanced[mod: $0] && !original[mod: $0] })
     }
 
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
-    #expect(stage.modTitles == peaceful.filter { $0.hasSwitch && $0.locations.contains(.cafe) }.map(\.title))
-    #expect(throws: StreetMods.ModError.self) { try stage.setMod(StreetLitter().title, enabled: true) }
+    #expect(stage.modIDs == peaceful.filter { $0.hasSwitch && $0.locations.contains(.cafe) }.map(\.id))
+    #expect(throws: StreetMods.ModError.self) { try stage.setMod(LeavesAndLitter().id, enabled: true) }
 }
 
 /// The curbs of the first demo's street rise a little beyond the level that the map of the silt covers.
@@ -154,8 +154,8 @@ func litterUsesThePapersOfTheDisc() throws {
 @MainActor func modsWorkInTheOldTown() throws {
     let stage = try Stage(mods: EnabledMods.street) { _ in }
     stage.install(World(map: try TestDisc.map(.town, loadStory: false), combatAssets: try TestDisc.combatAssets()))
-    #expect(stage.modTitles.contains(StreetLitter().title))
+    #expect(stage.modIDs.contains(LeavesAndLitter().id))
 
     try stage.setLighting(.enhanced)
-    for title in stage.modTitles { try stage.setMod(title, enabled: true) }
+    for id in stage.modIDs { try stage.setMod(id, enabled: true) }
 }

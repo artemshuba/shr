@@ -227,7 +227,7 @@ import simd
     let resources = try TestDisc.combatAssets()
     var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     for _ in 0..<240 { world.advance(seconds: 1.0 / 120, controls: [.forward], running: true) }
-    let stage = try Stage(mods: [StreetLitter(), StreetWind()]) { _ in }
+    let stage = try Stage(mods: [LeavesAndLitter(), Wind()]) { _ in }
     stage.install(world)
 
     func pixels(after seconds: ClosedRange<Double>) async throws -> [UInt8] {
@@ -240,17 +240,17 @@ import simd
             .rgba8Pixels
     }
 
-    try stage.setMod(StreetLitter().title, enabled: true)
+    try stage.setMod(LeavesAndLitter().id, enabled: true)
     let still = try await pixels(after: 0...0.1)
     #expect(try await pixels(after: 0.1...12) == still)
     #expect(stage.wind == nil)
-    try stage.setMod(StreetWind().title, enabled: true)
+    try stage.setMod(Wind().id, enabled: true)
     #expect(try await pixels(after: 12...26) != still)
 
     // The snow of the world asks for the wind here, and it stops with the option.
     let wind = try #require(stage.wind), eye = world.camera.position
     #expect(simd_length(wind([eye.x, eye.z])) > 0)
-    try stage.setMod(StreetWind().title, enabled: false)
+    try stage.setMod(Wind().id, enabled: false)
     _ = try await pixels(after: 26...26.1)
     #expect(stage.wind == nil)
 }

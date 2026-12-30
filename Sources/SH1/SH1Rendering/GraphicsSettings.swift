@@ -7,7 +7,7 @@ package struct GraphicsSettings: Equatable {
     package var shadows = ShadowStyle.soft
     /// Leaves out the original ones, so that equal looks compare equal.
     private var surfaces = [String: String]()
-    /// The titles of the ones that are on.
+    /// The identifiers of the ones that are on.
     private var mods = Set<String>()
 
     package init() {}
@@ -19,11 +19,11 @@ package struct GraphicsSettings: Equatable {
         set { surfaces[name] = newValue }
     }
 
-    /// - Parameter title: One of ``Stage/modTitles``.
-    package subscript(mod title: String) -> Bool {
-        get { mods.contains(title) }
+    /// - Parameter id: One of ``Stage/modIDs``.
+    package subscript(mod id: String) -> Bool {
+        get { mods.contains(id) }
         set {
-            if newValue { mods.insert(title) } else { mods.remove(title) }
+            if newValue { mods.insert(id) } else { mods.remove(id) }
         }
     }
 }

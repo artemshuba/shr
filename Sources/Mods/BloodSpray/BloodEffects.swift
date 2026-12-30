@@ -15,7 +15,7 @@ final class BloodEffects {
 
     let root = Node(name: "Blood")
     let material: ShaderMaterial
-    private(set) var sprays = [BloodSpray]()
+    private(set) var bursts = [BloodBurst]()
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let origin: SIMD3<Float>
     /// `nil` until the first frame. Hits before the option is turned on leave nothing.
@@ -39,10 +39,10 @@ final class BloodEffects {
         guard let wounds = frame.wounds else { return }
 
         advance(wounds)
-        guard isDrawn || !sprays.isEmpty else { return }
+        guard isDrawn || !bursts.isEmpty else { return }
 
         var quads = [ParticleQuad]()
-        for spray in sprays {
+        for spray in bursts {
             spray.append(to: &quads, clock: clock, view: frame.view, origin: origin, light: frame.light.color)
         }
         // From the back to the front.
@@ -60,19 +60,19 @@ final class BloodEffects {
         var last = lastSerial ?? wounds.latest.last?.serial ?? -1
         if wounds.clock < clock {
             // A new encounter starts without blood.
-            sprays.removeAll()
+            bursts.removeAll()
             last = -1
         }
         clock = wounds.clock
-        if let clearing = wounds.clearing { sprays.removeAll { $0.time <= clearing } }
+        if let clearing = wounds.clearing { bursts.removeAll { $0.time <= clearing } }
 
         for wound in wounds.latest where wound.serial > last {
             last = wound.serial
-            let isCut = wound.bullet == nil && sprays.last.map { wound.time - $0.time < Self.cutPause } == true
-            sprays.append(BloodSpray(wound, isPart: isCut))
+            let isCut = wound.bullet == nil && bursts.last.map { wound.time - $0.time < Self.cutPause } == true
+            bursts.append(BloodBurst(wound, isPart: isCut))
         }
         lastSerial = last
-        sprays.removeAll { Float(clock - $0.time) >= $0.life }
-        sprays.removeFirst(max(0, sprays.count - Self.capacity))
+        bursts.removeAll { Float(clock - $0.time) >= $0.life }
+        bursts.removeFirst(max(0, bursts.count - Self.capacity))
     }
 }

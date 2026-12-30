@@ -99,7 +99,7 @@ private func tonePage() throws -> Atlas {
     try writeSheet(directory.appending(path: "Asphalt.png"), width: 128)
     let assets = try TestDisc.combatAssets()
     let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: assets)
-    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
+    let stage = try Stage(mods: [HDTextures()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: assets.hero)
     stage.install(world)
     let original = try await street.picture(.original)
@@ -198,7 +198,7 @@ func roadTintDropsTheDither() throws {
 
     let assets = try TestDisc.combatAssets()
     let world = World(map: map, combatAssets: assets)
-    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
+    let stage = try Stage(mods: [HDTextures()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: assets.hero)
     stage.install(world)
     #expect(stage.surfaceNames == ["Asphalt", "Stone"])
@@ -221,7 +221,7 @@ func roadTintDropsTheDither() throws {
     let resources = try TestDisc.combatAssets()
     let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
-    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
+    let stage = try Stage(mods: [HDTextures()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)
     #expect(stage.surfaceNames.isEmpty)
     let plain = try await street.picture(.original)
@@ -270,7 +270,7 @@ func roadTintDropsTheDither() throws {
     let resources = try TestDisc.combatAssets()
     let map = try TestDisc.map(.opening, loadStory: false)
     let world = World(map: map, combatAssets: resources)
-    let stage = try Stage(mods: [StreetAsphalt()], pictures: PictureFolders(streets: directory)) { _ in }
+    let stage = try Stage(mods: [HDTextures()], pictures: PictureFolders(streets: directory)) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)
     stage.install(world)
     stage.setSurfaceLook("Upscaled", for: "Asphalt")

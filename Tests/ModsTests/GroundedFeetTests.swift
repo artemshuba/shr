@@ -193,25 +193,25 @@ func hopsOfARunKeepTheBootsDown(inEncounter: Bool) throws {
 /// Without the mod Harry stands as the keys of the disc have him. The option works in the streets and indoors.
 @Test(.needsDisc, .needsMetal)
 @MainActor func steadyStanceIsAnOption() async throws {
-    let title = SteadyStance().title
+    let id = GroundedFeet().id
     let resources = try TestDisc.combatAssets()
     let world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
     let bare = RoadScene(stage: try Stage { _ in }, world: world, hero: resources.hero)
-    let stage = try Stage(mods: [SteadyStance()]) { _ in }
+    let stage = try Stage(mods: [GroundedFeet()]) { _ in }
     let street = RoadScene(stage: stage, world: world, hero: resources.hero)
 
     // The first frame of a stage may round a pixel differently.
     for scene in [bare, street] { _ = try await scene.picture(.original) }
 
     let original = try await bare.picture(.original).pixels
-    #expect(stage.modTitles == [title])
-    #expect(!stage.settings(for: .original)[mod: title] && stage.settings(for: .enhanced)[mod: title])
+    #expect(stage.modIDs == [id])
+    #expect(!stage.settings(for: .original)[mod: id] && stage.settings(for: .enhanced)[mod: id])
     #expect(try await street.picture(.original).pixels == original)
-    try stage.setMod(title, enabled: true)
+    try stage.setMod(id, enabled: true)
     #expect(try await street.picture(.original).pixels != original)
-    try stage.setMod(title, enabled: false)
+    try stage.setMod(id, enabled: false)
     #expect(try await street.picture(.original).pixels == original)
 
     stage.install(World(map: try TestDisc.map(.cafe, loadStory: false)))
-    #expect(stage.modTitles == [title])
+    #expect(stage.modIDs == [id])
 }

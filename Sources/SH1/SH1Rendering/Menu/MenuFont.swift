@@ -64,6 +64,19 @@ struct MenuFont {
         }
     }
 
+    /// Parts a text of one line at its spaces.
+    /// - Parameter room: How far a line can go. A longer word gets a line of its own.
+    func lines(of text: String, room: Int) -> [String] {
+        text.split(separator: " ").reduce(into: [String]()) { lines, word in
+            let longer = lines.last.map { "\($0) \(word)" }
+            if let longer, width(of: longer) <= room {
+                lines[lines.count - 1] = longer
+            } else {
+                lines.append(String(word))
+            }
+        }
+    }
+
     /// Gfx_StringDrawInt, which has no use for its least number of digits.
     @discardableResult
     func draw(

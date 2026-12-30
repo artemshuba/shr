@@ -229,7 +229,7 @@ func optionsAreAPageOfTheMenu() async throws {
     let row = try #require(EnabledMods.switches.firstIndex(of: mod))
     for _ in 0..<row where try options()?.cursor.selected != row { try host.key(kVK_DownArrow) }
     try host.key(kVK_RightArrow)
-    let isOn = host.session.graphics[mod: mod.title], kind = try options()?.pages[1].entries[row].kind
+    let isOn = host.session.graphics[mod: mod.id], kind = try options()?.pages[1].entries[row].kind
     #expect(isOn == true && kind == .choice(["Off", "On"], selected: 1))
 
     try host.pad([.east])

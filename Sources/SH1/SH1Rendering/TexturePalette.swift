@@ -3,9 +3,9 @@ import SH1Assets
 /// One palette of a texture on the disc. A map draws each material of a page with a palette of its own.
 package struct TexturePalette: Hashable, Sendable {
     /// Without its folder and extension.
-    let page: String
+    package let page: String
     /// The row of the palette.
-    let index: Int
+    package let index: Int
 
     package init(_ page: String, _ index: Int) {
         self.page = page

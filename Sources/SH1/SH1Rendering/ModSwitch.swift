@@ -1,15 +1,17 @@
-/// A mod that the player can turn on and off.
-package struct ModSwitch: Equatable, Sendable {
-    /// Unique among the mods.
+/// A mod that the player can turn on and off. It is off until then.
+package struct ModSwitch: Equatable, Sendable, Identifiable {
+    /// Unique among the mods. The choice of the player is saved by it.
+    package let id: String
     package let title: String
+    /// What the mod does and where, in a line or two.
+    package let summary: String
     /// Whether it has an effect only with ``LightingMode/enhanced``.
     package let needsEnhancedLighting: Bool
-    /// Whether it is on until the player chooses otherwise.
-    package let isShownFirst: Bool
 
-    package init(_ title: String, needsEnhancedLighting: Bool = false, isShownFirst: Bool = false) {
+    package init(id: String, title: String, summary: String = "", needsEnhancedLighting: Bool = false) {
+        self.id = id
         self.title = title
+        self.summary = summary
         self.needsEnhancedLighting = needsEnhancedLighting
-        self.isShownFirst = isShownFirst
     }
 }

@@ -173,17 +173,18 @@ package struct OptionsScreen: Sendable {
 
     private mutating func move(by step: Int) {
         let entries = (1...max(1, count)).map { (cursor.selected + step * $0 + count * $0) % max(1, count) }
-        guard let entry = entries.first(where: isEnabled) else { return }
+        guard let entry = entries.first(where: canSelect) else { return }
 
         effects.append(.call(.choice))
         cursor.move(to: entry)
     }
 
     /// Whether the line stops at an entry.
-    private func isEnabled(_ entry: Int) -> Bool {
+    private func canSelect(_ entry: Int) -> Bool {
         switch page {
         case .main: choosesLanguage || entry != OptionEntry.language.rawValue
-        case .settings(let index): pages[index].entries.indices.contains(entry) && pages[index].entries[entry].isEnabled
+        case .settings(let index):
+            pages[index].entries.indices.contains(entry) && pages[index].entries[entry].canBeSelected
         default: true
         }
     }

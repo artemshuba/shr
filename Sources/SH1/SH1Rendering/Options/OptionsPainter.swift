@@ -267,8 +267,14 @@ final class OptionsPainter {
         _ page: SettingsPage, of screen: OptionsScreen, on canvas: inout ScreenCanvas
     ) -> Range<Int>? {
         let middle = MenuFont.middle.x - font.width(of: page.title) / 2
+        let hasNotes = page.entries.contains { $0.note != nil }
+        if page.entries.indices.contains(screen.cursor.selected), let note = page.entries[screen.cursor.selected].note {
+            list.paint(note: note, on: &canvas)
+        }
         return list.paint(
-            list.rows(of: page), title: (page.title, middle), top: OptionListPainter.extraTop, screen, on: &canvas)
+            list.rows(of: page), title: (page.title, middle), top: OptionListPainter.extraTop, hasNote: hasNotes,
+            screen,
+            on: &canvas)
     }
 
     // MARK: - The pages without a list

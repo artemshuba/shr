@@ -10,7 +10,7 @@ package struct GraphicsChoices: Codable, Equatable, Sendable {
     package var shadows: ShadowStyle?
     /// By the name of a surface. An empty text stands for the original.
     private var surfaces = [String: String]()
-    /// By title.
+    /// By ``ModSwitch/id``.
     private var mods = [String: Bool]()
 
     /// Chooses everything at once.
@@ -24,9 +24,9 @@ package struct GraphicsChoices: Codable, Equatable, Sendable {
         set { surfaces[name] = newValue }
     }
 
-    package subscript(mod title: String) -> Bool? {
-        get { mods[title] }
-        set { mods[title] = newValue }
+    package subscript(mod id: String) -> Bool? {
+        get { mods[id] }
+        set { mods[id] = newValue }
     }
 }
 
@@ -42,15 +42,17 @@ extension Stage {
             if let shadows = choices.shadows { settings.shadows = shadows }
         }
 
+        for id in modIDs { choices[mod: id].map { settings[mod: id] = $0 } }
         for name in surfaceNames {
+            // The switch of a mod is stronger than the look of one of its surfaces, which is kept for later.
+            if let mod = mod(ofSurface: name) {
+                settings[surface: name] = settings[mod: mod] ? presetLook(of: name) : nil
+                guard settings[mod: mod] else { continue }
+            }
             guard let look = choices[surface: name] else { continue }
 
             settings[surface: name] = looks(of: name).contains(look) ? look : nil
         }
-
-        // Without a preset, some mods are on until the player chooses otherwise.
-        if choices.preset == nil { for title in shownModTitles { settings[mod: title] = true } }
-        for title in modTitles { choices[mod: title].map { settings[mod: title] = $0 } }
         return settings
     }
 }

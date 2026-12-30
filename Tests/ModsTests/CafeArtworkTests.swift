@@ -1,3 +1,4 @@
+import AtomicBase
 import CoreImage
 import Foundation
 import SH1Assets
@@ -24,7 +25,7 @@ private func pictures(width: Int = 64, height: Int = 64) throws -> URL {
 @Test func cafeTexturesNeedTheirPicture() throws {
     let square = try pictures(), wide = try pictures(width: 128)
     defer { for folder in [square, wide] { try? FileManager.default.removeItem(at: folder) } }
-    let mod = CafeTextures()
+    let mod = HDTextures()
 
     let detail = try #require(mod.detail(of: .cafe, pictures: square))
     #expect(Set(detail.surfaces.map(\.palette)) == Set(CafeSurface.allCases.flatMap(\.palettes)))
@@ -42,7 +43,7 @@ func cafeSurfaceAssignments() throws {
     let folder = try pictures()
     defer { try? FileManager.default.removeItem(at: folder) }
     let map = try TestDisc.map(.cafe, loadStory: false)
-    let detail = try #require(CafeTextures().detail(of: .cafe, pictures: folder))
+    let detail = try #require(HDTextures().detail(of: .cafe, pictures: folder))
     let surfaces = RoomSurfaces(CafeLight().lighting(of: .cafe), detail: detail)
 
     var seen = Set<TexturePalette>(), floor = [SIMD3<Float>: SIMD2<Float>](), repeatedCorners = 0
@@ -88,22 +89,32 @@ func cafeKeepsItsFinishesWithoutPatterns() throws {
     #expect(rough == [0.35, 0.45, 0.5, 0.85])
 }
 
-/// The option exists only with the picture. It is on at first, and both presets can change it.
+/// The artwork is off until the player turns it on, and nothing is read before that. The switch is there without a
+/// picture too, since it also covers the streets.
 @Test(.needsDisc, .needsMetal)
-@MainActor func cafeTexturesAreAnOption() throws {
+@MainActor func cafeArtworkWaitsForItsSwitch() throws {
     let folder = try pictures()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let title = CafeTextures.title, world = World(map: try TestDisc.map(.cafe, loadStory: false))
-    let stage = try Stage(rooms: [CafeTextures()], pictures: PictureFolders(rooms: folder)) { _ in }
+    let id = HDTextures.id, world = World(map: try TestDisc.map(.cafe, loadStory: false))
+    let stage = try Stage(mods: [HDTextures()], rooms: [HDTextures()], pictures: PictureFolders(rooms: folder)) { _ in }
+    func strengths() -> Set<Float> {
+        func descendants(_ node: Node) -> [Node] { node.children + node.children.flatMap(descendants) }
+        let shaders = descendants(stage.output.scene.root).compactMap {
+            $0.getComponent(MeshComponent.self)?.material as? ShaderMaterial
+        }
+        return Set(shaders.filter { $0.shaderID == RoomDetail.shaderID }.map(\.parameters.vector4.x))
+    }
 
     stage.install(world)
-    #expect(stage.modTitles == [title] && stage.shownModTitles == [title])
-    #expect(!stage.modNeedsEnhancedLighting(title))
-    #expect(stage.settings(for: .enhanced)[mod: title] && !stage.settings(for: .original)[mod: title])
-    try stage.setMod(title, enabled: false)
-    try stage.setMod(title, enabled: true)
+    #expect(stage.modIDs == [id] && strengths() == [0])
+    #expect(stage.settings(for: .enhanced)[mod: id] && !stage.settings(for: .original)[mod: id])
+    #expect(!stage.settings(for: GraphicsChoices())[mod: id])
+    try stage.setMod(id, enabled: true)
+    #expect(strengths() == [CafePatterns.strength])
+    try stage.setMod(id, enabled: false)
+    #expect(strengths() == [0])
 
     try FileManager.default.removeItem(at: folder)
     stage.install(world)
-    #expect(stage.modTitles.isEmpty && stage.shownModTitles.isEmpty)
+    #expect(stage.modIDs == [id] && strengths().isEmpty)
 }

@@ -20,7 +20,7 @@ package struct QuickMenu: Sendable {
 
         package var entry: SettingsPage.Entry? { if case .entry(let entry) = self { entry } else { nil } }
         /// Whether the player can stop here.
-        fileprivate var isOpen: Bool { entry?.isEnabled == true }
+        fileprivate var isOpen: Bool { entry?.canBeSelected == true }
     }
 
     /// How well an entry fits a search, the best first.
@@ -42,10 +42,14 @@ package struct QuickMenu: Sendable {
     /// What the player has used last, by its entries. It stays while the menu is open, so that nothing moves away.
     private let recent: [SettingsPage.Entry.ID]
 
+    package var selectedEntry: SettingsPage.Entry? { selected.flatMap { rows[$0].entry } }
+    /// Whether some entries have a note, even if a search has none of them.
+    package var hasNotes: Bool { sections.contains { $0.entries.contains { $0.note != nil } } }
+
     /// - Parameter recent: What the player has used, the last first. Some of it may not be there now.
     package init(_ sections: [Section], recent: [SettingsPage.Entry.ID] = []) {
         self.sections = sections
-        let open = Set(sections.flatMap(\.entries).filter(\.isEnabled).map(\.id))
+        let open = Set(sections.flatMap(\.entries).filter(\.canBeSelected).map(\.id))
         self.recent = Array(recent.filter(open.contains).prefix(Self.recentCount))
         list()
     }
@@ -90,7 +94,7 @@ package struct QuickMenu: Sendable {
     ///
     /// - Parameter step: How many values further. Nil for the button that also performs an action.
     package func choose(by step: Int? = nil) -> SettingsRequest? {
-        guard let entry = selected.flatMap({ rows[$0].entry }) else { return nil }
+        guard let entry = selectedEntry, entry.isEnabled else { return nil }
 
         switch entry.kind {
         case .choice(let words, let selected):

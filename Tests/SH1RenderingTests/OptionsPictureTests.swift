@@ -129,12 +129,14 @@ struct OptionsPictureTests {
         let page = SettingsPage(
             "mods", title: "Mods",
             entries: [
-                .toggle("wind", "Wind", isOn: false), .toggle("snow", "Snow Through Windows", isOn: true),
+                .toggle("wind", "Wind", isOn: false), .toggle("fire", "Muzzle Flash &  Smoke", isOn: true),
                 .init("disc", "Open Disc Image", .action),
+                .toggle("sky", "Sky", isOn: false, isEnabled: false, note: "Needs light."),
             ])
         let list = painter.list
         let rows = list.rows(of: page), titleStart = 64, middle = 160
         #expect(rows[2].value == nil && rows[2].arrows == nil)
+        #expect(rows[3].value != nil && rows[3].arrows == nil)
         for row in rows.prefix(2) {
             let arrows = try #require(row.arrows), value = try #require(row.value)
             #expect(titleStart + list.font.width(of: row.title) <= middle + arrows.left)

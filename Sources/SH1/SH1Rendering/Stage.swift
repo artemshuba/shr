@@ -39,10 +39,11 @@ package final class Stage {
     private let cherylActor: CharacterMesh
     private var cherylModel: CharacterModel?
     private var foliage: (MapScene.Foliage, MeshComponent)?
+    private var crownMaterial: (draw: OpeningDraw, original: TextureAsset)?
     private var lastAngles: ViewAngles?
     /// The finer patterns that a mod has for the current interior, and what they are bound to.
     private var detail: RoomDetail?
-    private var detailed = [ShaderMaterial]()
+    private var detailed = [(material: ShaderMaterial, layer: DeferredTexture)]()
     /// The moving parts of the map. Their corners are around their own origin.
     private var props = [MapProp.Kind: Node]()
     /// The other copies of the parts that a map has many of.
@@ -56,6 +57,8 @@ package final class Stage {
         /// What the mods offer, in the order of the menu.
         var looks = [String]()
         let presetLook: String
+        /// The mod whose switch it follows, or nil for a surface without one.
+        let mod: String?
         /// `nil` for the original.
         var look: String?
     }
@@ -128,17 +131,12 @@ package final class Stage {
     }
     /// The wind of the mods in the last frame, for the snow of ``World``.
     package var wind: AirFlow? { mods.wind }
-    /// The mods that the current location can use, by title.
-    package var modTitles: [String] {
+    /// The mods that the current location can use, by ``StreetMod/id``. All of them are off at first.
+    package var modIDs: [String] {
         guard let map, runtime.renderer is MetalRenderer else { return [] }
 
-        return (draft.map { [$0.title] } ?? []) + mods.titles(in: map.location, combat: hasFights)
-            + (detail.map { [$0.title] } ?? [])
-    }
-    /// The ones that ``install(_:)`` has already turned on.
-    package var shownModTitles: [String] { detail.map { [$0.title] } ?? [] }
-    package func modNeedsEnhancedLighting(_ title: String) -> Bool {
-        title == draft?.title || mods.needsEnhancedLighting(title)
+        let ids = mods.ids(in: map.location, combat: hasFights)
+        return ids + Set([draft?.mod, detail?.mod].compactMap(\.self)).subtracting(ids).sorted()
     }
     private var mods: StreetMods
     private var map: MapScene?
@@ -501,19 +499,22 @@ package final class Stage {
         let material = OpeningFog.material(original, image: image, enabled: true)
         let looks = surface?.prepare(material, atlas: atlas, cullMode: original.cullMode) ?? []
         if let surface {
-            var choice = surfaces[surface.name] ?? SurfaceChoice(presetLook: surface.presetLook)
+            var choice =
+                surfaces[surface.name]
+                ?? SurfaceChoice(presetLook: surface.presetLook, mod: mods.switchID(of: surface.name))
             choice.looks += looks.map(\.name).filter { !choice.looks.contains($0) }
             surfaces[surface.name] = choice
         }
         var draw = OpeningDraw(
             shader: material, enhanced: Self.litTexture(original, hasHoles: group.hasHoles), finish: group.finish,
             surface: surface, looks: looks, isPierced: group.isPierced)
-        if let detail, let pattern = group.detail {
-            material.textures.append(pattern.layer)
-            material.parameters.vector4.x = detail.strength
+        if let pattern = group.detail {
+            // Keeps the slot until a mod is on.
+            material.textures.append(contentsOf: material.textures.prefix(1))
+            material.parameters.vector4.y = pattern.mode == .replaceColor ? 1 : 0
             draw.shaderID = RoomDetail.shaderID
             material.shaderID = draw.shaderID
-            detailed.append(material)
+            detailed.append((material, pattern.layer))
         }
         openingMaterials.append(draw)
         return material
@@ -563,9 +564,11 @@ package final class Stage {
             for batch in prop.batches where prop.kind.isPlaced { add(batch, under: node) }
             for batch in prop.batches where !prop.kind.isPlaced {
                 install(batch, under: node, origin: .zero) {
-                    guard arena != nil else { return [SurfaceGroup(corners: $0)] }
-
-                    return SurfaceGroup.groups(PitLights.split($0, atlas: batch.atlas, isMoving: true))
+                    if arena != nil {
+                        return SurfaceGroup.groups(PitLights.split($0, atlas: batch.atlas, isMoving: true))
+                    }
+                    // A part that moves can share its page with the street.
+                    return street.groups($0, batch: batch).map { SurfaceGroup(corners: $1, street: $0) }
                 }
             }
             for batch in prop.glows { installGlow(batch, under: node) }
@@ -621,16 +624,18 @@ package final class Stage {
         for (corners, bias) in layers + [(batch.overlays, .decal)] where !corners.isEmpty {
             for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
                 let node = Node(name: batch.texture)
+                let coordinates = group.street?.coordinates(group.corners, atlas: atlas)
                 let mesh = Mesh(
-                    vertices: group.corners.map {
-                        let v = $0.position - origin, n = $0.normal
+                    vertices: group.corners.enumerated().map { index, corner in
+                        let v = corner.position - origin, n = corner.normal
                         let layer =
-                            group.street == nil ? group.detail?.coordinates($0, atlas) ?? .zero : $0.uv
+                            group.street == nil
+                            ? group.detail?.coordinates(corner, atlas) ?? .zero : coordinates?[index] ?? corner.uv
                         return Vertex(
                             position: Vector3(v.x, v.y, v.z),
-                            color: group.street?.color(at: $0.position) ?? Vector3(1, 1, 1),
+                            color: group.street?.color(at: corner.position) ?? Vector3(1, 1, 1),
                             normal: Vector3(n.x, n.y, n.z),
-                            uv: Vector2($0.uv.x, $0.uv.y),
+                            uv: Vector2(corner.uv.x, corner.uv.y),
                             uv1: Vector2(layer.x, layer.y))
                     })
                 let part = MeshComponent(mesh: mesh)
@@ -768,8 +773,28 @@ package final class Stage {
         node.orientation = Quaternion(axis: Vector3(turn.axis.x, turn.axis.y, turn.axis.z), angle: turn.angle)
     }
 
+    /// Rebind both lighting paths without changing the billboard anchors or their night normals.
+    private func refreshFoliage() {
+        guard let (layer, part) = foliage, let (draw, original) = crownMaterial else { return }
+        let override = mods.foliageTexture
+        let image = override ?? original
+        draw.shader.textures[0] = .generated(image, colorEncoding: .linear)
+        draw.enhanced.diffuseTexture = .generated(image)
+        let inset = SIMD2<Float>(0.5 / Float(image.width), 0.5 / Float(image.height))
+        let end = SIMD2<Float>.one - inset
+        let coords = override == nil ? layer.uvs : [inset, [end.x, inset.y], [inset.x, end.y], end]
+        let indices = [0, 1, 2, 2, 1, 3]
+        part.mesh.mutateVertices { vertices in
+            for index in vertices.indices {
+                let uv = coords[indices[index % 6]]
+                vertices[index].uv = Vector2(uv.x, uv.y)
+            }
+        }
+    }
+
     private func installFoliage(_ layer: MapScene.Foliage?, under root: Node) {
         foliage = nil
+        crownMaterial = nil
         lastAngles = nil
         if let layer {
             let node = Node(name: "Tree crowns")
@@ -793,7 +818,9 @@ package final class Stage {
                 opacityThreshold: 0.45, cullMode: .none)
             let foggy = OpeningFog.material(original, image: texture, enabled: true)
             // Billboards rotate with the camera. Keep their painted lighting and apply engine fog.
-            openingMaterials.append(OpeningDraw(shader: foggy, enhanced: original))
+            let draw = OpeningDraw(shader: foggy, enhanced: original)
+            crownMaterial = (draw, texture)
+            openingMaterials.append(draw)
             part.material = foggy
             node.addComponent(part)
             root.addChild(node)
@@ -1181,6 +1208,13 @@ package final class Stage {
         scene.environment.ambientLight = .color(Vector3(ambient.x, ambient.y, ambient.z))
     }
 
+    /// The mod whose switch a surface follows, or `nil` for a surface without one.
+    /// - Parameter name: One of ``surfaceNames``.
+    package func mod(ofSurface name: String) -> String? { surfaces[name]?.mod }
+
+    /// The look that a surface gets with its mod.
+    func presetLook(of name: String) -> String? { surfaces[name]?.presetLook }
+
     /// The looks of a surface beside the original.
     /// - Parameter name: One of ``surfaceNames``.
     package func looks(of name: String) -> [String] { surfaces[name]?.looks ?? [] }
@@ -1218,39 +1252,43 @@ package final class Stage {
     }
 
     /// Turns a mod on or off. ``install(_:)`` turns all of them off again.
-    /// - Parameter title: One of ``modTitles``.
-    package func setMod(_ title: String, enabled: Bool) throws {
-        if title == draft?.title {
-            showsDraft = enabled
-            runtime.requestRender()
-            return
+    /// - Parameter id: One of ``modIDs``.
+    package func setMod(_ id: String, enabled: Bool) throws {
+        guard !enabled || modIDs.contains(id) else { throw StreetMods.ModError.unavailable }
+
+        if id == draft?.mod { showsDraft = enabled }
+        if let detail, id == detail.mod { show(enabled ? detail : nil) }
+        if enabled != mods.isShown(id), let map, mods.ids(in: map.location, combat: hasFights).contains(id) {
+            try setStreetMod(id, enabled: enabled, in: map)
         }
+        runtime.requestRender()
+    }
 
-        if let detail, title == detail.title {
-            for material in detailed { material.parameters.vector4.x = enabled ? detail.strength : 0 }
-            runtime.requestRender()
-            return
-        }
-
-        guard enabled != mods.isShown(title) else { return }
-        leaveNightStreet()
-        let addition: StreetAddition?
-        if enabled {
-            guard modTitles.contains(title), let map, let mapNode, let metal = runtime.renderer as? MetalRenderer
-            else { throw StreetMods.ModError.unavailable }
-
-            let scene = StreetScene(map: map, origin: renderOrigin, renderer: metal)
-            let shown = try mods.show(title, in: scene, under: mapNode)
-            shown.setFog(fogMode != .off)
-            for material in shown.materials {
-                light(material)
-                applyLight(to: material)
+    /// Draws the artwork of a room, or the textures of the disc with nil.
+    private func show(_ detail: RoomDetail?) {
+        if detail != nil { DeferredTexture.load(detailed.map(\.layer)) }
+        for (material, layer) in detailed {
+            guard let detail, let reference = layer.reference else {
+                material.parameters.vector4.x = 0
+                continue
             }
-            for material in shown.fogMaterials { light.applyFog(to: material, enhanced: lightingMode == .enhanced) }
-            addition = shown
-        } else {
-            addition = mods.hide(title)
+
+            material.textures[RoomDetail.slot] = reference
+            material.parameters.vector4.x = detail.strength
         }
+    }
+
+    private func setStreetMod(_ id: String, enabled: Bool, in map: MapScene) throws {
+        leaveNightStreet()
+        let addition = enabled ? try show(id, in: map) : mods.hide(id)
+        if enabled {
+            let drawn = openingMaterials.compactMap(\.surface).filter { surfaces[$0.name]?.mod == id }
+            DeferredTexture.load(drawn.flatMap(\.textures))
+        }
+        for (name, choice) in surfaces where choice.mod == id {
+            setSurfaceLook(enabled ? choice.presetLook : nil, for: name)
+        }
+        if addition?.foliageTexture != nil { refreshFoliage() }
         if let layer = addition?.layer {
             for draw in openingMaterials { SurfaceLayer.set(enabled ? layer : nil, on: draw.shader) }
         }
@@ -1261,7 +1299,22 @@ package final class Stage {
             clearSky()
             try lightScene()
         }
-        runtime.requestRender()
+    }
+
+    private func show(_ id: String, in map: MapScene) throws -> StreetAddition {
+        guard let mapNode, let metal = runtime.renderer as? MetalRenderer else {
+            throw StreetMods.ModError.unavailable
+        }
+
+        let scene = StreetScene(map: map, origin: renderOrigin, renderer: metal, pictures: pictures.streets)
+        let shown = try mods.show(id, in: scene, under: mapNode)
+        shown.setFog(fogMode != .off)
+        for material in shown.materials {
+            light(material)
+            applyLight(to: material)
+        }
+        for material in shown.fogMaterials { light.applyFog(to: material, enhanced: lightingMode == .enhanced) }
+        return shown
     }
 
     /// What a preset chooses in the current location. Enhanced turns on everything the location has.
@@ -1272,7 +1325,7 @@ package final class Stage {
         if supportsLayeredFog { settings.fog = .layered }
         if supportsEnhancedLighting { settings.lighting = .enhanced }
         for (name, choice) in surfaces { settings[surface: name] = choice.presetLook }
-        for title in modTitles { settings[mod: title] = true }
+        for id in modIDs { settings[mod: id] = true }
         return settings
     }
 

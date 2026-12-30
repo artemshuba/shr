@@ -9,7 +9,7 @@ import Testing
 @testable import SH1Rendering
 
 /// What the mods add grows dark with the alley, also when it is turned on in the dark, and comes back unchanged.
-@Test(.needsDisc, .needsMetal, arguments: [OvercastSky() as any StreetMod, StreetLitter()])
+@Test(.needsDisc, .needsMetal, arguments: [OvercastSky() as any StreetMod, LeavesAndLitter()])
 @MainActor func modsFollowTheDarkness(_ mod: any StreetMod) async throws {
     let disc = try TestDisc.library()
     let hero = try disc.model("HERO")
@@ -29,15 +29,15 @@ import Testing
     }
 
     let plain = try await picture(1)
-    try stage.setMod(mod.title, enabled: true)
+    try stage.setMod(mod.id, enabled: true)
     let night = try await picture(1)
     let bright = try await picture(0)
     #expect(mean(night) < mean(bright) * 0.6)
     #expect(try await picture(1) == night)
 
-    try stage.setMod(mod.title, enabled: false)
+    try stage.setMod(mod.id, enabled: false)
     #expect(try await picture(1) == plain)
-    try stage.setMod(mod.title, enabled: true)
+    try stage.setMod(mod.id, enabled: true)
     #expect(try await picture(0) == bright)
 }
 
@@ -69,7 +69,7 @@ import Testing
     func setMods(_ enabled: Bool) throws {
         let settings = stage.settings(for: enabled ? .enhanced : .original)
         for name in stage.surfaceNames { stage.setSurfaceLook(settings[surface: name], for: name) }
-        for title in stage.modTitles { try stage.setMod(title, enabled: settings[mod: title]) }
+        for title in stage.modIDs { try stage.setMod(title, enabled: settings[mod: title]) }
     }
 
     restart(.night)

@@ -14,18 +14,20 @@ import Testing
     stage.install(world)
     #expect(stage.supportsEnhancedLighting && stage.supportsLayeredFog == stage.hasFog)
 
-    let streets = [OvercastSky().title, StreetLitter().title, StreetWind().title]
+    let streets = [OvercastSky().id, LeavesAndLitter().id]
     let isTown = ["0_0", "2_0", "2_2", "5_1"].contains("\(location.name.chapter)_\(location.name.section)")
-    for title in streets { #expect(stage.modTitles.contains(title) == isTown) }
-    #expect(stage.modTitles.contains(SteadyStance().title))
+    for id in streets { #expect(stage.modIDs.contains(id) == isTown) }
+    // The café has broken windows.
+    #expect(stage.modIDs.contains(Wind().id) == (isTown || location == .cafe))
+    #expect(stage.modIDs.contains(GroundedFeet().id) && stage.modIDs.contains(HDTextures.id))
     // The story of the first map gives Harry no weapon.
-    for title in [SurfaceImpacts().title, Gunfire().title, Blood().title] {
-        #expect(stage.modTitles.contains(title) == (location != .opening))
+    for id in [BulletImpacts().id, MuzzleFlashAndSmoke().id, BloodSpray().id] {
+        #expect(stage.modIDs.contains(id) == (location != .opening))
     }
 
     if stage.supportsLayeredFog { try stage.setFog(.layered) }
     try stage.setLighting(.enhanced)
-    for title in stage.modTitles { try stage.setMod(title, enabled: true) }
+    for id in stage.modIDs { try stage.setMod(id, enabled: true) }
     stage.render(
         camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: assets.hero,
         combat: world.combat)

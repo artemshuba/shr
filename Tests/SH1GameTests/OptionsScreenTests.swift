@@ -177,6 +177,21 @@ struct OptionsScreenTests {
         #expect(bindings.toggle(.start, for: .cancel) == .refused(by: .enter))
     }
 
+    /// A gray entry with a note can say why it is gray, but not change.
+    @Test func grayEntryWithANoteOnlyExplains() {
+        let page = SettingsPage(
+            "mods", title: "Mods",
+            entries: [
+                .toggle("wind", "Wind", isOn: false), .toggle("old", "Old", isOn: false, isEnabled: false),
+                .toggle("sky", "Sky", isOn: false, isEnabled: false, note: "Needs light."),
+            ])
+        var panel = Panel(pages: [page])
+        panel.press(.up, .enter, .down)
+        #expect(panel.screen.page == .settings(0) && panel.screen.cursor.selected == 2)
+        panel.press(.right, .left, .enter)
+        #expect(panel.requests.isEmpty)
+    }
+
     @Test func pagesOfTheHostFollowTheOriginalOnes() {
         var panel = Panel(pages: Self.pages)
         panel.press(.up, .enter)

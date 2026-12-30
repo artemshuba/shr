@@ -34,12 +34,13 @@ import Testing
     material.parameters.vector6 = previous
     material.parameters.vector9 = previous
     detail.bind(to: material)
-    #expect(material.textures.count == 2)
+    #expect(material.textures == [base, base])
     #expect(material.parameters.vector4 == [0, 2, 3, 0.4])
     #expect(material.parameters.vector5 == [0.8, 0.8, 0, 0])
     #expect(material.parameters.vector6 == .zero)
-    LayeredMaterial.setMode(.upscaled, on: material)
+    detail.show(.upscaled, on: material)
     #expect(material.parameters.vector4.x == 1)
+    #expect(material.textures.count == 2 && material.textures[0] == base && material.textures[1] != base)
     #expect(material.parameters.vector0 == previous)
     #expect(material.parameters.vector9 == previous)
 }
@@ -64,9 +65,10 @@ import Testing
     let tint = TextureReference.generated(TextureAsset(width: 1, height: 1, bytes: [80, 60, 55, 255]))
     #expect(surface.physicalMaterial(tint: tint, cullMode: .back) == nil)
     try write("floor-ORM", size: 128)
-    #expect(surface.physicalMaterial(tint: tint, cullMode: .back) == nil)
+    #expect(try !LayeredMaterial(json: Data(json.utf8), directory: directory).hasMaps)
     try write("floor-ORM")
-    let physical = try #require(surface.physicalMaterial(tint: tint, cullMode: .back))
+    let complete = try LayeredMaterial(json: Data(json.utf8), directory: directory)
+    let physical = try #require(complete.physicalMaterial(tint: tint, cullMode: .back))
     #expect(physical.textureMapping == .worldTriplanar)
     #expect(physical.uvTransform.scale.x == 0.25)
     #expect(physical.textureFactors.displacementScale == 0.016)

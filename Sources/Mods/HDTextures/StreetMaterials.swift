@@ -28,7 +28,7 @@ struct StreetMaterials {
     /// Opaque RGB repaint of a rectangle of 32-texel cells. Keep the original atlas for alpha.
     struct Repaint {
         let region: SIMD4<Float>
-        let texture: TextureReference
+        let texture: DeferredTexture
 
         /// - Parameters:
         ///   - page: The original, whose tone the repaint takes. Without it, the sheet stays as it is.
@@ -37,26 +37,29 @@ struct StreetMaterials {
             guard let region, (0...224).contains(region.x), (0...224).contains(region.y),
                 (32...(256 - region.x)).contains(region.z), (32...(256 - region.y)).contains(region.w),
                 [region.x, region.y, region.z, region.w].allSatisfy({ $0.isMultiple(of: 32) }),
-                FileManager.default.fileExists(atPath: file.path), let image = CIImage(contentsOf: file)
+                let size = PictureHeader.size(of: file)
             else { return nil }
-            let width = Int(image.extent.width)
-            let height = Int(image.extent.height)
+
+            let width = size.x, height = size.y
             let scale = width / region.z
             guard (1...32).contains(scale), scale.nonzeroBitCount == 1,
                 width == region.z * scale, height == region.w * scale, max(width, height) <= 4096
             else { return nil }
             self.region = SIMD4<Float>(region)
             guard let page, palette < page.palettes, let highlights else {
-                texture = .file(file, colorEncoding: .linear)
+                texture = DeferredTexture { .file(file, colorEncoding: .linear) }
                 return
             }
 
-            var pixels = [UInt8](repeating: 0, count: width * height * 4)
-            CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false]).render(
-                image, toBitmap: &pixels, rowBytes: width * 4, bounds: image.extent, format: .RGBA8, colorSpace: nil)
-            let matched = RepaintTone.match(
-                pixels, scale: scale, to: page, palette: palette, region: region, highlights: highlights)
-            texture = .generated(TextureAsset(width: width, height: height, bytes: matched), colorEncoding: .linear)
+            texture = DeferredTexture {
+                CIImage(contentsOf: file).map { image in
+                    let matched = RepaintTone.match(
+                        LocalPicture.pixels(of: image, in: image.extent), scale: scale, to: page, palette: palette,
+                        region: region, highlights: highlights)
+                    let asset = TextureAsset(width: width, height: height, bytes: matched)
+                    return .generated(asset, colorEncoding: .linear)
+                }
+            }
         }
     }
 
@@ -71,8 +74,14 @@ struct StreetMaterials {
         let repaint: Repaint?
         let highlights: SIMD2<Float>?
         let discs: [SIMD4<Float>]
+        /// See ``StreetTint``. All draws of the page share it. Nil for a palette with holes, whose alpha needs the
+        /// first texture coordinates.
+        let tint: DeferredTexture
 
-        var presetLook: String { (surface.hasWear ? Look.layered : .upscaled).rawValue }
+        var textures: [DeferredTexture] { surface.textures + (repaint.map { [$0.texture] } ?? []) }
+
+        /// A repaint is closer to the disc than the wear.
+        var presetLook: String { (repaint == nil && surface.hasWear ? Look.layered : .upscaled).rawValue }
 
         func color(at position: SIMD3<Float>) -> Vector3 { StreetPatches.color(at: position) }
 
@@ -82,7 +91,7 @@ struct StreetMaterials {
             bind(to: shader, atlas: atlas)
             var looks = [SurfaceLook(name: Look.upscaled.rawValue)]
             if surface.hasWear { looks.append(SurfaceLook(name: Look.layered.rawValue)) }
-            if let material = physicalMaterial(atlas: atlas, cullMode: cullMode) {
+            if let material = physicalMaterial(cullMode: cullMode) {
                 looks.append(SurfaceLook(name: Look.physical.rawValue, material: material))
             }
             return looks
@@ -95,41 +104,25 @@ struct StreetMaterials {
                 case .layered: .layered
                 case .physical, nil: .original
                 }
-            LayeredMaterial.setMode(mode, on: shader)
-            // Upscaled borrows the slot of the wear map for a repaint.
-            guard let repaint, let wear = surface.wearTexture else { return }
-
-            shader.textures[2] = mode == .upscaled ? repaint.texture : wear
+            surface.show(mode, repaint: repaint?.texture, on: shader)
         }
 
-        /// The secondary UV carries RGB only. Cutout palettes need the primary UV for their alpha.
         /// The mesh supplies ``StreetPatches`` as its vertex colors.
-        @MainActor private func physicalMaterial(atlas: Atlas, cullMode: MaterialCullMode) -> TextureMaterial? {
-            guard palette < atlas.palettes else { return nil }
-            let x = palette % atlas.columns * atlas.width
-            let y = palette / atlas.columns * atlas.height
-            for row in y..<(y + atlas.height) {
-                let start = (row * atlas.atlasWidth + x) * 4 + 3
-                for index in stride(from: start, to: start + atlas.width * 4, by: 4) {
-                    if atlas.rgba[index] != 255 { return nil }
-                }
-            }
-            let tint = StreetTint.calm(atlas, palette: palette, highlights: highlights, discs: discs)
-            let material = surface.physicalMaterial(tint: .generated(tint), cullMode: cullMode)
+        @MainActor private func physicalMaterial(cullMode: MaterialCullMode) -> TextureMaterial? {
+            guard surface.hasMaps, let tint = tint.reference else { return nil }
+
+            let material = surface.physicalMaterial(tint: tint, cullMode: cullMode)
             material?.usesVertexColor = true
             return material
         }
 
         @MainActor private func bind(to material: ShaderMaterial, atlas: Atlas) {
-            surface.bind(to: material)
+            surface.bind(to: material, hasRepaint: repaint != nil)
             let range = highlights ?? .zero
             material.parameters.vector9 = [Float(atlas.width), Float(atlas.height), range.x, range.y]
             material.parameters.vector10 = discs.first ?? .zero
             material.parameters.vector11 = discs.dropFirst().first ?? .zero
-            if let repaint {
-                material.parameters.vector14 = repaint.region
-                if material.textures.count == 2 { material.textures.append(repaint.texture) }
-            }
+            if let repaint { material.parameters.vector14 = repaint.region }
         }
     }
 
@@ -165,17 +158,28 @@ struct StreetMaterials {
                 let surface =
                     try loaded[row.material] ?? LayeredMaterial(json: json(row.material), directory: directory)
                 loaded[row.material] = surface
+                let atlas = pages.first { $0.texture == row.page }?.atlas
                 surfaces.append(
                     Binding(
                         name: row.material, page: row.page, palette: row.palette, surface: surface,
                         repaint: Repaint(
                             region: row.upscaledRegion, file: directory.appending(path: row.material + "-Upscaled.png"),
-                            page: pages.first { $0.texture == row.page }?.atlas, palette: row.palette,
+                            page: atlas, palette: row.palette,
                             highlights: row.protectHighlights),
-                        highlights: row.protectHighlights, discs: row.protectedDiscs ?? []))
+                        highlights: row.protectHighlights, discs: row.protectedDiscs ?? [],
+                        tint: Self.tint(for: row, of: atlas)))
             } catch {
                 Self.log.warning("Skipping \(row.material). \(String(describing: error))")
             }
+        }
+    }
+
+    private static func tint(for row: Mapping, of atlas: Atlas?) -> DeferredTexture {
+        let palette = row.palette, highlights = row.protectHighlights, discs = row.protectedDiscs ?? []
+        return DeferredTexture {
+            guard let atlas, atlas.isOpaque(palette: palette) else { return nil }
+
+            return .generated(StreetTint.calm(atlas, palette: palette, highlights: highlights, discs: discs))
         }
     }
 }
