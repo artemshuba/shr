@@ -42,9 +42,9 @@ struct MenuFont {
                 guard let cell = GlyphMetrics.cell(of: byte) else { continue }
 
                 if let accent = GlyphMetrics.accent(of: byte) {
-                    draw(accent.cell, at: place &- [0, accent.rise], color: color, isTall: isTall, on: &canvas)
+                    drawCell(accent.cell, at: place &- [0, accent.rise], color: color, isTall: isTall, on: &canvas)
                 }
-                draw(cell, at: place, color: color, isTall: isTall, on: &canvas)
+                drawCell(cell, at: place, color: color, isTall: isTall, on: &canvas)
                 place.x += GlyphMetrics.advance(of: cell)
                 left -= 1
             }
@@ -74,10 +74,11 @@ struct MenuFont {
 
     /// The sign between a thing and how many of it there are.
     func drawTimes(at place: SIMD2<Int>, on canvas: inout ScreenCanvas) {
-        draw(GlyphMetrics.times, at: place, color: .white, on: &canvas)
+        drawCell(GlyphMetrics.times, at: place, color: .white, on: &canvas)
     }
 
-    private func draw(
+    /// Its name keeps it apart from ``draw(_:at:color:on:)``, which writes a number.
+    private func drawCell(
         _ cell: Int, at place: SIMD2<Int>, color: TextColor, isTall: Bool = false, on canvas: inout ScreenCanvas
     ) {
         let extent = SIMD2<Float>(Float(GlyphMetrics.width), Float(GlyphMetrics.height))

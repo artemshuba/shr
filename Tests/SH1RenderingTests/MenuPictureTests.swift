@@ -35,6 +35,16 @@ struct MenuPictureTests {
         }
     }
 
+    /// The sign before a number is one picture of the font, and the number stands beside it.
+    @Test func signBeforeANumberIsOneLetter() throws {
+        let font = MenuFont(try TitleAssets(TestDisc.library()).font), place = SIMD2(200, 100)
+        var canvas = ScreenCanvas(rows: 224, scale: .one)
+        font.drawTimes(at: place, on: &canvas)
+        let columns = canvas.pixels.indices.filter { canvas.pixels[$0].x > 0 }.map { $0 % canvas.width }
+        let first = try #require(columns.min()), last = try #require(columns.max())
+        #expect(first >= place.x && last < place.x + GlyphMetrics.width, "\(first)...\(last)")
+    }
+
     @Test func paperMap() throws {
         let assets = try #require(try TestDisc.map(.cafe).menus), page = PaperMap.oldTown.rawValue
         let harry = PaperMapPlace(
