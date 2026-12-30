@@ -1,5 +1,6 @@
 import AtomicBase
 import CoreGraphics
+import Metal
 import SH1TestSupport
 import SHRendering
 import Testing
@@ -33,8 +34,7 @@ struct MapPictureTests {
         }
     }
 
-    /// The two layers that keep a picture read a texture with a layer for every sample. Without one Metal stops as soon
-    /// as the first map draws.
+    /// The two layers that keep a picture read a texture. Without one Metal stops as soon as the first map draws.
     @Test(.needsDisc, .needsMetal) func warmUpBringsWhatTheShadersRead() throws {
         let stage = try Stage { _ in }
         stage.install(World(map: try TestDisc.map(.town)))
@@ -49,5 +49,15 @@ struct MapPictureTests {
         }
 
         #expect(textures["shr.softfocus"] == 1 && textures["shr.afterimage"] == 1, "\(textures)")
+    }
+
+    /// The engine draws a plain surface while a shader is not ready, with the texture of the layer before still bound.
+    /// That surface expects one without layers. A still waits for its shaders and never meets this.
+    @Test(.needsMetal) func pictureMemoryHasNoLayers() throws {
+        let renderer = try #require(try Stage { _ in }.output.runtime.renderer as? MetalRenderer), size = SIMD2(64, 48)
+        let memory = try #require(PictureMemory("Test", size: size, pictures: 2, on: renderer))
+        let texture = memory.texture, tiles = (texture.width / size.x) * (texture.height / size.y)
+        #expect(texture.textureType == .type2D && tiles == 2 * max(1, renderer.rasterSampleCount))
+        #expect(memory.fits(size) && !memory.fits([64, 47]))
     }
 }

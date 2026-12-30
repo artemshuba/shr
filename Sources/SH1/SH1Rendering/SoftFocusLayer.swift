@@ -23,7 +23,7 @@ final class SoftFocusLayer {
     private let material: ShaderMaterial
     private let renderer: MetalRenderer
     /// Both pictures with all samples of each. Exists only while a scene needs it.
-    private var memory: (any MTLTexture)?
+    private var memory: PictureMemory?
     /// Which picture is kept next.
     private var next = 0
     private var hasPicture = false
@@ -44,7 +44,8 @@ final class SoftFocusLayer {
 
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
         let source = try OpeningFog.source(
-            header: header + "\n" + CombatPalette.kernel + CombatPalette.display, fragment: "SoftFocus",
+            header: header + "\n" + CombatPalette.kernel + CombatPalette.display + PictureMemory.shader,
+            fragment: "SoftFocus",
             shaders: SurfaceShaders())
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
@@ -62,8 +63,8 @@ final class SoftFocusLayer {
             return
         }
 
-        let height = Float(size.y), samples = Float(max(1, renderer.rasterSampleCount))
-        material.parameters.vector0 = [height / PALCamera.squareLines, height / PALCamera.lines, samples, 0]
+        let height = Float(size.y)
+        material.parameters.vector0 = [height / PALCamera.squareLines, height / PALCamera.lines, 0, 0]
         material.parameters.vector1 = [
             Float(next), hasPicture ? 1 : 0, brightness == nil ? 0 : Self.loss, ScreenShade.black(brightness ?? 0) / 31,
         ]
@@ -74,15 +75,16 @@ final class SoftFocusLayer {
 
     /// Makes room for the pictures. Returns whether there is any.
     private func prepare(_ size: SIMD2<Int>) -> Bool {
-        if let memory, memory.width == size.x, memory.height == size.y { return true }
+        if let memory, memory.fits(size) { return true }
 
         clear()
         guard let memory = PictureMemory("Soft focus", size: size, pictures: Self.pictures, on: renderer) else {
             return false
         }
 
-        self.memory = memory.texture
+        self.memory = memory
         material.textures = [memory.material]
+        material.parameters.vector2 = memory.layout
         return true
     }
 

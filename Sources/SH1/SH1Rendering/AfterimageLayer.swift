@@ -24,7 +24,7 @@ final class AfterimageLayer {
     private let material: ShaderMaterial
     private let renderer: MetalRenderer
     /// What the last picture was. Exists only while the scene needs it.
-    private var history: (any MTLTexture)?
+    private var history: PictureMemory?
     /// When the picture in the history was on the screen.
     private var time = 0.0
     private var hasPicture = false
@@ -47,7 +47,8 @@ final class AfterimageLayer {
 
         let header = try ShaderMaterialSourceSupport.shaderMaterialHeader()
         let source = try OpeningFog.source(
-            header: header + "\n" + CombatPalette.kernel + CombatPalette.display, fragment: "Afterimage",
+            header: header + "\n" + CombatPalette.kernel + CombatPalette.display + PictureMemory.shader,
+            fragment: "Afterimage",
             shaders: SurfaceShaders())
         let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
@@ -106,16 +107,17 @@ final class AfterimageLayer {
     ///
     /// - Parameter keeps: Whether one more picture needs room.
     private func prepare(_ size: SIMD2<Int>, keeps: Bool) -> Bool {
-        if let history, history.width == size.x, history.height == size.y, hasKept || !keeps { return true }
+        if let history, history.fits(size), hasKept || !keeps { return true }
 
         clear()
         guard let memory = PictureMemory("Afterimage", size: size, pictures: keeps ? 2 : 1, on: renderer) else {
             return false
         }
 
-        history = memory.texture
+        history = memory
         hasKept = keeps
         material.textures = [memory.material]
+        material.parameters.vector2 = memory.layout
         return true
     }
 
