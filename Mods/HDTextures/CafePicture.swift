@@ -2,6 +2,7 @@ import AtomicBase
 import Foundation
 import SH1Assets
 import SH1Rendering
+import SHRendering
 import simd
 
 /// A picture for one palette of the café or of what stands in it, in the colors of the disc.
@@ -67,11 +68,10 @@ struct CafePicture: Decodable {
     }
 
     private func surface(in folder: URL) -> RoomDetail.Surface? {
-        let file = folder.appending(path: "\(page)-\(index).rgba")
-        guard isValid, LocalPicture.isComplete(file, width: width, height: height) else { return nil }
+        let file = folder.appending(path: "\(page)-\(index).png")
+        guard isValid, let layer = DeferredTexture.picture(file, width: width, height: height) else { return nil }
 
-        return RoomDetail.Surface(
-            palette, layer: .raw(file, width: width, height: height), mode: .replaceColor, coordinates: place)
+        return RoomDetail.Surface(palette, layer: layer, mode: .replaceColor, coordinates: place)
     }
 
     private func place(of corner: MapScene.Corner, atlas: Atlas) -> SIMD2<Float> {

@@ -13,12 +13,15 @@ import simd
 private func pictures(width: Int = 64, height: Int = 64) throws -> URL {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    let sheet = CIImage(color: CIColor(red: 0.5, green: 0.4, blue: 0.3))
+    try writePicture(width: width, height: height, to: directory.appending(path: "CafeMaterials.png"))
+    return directory
+}
+
+private func writePicture(width: Int, height: Int, to file: URL) throws {
+    let picture = CIImage(color: CIColor(red: 0.5, green: 0.4, blue: 0.3))
         .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     try CIContext().writePNGRepresentation(
-        of: sheet, to: directory.appending(path: "CafeMaterials.png"), format: .RGBA8,
-        colorSpace: CGColorSpaceCreateDeviceRGB())
-    return directory
+        of: picture, to: file, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
 }
 
 /// Without a square picture, and in every other location, the textures of the disc stay as they are.
@@ -119,7 +122,7 @@ func cafeKeepsItsFinishesWithoutPatterns() throws {
     #expect(stage.modIDs == [id] && strengths().isEmpty)
 }
 
-/// A picture that is cut off, missing or not looked through leaves its palette to the next best one.
+/// A picture of another size, missing or not looked through leaves its palette to the next best one.
 @Test func cafeArtworkFallsBackByPalette() throws {
     let folder = try pictures()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -131,16 +134,16 @@ func cafeKeepsItsFinishesWithoutPatterns() throws {
         return directory
     }
 
-    // The sixth is cut off, the seventh is missing, and nobody has looked at the tenth.
+    // The sixth has another size, the seventh is missing, and nobody has looked at the tenth.
     let interior = try write(
         [4, 6, 7, 10].map { ["page": "THRCF1", "index": $0, "bounds": [0, 0, 32, 32], "width": 256, "height": 256] },
         to: "Interior")
-    for (index, count) in [(4, 256 * 256 * 4), (6, 16), (10, 256 * 256 * 4)] {
-        try Data(repeating: 92, count: count).write(to: interior.appending(path: "THRCF1-\(index).rgba"))
+    for (index, height) in [(4, 256), (6, 16), (10, 256)] {
+        try writePicture(width: 256, height: height, to: interior.appending(path: "THRCF1-\(index).png"))
     }
     let sheets = try write(
-        [["page": "THRCF1", "file": "THRCF1.rgba", "side": 512, "palettes": [4, 6, 7, 10]]], to: "Atlases")
-    try Data(repeating: 85, count: 512 * 512 * 4).write(to: sheets.appending(path: "THRCF1.rgba"))
+        [["page": "THRCF1", "file": "THRCF1.png", "side": 512, "palettes": [4, 6, 7, 10]]], to: "Atlases")
+    try writePicture(width: 512, height: 512, to: sheets.appending(path: "THRCF1.png"))
 
     let detail = try #require(HDTextures().detail(of: .cafe, pictures: folder))
     #expect(detail.surfaces.map(\.palette.index) == [4, 6, 7])

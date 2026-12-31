@@ -27,21 +27,6 @@ enum LocalPicture {
         return asset
     }
 
-    /// Whether a file holds as many pixels as its index says, four bytes each.
-    static func isComplete(_ file: URL, width: Int, height: Int) -> Bool {
-        let values = try? file.resourceValues(forKeys: [.fileSizeKey])
-        return values?.fileSize == 4 * width * height
-    }
-
-    /// A file of nothing but pixels.
-    static func rawTexture(_ file: URL, width: Int, height: Int) -> TextureAsset? {
-        guard let data = try? Data(contentsOf: file), data.count == 4 * width * height else { return nil }
-
-        let asset = TextureAsset(width: width, height: height, bytes: Array(data))
-        asset.makeReloadable { (try? Data(contentsOf: file)).map(Array.init) }
-        return asset
-    }
-
     /// The upper row comes first, although `bounds` count from the lower left corner.
     static func pixels(of image: CIImage, in bounds: CGRect) -> [UInt8] {
         let width = Int(bounds.width), height = Int(bounds.height)
@@ -53,10 +38,10 @@ enum LocalPicture {
 }
 
 extension DeferredTexture {
-    /// A file of nothing but pixels. See ``LocalPicture/isComplete(_:width:height:)``.
-    static func raw(_ file: URL, width: Int, height: Int) -> DeferredTexture {
-        DeferredTexture {
-            LocalPicture.rawTexture(file, width: width, height: height).map { .generated($0, colorEncoding: .linear) }
-        }
+    /// A whole PNG with its colors as they are. Nil without a picture of exactly this size.
+    static func picture(_ file: URL, width: Int, height: Int) -> DeferredTexture? {
+        guard PictureHeader.size(of: file) == SIMD2(width, height) else { return nil }
+
+        return DeferredTexture { LocalPicture.texture(file).map { .generated($0, colorEncoding: .linear) } }
     }
 }

@@ -31,6 +31,8 @@ final class Session {
     private let defaults: UserDefaults
     private let isMuted: Bool
     private let saveFile: SaveFile
+    /// The pictures for the mods, as they were at the start of SHR.
+    let texturePack: TexturePack.Status
     /// The saved games of the player.
     @ObservationIgnored private var saveCard = SaveCard()
     /// Whether the card on the disk could be read. If not, nothing is written over it.
@@ -149,14 +151,18 @@ final class Session {
     /// Whether there is a disc to play from, and nothing else is loading.
     var isReady: Bool { library != nil && !loading }
 
-    /// - Parameter isDeveloper: Whether the settings have the pages for those who work on the game.
+    /// - Parameters:
+    ///   - modFolder: Where the player's texture pack lies. Without it, the game has none.
+    ///   - isDeveloper: Whether the settings have the pages for those who work on the game.
     init(
-        defaults: UserDefaults = .standard, isMuted: Bool = false, saveFile: SaveFile = .user, isDeveloper: Bool = false
+        defaults: UserDefaults = .standard, isMuted: Bool = false, saveFile: SaveFile = .user, modFolder: URL? = nil,
+        isDeveloper: Bool = false
     ) {
         self.isDeveloper = isDeveloper
         self.defaults = defaults
         self.isMuted = isMuted
         self.saveFile = saveFile
+        texturePack = modFolder.map(TexturePack.find) ?? .missing
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
         lookStyle = defaults.string(forKey: Self.lookKey).flatMap(LookStyle.init) ?? .limited
@@ -345,7 +351,7 @@ final class Session {
                     try self.stage
                     ?? Stage(
                         mods: EnabledMods.street, rooms: EnabledMods.rooms,
-                        pictures: ModPictures.folders(near: SHRApp.projectRoots),
+                        pictures: texturePack.pack?.pictures ?? PictureFolders(),
                         tick: { [weak owner = self] seconds in owner?.tick(seconds: seconds) })
                 self.stage = stage
                 library = disc

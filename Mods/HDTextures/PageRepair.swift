@@ -4,7 +4,7 @@
 enum PageRepair: Int {
     // The order of `HDRepair` in HDDetail.metal.
     case none, paving, drain, plaster, trail, wire, grille, stainedWire, tornMesh
-    case doorPanel, siding, stucco, shopWall
+    case doorPanel, siding, stucco, shopWall, townPlaster
 
     private static let pavingSheet = "THRWAY2F-v1.png", wireSheet = "THRWAY2B-v1.png"
 
@@ -21,7 +21,7 @@ enum PageRepair: Int {
     var cutsHoles: Bool {
         switch self {
         case .trail, .wire, .grille, .stainedWire, .tornMesh: true
-        case .none, .paving, .drain, .plaster, .doorPanel, .siding, .stucco, .shopWall: false
+        case .none, .paving, .drain, .plaster, .doorPanel, .siding, .stucco, .shopWall, .townPlaster: false
         }
     }
 
@@ -41,6 +41,7 @@ enum PageRepair: Int {
             case ("THR0002F-v1.png", 2) where isTown: .siding
             case ("THR4001F-v1.png", 0) where isTown: .stucco
             case ("THR3301F-v3.png", 7) where isTown: .shopWall
+            case ("THR4101F-next-v2.png", 3) where isTown: .townPlaster
             default: .none
             }
     }

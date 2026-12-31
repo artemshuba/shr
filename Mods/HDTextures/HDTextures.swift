@@ -3,7 +3,7 @@ import SH1Assets
 import SH1Rendering
 import SHRendering
 
-/// Sharper pictures for the streets and the Café 5to2, from the player's folder. Harry and the others keep theirs.
+/// Sharper pictures for the streets and the Café 5to2, from a ``TexturePack``. Harry and the others keep theirs.
 ///
 /// One switch covers all of them. A surface without a picture stays as on the disc.
 struct HDTextures: StreetMod, RoomMod {
@@ -13,6 +13,7 @@ struct HDTextures: StreetMod, RoomMod {
     let id: String = HDTextures.id
     let title = "HD Textures"
     let summary = "Sharper pictures for the town's streets and Café 5to2."
+    let needsPictures = true
 
     func surfaceDetail() throws -> SurfaceDetail? {
         let source = try [

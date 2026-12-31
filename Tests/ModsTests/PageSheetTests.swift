@@ -71,6 +71,7 @@ private func folder(palettes: [Int], pictureSide: Int = 64) throws -> URL {
     for (file, palette, repair) in [
         ("THR1601F-v1.png", 0, PageRepair.doorPanel), ("THR0002F-v1.png", 2, .siding),
         ("THR4001F-v1.png", 0, .stucco), ("THR3301F-v3.png", 7, .shopWall),
+        ("THR4101F-next-v2.png", 3, .townPlaster),
     ] {
         #expect(PageRepair(file: file, palette: palette, isTown: true) == repair)
         #expect(PageRepair(file: file, palette: palette, isTown: false) == .none)

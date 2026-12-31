@@ -31,11 +31,10 @@ struct CafeDetailSheet: Decodable {
 
     private func surfaces(from folder: URL) -> [RoomDetail.Surface] {
         let file = folder.appending(path: file)
-        guard self.file == "\(page).rgba", Self.sides.contains(side),
-            LocalPicture.isComplete(file, width: side, height: side)
+        guard self.file == "\(page).png", Self.sides.contains(side),
+            let layer = DeferredTexture.picture(file, width: side, height: side)
         else { return [] }
 
-        let layer = DeferredTexture.raw(file, width: side, height: side)
         return (Self.palettes[page] ?? []).intersection(palettes).sorted().map { index in
             RoomDetail.Surface(TexturePalette(page, index), layer: layer) { corner, atlas in
                 atlas.texel(corner.uv, palette: index) / Self.pageSide

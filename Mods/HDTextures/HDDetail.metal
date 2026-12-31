@@ -205,7 +205,7 @@ inline float alley_density(texture2d<float> atlas, float2 uv) {
 enum HDRepair {
     alley_plain, alley_paving, alley_drain, alley_plaster, alley_trail,
     alley_wire, alley_panel, alley_stained_wire, alley_torn_mesh,
-    town_door_panel, town_siding, town_stucco, town_shop_wall
+    town_door_panel, town_siding, town_stucco, town_shop_wall, town_plaster
 };
 
 inline float3 hd_detail(float3 base, ShaderMaterialVertex in, float3 eye,
@@ -234,6 +234,7 @@ inline float3 hd_detail(float3 base, ShaderMaterialVertex in, float3 eye,
             // porch walls between sill and lintel. Retain the U=128..134
             // jamb at the start of each run and the original recessed frame.
             float3 p = in.worldPos;
+            p.x = abs(p.x); // Matching porches on opposite sides of town.
             bool front = abs(p.x - 98.1484375f) < 0.001f && p.z >= -66 && p.z < -64.05f;
             bool side = abs(p.z + 68) < 0.001f && p.x >= 98.128f && p.x < 100.15f;
             if ((front || side) && p.y >= 1.046f && p.y <= 3.45f) {
@@ -248,14 +249,18 @@ inline float3 hd_detail(float3 base, ShaderMaterialVertex in, float3 eye,
                 return wood * params.vector9.yzw;
             }
         }
-        if (repair == town_stucco || repair == town_shop_wall) {
+        if (repair == town_stucco || repair == town_shop_wall || repair == town_plaster) {
             // Source UVs rotate and cross cell borders. Keep the large stains
             // and missing plaster on the original UVs, project only the grain.
             bool shop = repair == town_shop_wall;
             float2 wall = float2(in.worldPos.x + in.worldPos.z, -in.worldPos.y);
             float4 patch = shop ? float4(77, 39, 75, 49) : float4(100, 228, 24, 24);
-            float3 grain = alley_grain(detail, wall * (shop ? 0.55f : 1.45f), patch,
-                                       shop ? float3(70, 69, 61) : float3(112, 102, 79), true);
+            float3 neutral = shop ? float3(70, 69, 61) : float3(112, 102, 79);
+            if (repair == town_plaster) {
+                patch = float4(3, 166, 24, 22);
+                neutral = float3(82, 70, 52);
+            }
+            float3 grain = alley_grain(detail, wall * (shop ? 0.55f : 1.45f), patch, neutral, true);
             return base * mix(float3(1), grain, shop ? 0.92f : 0.8f);
         }
         if (repair == alley_trail) return alley_cutout(texel, float3(0.56f, 0.55f, 0.56f), 0.37f);

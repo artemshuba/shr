@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import Foundation
 import Mods
 import SH1Assets
 import SH1TestSupport
@@ -115,6 +116,29 @@ struct QuickMenuSessionTests {
         #expect(session.graphics.preset == .enhanced)
         pad([.south, .east])
         #expect(session.quickMenu == nil)
+    }
+
+    /// HD Textures has nothing to show without its pack, so it stays off and says why.
+    @Test func texturesNeedTheirPack() throws {
+        let files = FileManager.default, mods = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: mods) }
+        func textures(format: Int?) throws -> SettingsPage.Entry {
+            if let format {
+                let pack = mods.appending(path: "Pack")
+                try files.createDirectory(at: pack, withIntermediateDirectories: true)
+                let description = #"{"id": "hd-textures", "format": \#(format), "version": "0.1"}"#
+                try Data(description.utf8).write(to: pack.appending(path: "mod.json"))
+            }
+            let session = Session(
+                defaults: MemoryDefaults(), isMuted: true, saveFile: .temporary, modFolder: mods)
+            session.choose(.enhanced)
+            return try #require(session.hostSetting("mod Enhanced Textures")?.entry)
+        }
+
+        let missing = try textures(format: nil), other = try textures(format: 99), found = try textures(format: 1)
+        #expect(!missing.isEnabled && !other.isEnabled && found.isEnabled)
+        #expect(Set([missing, other, found].map(\.note)).count == 3)
+        #expect(missing.kind == other.kind && missing.kind != found.kind)
     }
 
     /// Titles and values do not run into each other.

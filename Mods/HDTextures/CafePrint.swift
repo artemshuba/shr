@@ -47,10 +47,8 @@ struct CafePrint {
     private func layer(in directory: URL) -> DeferredTexture? {
         let size = size
         if let name {
-            let file = directory.appending(path: Self.folder).appending(path: "\(name).rgba")
-            guard LocalPicture.isComplete(file, width: size.x, height: size.y) else { return nil }
-
-            return .raw(file, width: size.x, height: size.y)
+            let file = directory.appending(path: Self.folder).appending(path: "\(name).png")
+            return .picture(file, width: size.x, height: size.y)
         }
 
         let file = directory.appending(path: Self.posterFile)

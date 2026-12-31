@@ -1,4 +1,5 @@
 import AppKit
+import Mods
 import SwiftUI
 import SH1Assets
 import SH1Game
@@ -10,7 +11,7 @@ struct SHRApp: App {
     private static let isBundled = Bundle.main.bundleURL.pathExtension == "app"
     private static let start = StartArguments(CommandLine.arguments)
 
-    @State private var session = Session(isDeveloper: start.isDeveloper)
+    @State private var session = Session(modFolder: TexturePack.userFolder, isDeveloper: start.isDeveloper)
 
     init() {
         // The SwiftPM executable runs without an app bundle.
@@ -51,8 +52,7 @@ struct SHRApp: App {
         }
     }
 
-    static var projectRoots: [URL] {
-        // The disc and optional local textures share the same search roots.
+    private static var projectRoots: [URL] {
         var roots: [URL]
         if isBundled {
             roots = [Bundle.main.bundleURL.deletingLastPathComponent()]

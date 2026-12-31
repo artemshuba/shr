@@ -225,7 +225,7 @@ func optionsAreAPageOfTheMenu() async throws {
     try host.key(kVK_Return)
     let titles = try options()?.pages[1].entries.map(\.title)
     #expect(try options()?.page == .settings(1) && titles == EnabledMods.switches.map(\.title))
-    let mod = try #require(EnabledMods.switches.first { !$0.needsEnhancedLighting })
+    let mod = try #require(EnabledMods.switches.first { !$0.needsEnhancedLighting && !$0.needsPictures })
     let row = try #require(EnabledMods.switches.firstIndex(of: mod))
     for _ in 0..<row where try options()?.cursor.selected != row { try host.key(kVK_DownArrow) }
     try host.key(kVK_RightArrow)

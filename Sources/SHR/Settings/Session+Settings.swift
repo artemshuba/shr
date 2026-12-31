@@ -10,6 +10,9 @@ extension Session {
 
     /// Follows the summary of a mod that is out of reach.
     private static let lightingNote = "Needs Enhanced lighting."
+    /// Take the place of the summary.
+    private static let missingPackNote = "Needs the HD Textures pack. See the README."
+    private static let unsupportedPackNote = "The pack is for another version of SHR."
     private static let narrowestView = 35, widestView = 90, viewStep = 5
 
     /// The pages with their values as they are now.
@@ -192,8 +195,13 @@ extension Session {
         let hasLight =
             shownGraphics.lighting == .enhanced
             || game?.stage.supportsEnhancedLighting == false && Self.settings(for: graphics).lighting == .enhanced
-        let isEnabled = !mod.needsEnhancedLighting || hasLight
-        let note = isEnabled ? mod.summary : "\(mod.summary) \(Self.lightingNote)"
+        let isLit = !mod.needsEnhancedLighting || hasLight, isEnabled = isLit && hasPictures(for: mod)
+        let note =
+            switch texturePack {
+            case .missing where mod.needsPictures: Self.missingPackNote
+            case .unsupported where mod.needsPictures: Self.unsupportedPackNote
+            default: isLit ? mod.summary : "\(mod.summary) \(Self.lightingNote)"
+            }
         return .toggle("mod \(mod.id)", mod.title, isOn: isOn(mod), isEnabled: isEnabled, note: note) {
             [weak self] in self?.setMod(mod.id, isOn: $0)
         }
@@ -201,8 +209,10 @@ extension Session {
 
     /// Whether a mod is on wherever it has something to do.
     private func isOn(_ mod: ModSwitch) -> Bool {
-        graphics[mod: mod.id] ?? hasModsOn
+        hasPictures(for: mod) && graphics[mod: mod.id] ?? hasModsOn
     }
+
+    private func hasPictures(for mod: ModSwitch) -> Bool { !mod.needsPictures || texturePack.pack != nil }
 
     /// What the preset does with the mods.
     private var hasModsOn: Bool { graphics.preset == .enhanced }

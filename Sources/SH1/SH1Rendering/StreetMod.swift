@@ -24,6 +24,9 @@ package protocol StreetMod: Sendable {
     /// Whether the option has an effect only with ``LightingMode/enhanced``. The menu then disables it in other modes.
     var needsEnhancedLighting: Bool { get }
 
+    /// Whether the mod only shows pictures that the player installs apart from the game. The menu disables it without.
+    var needsPictures: Bool { get }
+
     /// Whether the option is offered only in locations where Harry can fight.
     var needsCombat: Bool { get }
 
@@ -55,12 +58,15 @@ extension StreetMod {
     package var summary: String { "" }
     package var hasSwitch: Bool { true }
     package var needsEnhancedLighting: Bool { false }
+    package var needsPictures: Bool { false }
     package var needsCombat: Bool { false }
     package var locations: ModLocations { .everywhere }
 
     /// What the menu shows.
     package var menuSwitch: ModSwitch {
-        ModSwitch(id: id, title: title, summary: summary, needsEnhancedLighting: needsEnhancedLighting)
+        ModSwitch(
+            id: id, title: title, summary: summary, needsEnhancedLighting: needsEnhancedLighting,
+            needsPictures: needsPictures)
     }
 
     package func surfaceLayer() throws -> SurfaceLayer? { nil }
