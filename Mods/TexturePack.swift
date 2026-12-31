@@ -46,13 +46,18 @@ package struct TexturePack: Equatable, Sendable {
     /// Looks through the folders in `directory`. The name of the folder of the pack does not matter. With several, the
     /// first by name that this game can read wins.
     package static func find(in directory: URL) -> Status {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        let found = names.sorted().compactMap { status(of: directory.appending(path: $0)) }
+        let found = folders(in: directory).compactMap(status)
         return found.first { $0.pack != nil } ?? found.first ?? .missing
     }
 
+    /// Every pack of this mod in `directory`, by name, also those that this game cannot read.
+    static func folders(in directory: URL) -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.sorted().map { directory.appending(path: $0) }.filter { status(of: $0) != nil }
+    }
+
     /// Nil for a folder that is no pack of this mod.
-    private static func status(of folder: URL) -> Status? {
+    static func status(of folder: URL) -> Status? {
         guard let data = try? Data(contentsOf: folder.appending(path: description)),
             let description = try? JSONDecoder().decode(Description.self, from: data), description.id == id
         else { return nil }

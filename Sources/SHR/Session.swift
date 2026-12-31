@@ -6,6 +6,7 @@ import SH1Game
 import SH1Rendering
 import SHCore
 import SHInput
+import UniformTypeIdentifiers
 
 /// Keep the same runtime when a new disc or location is loaded.
 @MainActor @Observable
@@ -31,8 +32,10 @@ final class Session {
     private let defaults: UserDefaults
     private let isMuted: Bool
     private let saveFile: SaveFile
-    /// The pictures for the mods, as they were at the start of SHR.
-    let texturePack: TexturePack.Status
+    /// Where the player's texture pack lies. Nil if the game has none.
+    private let modFolder: URL?
+    /// The pictures for the mods.
+    private(set) var texturePack: TexturePack.Status
     /// The saved games of the player.
     @ObservationIgnored private var saveCard = SaveCard()
     /// Whether the card on the disk could be read. If not, nothing is written over it.
@@ -56,8 +59,9 @@ final class Session {
     /// The logos, the main menu and what belongs to it. Nil while a game is on.
     private(set) var title: TitleSession?
     private(set) var loading = false
-    /// Whether ``loading`` is about a disc. The game itself never shows that the player has to wait.
-    private(set) var isReadingDisc = false
+    /// Whether ``loading`` is about a disc or a texture pack that the player has chosen. The game itself never shows that
+    /// the player has to wait.
+    private(set) var isReadingFiles = false
     /// Covers everything while a new game or a saved one loads.
     private(set) var loadingScreen: LoadingScreen?
     /// Every setting in one list over the picture. Nil while it is closed.
@@ -150,6 +154,8 @@ final class Session {
     var isPaused: Bool { game?.world.isPaused == true }
     /// Whether there is a disc to play from, and nothing else is loading.
     var isReady: Bool { library != nil && !loading }
+    /// Whether there is a place for a texture pack.
+    var canInstallTexturePack: Bool { modFolder != nil }
 
     /// - Parameters:
     ///   - modFolder: Where the player's texture pack lies. Without it, the game has none.
@@ -162,6 +168,7 @@ final class Session {
         self.defaults = defaults
         self.isMuted = isMuted
         self.saveFile = saveFile
+        self.modFolder = modFolder
         texturePack = modFolder.map(TexturePack.find) ?? .missing
         padLayout = defaults.string(forKey: Self.padLayoutKey).flatMap(PadLayout.init) ?? .original
         movement = defaults.string(forKey: Self.movementKey).flatMap(MovementStyle.init) ?? .original
@@ -315,13 +322,63 @@ final class Session {
     }
 
     func choose() {
+        let panel = NSOpenPanel()
+        panel.message = "Open Silent Hill (Europe) • SLES-01514 • BIN or BIN.ECM"
+        if let url = answer(to: panel) { open(url) }
+    }
+
+    /// Safari unpacks a zip by itself, so the player can have either.
+    func chooseTexturePack() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose the HD Textures pack, as a zip or as a folder"
+        panel.prompt = "Install"
+        panel.allowedContentTypes = [.zip, .folder]
+        panel.canChooseDirectories = true
+        if let url = answer(to: panel) { installTexturePack(from: url) }
+    }
+
+    /// Holds the game while the player looks for a file.
+    private func answer(to panel: NSOpenPanel) -> URL? {
         suspensions.insert(.panel)
         defer { suspensions.remove(.panel) }
 
-        let panel = NSOpenPanel()
-        panel.message = "Open Silent Hill (Europe) • SLES-01514 • BIN or BIN.ECM"
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { open(url) }
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Replaces the pack of the player and turns its mod on. The game goes on where it was.
+    func installTexturePack(from url: URL) {
+        guard let modFolder, !loading else { return }
+
+        game?.stopMoving()
+        title?.releaseAll()
+        loading = true
+        isReadingFiles = true
+        suspensions.insert(.loading)
+        Task {
+            defer {
+                isReadingFiles = false
+                endLoading()
+            }
+            do {
+                let pack = try await Task.detached(priority: .userInitiated) {
+                    try TexturePackInstaller(library: modFolder).install(url)
+                }.value
+                use(pack)
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func use(_ pack: TexturePack) {
+        texturePack = .installed(pack)
+        stage?.pictures = pack.pictures
+        game?.rebuildStage()
+        for mod in EnabledMods.switches where mod.needsPictures { setMod(mod.id, isOn: true) }
+        // The mod can have been on before, with the old pictures.
+        applyGraphics()
+        showSettings()
     }
 
     /// - Parameters:
@@ -335,9 +392,9 @@ final class Session {
         game?.stopMoving()
         title?.isPaused = true
         loading = true
-        isReadingDisc = true
+        isReadingFiles = true
         Task {
-            defer { isReadingDisc = false }
+            defer { isReadingFiles = false }
             do {
                 let (disc, hero, assets, world) = try await Task.detached(priority: .userInitiated) {
                     let disc = try Library(url: url)

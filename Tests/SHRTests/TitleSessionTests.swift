@@ -100,7 +100,7 @@ func newGameBeginsInTheMainMenu() async throws {
     try host.pad([.menu])
 
     // Harry runs over the end of the movie, and no button counts.
-    let runs = host.session.loadingScreen != nil, isReading = host.session.isReadingDisc
+    let runs = host.session.loadingScreen != nil, isReading = host.session.isReadingFiles
     #expect(runs && !isReading && !host.session.accepts(.pause) && !host.session.accepts(.menu(.enter)))
     try await host.load()
     let isGone = host.session.loadingScreen == nil

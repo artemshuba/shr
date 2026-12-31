@@ -39,7 +39,9 @@ let package = Package(
                 path: "Sources/SH1/SH1Rendering", resources: [.copy("Resources/Shaders")], swiftSettings: everyFrame),
         .target(name: "Mods", dependencies: [
             core, rendering, "SH1Assets", "SH1Game", "SH1Rendering", atomic, wind
-        ], path: "Mods", exclude: ["README.md", "HDTextures/README.md", "HDTextures/Tools"], resources: [
+        ], path: "Mods", exclude: [
+            "README.md", "HDTextures/README.md", "HDTextures/MATERIALS.md", "HDTextures/Tools"
+        ], resources: [
             .copy("HDTextures/AsphaltDetail.metal"), .copy("HDTextures/HDDetail.metal"),
             .copy("HDTextures/Materials"),
             .copy("OvercastSky/StreetAir.metal"), .copy("LeavesAndLitter/StreetSilt.metal"),

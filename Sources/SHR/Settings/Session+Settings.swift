@@ -11,7 +11,7 @@ extension Session {
     /// Follows the summary of a mod that is out of reach.
     private static let lightingNote = "Needs Enhanced lighting."
     /// Take the place of the summary.
-    private static let missingPackNote = "Needs the HD Textures pack. See the README."
+    private static let missingPackNote = "Needs its texture pack. Install it below."
     private static let unsupportedPackNote = "The pack is for another version of SHR."
     private static let narrowestView = 35, widestView = 90, viewStep = 5
 
@@ -19,7 +19,7 @@ extension Session {
     var settingsPages: [HostPage] {
         [
             HostPage(id: .rebuild, title: "REBUILD Options", settings: rebuildSettings),
-            HostPage(id: .mods, title: "Mods", settings: EnabledMods.switches.map(setting)),
+            HostPage(id: .mods, title: "Mods", settings: modSettings),
             HostPage(id: .graphics, title: "Graphics", isListed: false, settings: graphicsSettings),
         ] + (isDeveloper ? developerPages : [])
     }
@@ -189,6 +189,23 @@ extension Session {
     /// The look of the loading screen with the mods that are on.
     var runStyle: RunStyle {
         EnabledMods.loading.filter { isOn($0.menuSwitch) }.reduce(into: RunStyle()) { $1.change(&$0) }
+    }
+
+    private var modSettings: [HostSetting] {
+        EnabledMods.switches.map(setting) + (canInstallTexturePack ? [texturePackSetting] : [])
+    }
+
+    private var texturePackSetting: HostSetting {
+        let note =
+            if let version = texturePack.pack?.version {
+                "Installed: HD Textures \(version). Choose a zip to update."
+            } else {
+                "Choose the zip of HD Textures or its folder."
+            }
+        return .action("texture pack", "Install Texture Pack", note: note) { [weak self] in
+            // The panel must not hold the update that asks for it.
+            Task { self?.chooseTexturePack() }
+        }
     }
 
     private func setting(for mod: ModSwitch) -> HostSetting {

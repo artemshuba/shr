@@ -15,7 +15,10 @@ struct QuickMenuSessionTests {
     private static func session(at start: Location?, defaults: MemoryDefaults = MemoryDefaults()) async throws
         -> Session
     {
-        let session = Session(defaults: defaults, isMuted: true, saveFile: .temporary, isDeveloper: true)
+        // Nothing is there, but the menu has the entry for a texture pack.
+        let mods = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let session = Session(
+            defaults: defaults, isMuted: true, saveFile: .temporary, modFolder: mods, isDeveloper: true)
         session.open(try #require(TestDisc.url), initial: start)
         try await session.finishLoading()
         #expect(session.error == nil)
