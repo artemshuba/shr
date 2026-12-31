@@ -159,8 +159,8 @@ package final class Stage {
     private var draftSnow: DraftSnow?
     private var showsDraft = false
     private let rooms: [any RoomMod]
-    /// The player's own pictures. Only the mods read them.
-    private let pictures: PictureFolders
+    /// The player's own pictures. Only the mods read them. New ones count from the next ``install(_:)``.
+    package var pictures: PictureFolders
     private var snow: Snowfall?
     private var rain: Rainfall?
     private var mapParticles: ParticleMesh?

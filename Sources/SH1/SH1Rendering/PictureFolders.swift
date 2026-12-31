@@ -7,6 +7,8 @@ package struct PictureFolders: Sendable {
     /// For each ``RoomMod``.
     let rooms: URL?
 
+    package var isEmpty: Bool { streets == nil && rooms == nil }
+
     package init(streets: URL? = nil, rooms: URL? = nil) {
         self.streets = streets
         self.rooms = rooms

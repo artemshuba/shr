@@ -177,6 +177,13 @@ final class LocationSession {
         }
     }
 
+    /// Builds the location anew where the game stands, for new pictures. All graphics are off afterwards.
+    func rebuildStage() {
+        stage.install(world)
+        graphics = GraphicsSettings()
+        render()
+    }
+
     /// Degrees. Nil for the view of the original.
     var fieldOfView: Float? {
         didSet {
