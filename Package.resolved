@@ -1,0 +1,14 @@
+{
+  "originHash" : "2b76cb39bbd2c61dda5dbe1ae748302ebfe511be1ec1fd10c6204479af58e45a",
+  "pins" : [
+    {
+      "identity" : "atomic",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/artemshuba/Atomic.git",
+      "state" : {
+        "revision" : "9879a20109ab28a1bc3a1f6929e0d34d093f34e6"
+      }
+    }
+  ],
+  "version" : 3
+}

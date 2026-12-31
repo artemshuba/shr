@@ -1,6 +1,13 @@
 // swift-tools-version: 6.4
 import PackageDescription
 
+/// The engine, at the revision that the game is tested with. SHEngine names the same one. Set `ATOMIC_PATH` to the
+/// absolute path of a checkout to build with that instead.
+let atomicPackage: Package.Dependency =
+    Context.environment["ATOMIC_PATH"].map { .package(name: "Atomic", path: $0) }
+    ?? .package(
+        url: "https://github.com/artemshuba/Atomic.git", revision: "9879a20109ab28a1bc3a1f6929e0d34d093f34e6")
+
 let atomic: Target.Dependency = .product(name: "AtomicBase", package: "Atomic")
 let sound: Target.Dependency = .product(name: "AtomicSound", package: "Atomic")
 let wind: Target.Dependency = .product(name: "AtomicEnvironment", package: "Atomic")
@@ -21,7 +28,7 @@ let package = Package(
         .library(name: "SH1TestSupport", targets: ["SH1TestSupport"])
     ],
     dependencies: [
-        .package(name: "Atomic", path: "../Atomic/main"),
+        atomicPackage,
         .package(path: "Packages/SHEngine")
     ],
     targets: [

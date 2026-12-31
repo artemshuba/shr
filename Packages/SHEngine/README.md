@@ -6,7 +6,7 @@ A local Swift 6.4 package for macOS 27. It exposes three libraries that games ca
 - **SHInput** uses SHCore and Apple's GameController framework to follow the controller in use.
 - **SHRendering** uses SHCore, AtomicBase and AtomicAnimation for scene updates, camera presentation, GPU-skinned characters and layered fog.
 
-The manifest resolves Atomic from `../../../Atomic/main` relative to this directory. The package needs no game data. Each game owns its file formats, scripts, camera rules and visual presets. Window management, the keyboard and button bindings belong to the host app.
+The manifest names the revision of Atomic, the same as that of the game. `ATOMIC_PATH` replaces it with a local checkout. The package needs no game data. Each game owns its file formats, scripts, camera rules and visual presets. Window management, the keyboard and button bindings belong to the host app.
 
 ## Build and test
 

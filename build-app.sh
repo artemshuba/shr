@@ -6,9 +6,10 @@ bin="$(swift build --show-bin-path)"
 app="SHR.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 ditto "$bin/SHR" "$app/Contents/MacOS/SHR"
-ditto "$bin/Atomic_AtomicBase.bundle" "$app/Contents/Resources/Atomic_AtomicBase.bundle"
-ditto "$bin/SHEngine_SHRendering.bundle" "$app/Contents/Resources/SHEngine_SHRendering.bundle"
-ditto "$bin/SHR_SH1Rendering.bundle" "$app/Contents/Resources/SHR_SH1Rendering.bundle"
+# The shaders and tables of each package.
+for bundle in "$bin"/*.bundle; do
+  ditto "$bundle" "$app/Contents/Resources/${bundle:t}"
+done
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -6,7 +6,10 @@
   "packages": {
     "SHR": { "path": "." },
     "SHEngine": { "path": "Packages/SHEngine" },
-    "Atomic": { "path": "../Atomic/main" }
+    "Atomic": {
+      "url": "https://github.com/artemshuba/Atomic.git",
+      "revision": "9879a20109ab28a1bc3a1f6929e0d34d093f34e6"
+    }
   },
   "settings": {
     "base": {
