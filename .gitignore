@@ -4,6 +4,7 @@
 .DS_Store
 *.app/
 xcuserdata/
+/SHR.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 
 # Private disc images and extracted assets
 /LocalDiscs/
