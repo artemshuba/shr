@@ -147,6 +147,22 @@ struct StoryBossTests {
         let lit = try #require(fade(facing: ahead)), dark = try #require(fade(facing: -ahead))
         #expect(lit < 0.75 && dark > lit)
     }
+
+    /// The small larvae of the mall crawl over a body on the floor. They do not hover above it.
+    @Test func larvaeLieOnTheirPrey() throws {
+        /// In meters above the floor.
+        let prey: ClosedRange<Float> = -0.1...0.45
+        var walker = try StoryWalker(.mall, at: [130.8, 94])
+        walker.play(for: 1) { _ in false }
+        let larvae = walker.world.figures.filter { $0.model.name == "WRM" }
+        #expect(larvae.count == 2)
+        for larva in larvae {
+            #expect(larva.scales[0] != nil)
+            // A place in the world of the original, with Y down in 256ths of a meter.
+            let heights = larva.bones.map { -$0.position.y / 256 }
+            #expect(heights.allSatisfy(prey.contains), "\(heights.min() ?? 0) \(heights.max() ?? 0)")
+        }
+    }
 }
 
 extension StoryWalker {

@@ -35,6 +35,8 @@ struct MapBuilder {
     var batches = [MapScene.Batch]()
     /// Which placed model each base triangle came from, by batch.
     private var models = [[Int]]()
+    /// The triangles of each face on the disc, by batch, without the overlays.
+    private var faceRanges = [[Range<Int>]]()
     var count = 0
     var corners = 0
 
@@ -106,12 +108,20 @@ struct MapBuilder {
         atlases[texture] = atlas
         batches.append(MapScene.Batch(texture: texture, atlas: atlas))
         models.append([])
+        faceRanges.append([])
         return batches.count - 1
     }
 
-    /// Where the padding still leaves two ground tiles in one place, one is drawn under the other.
-    mutating func layerGround() {
+    /// Gives every two faces in one place an order, after the last model.
+    mutating func layer() {
+        // Where the padding still leaves two ground tiles in one place, one is drawn under the other.
         GroundSeams(batches, models: models).apply(to: &batches, models: models)
+        let all = zip(batches.indices, faceRanges).flatMap { index, ranges in
+            ranges.map { FlushFaces.Face(batch: index, triangles: $0, in: batches[index]) }
+        }
+        for face in FlushFaces.find(in: all) {
+            for triangle in face.triangles { batches[face.batch].depths[triangle] = face.depth - 1 }
+        }
     }
 
     // Street modules extend past their 4 m boundaries. Trim the padding in
@@ -178,8 +188,9 @@ struct MapBuilder {
                 if overlay {
                     batches[index].overlaySurfaces += surfaces
                 } else {
+                    let first = batches[index].surfaces.count
+                    faceRanges[index].append(first..<first + surfaces.count)
                     if depth > 0 {
-                        let first = batches[index].surfaces.count
                         for triangle in first..<first + surfaces.count { batches[index].depths[triangle] = depth }
                     }
                     batches[index].surfaces += surfaces

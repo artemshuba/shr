@@ -21,7 +21,7 @@ func bloodLiesOnTheGround() throws {
 
     // Every face is in one layer.
     #expect(ground.layers.values.reduce(0) { $0 + $1.count } == ground.corners.count)
-    #expect(Set(map.batches.flatMap(\.layers.keys)).isSubset(of: 0...4))
+    #expect(Set(map.batches.flatMap(\.layers.keys)).isSubset(of: -1...4))
 }
 
 @Test(.needsDisc)

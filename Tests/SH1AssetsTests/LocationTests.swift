@@ -156,6 +156,52 @@ private struct GroundFace {
     }
 }
 
+/// Two posters hang on a wall of the gun shop under the mall without a gap. The original shows them, and a depth buffer
+/// would make them flicker. See ``FlushFaces``.
+@Test(.needsDisc) func postersOfTheGunShopLieOnTheWall() throws {
+    let map = try TestDisc.map(.mall), posters: [ClosedRange<Float>] = [113.2...113.8, 118.2...118.8]
+    for place in posters {
+        let found = map.batches.filter { $0.texture == "SPUM501F" }.flatMap { batch in
+            (0..<batch.corners.count / 3).filter { triangle in
+                batch.corners[triangle * 3..<triangle * 3 + 3].allSatisfy {
+                    $0.position.z == -146 && place.contains($0.position.x) && (1.5...2.7).contains($0.position.y)
+                }
+            }.map { batch.depths[$0] }
+        }
+        #expect(!found.isEmpty && found.allSatisfy { $0 == -1 }, "\(place)")
+    }
+}
+
+/// A face lies on another one only if it is smaller, within it, and looks the same way.
+@Test func smallFacesLieOnLargerOnes() {
+    func face(
+        _ size: Float, at place: SIMD3<Float> = .zero, batch: Int, depth: Int = 0, isBack: Bool = false
+    ) -> FlushFaces.Face {
+        let half = size / 2, side: Float = isBack ? -1 : 1
+        let corners: [SIMD3<Float>] = [[-half, -half, 0], [half, -half, 0], [-half, half, 0], [half, half, 0]]
+        return FlushFaces.Face(
+            batch: batch, triangles: 0..<2, depth: depth, corners: corners.map { $0 * [side, 1, 1] + place })
+    }
+    func found(_ faces: FlushFaces.Face...) -> [Int] { FlushFaces.find(in: faces).map(\.batch) }
+
+    let wall = face(3, batch: 0)
+    #expect(found(wall, face(0.5, batch: 1)) == [1] && found(face(0.5, batch: 1), wall) == [1])
+    // Across the border between two cells of the search.
+    #expect(found(face(3, at: [4, 0, 0], batch: 0), face(0.5, at: [4, 0, 0], batch: 1)) == [1])
+    // Over the seam of two parts of a wall.
+    #expect(found(wall, face(0.5, at: [1.6, 0, 0], batch: 1), face(3, at: [3, 0, 0], batch: 2)) == [1])
+    // Next to larger ones, which touch its corners.
+    #expect(found(wall, face(0.5, at: [1.75, 0, 0], batch: 1), face(3, at: [3.5, 0, 0], batch: 2)).isEmpty)
+    // It reaches over the edge by less and by more than the margin.
+    #expect(found(wall, face(0.5, at: [1.27, 0, 0], batch: 1)) == [1])
+    #expect(found(wall, face(0.5, at: [1.3, 0, 0], batch: 1)).isEmpty)
+    // Apart from it, its back, as large as it, and already in another layer.
+    #expect(found(wall, face(0.5, at: [0, 0, 0.01], batch: 1)).isEmpty)
+    #expect(found(wall, face(0.5, batch: 1, isBack: true)).isEmpty)
+    #expect(found(wall, face(3, batch: 1)).isEmpty)
+    #expect(found(wall, face(0.5, batch: 1, depth: 2)).isEmpty)
+}
+
 /// Places where two ground tiles share a strip at the same height, so that the picture flickers between them.
 func sharedGround(of batches: [MapScene.Batch]) -> [SIMD3<Float>] {
     /// A strip along a border is between one disc unit and 10 cm wide. Two corners may share a square of 2 cm.
