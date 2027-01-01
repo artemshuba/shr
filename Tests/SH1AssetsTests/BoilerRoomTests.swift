@@ -48,7 +48,7 @@ import simd
 /// TIM/FIRE.TIM starts at line 120 of its page: eight lines with the spark, then the flames.
 @Test(.needsDisc) func boilerRoomFireSprites() throws {
     let atlas = try #require(try TestDisc.map(.boilerRoom, loadStory: false).fire).atlas
-    let spark = (0..<8).flatMap { y in (0..<8).map { atlas.rgba[(y * atlas.atlasWidth + $0) * 4 + 3] } }
+    let spark = (0..<8).flatMap { y in (0..<8).map { atlas.color(at: [$0, y]).w } }
     #expect(spark.contains(255))
     #expect(FireSprites.firstLine + atlas.height == 256)
 }

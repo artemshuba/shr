@@ -58,11 +58,12 @@ package struct ParticleSheets: Sendable {
                 throw FormatError("Unexpected picture of particles.")
             }
 
+            let pixels = atlas.unpacked()
             let x = sheet.palette % atlas.columns * atlas.width, y = sheet.palette / atlas.columns * atlas.height
             let rest = [UInt8](repeating: 0, count: (Self.width - sheet.width) * 4)
             for row in 0..<sheet.height {
                 let start = ((y + row) * atlas.atlasWidth + x) * 4
-                image += atlas.rgba[start..<start + sheet.width * 4]
+                image += pixels[start..<start + sheet.width * 4]
                 image += rest
             }
         }

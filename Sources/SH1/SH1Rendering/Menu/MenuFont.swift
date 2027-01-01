@@ -13,7 +13,7 @@ struct MenuFont {
     private let cells: [ScreenCanvas.Texture]
 
     init(_ font: Atlas) {
-        let picture = ScreenCanvas.Texture(width: font.width, height: font.height, rgba: font.rgba)
+        let picture = ScreenCanvas.Texture(width: font.width, height: font.height, rgba: font.unpacked())
         let size = SIMD2(GlyphMetrics.width, GlyphMetrics.height)
         cells = (0..<font.height / size.y * GlyphMetrics.columns).map {
             picture[SIMD2($0 % GlyphMetrics.columns, $0 / GlyphMetrics.columns) &* size, size]

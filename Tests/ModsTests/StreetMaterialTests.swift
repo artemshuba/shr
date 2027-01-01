@@ -148,7 +148,8 @@ func roadTintDropsTheDither() throws {
     }
 
     // The plain tile and a manhole cover.
-    let before = texels(atlas.rgba, 160..<192, 32..<64), after = texels(calm.bytes, 160..<192, 32..<64)
+    let source = atlas.unpacked()
+    let before = texels(source, 160..<192, 32..<64), after = texels(calm.bytes, 160..<192, 32..<64)
     #expect(spread(after) < spread(before) / 2)
     #expect(after.allSatisfy { abs($0.x - $0.y) <= 1 && abs($0.z - $0.y) <= 4 })
     #expect(spread(texels(calm.bytes, 197..<219, 5..<27)) > spread(after) * 2)
@@ -160,8 +161,8 @@ func roadTintDropsTheDither() throws {
     let untouched = (0..<atlas.atlasWidth * atlas.atlasHeight).allSatisfy { i in
         let x = i % atlas.atlasWidth - origin.x, y = i / atlas.atlasWidth - origin.y
         let inside = (0..<atlas.width).contains(x) && (0..<atlas.height).contains(y)
-        return calm.bytes[i * 4 + 3] == atlas.rgba[i * 4 + 3]
-            && (inside || calm.bytes[i * 4..<i * 4 + 3].elementsEqual(atlas.rgba[i * 4..<i * 4 + 3]))
+        return calm.bytes[i * 4 + 3] == source[i * 4 + 3]
+            && (inside || calm.bytes[i * 4..<i * 4 + 3].elementsEqual(source[i * 4..<i * 4 + 3]))
     }
     #expect(untouched)
 }

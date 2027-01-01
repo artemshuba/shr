@@ -27,9 +27,10 @@ package struct DroolSprites: Sendable {
 
         var image = [UInt8](repeating: 0, count: width * Self.height * 4)
         func copy(_ atlas: Atlas, from origin: SIMD2<Int>, size: SIMD2<Int>, to line: Int) {
+            let pixels = atlas.unpacked()
             for y in 0..<size.y {
                 let source = ((origin.y + y) * atlas.atlasWidth + origin.x) * 4, target = (line + y) * width * 4
-                image.replaceSubrange(target..<target + size.x * 4, with: atlas.rgba[source..<source + size.x * 4])
+                image.replaceSubrange(target..<target + size.x * 4, with: pixels[source..<source + size.x * 4])
             }
         }
         copy(

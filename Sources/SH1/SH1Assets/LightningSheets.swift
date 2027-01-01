@@ -64,10 +64,11 @@ package struct LightningSheets: Sendable {
                 throw FormatError("Unexpected picture of lightning.")
             }
 
+            let pixels = atlas.unpacked()
             let x = palette % atlas.columns * atlas.width, y = palette / atlas.columns * atlas.height
             for row in 0..<Self.side {
                 let start = ((y + row) * atlas.atlasWidth + x) * 4
-                image += atlas.rgba[start..<start + Self.side * 4]
+                image += pixels[start..<start + Self.side * 4]
             }
         }
         rgba = image

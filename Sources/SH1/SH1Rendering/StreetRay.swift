@@ -109,9 +109,10 @@ package struct StreetRay {
         for y in max(page.y, center.y - Self.colorReach)...min(page.y + atlas.height - 1, center.y + Self.colorReach) {
             for x in max(page.x, center.x - Self.colorReach)...min(page.x + atlas.width - 1, center.x + Self.colorReach)
             {
-                let i = (y * atlas.atlasWidth + x) * 4
-                guard atlas.rgba[i + 3] != 0 else { continue }
-                sum += SIMD3(Float(atlas.rgba[i]), Float(atlas.rgba[i + 1]), Float(atlas.rgba[i + 2])) / 255
+                let color = SIMD4<Float>(atlas.color(at: [x, y]))
+                guard color.w != 0 else { continue }
+
+                sum += SIMD3(color.x, color.y, color.z) / 255
                 count += 1
             }
         }

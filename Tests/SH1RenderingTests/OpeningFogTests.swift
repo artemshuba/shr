@@ -144,7 +144,7 @@ func openingSubtitleBitmaps() throws {
             height: atlas.atlasHeight, mipmapped: false)
         input.storageMode = .shared
         let texture = try #require(device.makeTexture(descriptor: input))
-        try atlas.rgba.withUnsafeBytes { bytes in
+        try atlas.unpacked().withUnsafeBytes { bytes in
             let address = try #require(bytes.baseAddress)
             texture.replace(
                 region: MTLRegionMake2D(0, 0, input.width, input.height), mipmapLevel: 0,

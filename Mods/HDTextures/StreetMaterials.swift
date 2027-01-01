@@ -52,13 +52,14 @@ struct StreetMaterials {
             }
 
             texture = DeferredTexture {
-                CIImage(contentsOf: file).map { image in
-                    let matched = RepaintTone.match(
-                        LocalPicture.pixels(of: image, in: image.extent), scale: scale, to: page, palette: palette,
-                        region: region, highlights: highlights)
-                    let asset = TextureAsset(width: width, height: height, bytes: matched)
-                    return .generated(asset, colorEncoding: .linear)
+                LocalPicture.texture(width: width, height: height) {
+                    CIImage(contentsOf: file).map { image in
+                        RepaintTone.match(
+                            LocalPicture.pixels(of: image, in: image.extent), scale: scale, to: page,
+                            palette: palette, region: region, highlights: highlights)
+                    }
                 }
+                .map { .generated($0, colorEncoding: .linear) }
             }
         }
     }

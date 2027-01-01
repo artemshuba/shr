@@ -81,14 +81,14 @@ package struct SubtitleBitmap {
         let v = cell / GlyphMetrics.columns * GlyphMetrics.height
         for y in 0..<GlyphMetrics.height {
             for x in 0..<min(GlyphMetrics.width, width - place.x) {
-                let source = ((v + y) * font.width + u + x) * 4
-                guard font.rgba[source + 3] != 0 else { continue }
+                let color = font.color(at: [u + x, v + y])
+                guard color.w != 0 else { continue }
 
                 let target = ((place.y + y) * width + place.x + x) * 4
-                for c in 0..<4 { rgba[target + c] = font.rgba[source + c] }
+                for c in 0..<4 { rgba[target + c] = color[c] }
                 guard let factors else { continue }
 
-                for c in 0..<3 { rgba[target + c] = UInt8(min(255, Float(font.rgba[source + c]) * factors[c])) }
+                for c in 0..<3 { rgba[target + c] = UInt8(min(255, Float(color[c]) * factors[c])) }
             }
         }
     }

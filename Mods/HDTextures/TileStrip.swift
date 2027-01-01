@@ -53,19 +53,25 @@ struct TileStrip: Decodable {
     }
 
     /// The strip in the brightness of the disc.
-    func color(from file: URL) -> TextureAsset? { texture(from: file, isColor: true) }
+    func color(from file: URL) -> TextureAsset? {
+        size(in: file).flatMap { size in
+            LocalPicture.texture(width: size.x, height: size.y) { pixels(from: file, isColor: true) }
+        }
+    }
 
     /// The strip of the worn sheet, with the depth of its chips as the alpha. A layer of another mod needs the last
     /// slot of the material, so that both share one.
     func wear(from file: URL, depth: URL) -> TextureAsset? {
-        guard let color = texture(from: file, isColor: true), let height = texture(from: depth, isColor: false),
-            color.width == height.width, color.height == height.height
-        else { return nil }
+        guard let size = size(in: file), size == self.size(in: depth) else { return nil }
 
-        var pixels = color.bytes
-        let depths = height.bytes
-        for red in stride(from: 0, to: pixels.count, by: 4) { pixels[red + 3] = depths[red] }
-        return TextureAsset(width: color.width, height: color.height, bytes: pixels)
+        return LocalPicture.texture(width: size.x, height: size.y) {
+            guard var pixels = self.pixels(from: file, isColor: true),
+                let depths = self.pixels(from: depth, isColor: false)
+            else { return nil }
+
+            for red in stride(from: 0, to: pixels.count, by: 4) { pixels[red + 3] = depths[red] }
+            return pixels
+        }
     }
 
     /// From the atlas with all palettes to the strip.
@@ -77,13 +83,13 @@ struct TileStrip: Decodable {
         return [offset.x, offset.y, Float(atlas.atlasWidth) * scale.x, Float(atlas.atlasHeight) * scale.y]
     }
 
-    private func texture(from file: URL, isColor: Bool) -> TextureAsset? {
+    private func pixels(from file: URL, isColor: Bool) -> [UInt8]? {
         guard let size = size(in: file), let sheet = CIImage(contentsOf: file) else { return nil }
 
         // Core Image counts from below.
         let bounds = CGRect(x: 0, y: (rows - 1 - row) * size.y, width: size.x, height: size.y)
         let image =
             isColor ? sheet.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: log2(gain)]) : sheet
-        return TextureAsset(width: size.x, height: size.y, bytes: LocalPicture.pixels(of: image, in: bounds))
+        return LocalPicture.pixels(of: image, in: bounds)
     }
 }

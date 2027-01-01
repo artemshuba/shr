@@ -82,7 +82,7 @@ struct LampOcclusion {
 
                     let corners = part.corners[first..<(first + 3)]
                     let uv = crossing.blend(corners.map(\.uv))
-                    return WhitePixel.texel(atlas.rgba, width: atlas.atlasWidth, at: atlas.texel(at: uv))
+                    return WhitePixel.texel(atlas.color(at: atlas.texel(at: uv)))
                         .map { (corners, crossing, $0) }
                 }
             }

@@ -43,8 +43,8 @@ package enum TestDisc {
             })
     }()
 
-    /// How many maps of all other places stay in memory. Some tests go through every map of the game. All of these take
-    /// more than seven gigabytes, mostly for textures, and each one loads in a fraction of a second.
+    /// How many maps of all other places stay in memory. Some tests go through every map of the game, and
+    /// each one loads in a fraction of a second.
     private static let recentMapLimit = 4
     /// The maps of other places in memory, the latest one last.
     private static let recentMaps = Mutex<[MapKey]>([])

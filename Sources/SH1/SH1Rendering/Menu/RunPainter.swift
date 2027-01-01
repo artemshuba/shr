@@ -15,7 +15,7 @@ package struct RunPainter: Sendable {
         init(_ model: CharacterModel, variants: Set<Int>) {
             corners = model.skin.parts.filter { $0.variant.map(variants.contains) ?? true }.flatMap(\.corners)
             texture = ScreenCanvas.Texture(
-                width: model.atlas.atlasWidth, height: model.atlas.atlasHeight, rgba: model.atlas.rgba)
+                width: model.atlas.atlasWidth, height: model.atlas.atlasHeight, rgba: model.atlas.unpacked())
         }
     }
 

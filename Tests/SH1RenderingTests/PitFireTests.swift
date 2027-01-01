@@ -60,7 +60,7 @@ extension FireSprites {
     /// - Parameter place: On the texture page of the game.
     fileprivate func texel(_ place: SIMD2<Int>) -> SIMD4<Int> {
         let start = ((place.y - Self.firstLine) * atlas.atlasWidth + place.x) * 4
-        let bytes = atlas.rgba[start..<start + 4].map(Int.init)
+        let bytes = atlas.unpacked()[start..<start + 4].map(Int.init)
         // The atlas widens five bits to eight.
         func level(_ byte: Int) -> Int { (byte * 31 + 127) / 255 }
         return [level(bytes[0]), level(bytes[1]), level(bytes[2]), bytes[3]]

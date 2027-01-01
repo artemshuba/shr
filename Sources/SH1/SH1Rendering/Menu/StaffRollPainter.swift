@@ -88,10 +88,8 @@ package final class StaffRollPainter {
 
     /// - Returns: Nil for a hole.
     private func texel(_ place: SIMD2<Int>) -> SIMD3<Int>? {
-        let start = (place.y * roll.font.atlasWidth + place.x) * 4, rgba = roll.font.rgba
-        guard rgba[start + 3] > 0 else { return nil }
-
-        return SIMD3(Int(rgba[start]), Int(rgba[start + 1]), Int(rgba[start + 2]))
+        let color = roll.font.color(at: place)
+        return color.w > 0 ? SIMD3(Int(color.x), Int(color.y), Int(color.z)) : nil
     }
 
     private func put(_ strip: Strip, top: Int, on canvas: inout [Pixel], size: SIMD2<Int>) {

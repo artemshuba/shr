@@ -88,7 +88,16 @@ package final class Stage {
         @MainActor func light(_ mode: LightingMode) { component.mesh = mode == .original ? original : lit }
     }
 
+    /// A picture of the disc on the surfaces of the map.
+    private struct Sheet {
+        let atlas: Atlas
+        let image: TextureAsset
+        let cutouts: CutoutMap?
+    }
+
     private var openingMaterials: [OpeningDraw] = []
+    /// See ``sheet(of:named:)``.
+    private var sheets: [String: Sheet] = [:]
     private var smoothedParts = [SmoothedPart]()
     private var particles: FogParticles?
     private var streetBarriers: [StreetBarrier]?
@@ -278,7 +287,7 @@ package final class Stage {
         _ model: CharacterModel, mesh character: CharacterMesh, posed sample: PoseSample
     ) {
         let atlas = model.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(atlas)
         character.castsShadows = !model.translucent
         if model.masked {
             maskedBodies.insert(ObjectIdentifier(character))
@@ -624,10 +633,22 @@ package final class Stage {
         }
     }
 
+    /// Batches of several sectors can show one picture of the disc, which then stays one texture.
+    private func sheet(of atlas: Atlas, named name: String) -> Sheet {
+        if let known = sheets[name], known.atlas == atlas { return known }
+
+        // A room and the arena have shaders of their own, which look for the holes themselves.
+        let sheet = Sheet(
+            atlas: atlas, image: TextureAsset(atlas, isSmooth: true),
+            cutouts: room != nil || arena != nil ? nil : CutoutMap(atlas))
+        sheets[name] = sheet
+        return sheet
+    }
+
     /// In every ``LightingMode`` it adds its colors to the picture, without light and fog.
     private func installGlow(_ batch: MapScene.Batch, under root: Node, origin: SIMD3<Float> = .zero) {
         let atlas = batch.atlas, color = Self.plainColor
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(atlas)
         let vertices = (batch.corners + batch.overlays).map { corner in
             let point = corner.position - origin
             return Vertex(
@@ -658,18 +679,16 @@ package final class Stage {
         groups: ([MapScene.Corner]) -> [SurfaceGroup]
     ) {
         let atlas = batch.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.smoothPixels)
+        let sheet = sheet(of: atlas, named: batch.texture), image = sheet.image
         // LM packets already have CCW winding after import. A street sign
         // has separate coplanar faces for its lettering and plain backing.
         let diffuse = TextureReference.generated(image)
         let original = TextureMaterial(
             diffuse: diffuse, lightingEnabled: false, usesVertexColor: true,
             opacityThreshold: CutoutMap.threshold, cullMode: .back)
-        // The other two have shaders of their own, which look for the holes themselves.
-        let cutouts = room != nil || arena != nil ? nil : CutoutMap(atlas)
         let layers = batch.layers.sorted { $0.key < $1.key }.map { ($0.value, MeshDepthBias.layer($0.key)) }
         for (corners, bias) in layers + [(batch.overlays, .decal)] where !corners.isEmpty {
-            for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
+            for group in groups(corners).flatMap({ $0.split(by: sheet.cutouts) }) {
                 let node = Node(name: batch.texture)
                 let coordinates = group.street?.coordinates(group.corners, atlas: atlas)
                 let vertices = group.corners.enumerated().map { index, corner in
@@ -852,7 +871,7 @@ package final class Stage {
         if let layer {
             let node = Node(name: "Tree crowns")
             let a = layer.atlas
-            let texture = TextureAsset(width: a.atlasWidth, height: a.atlasHeight, bytes: a.rgba)
+            let texture = TextureAsset(a)
             // Where each corner of the diamond points, for the flashlight.
             let corners = [Vector2(0, 1), Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1)]
             let vertices = layer.sprites.flatMap { sprite in
@@ -889,6 +908,7 @@ package final class Stage {
     private func clearOutdoorFog() {
         particles?.detach()
         openingMaterials.removeAll()
+        sheets.removeAll()
         smoothedParts.removeAll()
         streetBarriers = nil
         fogMode = .original
@@ -1821,7 +1841,7 @@ package final class Stage {
 
     private func install(_ faces: CharacterSkin, of model: CharacterModel, glowingOn mesh: CharacterMesh) {
         let atlas = model.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(atlas)
         mesh.castsShadows = false
         mesh.install(
             faces, material: NightStreet.body(image: image, as: .glow, opacityThreshold: Self.cutout),

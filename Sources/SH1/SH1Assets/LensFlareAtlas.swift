@@ -28,6 +28,7 @@ package struct LensFlareAtlas: Sendable {
         guard page.width >= 128, page.height >= 96, page.palettes > 7 else {
             throw FormatError("BG_ETC has no lens flare.")
         }
+        let source = page.unpacked()
         var pixels = [UInt8](repeating: 0, count: Self.width * Self.height * 4)
         for picture in Picture.allCases {
             let (x, y, side, palette) = picture.source
@@ -35,7 +36,7 @@ package struct LensFlareAtlas: Sendable {
             for row in 0..<side {
                 let from = ((top + row) * page.atlasWidth + left) * 4
                 let to = (row * Self.width + picture.column) * 4
-                pixels.replaceSubrange(to..<(to + side * 4), with: page.rgba[from..<(from + side * 4)])
+                pixels.replaceSubrange(to..<(to + side * 4), with: source[from..<(from + side * 4)])
             }
         }
         rgba = pixels

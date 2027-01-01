@@ -14,7 +14,7 @@ private func paint(_ model: CharacterModel) -> [Int] {
     let atlas = model.atlas
     return model.uvs.reduce(into: [0, 0, 0]) { sum, uv in
         let x = Int(uv.x * Float(atlas.atlasWidth)), y = Int(uv.y * Float(atlas.atlasHeight))
-        for channel in 0..<3 { sum[channel] += Int(atlas.rgba[(y * atlas.atlasWidth + x) * 4 + channel]) }
+        for channel in 0..<3 { sum[channel] += Int(atlas.color(at: [x, y])[channel]) }
     }
 }
 

@@ -30,11 +30,12 @@ package struct TelevisionSheets: Sendable {
                 throw FormatError("Unexpected picture of a television.")
             }
 
+            let pixels = atlas.unpacked()
             for palette in 0..<sheet.palettes {
                 let x = palette % atlas.columns * atlas.width, y = palette / atlas.columns * atlas.height
                 for row in 0..<sheet.height {
                     let start = ((y + row) * atlas.atlasWidth + x) * 4
-                    image += atlas.rgba[start..<start + Self.width * 4]
+                    image += pixels[start..<start + Self.width * 4]
                 }
             }
         }

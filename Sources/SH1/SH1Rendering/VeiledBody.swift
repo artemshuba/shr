@@ -20,7 +20,7 @@ final class VeiledBody {
 
     init(parent: Node, model: CharacterModel, opacityThreshold: Float) {
         let atlas = model.atlas
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(atlas)
         material = NightStreet.body(image: image, as: .veil, opacityThreshold: opacityThreshold)
         parts = model.blendingSkin.parts
         part.material = material

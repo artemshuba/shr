@@ -55,10 +55,10 @@ struct CafePrint {
         guard LocalPicture.size(of: file) == size else { return nil }
 
         return DeferredTexture {
-            CIImage(contentsOf: file).map { image in
-                let pixels = LocalPicture.pixels(of: Self.fit(image), in: image.extent)
-                return .generated(TextureAsset(width: size.x, height: size.y, bytes: pixels), colorEncoding: .linear)
+            LocalPicture.texture(width: size.x, height: size.y) {
+                CIImage(contentsOf: file).map { LocalPicture.pixels(of: Self.fit($0), in: $0.extent) }
             }
+            .map { .generated($0, colorEncoding: .linear) }
         }
     }
 

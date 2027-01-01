@@ -2,14 +2,19 @@ import Foundation
 import simd
 
 /// One tile for each palette row of an indexed PlayStation TIM.
-public struct Atlas: Sendable {
+public struct Atlas: Equatable, Sendable {
     /// Colors in one palette row.
     private static let paletteSize = 16
 
     public let width, height, palettes, columns: Int
     public var atlasWidth: Int { width * columns }
     public var atlasHeight: Int { height * ((palettes + columns - 1) / columns) }
-    public let rgba: [UInt8]
+    /// The picture as the disc has it. Two texels share a byte, and the low four bits are the left one.
+    ///
+    /// A map has more than a hundred pictures with up to 64 palettes, which would take hundreds of megabytes unpacked.
+    private let indices: [UInt8]
+    /// The palettes one after another, as RGBA bytes in memory order.
+    private let colors: [UInt32]
     /// The palettes whose every visible color has the STP bit. An opaque packet writes it to the picture as the
     /// mask bit.
     let maskedPalettes: Set<Int>
@@ -41,10 +46,25 @@ public struct Atlas: Sendable {
                     return color == 0 || color & 0x8000 != 0
                 }
             })
-        let colors = (0..<count * Self.paletteSize).map { Self.color(data.u16(20 + $0 * 2)) }
-        rgba = Self.tiles(
-            indices: [UInt8](data[(block + 12)..<(block + 12 + w * h / 2)]), colors: colors,
-            rowBytes: w / 2, height: h, columns: cols)
+        colors = (0..<count * Self.paletteSize).map { Self.color(data.u16(20 + $0 * 2)) }
+        indices = [UInt8](data[(block + 12)..<(block + 12 + w * h / 2)])
+    }
+
+    /// The RGBA pixels of the image with all palettes. Unpacks them on every call, so keep the result while reading it.
+    public func unpacked() -> [UInt8] {
+        Self.tiles(indices: indices, colors: colors, rowBytes: width / 2, height: height, columns: columns)
+    }
+
+    /// One RGBA pixel of the image with all palettes, without unpacking the others.
+    public func color(at texel: SIMD2<Int>) -> SIMD4<UInt8> {
+        let palette = texel.y / height * columns + texel.x / width
+        guard palette < palettes else { return .zero }
+
+        let x = texel.x % width, pair = indices[texel.y % height * (width / 2) + x / 2]
+        let color = colors[palette * Self.paletteSize + Int(x.isMultiple(of: 2) ? pair & 15 : pair >> 4)]
+        return SIMD4(
+            UInt8(truncatingIfNeeded: color), UInt8(truncatingIfNeeded: color >> 8),
+            UInt8(truncatingIfNeeded: color >> 16), UInt8(truncatingIfNeeded: color >> 24))
     }
 
     /// The font of the messages, PAL FONT16.TIM.
@@ -123,8 +143,7 @@ public struct Atlas: Sendable {
     }
 
     package func isOpaque(at uv: SIMD2<Float>) -> Bool {
-        let place = texel(at: uv)
-        return rgba[(place.y * atlasWidth + place.x) * 4 + 3] != 0
+        color(at: texel(at: uv)).w != 0
     }
 
     /// The middle of a texel. A few faces name the column behind the last one, which the console never reaches because
@@ -148,7 +167,7 @@ public struct Atlas: Sendable {
             return from...min(max(Int((high * Float(size)).rounded(.up)) - 1, from), size - 1)
         }
         return texels(low.y, high.y, of: atlasHeight).contains { y in
-            texels(low.x, high.x, of: atlasWidth).contains { x in rgba[(y * atlasWidth + x) * 4 + 3] == 0 }
+            texels(low.x, high.x, of: atlasWidth).contains { x in color(at: [x, y]).w == 0 }
         }
     }
 }

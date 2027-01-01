@@ -40,10 +40,11 @@ struct StreetTint {
         self.atlas = atlas
         origin = palette / atlas.columns * atlas.height * atlas.atlasWidth + palette % atlas.columns * atlas.width
 
+        let pixels = atlas.unpacked()
         for y in 0..<atlas.height {
             for x in 0..<atlas.width {
                 let first = byte(x, y), point = SIMD2(Float(x), Float(y))
-                let rgb = SIMD3(Float(atlas.rgba[first]), Float(atlas.rgba[first + 1]), Float(atlas.rgba[first + 2]))
+                let rgb = SIMD3(Float(pixels[first]), Float(pixels[first + 1]), Float(pixels[first + 2]))
                 var covered: Float = 0
                 for disc in discs {
                     let distance = simd_distance(point, SIMD2(disc.x, disc.y))
@@ -59,7 +60,7 @@ struct StreetTint {
     private func bytes() -> [UInt8] {
         let ground = mean(weights: zip(paint, cover).map { 1 - max($0, $1) }, radius: Self.groundRadius)
         let line = mean(weights: paint, radius: Self.paintRadius)
-        var bytes = atlas.rgba
+        var bytes = atlas.unpacked()
         for y in 0..<atlas.height {
             for x in 0..<atlas.width {
                 let i = y * atlas.width + x, first = byte(x, y)

@@ -24,10 +24,11 @@ package struct WaterSheet: Sendable {
             throw FormatError("Unexpected picture of the water.")
         }
 
+        let pixels = atlas.unpacked()
         func channel(_ part: (x: Int, palette: Int), _ x: Int, _ y: Int, _ channel: Int) -> Int {
             let left = part.palette % atlas.columns * atlas.width + part.x
             let top = part.palette / atlas.columns * atlas.height
-            return Int(atlas.rgba[((top + y) * atlas.atlasWidth + left + x) * 4 + channel])
+            return Int(pixels[((top + y) * atlas.atlasWidth + left + x) * 4 + channel])
         }
 
         var image = [UInt8](repeating: .max, count: Self.width * Self.height * 4)

@@ -44,10 +44,15 @@ struct WhitePixel {
     /// The texel in an image that widens five bits to eight, or `nil` where it is transparent.
     static func texel(_ rgba: [UInt8], width: Int, at place: SIMD2<Int>) -> SIMD3<Int>? {
         let index = (place.y * width + place.x) * 4
-        guard rgba[index + 3] != 0 else { return nil }
+        return texel([rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]])
+    }
 
-        func channel(_ offset: Int) -> Int { (Int(rgba[index + offset]) * 31 + 127) / 255 }
-        return [channel(0), channel(1), channel(2)]
+    /// See ``texel(_:width:at:)``.
+    static func texel(_ rgba: SIMD4<UInt8>) -> SIMD3<Int>? {
+        guard rgba.w != 0 else { return nil }
+
+        func channel(_ value: UInt8) -> Int { (Int(value) * 31 + 127) / 255 }
+        return [channel(rgba.x), channel(rgba.y), channel(rgba.z)]
     }
 
     private mutating func draw(_ paint: Paint) {

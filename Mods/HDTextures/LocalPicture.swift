@@ -20,10 +20,19 @@ enum LocalPicture {
     static func texture(_ file: URL) -> TextureAsset? {
         guard let image = CIImage(contentsOf: file) else { return nil }
 
-        let asset = TextureAsset(
-            width: Int(image.extent.width), height: Int(image.extent.height),
-            bytes: pixels(of: image, in: image.extent))
-        asset.makeReloadable { CIImage(contentsOf: file).map { pixels(of: $0, in: $0.extent) } }
+        return texture(width: Int(image.extent.width), height: Int(image.extent.height)) {
+            CIImage(contentsOf: file).map { pixels(of: $0, in: $0.extent) }
+        }
+    }
+
+    /// A picture that the renderer can drop and make again.
+    static func texture(
+        width: Int, height: Int, pixels: @escaping @Sendable () -> [UInt8]?
+    ) -> TextureAsset? {
+        guard let bytes = pixels() else { return nil }
+
+        let asset = TextureAsset(width: width, height: height, bytes: bytes)
+        asset.makeReloadable(pixels)
         return asset
     }
 

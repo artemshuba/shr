@@ -47,7 +47,7 @@ final class PitFireMesh {
         atlasSize = [Float(atlas.atlasWidth), Float(atlas.atlasHeight)]
         part = MeshComponent(mesh: Mesh(vertices: []))
         part.castsShadows = false
-        let image = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+        let image = TextureAsset(atlas)
         material = ShaderMaterial(
             shaderID: Self.id, textures: [.generated(image, colorEncoding: .linear)],
             fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)

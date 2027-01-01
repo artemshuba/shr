@@ -63,7 +63,7 @@ final class CombatParticles {
         light.castsShadows = false
         blood.castsShadows = false
         if programmable {
-            let raw = TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba)
+            let raw = TextureAsset(atlas)
             light.material = ShaderMaterial(
                 shaderID: CombatPalette.id,
                 textures: [.generated(raw, colorEncoding: .linear)],
@@ -80,7 +80,7 @@ final class CombatParticles {
         }
         // The fixed blend fallback approximates subtractive blood with
         // a tinted alpha mask. Keep the flash, smoke and fog pages intact.
-        var pixels = atlas.rgba
+        var pixels = atlas.unpacked()
         for page in [0, 6] {
             for y in 0..<256 {
                 for x in 0..<256 {
@@ -236,7 +236,7 @@ final class CombatParticles {
     func layers(on ray: LampOcclusion.Ray) -> [WhitePixel.Layer] {
         packets.compactMap { packet in
             guard let place = packet.texel(on: ray),
-                let texel = WhitePixel.texel(atlas.rgba, width: atlas.atlasWidth, at: place)
+                let texel = WhitePixel.texel(atlas.color(at: place))
             else { return nil }
 
             let paint: WhitePixel.Paint =

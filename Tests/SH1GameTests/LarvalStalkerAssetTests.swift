@@ -38,7 +38,7 @@ func combatLarvalStalkerModel() throws {
     let model = try LarvalStalkerAssets(TestDisc.library()).model, atlas = model.atlas
     let paint = model.uvs.reduce(into: [0, 0, 0]) { sum, uv in
         let x = Int(uv.x * Float(atlas.atlasWidth)), y = Int(uv.y * Float(atlas.atlasHeight))
-        for channel in 0..<3 { sum[channel] += Int(atlas.rgba[(y * atlas.atlasWidth + x) * 4 + channel]) }
+        for channel in 0..<3 { sum[channel] += Int(atlas.color(at: [x, y])[channel]) }
     }
     #expect(model.triangles == 158 && model.translucent && model.masked)
     #expect(paint == [36275, 21577, 16286] && model.motionPath == "ANIM/CLD1.ANM")

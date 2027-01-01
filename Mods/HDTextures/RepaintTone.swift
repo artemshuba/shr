@@ -47,7 +47,7 @@ struct RepaintTone {
 
         let left = palette % atlas.columns * atlas.width + region.x
         let top = palette / atlas.columns * atlas.height + region.y
-        let page = sums(atlas.rgba, width: atlas.atlasWidth, left: left, top: top, scale: 1)
+        let page = sums(atlas.unpacked(), width: atlas.atlasWidth, left: left, top: top, scale: 1)
         let sheet = sums(repaint, width: columns * scale, left: 0, top: 0, scale: scale)
         ground = difference(page.ground, sheet.ground)
         paint = difference(page.paint, sheet.paint)

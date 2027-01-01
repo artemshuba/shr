@@ -7,8 +7,9 @@ extension Atlas {
     /// them. They stay transparent.
     package var smoothPixels: [UInt8] {
         let stride = atlasWidth * Self.texelSize
-        var pixels = rgba
-        rgba.withUnsafeBufferPointer { source in
+        let source = unpacked()
+        var pixels = source
+        source.withUnsafeBufferPointer { source in
             pixels.withUnsafeMutableBufferPointer { target in
                 for y in 0..<atlasHeight {
                     for x in 0..<atlasWidth where source[y * stride + x * Self.texelSize + 3] == 0 {

@@ -45,7 +45,7 @@ func localImage() throws {
             let first = model.positions(frame: 0)
             #expect(first.count == model.uvs.count)
             #expect(first.count > 0)
-            #expect(model.atlas.rgba.count == model.atlas.atlasWidth * model.atlas.atlasHeight * 4)
+            #expect(model.atlas.unpacked().count == model.atlas.atlasWidth * model.atlas.atlasHeight * 4)
             if name == "HERO" {
                 // The body with the two relaxed hands. Four more hands wait for a weapon, a run or the lighter.
                 let hidden = model.hands.filter { ![17, 19].contains($0.key) }
@@ -80,7 +80,7 @@ func localImage() throws {
         1, 0, 1, 0, 0x21, 0,  // One word, one row, four indices
     ])
     let atlas = try Atlas(tim)
-    #expect(atlas.rgba == [255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0])
+    #expect(atlas.unpacked() == [255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0])
     #expect(try atlas.uv(0, 0, 0) == SIMD2<Float>(0.125, 0.5))
     #expect(throws: FormatError.self) { try Atlas(tim.dropLast()) }
 }
@@ -105,6 +105,7 @@ func localImage() throws {
     let atlas = try Atlas(tim)
 
     #expect(atlas.columns == 3 && atlas.atlasWidth == 24 && atlas.atlasHeight == 4)
+    let pixels = atlas.unpacked()
     for y in 0..<atlas.atlasHeight {
         for x in 0..<atlas.atlasWidth {
             let palette = y / height * atlas.columns + x / width
@@ -112,7 +113,9 @@ func localImage() throws {
             let value = palette < palettes ? color(palette, y % height * width + x % width) : 0
             let channels = [0, 5, 10].map { UInt8(((value >> $0) & 31) * 255 / 31) }
             let texel = (y * atlas.atlasWidth + x) * 4
-            #expect(Array(atlas.rgba[texel..<texel + 4]) == channels + [value == 0 ? 0 : 255], "\(x), \(y)")
+            #expect(Array(pixels[texel..<texel + 4]) == channels + [value == 0 ? 0 : 255], "\(x), \(y)")
+            let color = atlas.color(at: [x, y])
+            #expect([color.x, color.y, color.z, color.w] == channels + [value == 0 ? 0 : 255], "\(x), \(y)")
         }
     }
 }

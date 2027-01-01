@@ -14,7 +14,7 @@ extension Atlas {
 
         let left = palette % columns * width, top = palette / columns * height
         return (top..<top + height).allSatisfy { row in
-            (left..<left + width).allSatisfy { rgba[4 * (row * atlasWidth + $0) + 3] == .max }
+            (left..<left + width).allSatisfy { color(at: [$0, row]).w == .max }
         }
     }
 }

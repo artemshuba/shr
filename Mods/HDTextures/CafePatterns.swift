@@ -70,11 +70,13 @@ struct CafePatterns {
             ]
             let file = file
             return DeferredTexture {
-                CIImage(contentsOf: file).map { image in
-                    let pattern = image.cropped(to: bounds).applyingFilter("CIColorMatrix", parameters: parameters)
-                    let pixels = LocalPicture.pixels(of: pattern, in: bounds)
-                    return .generated(TextureAsset(width: side, height: side, bytes: pixels), colorEncoding: .linear)
+                LocalPicture.texture(width: side, height: side) {
+                    CIImage(contentsOf: file).map { image in
+                        let pattern = image.cropped(to: bounds).applyingFilter("CIColorMatrix", parameters: parameters)
+                        return LocalPicture.pixels(of: pattern, in: bounds)
+                    }
                 }
+                .map { .generated($0, colorEncoding: .linear) }
             }
         }
     }

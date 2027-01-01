@@ -27,15 +27,15 @@ func bloodLiesOnTheGround() throws {
 @Test(.needsDisc)
 func holesTakeTheColorBesideThem() throws {
     let atlas = try #require(try TestDisc.map(.town).batches.first { $0.texture == "THR0702H" }).atlas
-    let pixels = atlas.smoothPixels, texels = atlas.rgba.count / 4
-    #expect(pixels.count == atlas.rgba.count)
+    let source = atlas.unpacked(), pixels = atlas.smoothPixels, texels = source.count / 4
+    #expect(pixels.count == source.count)
 
     // Only the color of holes changes, never the picture or its outline.
     let isSame = (0..<texels).allSatisfy { texel in
         let range = texel * 4..<texel * 4 + 4
-        return atlas.rgba[range.lowerBound + 3] == 0
-            ? pixels[range.lowerBound + 3] == 0 : pixels[range] == atlas.rgba[range]
+        return source[range.lowerBound + 3] == 0
+            ? pixels[range.lowerBound + 3] == 0 : pixels[range] == source[range]
     }
     #expect(isSame)
-    #expect(pixels != atlas.rgba)
+    #expect(pixels != source)
 }

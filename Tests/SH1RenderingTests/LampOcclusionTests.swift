@@ -197,7 +197,7 @@ import simd
         position: place + SIMD3(0.6, 0.2, -0.8) * distance, direction: simd_normalize([-0.4, -0.2, 0.9]))
     let mesh = CharacterMesh(parent: picture.output.scene.root)
     let material = NightStreet.body(
-        image: TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.rgba),
+        image: TextureAsset(width: atlas.atlasWidth, height: atlas.atlasHeight, bytes: atlas.unpacked()),
         as: .translucentBody, opacityThreshold: 0.4)
     NightStreet.light(material, .on, lamp: lamp)
     TranslucentBody.setFade(fade, on: material)

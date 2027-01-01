@@ -57,11 +57,12 @@ package struct TwinfeelerSprites: Sendable {
         func copy(_ atlas: Atlas, _ palette: Int, from origin: SIMD2<Int>, size: SIMD2<Int>, to place: SIMD2<Int>?) {
             guard let place else { return }
 
+            let pixels = atlas.unpacked()
             let tile = SIMD2(palette % atlas.columns * atlas.width, palette / atlas.columns * atlas.height)
             for y in 0..<size.y {
                 let source = ((tile.y + origin.y + y) * atlas.atlasWidth + tile.x + origin.x) * 4
                 let target = ((place.y + y) * Self.side + place.x) * 4
-                image.replaceSubrange(target..<target + size.x * 4, with: atlas.rgba[source..<source + size.x * 4])
+                image.replaceSubrange(target..<target + size.x * 4, with: pixels[source..<source + size.x * 4])
             }
         }
         for (picture, atlas, origin) in [

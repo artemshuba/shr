@@ -17,13 +17,25 @@ struct CutoutMap {
     init(_ atlas: Atlas) {
         width = atlas.atlasWidth
         height = atlas.atlasHeight
-        let limit = UInt8(Self.threshold * 255), stride = width + 1
+        let limit = UInt8(Self.threshold * 255), width = width, height = height, stride = width + 1
         var sums = [Int32](repeating: 0, count: stride * (height + 1))
-        for y in 0..<height {
-            var row: Int32 = 0
-            for x in 0..<width {
-                if atlas.rgba[(y * width + x) * 4 + 3] <= limit { row += 1 }
-                sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row
+        // Loading a place goes through every texel of its pictures, where array subscripts and ranges cost far more than
+        // the sums in a debug build.
+        atlas.unpacked().withUnsafeBufferPointer { pixels in
+            sums.withUnsafeMutableBufferPointer { sums in
+                guard var texel = pixels.baseAddress, var above = sums.baseAddress else { return }
+
+                for _ in 0..<height {
+                    let below = above + stride
+                    var row: Int32 = 0, x = 0
+                    while x < width {
+                        if texel[3] <= limit { row += 1 }
+                        x += 1
+                        below[x] = above[x] + row
+                        texel += 4
+                    }
+                    above = below
+                }
             }
         }
         holes = sums
