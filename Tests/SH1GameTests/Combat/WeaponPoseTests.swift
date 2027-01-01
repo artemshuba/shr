@@ -420,7 +420,7 @@ func combatWeaponGrip() throws {
 }
 
 // Direct calls on the player's disc. Addresses come from EUR sym.bodyprog.txt
-// and object offsets, independently checked in Tools/SH1Analysis/combat_pal.py.
+// and object offsets.
 // The last call belongs to the Groaner jump handler in combatGroanerDispatch.
 @Test(.needsDisc)
 func combatPALBindings() throws {
