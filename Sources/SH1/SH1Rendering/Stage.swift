@@ -219,6 +219,9 @@ package final class Stage {
     /// Those of the scenes. In an arena Harry's other keys have the numbers of the opening.
     private var sceneKeys: HeroKeys?
     private var mapNode: Node?
+    /// Asks for the shader of ``LampRoom``. It is there only in Enhanced, because the other modes would look different
+    /// with a lit material in the picture.
+    private var lampRoomWarmup: Node?
     /// Nil for a map that is one piece.
     private var sectors: SectorNodes?
     /// Everything that the functions of the map have put into it so far.
@@ -261,6 +264,7 @@ package final class Stage {
             try PitFireMesh.register(on: metal)
             try PitFlame.register(on: metal)
             try PitSurface.register(on: metal)
+            try LampRoom.register(on: metal)
             try TwinfeelerMesh.register(on: metal)
             try StormMesh.register(on: metal)
         }
@@ -417,6 +421,12 @@ package final class Stage {
         pitEmbers = map.fire != nil ? PitEmberMesh(parent: root) : nil
         // The room would be black for a moment when Enhanced begins.
         if arena != nil { ShaderWarmup.add([PitSurface.id], to: root, blending: .fallbackSurface) }
+        lampRoomWarmup = arena == nil ? Node(name: "Lamp room") : nil
+        if let lampRoomWarmup {
+            ShaderWarmup.add([LampRoom.id], to: lampRoomWarmup, blending: .fallbackSurface)
+            lampRoomWarmup.isVisible = lightingMode == .enhanced
+            root.addChild(lampRoomWarmup)
+        }
         scene.root.addChild(root)
         mapNode = root
         arenaLight = arena == nil ? nil : OpeningLight(night: map.lamp?.environment ?? .fire)
@@ -924,6 +934,10 @@ package final class Stage {
         if isIndoors != self.isIndoors {
             self.isIndoors = isIndoors
             lights?.look = flashlightLook
+            // The original has shaders of its own for the night, which must stay.
+            if lightingMode == .enhanced {
+                for draw in openingMaterials { light(draw) }
+            }
         }
         guard isInDayRoom != self.isInDayRoom else { return }
 
@@ -1034,6 +1048,7 @@ package final class Stage {
         clearLighting()
         lightingMode = mode
         combatParticles?.fadesSmoothly = mode == .enhanced
+        lampRoomWarmup?.isVisible = mode == .enhanced
         try lightScene()
         updateRoomFog()
         updateClouds()
@@ -1065,7 +1080,7 @@ package final class Stage {
     }
 
     /// In Enhanced, a look that the shader of the street draws keeps its appearance from Dynamic. The other looks and
-    /// the original use standard materials.
+    /// the original use standard materials, except in a dark room, see ``LampRoom``.
     private func light(_ draw: OpeningDraw) {
         guard !draw.isOutside else { return }
 
@@ -1092,6 +1107,10 @@ package final class Stage {
         LitStreet.setDistanceFog(painted, on: draw.shader)
         draw.shader.shaderID = painted ? LitStreet.id : streetShader
         draw.shader.baked = enhanced && !painted ? look?.material ?? draw.enhanced : nil
+        if enhanced, isNight, isIndoors, fixedLamp == nil, look == nil, draw.enhanced.lightingEnabled {
+            draw.shader.shaderID = LampRoom.id
+            draw.shader.baked = nil
+        }
     }
 
     private func light(actor material: ShaderMaterial) {
@@ -1453,7 +1472,7 @@ package final class Stage {
             lights?.updateFlashlight(nil, share: 0)
         }
 
-        for draw in openingMaterials where !draw.enhanced.lightingEnabled { light(draw) }
+        for draw in openingMaterials where lightingMode == .enhanced || !draw.enhanced.lightingEnabled { light(draw) }
         lastAngles = nil
         clearBodies()
         runtime.requestRender()
@@ -1478,6 +1497,9 @@ package final class Stage {
             NightStreet.light(veil.material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
         }
 
+        for draw in openingMaterials where draw.shader.shaderID == LampRoom.id {
+            LampRoom.light(draw.shader, lamp: lamp, share: Float(light.steady.spot) / 4096)
+        }
         if fixedLamp == nil { lights?.updateFlashlight(lamp, share: Self.share(of: light)) }
         combatParticles?.setNight(environment, brightness: brightness)
         beamMesh?.brightness = brightness
