@@ -10,7 +10,7 @@ All mods below come with SHR and start off. Switch them under **OPTION → Mods*
 
 | Mod | What it does | Where |
 | --- | --- | --- |
-| [HD Textures](HDTextures/README.md) | Sharper pictures for streets, walls, signs and furniture. Needs a [pack](HDTextures/README.md#install), which is not finished yet | The first streets, the alley, part of the old town, Café 5to2 |
+| [HD Textures](HDTextures/README.md) | High-resolution textures for streets, buildings and furniture. Needs a [pack](HDTextures/README.md#install), which is still growing | The first streets, the alley, Old Silent Hill, Café 5to2 |
 | [Overcast Sky](OvercastSky) | A sky that brightens above the fog, lights the streets and reflects in the road. Needs Enhanced lighting | The streets of the town |
 | [Leaves and Litter](LeavesAndLitter) | Leaves, twigs, papers and dirt along the curbs. Harry and the monsters brush them aside | The streets of the town |
 | [Wind](Wind) | Gusts that carry leaves, litter and snow, also into the café through its broken windows | The streets of the town, Café 5to2 |

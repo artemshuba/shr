@@ -1,42 +1,19 @@
 # HD Textures
 
-Sharper pictures in place of the textures of the disc. The aim is the same town with more detail, not a new design: colors, stains, signs and layout stay those of the original.
+High-resolution textures for streets, buildings and Café 5to2. They are upscaled with AI and kept close to the original.
 
-![The Horned Moon Dance sign from the disc and with HD Textures](../../docs/images/hd-textures.jpg)
+![Harry in front of a house, original and HD](../../docs/images/hd-textures.jpg)
 
-*Left: the disc. Right: HD Textures.*
+*Left: original. Right: HD.*
 
-The code is part of SHR. The pictures are a separate pack, because they are large and still being made.
+The textures are a [separate download](https://github.com/artemshuba/shr-hd-textures), with more screenshots there. What the pack does not cover yet looks as on the disc.
 
 ## Install
 
-1. Download `SHR-HD-Textures-<version>.zip` from the [releases of the pack](https://github.com/artemshuba/shr-hd-textures/releases).
-2. Start SHR, choose **OPTION → Mods → Install Texture Pack** and pick the zip, or the folder if your browser has unpacked it.
+1. Download the zip from [Releases](https://github.com/artemshuba/shr-hd-textures/releases).
+2. In SHR, open **OPTION → Mods → Install Texture Pack** and choose the zip.
 
-SHR copies the pack to its own folder and turns **HD Textures** on, also in the middle of a game. You can delete the download afterwards. A newer version goes in the same way and replaces the old one.
-
-To do it by hand, put the folder `HD Textures` into `~/Library/Application Support/SHR/Mods/` and start SHR again.
-
-Without a pack the switch is gray and the game shows the textures of the disc. The same happens to every surface that a pack has no picture for.
-
-## Progress
-
-Version 0.1 of the pack covers the beginning of the game:
-
-| Place | State |
-| --- | --- |
-| Crash site and the first streets | Mostly done, 18 pages |
-| Alley and the nightmare | Mostly done, 7 pages |
-| Café 5to2 | Done: all 55 palettes of the room, its things and the view outside |
-| Old Silent Hill | Done: all 170 pages |
-| School, hospital, sewers, resort area, the other world | Not begun |
-| Harry, other characters and monsters | Not begun, as on the disc |
-
-A page is a sheet of up to 256 × 256 texels with several surfaces and palettes. A page that counts here can still have parts from the disc, such as small lettering that a repaint would change.
-
-## How the pictures are made
-
-The pictures are repaints of the original textures by an image model, one page at a time, with the original as the reference. Each is then checked against the disc: the outline, the colors and the lettering have to match. Where a repaint invents or loses something, a mask keeps the texture of the disc, or a new version replaces it.
+New versions install the same way. To install by hand, put the folder `HD Textures` into `~/Library/Application Support/SHR/Mods/` and start SHR again.
 
 ## The pack
 
