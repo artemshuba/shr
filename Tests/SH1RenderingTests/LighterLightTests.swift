@@ -203,3 +203,32 @@ import Testing
     }
     #expect(try await picture(0, drops: drops) == full)
 }
+
+// Screen_FadeUpdate takes the same amount from every pixel. No part of the picture gets brighter on the way.
+@Test(.needsDisc, .needsMetal, arguments: [false, true])
+@MainActor func fadeOnlyDarkensThePicture(_ isEnhanced: Bool) async throws {
+    let hero = try TestDisc.library().model("HERO")
+    let world = World(map: try TestDisc.map(.opening))
+    let stage = try Stage { _ in }
+    stage.install(world)
+    if isEnhanced { try stage.setLighting(.enhanced) }
+    let camera = CameraPose(position: [-5.5, 1.65, -155.5], yaw: .pi, pitch: 0.1)
+
+    func picture(_ blackness: Float, levels: Int = 0) async throws -> [Double] {
+        stage.render(
+            camera: camera, fov: world.defaultFOV, player: nil, hero: hero, lostLevels: levels, blackness: blackness)
+        let image = try #require(await stage.output.renderImage(size: CGSize(width: 320, height: 180), shaderTime: 0))
+        return image.rgba8Pixels.enumerated().filter { $0.offset % 4 != 3 }.map { Double($0.element) }
+    }
+
+    // The fade comes after the levels that a held picture loses.
+    for levels in [0, 6] {
+        let full = try await picture(0, levels: levels)
+        #expect(full.contains { $0 > 60 })
+        for blackness: Float in [0.05, 0.3, 0.7, 1] {
+            let faded = try await picture(blackness, levels: levels), loss = Double(blackness) * 255
+            let wrong = zip(full, faded).count { abs(max(0, $0 - loss) - $1) > 2.5 }
+            #expect(wrong < 100, "\(blackness) with \(levels) levels, \(wrong) channels")
+        }
+    }
+}

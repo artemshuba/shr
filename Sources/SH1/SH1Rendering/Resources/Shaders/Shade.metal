@@ -6,5 +6,7 @@ fragment float4 screen_shade(ShaderMaterialVertex in [[stage_in]], float4 previo
     float3 behind = combat_encode(combat_display(previous.rgb, frame));
     // vector0.w has the level of the brightness screen if that comes last.
     float3 rgb = max(behind - params.vector0.xyz / 31.0f, min(behind, params.vector0.w / 31.0f));
+    // vector1.x is what a fade takes, which leaves nothing in the end.
+    rgb = max(rgb - params.vector1.x, 0.0f);
     return float4(atomic_invert_view_transform(combat_decode(rgb), frame), 1.0f);
 }

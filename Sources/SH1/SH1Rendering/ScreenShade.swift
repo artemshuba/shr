@@ -3,7 +3,8 @@ import Metal
 import SHCore
 import simd
 
-/// Darkens the finished picture while another place loads, or tints it for a scene, see `screen_shade` in Shade.metal.
+/// Darkens the finished picture while another place loads, tints it for a scene or fades it, see `screen_shade` in
+/// Shade.metal.
 @MainActor
 final class ScreenShade {
     private static let id = "shr.shade"
@@ -11,10 +12,14 @@ final class ScreenShade {
     private let cover: ScreenCover
     private let material: ShaderMaterial
 
-    init(parent: Node) {
+    /// - Parameter isLast: Whether it lies over every other layer.
+    init(parent: Node, isLast: Bool = false) {
         material = ShaderMaterial(
             shaderID: Self.id, fallbackLightingEnabled: false, rasterBlendMode: .alphaBlend, cullMode: .none)
-        cover = ScreenCover(name: "Shade", parent: parent, material: material)
+        cover =
+            isLast
+            ? ScreenCover(name: "Fade", parent: parent, material: material, distance: ScreenCover.lastDistance)
+            : ScreenCover(name: "Shade", parent: parent, material: material)
         ShaderWarmup.add([Self.id], to: parent)
     }
 
@@ -43,5 +48,21 @@ final class ScreenShade {
 
         cover.place(before: view)
         material.parameters.vector0 = SIMD4(SIMD3<Float>(levels), Self.black(brightness))
+    }
+
+    /// Screen_FadeUpdate takes the same amount from every pixel, so the dark parts of the picture are gone long before
+    /// the bright ones.
+    ///
+    /// - Parameters:
+    ///   - blackness: From 0 to 1.
+    ///   - view: In the renderer's space.
+    func fade(_ blackness: Float, view: CameraView) {
+        guard blackness > 0 else {
+            cover.hide()
+            return
+        }
+
+        cover.place(before: view)
+        material.parameters.vector1.x = blackness
     }
 }

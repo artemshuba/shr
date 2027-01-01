@@ -191,6 +191,8 @@ package final class Stage {
     private var flame: LighterSprite?
     private var fire: LighterFire?
     private var shade: ScreenShade?
+    /// Lies over all other layers of the picture.
+    private var fade: ScreenShade?
     /// Only in the last room.
     private var afterimageLayer: AfterimageLayer?
     private var softFocus: SoftFocusLayer?
@@ -410,6 +412,7 @@ package final class Stage {
         let metal = map.story == nil ? nil : runtime.renderer as? MetalRenderer
         afterimageLayer = metal.flatMap { AfterimageLayer(parent: root, renderer: $0) }
         softFocus = metal.flatMap { SoftFocusLayer(parent: root, renderer: $0) }
+        fade = runtime.renderer is MetalRenderer ? ScreenShade(parent: root, isLast: true) : nil
         pitFire = (map.fire ?? map.story?.fireSprites).map { PitFireMesh(parent: root, sprites: $0) }
         drool = map.lamp == nil ? nil : combatAssets.map { DroolMesh(parent: root, sprites: $0.drool) }
         let hasAcid = map.location == .mall || map.location == .roof
@@ -2048,6 +2051,7 @@ package final class Stage {
         softFocus?.update(
             isOn: isSoft, size: output.pictureSize,
             brightness: lightingMode == .original ? (night == nil ? 0 : NightStreet.brightness) : nil, view: view)
+        fade?.fade(blackness, view: view)
         if let pit, let night { pitLights?.update(night.steady, particles: pit.particles) }
         updatePitFire(pit, time: sceneTime, view: view, fov: fov)
         if pit == nil {

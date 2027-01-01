@@ -7,6 +7,8 @@ import simd
 struct ScreenCover {
     /// Just beyond the near plane.
     private static let distance: Float = 0.052
+    /// For the layer that comes after all others, closer to the near plane.
+    static let lastDistance: Float = 0.051
     /// Half the size of the layer. It covers any window from this close.
     private static let reach: Float = 1
     /// The corners of the layer in its two triangles.
@@ -14,9 +16,11 @@ struct ScreenCover {
 
     private let node: Node
     private let part: MeshComponent
+    private let distance: Float
 
     /// Nothing shows before the first ``place(before:)``.
-    init(name: String, parent: Node, material: ShaderMaterial) {
+    init(name: String, parent: Node, material: ShaderMaterial, distance: Float = Self.distance) {
+        self.distance = distance
         let empty = Vertex(position: .zero, color: .zero, uv: .zero)
         part = MeshComponent(mesh: Mesh(vertices: Array(repeating: empty, count: Self.corners.count)))
         part.castsShadows = false
@@ -33,7 +37,7 @@ struct ScreenCover {
     /// - Parameter view: In the renderer's space.
     func place(before view: CameraView) {
         node.isVisible = true
-        let center = view.point(at: [0, 0, Self.distance])
+        let center = view.point(at: [0, 0, distance])
         part.mesh.mutateVertices { vertices in
             for (index, corner) in Self.corners.enumerated() {
                 let point = center + (view.pictureRight * corner.x + view.pictureUp * corner.y) * Self.reach

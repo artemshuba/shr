@@ -17,24 +17,11 @@ struct LocationView: View {
         let runtime = session.stage.output.runtime
         SceneView(runtime: runtime, renderingMode: active ? .continuous : .onDemand)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { layers.brightness(-session.blackOpacity).allowsHitTesting(false) }
             .overlay {
-                if let screen = session.screen { StoryScreenView(screen: screen).allowsHitTesting(false) }
+                // The stage has faded the picture itself. What it draws once nothing shows any more stays hidden.
+                if session.blackOpacity >= 1 { Color.black.allowsHitTesting(false) }
             }
-            .overlay {
-                if let cursor = session.cursor { StoryCursorView(cursor: cursor).allowsHitTesting(false) }
-            }
-            .overlay {
-                StoryOverlay(
-                    subtitle: session.subtitle, image: session.subtitleImage, choice: session.choiceImage,
-                    choiceRow: session.choiceRow,
-                    borderOpacity: session.borderOpacity, isFramed: session.isFramed
-                )
-                .allowsHitTesting(false)
-            }
-            .overlay {
-                if let image = session.pauseImage { PauseView(image: image).allowsHitTesting(false) }
-            }
-            .overlay { ScreenDarkness(level: session.blackOpacity).allowsHitTesting(false) }
             .overlay {
                 Color.white.opacity(session.whiteOpacity).blendMode(.plusLighter).allowsHitTesting(false)
             }
@@ -75,6 +62,19 @@ struct LocationView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
                 session.stopMoving()
             }
+    }
+
+    /// What lies over the picture and fades with it.
+    private var layers: some View {
+        ZStack {
+            if let screen = session.screen { StoryScreenView(screen: screen) }
+            if let cursor = session.cursor { StoryCursorView(cursor: cursor) }
+            StoryOverlay(
+                subtitle: session.subtitle, image: session.subtitleImage, choice: session.choiceImage,
+                choiceRow: session.choiceRow,
+                borderOpacity: session.borderOpacity, isFramed: session.isFramed)
+            if let image = session.pauseImage { PauseView(image: image) }
+        }
     }
 
     private func monitorMovement(_ enabled: Bool) {

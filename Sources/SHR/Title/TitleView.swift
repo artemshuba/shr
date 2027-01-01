@@ -35,13 +35,16 @@ struct TitleView: View {
 
     private var content: some View {
         ZStack {
-            title.isWhite ? Color.white : .black
-            if let picture = title.picture {
-                Image(decorative: picture, scale: 1)
-                    .resizable()
-                    .aspectRatio(Self.proportions, contentMode: .fit)
+            // Screen_FadeUpdate takes the same amount from every pixel.
+            ZStack {
+                title.isWhite ? Color.white : .black
+                if let picture = title.picture {
+                    Image(decorative: picture, scale: 1)
+                        .resizable()
+                        .aspectRatio(Self.proportions, contentMode: .fit)
+                }
             }
-            ScreenDarkness(level: title.blackOpacity)
+            .brightness(-title.blackOpacity)
             // The picture stays black while a movie has the screen.
             if let movie = title.movieImage { Image(decorative: movie, scale: 1).resizable().scaledToFit() }
         }

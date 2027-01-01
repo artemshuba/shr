@@ -230,7 +230,7 @@ private func story(flags: Set<Int>, until isDone: (World) -> Bool) throws -> Wor
     let plain = try await painter.paint(first, combat: first.combat), taken = 40
     let blackness = Float(taken) / 255
     _ = try await painter.paint(first, combat: first.combat, afterimage: .records, blackness: blackness, time: 1)
-    // The fade itself lies over the whole view and is not in this picture.
+    // The fade of this picture is over.
     let held = try await painter.paint(first, combat: first.combat, afterimage: .holds, time: 1.04)
 
     let error = zip(plain, held).reduce(0) { sum, pair in
