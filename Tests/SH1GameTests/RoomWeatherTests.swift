@@ -194,18 +194,33 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         #expect(world.weather.drops == 300)
     }
 
+    /// The bus and the store are the only rooms by day with a street behind their windows.
+    @Test func theBusAndTheStoreShowTheStreet() throws {
+        let map = try TestDisc.map(.townHouses), bus = SIMD2(-3, 0), store = SIMD2(-4, 0)
+        let shown = map.sectors.map(\.place).filter { WindowView(from: $0, of: .townHouses) != nil }
+        #expect(Set(shown) == [bus, store] && WindowView(from: bus, of: .schoolAfter) == nil)
+
+        for place in shown {
+            let view = try #require(WindowView(from: place, of: .townHouses))
+            let sector = try #require(map.sectors.first { $0.place == place })
+            let corners = map.batches[sector.batches].flatMap { $0.layers.values.flatMap { $0 } + $0.overlays }
+            let (inside, outside) = view.split(corners)
+            #expect(!inside.isEmpty && !outside.isEmpty && inside.count + outside.count == corners.count)
+        }
+    }
+
     /// WeatherParticle_Update of MAP2_S02 stops in one room and knows no walls.
     @Test func itSnowsInTheCenterButNotInTheShop() throws {
         #expect((0..<30).filter { !SnowWalls.open($0, of: .centralTown) } == [17])
 
         var world = try World(visiting: .centralTown)
-        #expect(world.weather.flakes == 300 && !world.snowflakes.isEmpty)
+        #expect(world.weather.flakes == 300 && !world.snowflakes.isEmpty && !world.isIndoors)
 
         let shop = SIMD2<Float>(-221, -108)
         world.player.place(at: shop, facing: 0, collision: world.collision)
         world.visit?.findRoom(at: shop)
         world.advance(seconds: 0.1, controls: [], running: false)
-        #expect(world.visit?.room == 17 && world.snowflakes.isEmpty)
+        #expect(world.visit?.room == 17 && world.snowflakes.isEmpty && world.isIndoors)
     }
 
     /// It rains in all of the other town but its shop, and only in one yard of the mall. Particle_SoundUpdate does not
@@ -215,12 +230,12 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         #expect((0..<30).filter { SnowWalls.open($0, of: .mall) } == [20])
 
         var town = try World(visiting: .otherTown)
-        #expect(town.weather.drops == 300 && !town.raindrops.isEmpty && town.rainMix != nil)
+        #expect(town.weather.drops == 300 && !town.raindrops.isEmpty && town.rainMix != nil && !town.isIndoors)
         let shop = SIMD2<Float>(-221, -108)
         town.player.place(at: shop, facing: 0, collision: town.collision)
         town.visit?.findRoom(at: shop)
         town.advance(seconds: 0.1, controls: [], running: false)
-        #expect(town.visit?.room == 17 && town.raindrops.isEmpty)
+        #expect(town.visit?.room == 17 && town.raindrops.isEmpty && town.isIndoors)
 
         var mall = try World(visiting: .mall)
         #expect(mall.weather.drops == 300 && mall.raindrops.isEmpty && mall.rainMix == nil)
@@ -230,6 +245,11 @@ private let still = CameraPose(position: [0, 2, 0], yaw: 0, pitch: 0)
         mall.visit?.findRoom(at: yard)
         mall.advance(seconds: 2, controls: [], running: false)
         #expect(mall.visit?.room == 20 && !mall.raindrops.isEmpty)
+
+        // Behind it is the first hall. The street begins on the other side.
+        #expect(mall.isIndoors)
+        mall.player.place(at: [136, -140], facing: 0, collision: mall.collision)
+        #expect(!mall.isIndoors)
     }
 
     /// WeatherParticle_SystemUpdate of MAP1_S06 names four rooms with a window or a door to the snow.

@@ -23,7 +23,7 @@ struct SnowWalls: Equatable, Sendable {
     private static let schoolDoor = 14
     /// The antique shop of MAP2_S02 and MAP4_S02 has neither a window nor snow or rain.
     private static let antiqueShop = 17
-    /// The only room of MAP4_S03 under the open sky, and the wall of the mall there.
+    /// The only room of MAP4_S03 with rain, and the wall of the mall there. The hall behind it is dry.
     private static let mallYard = 20
     private static let mallFront = SnowWall([133, 130], [133, 150])
     /// The rooms of MAP5_S03 with a window. No other room there has snow.
@@ -67,6 +67,13 @@ struct SnowWalls: Equatable, Sendable {
         case .motel: motelWindows[room] != nil
         default: true
         }
+    }
+
+    /// Whether a place has a roof although its room shows rain.
+    ///
+    /// - Parameter harry: In the original's space, Q12.
+    static func shelter(_ harry: SIMD3<Int>, in room: Int, of location: Location) -> Bool {
+        location == .mall && room == mallYard && mallFront.hides([harry.x, harry.z])
     }
 
     /// WeatherParticle_SystemUpdate as a room loads.
@@ -124,6 +131,16 @@ struct SnowWalls: Equatable, Sendable {
         return isHidden ? last.mirrored(flake) : flake
     }
 
+    /// The walls with the windows of a room of MAP0_S02. Nil for one without windows.
+    static func houseWalls(_ room: Int) -> [SnowWall]? {
+        switch room {
+        case 2: box([-101.5, 23.8], [-101.5, 17], [-98.5, 17], [-98.5, 23.8])
+        case 3: [SnowWall([-145, 15.5], [-135, 15.5])]
+        case 4: [SnowWall([-184, 23], [-184, 16])]
+        default: nil
+        }
+    }
+
     // MARK: - Maps
 
     private mutating func followInTown(_ harry: SIMD2<Double>, room: Int) {
@@ -178,12 +195,7 @@ struct SnowWalls: Equatable, Sendable {
 
     private mutating func followInHouses(_ harry: SIMD3<Int>, room: Int) {
         // A room with windows on one side leaves the other three walls of the first one alone.
-        switch room {
-        case 2: houseWalls = Self.box([-101.5, 23.8], [-101.5, 17], [-98.5, 17], [-98.5, 23.8])
-        case 3: houseWalls = [SnowWall([-145, 15.5], [-135, 15.5])] + houseWalls.dropFirst()
-        case 4: houseWalls = [SnowWall([-184, 23], [-184, 16])] + houseWalls.dropFirst()
-        default: break
-        }
+        if let walls = Self.houseWalls(room) { houseWalls = walls + houseWalls.dropFirst(walls.count) }
 
         set(harry.x < Self.singleWindowX * 4096 ? Array(houseWalls.prefix(1)) : houseWalls)
     }

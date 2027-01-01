@@ -18,25 +18,25 @@ final class LensFlareMesh {
     /// The share of each channel in the brightness of a color on the screen.
     private static let luma = SIMD3<Float>(0.299, 0.587, 0.114)
 
-    /// The original's glow is yellow around a cold light. With this it takes the color of ``StreetLights``.
+    /// The original's glow is yellow around a white light. With this it takes the color of ``StreetLights``.
     var matchesLamp = false {
         didSet {
             guard matchesLamp != oldValue else { return }
 
-            part.material = matchesLamp ? cold : warm
+            part.material = matchesLamp ? matching : yellow
         }
     }
 
     private(set) var flare = LensFlare(strength: 0)
-    private let warm, cold: ShaderMaterial
+    private let yellow, matching: ShaderMaterial
     private let part = MeshComponent(mesh: Mesh(vertices: []))
     private let node = Node(name: "Lens flare")
     private var previous: (camera: CameraPose, time: Double)?
 
     init(parent: Node, atlas: LensFlareAtlas) {
-        warm = Self.material(atlas.rgba)
-        cold = Self.material(Self.recolored(atlas.rgba))
-        part.material = warm
+        yellow = Self.material(atlas.rgba)
+        matching = Self.material(Self.recolored(atlas.rgba))
+        part.material = yellow
         part.castsShadows = false
         node.addComponent(part)
         parent.addChild(node)

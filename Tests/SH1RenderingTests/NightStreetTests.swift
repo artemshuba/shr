@@ -498,3 +498,144 @@ private let crowns: [(light: Night, place: SIMD2<Float>, colors: [SIMD3<Float>])
     (.burst, [1, 4], [[44, 51, 65], [40, 46, 60], [45, 51, 66], [40, 46, 59]]),
     (.burst, [1, 8], [[24, 27, 36], [24, 27, 35], [24, 27, 36], [24, 27, 35]]),
 ]
+
+/// In a dark room of Enhanced the flashlight shows the wall in front of Harry about as well as in the original, and
+/// what is behind him stays black.
+@Test(.needsDisc, .needsMetal)
+@MainActor func enhancedRoomsAreBlackBehindTheFlashlight() async throws {
+    let map = try TestDisc.map(Location(MapName(1, 0))), hero = try TestDisc.library().model("HERO")
+    #expect(map.area?.isInterior == true)
+    // The first aid room of the school. Harry looks along its wall.
+    let door = try #require(
+        map.story?.playableRows.compactMap { row -> (place: SIMD2<Float>, yaw: Float)? in
+            guard case .room(let entry) = row.target else { return nil }
+            return (entry.position, entry.yaw)
+        }.first)
+    var belongings = Belongings(), condition = StoryCondition()
+    belongings.take(.flashlight, count: 1)
+    condition.isFlashlightOn = true
+    var world = World(map: map, combatAssets: try TestDisc.combatAssets(), isPractice: false)
+    world.restart(
+        from: StorySave(flags: [], position: door.place, yaw: door.yaw, belongings: belongings, condition: condition))
+    for _ in 0..<40 { world.advance(seconds: 1.0 / 30, controls: [], running: false) }
+    let stage = try Stage { _ in }
+    stage.install(world)
+
+    /// The mean of a picture from Harry's head, to his front or to his back.
+    func brightness(toBack: Bool) async throws -> Float {
+        var camera = world.camera
+        camera.position = [world.player.groundPosition.x, 1.6, world.player.groundPosition.y]
+        camera.yaw = world.player.yaw + (toBack ? .pi : 0)
+        camera.pitch = 0
+        stage.render(
+            camera: camera, fov: 60, player: world.visiblePlayer, hero: hero, combat: world.combat,
+            isIndoors: world.isIndoors, hidesHarry: true, hidesFlare: true)
+        let frame = await stage.output.renderImage(size: CGSize(width: 160, height: 90), shaderTime: 0)
+        let pixels = try #require(frame).rgba8Pixels
+        return pixels.indices.reduce(0) { $1 % 4 == 3 ? $0 : $0 + Float(pixels[$1]) } / Float(pixels.count / 4 * 3)
+    }
+
+    let original = try await brightness(toBack: false)
+    try stage.setLighting(.enhanced)
+    let front = try await brightness(toBack: false), back = try await brightness(toBack: true)
+    #expect(front > original * 0.4 && front < original * 1.6)
+    #expect(back < front / 4)
+
+    // Without the flashlight, all of its lights are out.
+    func lamps() -> [Node] {
+        stage.output.scene.root.children.filter { $0.name.hasPrefix("Flashlight") }.flatMap { [$0] + $0.children }
+    }
+    #expect(lamps().count == 4 && lamps().allSatisfy(\.isVisible))
+    world.toggleFlashlight()
+    for _ in 0..<20 { world.advance(seconds: 1.0 / 30, controls: [], running: false) }
+    #expect(try await brightness(toBack: false) < front / 4)
+    #expect(lamps().allSatisfy { !$0.isVisible })
+}
+
+/// The mall belongs to the streets of its town, but in its halls Enhanced has the flashlight and the darkness of rooms.
+/// They follow Harry in and out, and the original look knows no difference.
+@Test(.needsDisc, .needsMetal)
+@MainActor func enhancedFollowsHarryIntoTheMall() async throws {
+    let map = try TestDisc.map(.mall), hero = try TestDisc.library().model("HERO")
+    var belongings = Belongings(), condition = StoryCondition()
+    belongings.take(.flashlight, count: 1)
+    condition.isFlashlightOn = true
+    var world = World(map: map, combatAssets: try TestDisc.combatAssets(), isPractice: false)
+    // The end of an escalator.
+    world.restart(
+        from: StorySave(
+            flags: [], position: [165.8, -59], yaw: 0, belongings: belongings, condition: condition))
+    for _ in 0..<40 { world.advance(seconds: 1.0 / 30, controls: [], running: false) }
+    #expect(map.area?.isInterior == false && world.isIndoors)
+    let stage = try Stage { _ in }
+    stage.install(world)
+
+    func pixels(isIndoors: Bool) async throws -> [UInt8] {
+        stage.render(
+            camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: hero,
+            combat: world.combat, isIndoors: isIndoors)
+        let frame = await stage.output.renderImage(size: CGSize(width: 160, height: 120), shaderTime: 0)
+        return try #require(frame).rgba8Pixels
+    }
+    func haze() -> Float { stage.output.scene.renderSettings.fog.color.z }
+
+    // The first frame may round one channel differently.
+    _ = try await pixels(isIndoors: true)
+    #expect(try await pixels(isIndoors: true) == pixels(isIndoors: false))
+
+    try stage.setLighting(.enhanced)
+    let hall = try await pixels(isIndoors: true), black = haze()
+    let street = try await pixels(isIndoors: false)
+    #expect(hall != street && black < haze() / 4)
+    #expect(try await pixels(isIndoors: true) == hall)
+}
+
+/// The disc turns the normals at the ends of a bench away from its back. The lamp in front of it leaves no black corner.
+@Test(.needsDisc, .needsMetal)
+@MainActor func benchHasNoBlackCorner() async throws {
+    let map = try TestDisc.map(.mall)
+    var belongings = Belongings(), condition = StoryCondition()
+    belongings.take(.flashlight, count: 1)
+    condition.isFlashlightOn = true
+    var world = World(map: map, combatAssets: try TestDisc.combatAssets(), isPractice: false)
+    // In front of the bench by the railing.
+    world.restart(
+        from: StorySave(
+            flags: [], position: [117.7, 102.8], yaw: .pi / 2, belongings: belongings, condition: condition))
+    for _ in 0..<40 { world.advance(seconds: 1.0 / 30, controls: [], running: false) }
+    let stage = try Stage { _ in }
+    stage.install(world)
+
+    /// The mean of a small picture of the back of the bench, near its end or farther in.
+    func brightness(z: Float) async throws -> Float {
+        var camera = world.camera
+        camera.position = [119, 0.6, z]
+        camera.yaw = .pi / 2
+        camera.pitch = 0
+        stage.render(
+            camera: camera, fov: 8, player: world.visiblePlayer, hero: try TestDisc.library().model("HERO"),
+            combat: world.combat, isIndoors: true, hidesHarry: true, hidesFlare: true)
+        let frame = await stage.output.renderImage(size: CGSize(width: 32, height: 32), shaderTime: 0)
+        let pixels = try #require(frame).rgba8Pixels
+        return pixels.indices.reduce(0) { $1 % 4 == 3 ? $0 : $0 + Float(pixels[$1]) } / Float(pixels.count / 4 * 3)
+    }
+
+    let original = try await (end: brightness(z: 101.15), middle: brightness(z: 101.9))
+    try stage.setLighting(.enhanced)
+    let enhanced = try await (end: brightness(z: 101.15), middle: brightness(z: 101.9))
+    #expect(original.end > original.middle / 4 && enhanced.end > enhanced.middle / 4, "\(original) \(enhanced)")
+
+    try stage.setLighting(.original)
+    #expect(try await abs(brightness(z: 101.15) - original.end) < 1)
+}
+
+/// Only what leans too far changes, and it keeps its direction along the face.
+@Test func flatNormalsStayNearTheirFaces() throws {
+    let face = SIMD3<Float>(0, 0, 1), far = simd_normalize(SIMD3<Float>(0.9, 0, 0.4))
+    let limited = try #require(FlatNormals.limit(far, to: face))
+    #expect(abs(simd_length(limited) - 1) < 0.001 && abs(limited.z - FlatNormals.least) < 0.001)
+    #expect(limited.x > 0 && limited.y == 0)
+    for kept in [face, simd_normalize(SIMD3<Float>(0.4, 0, 0.9)), -face, .zero] {
+        #expect(FlatNormals.limit(kept, to: face) == nil)
+    }
+}

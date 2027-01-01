@@ -25,6 +25,11 @@ extension World {
         let sun = roadCamera.sun
         return sun == .harry ? nil : sun.direction ?? .zero
     }
+    /// Whether Harry is in a room. A map of the streets can have one too, which its snow and rain leave out.
+    package var isIndoors: Bool {
+        map.area?.isInterior == true || !isUnderSky
+            || SnowWalls.shelter(CombatSpace.native(player.position), in: visit?.room ?? 0, of: map.location)
+    }
     /// A picture of the disc that takes the place of the world.
     package var picture: StoryPicture? {
         switch script {

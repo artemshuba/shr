@@ -23,6 +23,18 @@ struct CharacterShapeTests {
         #expect(large.joints[Self.thigh] == pose.joints[Self.thigh])
     }
 
+    /// The root of the original lies on the floor, so a small body is as near to it as a large one in proportion.
+    @Test func wholeBodyGrowsFromTheFloor() throws {
+        let model = try TestDisc.combatAssets().twinfeeler.model, scale: Float = 0.25
+        let pose = model.pose(sample: PoseSample(frame: 0)), floor = SIMD3<Float>(0, -model.rootHeight, 0)
+        let small = model.scaled(pose, by: [0: SIMD3(repeating: scale)])
+        #expect(pose.joints.indices.contains { simd_distance(Self.place(pose, $0), floor) > 0.3 })
+        for bone in pose.joints.indices {
+            let before = Self.place(pose, bone) - floor, after = Self.place(small, bone) - floor
+            #expect(simd_distance(after, before * scale) < 0.001)
+        }
+    }
+
     /// A body that lies down turns around the floor below it.
     @Test func bodyTiltsAroundTheFloor() throws {
         let model = try TestDisc.combatAssets().monsterCybil.model

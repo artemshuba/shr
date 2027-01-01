@@ -362,7 +362,7 @@ package struct World: Sendable {
         weather.drops > 0 && isUnderSky ? rain.drops(at: weather.pictureFraction) : []
     }
     /// Whether the room lets any snow or rain in.
-    private var isUnderSky: Bool { SnowWalls.open(visit?.room ?? 0, of: map.location) }
+    var isUnderSky: Bool { SnowWalls.open(visit?.room ?? 0, of: map.location) }
     package var hasSnow: Bool { snow != nil }
     package var snowflakes: [SnowFlake] { isBlindToSnow ? [] : snow?.flakes ?? [] }
     /// The distance from the camera beyond which the flakes cover the picture. Nil where they never do.

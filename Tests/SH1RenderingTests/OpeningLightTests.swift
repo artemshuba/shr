@@ -109,3 +109,27 @@ func environmentPresetsMatchTheDisc() throws {
     stage.install(world)
     #expect(try await picture(0) == street)
 }
+
+/// A surface that faces the light from one side gets as much in Enhanced as in the original, and one that turns away
+/// keeps the light from everywhere.
+@Test(.needsDisc)
+func enhancedKeepsTheLightFromOneSide() throws {
+    let story = try #require(try TestDisc.map(Location(MapName(1, 6))).story)
+    let preset = try #require(story.lights(nil)).off
+    let way = SIMD3<Float>(0, 0, -1)
+    let base = Float(preset.environment.world) / 4096, extra = Float(preset.environment.spot) / 4096
+    #expect(preset.isDirectional && base > 0 && extra > 0)
+
+    let light = OpeningLight(day: preset, sunlight: way), dim = OpeningLight(day: preset, sunlight: .zero)
+    let side = try #require(light.sideLight)
+    #expect(simd_distance(side.way, way) < 1e-5 && light.gain == dim.gain && dim.sideLight == nil)
+
+    func shade(_ level: Float) -> SIMD3<Float> { OpeningLight.linear(0.5 * light.tint * level + light.lift / 248) }
+    let street = OpeningLight.linear(0.5 * OpeningLight.street.tint + OpeningLight.street.lift / 248)
+    #expect(simd_distance(light.gain, shade(base) / street) < 1e-4)
+    #expect(simd_distance(light.gain + side.gain, shade(base + extra) / street) < 1e-4)
+}
+
+@Test func theStreetHasNoLightFromOneSide() {
+    #expect(OpeningLight.street.sideLight == nil && OpeningLight.street.gain == .one)
+}

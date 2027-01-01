@@ -650,6 +650,7 @@ final class LocationSession {
             moving: world.movingParts, wheelchair: world.wheelchair, insects: world.insects.shown,
             shards: world.shards, closeUp: world.closeUp, pit: world.pit, objects: world.objects,
             day: world.mapLight.map { DayLight(preset: $0, sunlight: world.sunlight) },
+            isIndoors: world.isIndoors,
             hidesHarry: world.hidesHarry, hidesWeapon: world.hidesWeapon, hidesFlare: world.hidesFlare,
             hasChangedSector: world.hasChangedSector, lostLevels: world.lostLevels, tint: world.tint,
             afterimage: world.afterimage, blackness: Float(world.blackOpacity),

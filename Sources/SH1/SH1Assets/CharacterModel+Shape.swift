@@ -4,13 +4,17 @@ import simd
 extension CharacterModel {
     /// Chara_ModelBoneScaleSet. The bones that hang from another one grow and move with it.
     ///
+    /// The root of the original lies on the floor, and its keys lift the body from there. So the height of the body
+    /// grows with it, while every other bone stays where it is.
+    ///
     /// - Parameter scales: How large the bones are along their own axes, by their numbers.
     package func scaled(_ pose: CharacterPose, by scales: [Int: SIMD3<Float>]) -> CharacterPose {
         let changes = scales.reduce(into: [Int: simd_float4x4]()) { changes, entry in
             guard pose.joints.indices.contains(entry.key), entry.value != .one else { return }
 
-            let joint = pose.joints[entry.key]
-            changes[entry.key] = joint * simd_float4x4(diagonal: SIMD4(entry.value, 1)) * joint.inverse
+            let isRoot = motion.joints.indices.contains(entry.key) && motion.joints[entry.key].parent < 0
+            let place = isRoot ? Self.shift(floor) : pose.joints[entry.key]
+            changes[entry.key] = place * simd_float4x4(diagonal: SIMD4(entry.value, 1)) * place.inverse
         }
         guard !changes.isEmpty else { return pose }
 
@@ -35,13 +39,16 @@ extension CharacterModel {
         guard pitch != 0 || roll != 0 else { return pose }
 
         // A model has Y up, so that it rolls the other way than on the disc.
-        let unit = Float.pi / 2048, floor = SIMD3<Float>(0, rootHeight, 0)
+        let unit = Float.pi / 2048
         let turn = simd_float4x4(
             simd_quatf(angle: Float(pitch) * unit, axis: [1, 0, 0])
                 * simd_quatf(angle: Float(-roll) * unit, axis: [0, 0, 1]))
-        let change = Self.shift(-floor) * turn * Self.shift(floor)
+        let change = Self.shift(floor) * turn * Self.shift(-floor)
         return CharacterPose(joints: pose.joints.map { change * $0 }, variants: pose.variants)
     }
+
+    /// The point on the floor below the body, in the space of its bones.
+    private var floor: SIMD3<Float> { [0, -rootHeight, 0] }
 
     private static func shift(_ offset: SIMD3<Float>) -> simd_float4x4 {
         var matrix = matrix_identity_float4x4

@@ -19,7 +19,8 @@ public struct MapScene: Sendable {
         package internal(set) var surfaces = [MapSurface](), overlaySurfaces = [MapSurface]()
         /// How far some of the ``corners`` go down in the picture, in meters. See ``GroundSeams``.
         var dips = [Int: Float]()
-        /// The triangles of ``corners`` that the original draws under other faces in the same place. See ``layers``.
+        /// The triangles of ``corners`` that the original draws under other faces in the same place, and at one less those
+        /// that lie flat on another face: ``FlushFaces``. See ``layers``.
         var depths = [Int: Int]()
 
         /// The ``corners`` as they are drawn, by how many layers lie above them. Where two faces share a plane, the one
@@ -220,7 +221,7 @@ extension Library {
                 props.append(try prop(kind, in: MapChunk(file("BG/\(sector).IPD")).local))
             }
         }
-        builder.layerGround()
+        builder.layer()
 
         let items = try ModelBank(file("BG/BG_ITEM.PLM"), base: 0)
         if loadStory {
@@ -391,7 +392,7 @@ extension Library {
 
         var sector = MapBuilder(library: self)
         try sector.add(chunk, global: global)
-        sector.layerGround()
+        sector.layer()
 
         let changed = try grids.dropLast() + [IPDRayGrid(data)]
         return SectorChange(
