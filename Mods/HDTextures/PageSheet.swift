@@ -53,7 +53,14 @@ struct PageSheet: Decodable {
     // MARK: - Reading
 
     /// The surfaces of the sheets that fit the pages of a map.
-    static func surfaces(in directory: URL, pages: Set<String>, isTown: Bool) -> [PageSurface] {
+    ///
+    /// - Parameters:
+    ///   - road: The repainted asphalt, for the places where the road of the old town breaks off.
+    ///   - counter: The picture of the café's counter, which the old town shows behind the window.
+    static func surfaces(
+        in directory: URL, pages: Set<String>, isTown: Bool, road: DeferredTexture? = nil,
+        counter: DeferredTexture? = nil
+    ) -> [PageSurface] {
         let folder = directory.appending(path: Self.folder)
         let sheets = (isTown ? [index, townIndex] : [index]).flatMap { name -> [Self] in
             let data = try? Data(contentsOf: folder.appending(path: name))
@@ -67,12 +74,19 @@ struct PageSheet: Decodable {
             return sheet.bindings.filter(isValid).compactMap { layer in
                 guard let picture = pictures[sheet.file] else { return nil }
 
-                // Without the page that it borrows from, a palette shows its own sheet as it is.
+                if isTown, let counter, TexturePalette(sheet.page, layer.palette) == CafePicture.counter {
+                    return PageSurface(sheet: sheet, layer: layer, repair: .counter, picture: counter, mask: mask)
+                }
+
+                // Without what it borrows, a palette shows its own sheet as it is.
                 let repair = PageRepair(file: sheet.file, palette: layer.palette, isTown: isTown)
-                let donor = repair.donor.flatMap { pictures[$0] }
+                let donor = repair.needsRoad ? road : repair.donor.flatMap { pictures[$0] }
+                let isComplete =
+                    (donor != nil || repair.donor == nil && !repair.needsRoad)
+                    && repair.companions.isSubset(of: sheet.layers.filter(isValid).map(\.palette))
                 return PageSurface(
-                    sheet: sheet, layer: layer, repair: repair.donor == nil || donor != nil ? repair : .none,
-                    picture: picture, mask: donor ?? mask)
+                    sheet: sheet, layer: layer, repair: isComplete ? repair : .none, picture: picture,
+                    mask: donor ?? mask)
             }
         }
     }

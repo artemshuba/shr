@@ -56,4 +56,12 @@ struct InstalledPackTests {
         let surfaces = HDTextures().surfaces(of: map, pictures: try folder(\.streets))
         #expect(Set(surfaces.map(\.name)).isSuperset(of: ["Asphalt", "Curb", "Sidewalk"]))
     }
+
+    /// A repair names its sheet, so a sheet with a new name would lose it without a word.
+    @Test(.needsDisc) func townHasEveryRepair() throws {
+        let map = try TestDisc.map(.town, loadStory: false)
+        let surfaces = HDTextures().surfaces(of: map, pictures: try folder(\.streets))
+        let repairs = Set(surfaces.compactMap { ($0 as? PageSurface)?.repair.rawValue })
+        #expect(repairs.isSuperset(of: PageRepair.doorPanel.rawValue...PageRepair.counter.rawValue))
+    }
 }

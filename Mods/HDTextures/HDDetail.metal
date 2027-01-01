@@ -205,8 +205,235 @@ inline float alley_density(texture2d<float> atlas, float2 uv) {
 enum HDRepair {
     alley_plain, alley_paving, alley_drain, alley_plaster, alley_trail,
     alley_wire, alley_panel, alley_stained_wire, alley_torn_mesh,
-    town_door_panel, town_siding, town_stucco, town_shop_wall, town_plaster
+    town_door_panel, town_siding, town_stucco, town_shop_wall, town_plaster,
+    town_shutter, town_timber, town_decal, town_hubcap, town_gate_mesh, town_fence_mesh,
+    town_cliff_mesh, town_broken_road, town_parapet, town_patrol_badge, town_road_break, town_patrol_door, town_counter
 };
+
+// Register the two strands on the PAL diamond centres. Alternate the visible
+// strand at a crossing, with a rolled highlight on the upper edge of the wire.
+inline float3 town_links(float2 p, float2 hole, float3 base) {
+    float2 cell = (p - hole) / float2(8, 6);
+    float2 grid = float2(cell.x + cell.y, cell.x - cell.y);
+    float2 d = fract(grid) - 0.5f;
+    float rust = atomic_value_noise(p * 1.7f);
+    float width = 0.115f + 0.022f * (rust - 0.5f);
+    bool first = abs(d.x) <= width;
+    bool second = abs(d.y) <= width;
+    if (!first && !second) discard_fragment();
+    bool over = fract((floor(grid.x) + floor(grid.y)) * 0.5f) < 0.25f;
+    float t = (first && (!second || over) ? d.x : -d.y) / width;
+    float bevel = max(0.0f, 1.0f - abs(t + 0.32f));
+    float tarnish = atomic_value_noise(p * 0.33f);
+    float3 iron = mix(float3(0.065f, 0.049f, 0.039f), float3(0.145f, 0.14f, 0.128f), tarnish);
+    return mix(iron, base, 0.18f) * (0.38f + 1.32f * bevel + 0.38f * (rust - 0.5f));
+}
+
+// The PAL overlay consists of three strips on each door. Recover their
+// common coordinates on the underlying paint so coverage can be fractional
+// even though this street pass writes opaque fragments.
+inline float3 patrol_crest(float3 door, float3 world, constant ShaderMaterialParameters& params,
+                           texture2d<float> atlas, texture2d<float> detail) {
+    bool front = world.z > -116.5f;
+    // Left endpoint of the joint at row 148, and the horizontal axis of the car.
+    float3 origin = front ? float3(187.7265625f, 0.8828125f, -115.683594f)
+                          : float3(187.90625f, 0.683594f, -117.378906f);
+    float3 delta = world - origin;
+    float across = dot(delta, float3(0.986f, 0.041f, -0.160f)) * (front ? 107 : -107);
+    float down = dot(delta, float3(0.021f, -0.992f, -0.118f));
+    float middle = front ? 0.1825f : 0.194f;
+    float row = min(0.0f, down) * 20 / (front ? 0.162f : 0.184f)
+              + clamp(down / middle, 0.0f, 1.0f) * 29
+              + max(0.0f, down - middle) * 14 / (front ? 0.13f : 0.112f);
+    float2 p = float2(across + 0.5f, row + 20.5f);
+    if (abs(delta.z) > 0.17f || any(p < 0) || any(p >= float2(48, 64))) return door;
+
+    // Soften the original scattered flecks along the direction of the runs.
+    // Clamp each tap to this cutout. No neighbouring letters or black backing.
+    constexpr sampler s(address::clamp_to_edge, filter::linear, mip_filter::linear);
+    float2 size = float2(128, 256);
+    float2 sheet = params.vector5.zw;
+    float2 start = params.vector6.zw;
+    float2 edge = min(p, float2(48, 64) - p);
+    float2 drift = float2(atomic_value_noise(p * float2(1.4f, 0.72f)),
+                          atomic_value_noise(1.7f * p + 11)) - 0.5f;
+    float2 pt = p + 0.31f * drift;
+    float distanceFilter = smoothstep(0.40f, 1.5f, max(length(dfdx(p)), length(dfdy(p))));
+    float2 radius = mix(float2(0.32f, 0.54f), float2(0.63f, 0.92f), distanceFilter);
+    float coverage = 0;
+    for (int i = -1; i <= 1; ++i) {
+        for (int j = -1; j <= 1; ++j) {
+            float2 t = clamp(pt + float2(i, j) * radius, float2(0.5f), float2(47.5f, 63.5f));
+            float2 uv = (start + (t + float2(0, 128)) / size) / sheet;
+            float weight = float((2 - abs(i)) * (2 - abs(j))) / 16;
+            coverage += weight * atlas.sample(s, uv, level(0)).a;
+        }
+    }
+    coverage *= smoothstep(0.0f, 0.92f, min(edge.x, edge.y));
+    float3 art = detail.sample(s, (p + float2(0, 128)) / size).rgb * params.vector7.xyz;
+    float3 worn = float3(40, 39, 35) / 255 * (1 + drift.y * 0.24f);
+    float core = smoothstep(0.81f, 0.995f, coverage);
+    float3 pigment = mix(worn, art, core);
+    // The thin traces lose contrast faster than the shield as the car recedes.
+    // Keep individual spots visible without ever clipping the paint underneath.
+    float residue = smoothstep(0.025f, mix(0.74f, 0.60f, distanceFilter), coverage);
+    return mix(door, pigment, mix(0.9f * residue, 1.0f, core));
+}
+
+// The counter of the café behind its window. The picture of the room goes round its edge in one piece, and the seams of
+// the disc do not matter to it.
+inline float3 town_counter_top(ShaderMaterialVertex in, texture2d<float> detail) {
+    constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
+    // Laid out as in CafePicture.
+    float3 p = in.worldPos;
+    float2 counter = float2(p.x + p.y - 5.6875f, (-p.z - 264.75f) / 10.5f);
+    return detail.sample(photo, counter).rgb;
+}
+
+inline float4 town_shutter_paint(float4 texel, float2 uv, texture2d<float> detail) {
+    constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
+    float2 pixel = uv * 256;
+    // The middle strip is blank. There are ten courses between
+    // the last intact upper trough and the second lower trough.
+    // Align both donor strips on the measured HD pitch before mixing.
+    float v = pixel.y;
+    if (v > 186 && v < 231) {
+        float row = (v - 188.12f) * (38.79f / 40.42f);
+        float2 sampleUV = float2(pixel.x, 172.604f + row) / 256;
+        float2 dx = dfdx(uv), dy = dfdy(uv);
+        float4 upper = detail.sample(photo, sampleUV, gradient2d(dx, dy));
+        float4 middle = detail.sample(photo, sampleUV - float2(0, 11.637f / 256), gradient2d(dx, dy));
+        float4 lower = detail.sample(photo, sampleUV + float2(0, 32.665f / 256), gradient2d(dx, dy));
+        float4 paint = mix(upper, middle, smoothstep(12.0f, 17.0f, row));
+        paint = mix(paint, lower, smoothstep(23.0f, 28.0f, row));
+        float fill = smoothstep(186.0f, 189.0f, v) * (1 - smoothstep(227.0f, 231.0f, v));
+        texel = mix(texel, paint, fill);
+    }
+    return texel;
+}
+
+inline float4 town_timber_paint(float4 texel, float2 uv, texture2d<float> detail) {
+    constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
+    float2 pixel = uv * 256;
+    // Draw each row of spurious studs from the same board, keeping
+    // vertical grain, knots and the dark joins in their original U.
+    float seam = min(abs(pixel.y - 1.5f), abs(pixel.y - 15.25f));
+    seam = min(seam, min(abs(pixel.y - 48.3f), abs(pixel.y - 62.1f)));
+    float shift = pixel.y < 8 || (pixel.y > 32 && pixel.y < 56) ? 3.0f : -3.0f;
+    float4 wood = detail.sample(photo, uv + float2(0, shift / 256));
+    return mix(wood, texel, smoothstep(0.88f, 1.65f, seam));
+}
+
+inline float3 town_decal_ink(float3 base, float4 texel, ShaderMaterialVertex in,
+                             constant ShaderMaterialParameters& params, texture2d<float> atlas) {
+    constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
+    // Colour outside each cutout was black on the reference sheet.
+    // Restore the PAL edge and restrict painted colour to the interior.
+    float2 r = 1.55f / float2(atlas.get_width(), atlas.get_height());
+    float edge = min(min(atlas.sample(photo, in.uv + float2(r.x, 0)).a,
+                         atlas.sample(photo, in.uv - float2(r.x, 0)).a),
+                     min(atlas.sample(photo, in.uv + float2(0, r.y)).a,
+                         atlas.sample(photo, in.uv - float2(0, r.y)).a));
+    float3 ink = texel.rgb * params.vector9.yzw;
+    float safe = smoothstep(0.04f, 0.98f, edge) * smoothstep(0.4f, 0.92f, ink.r / max(base.r, 0.01f));
+    return mix(base, ink, safe * 0.84f);
+}
+
+inline float3 town_hub(float3 base, float3 paint, float2 p) {
+    float grit = atomic_value_noise(p * 3.6f) - 0.5f;
+    float radius = length(p);
+    float3 metal = base * (1.06f + 0.12f * grit - 0.014f * radius);
+    return mix(metal, paint, smoothstep(5.6f, 6.8f, radius));
+}
+
+inline float3 town_edge_of_road(float3 base, float4 texel, float2 pixel, ShaderMaterialVertex in,
+                                constant ShaderMaterialParameters& params,
+                                texture2d<float> detail, texture2d<float> wear) {
+    // The last intact asphalt cells step back a metre on both sides
+    // of the cut. Measure from their *shared* edges in map space.
+    float3 w = in.worldPos;
+    float2 q = w.xz - float2(-124, 48);
+    float reach = min(q.y, max(q.y - 1, 1 - abs(q.x)));
+    reach = min(reach, max(q.y - 2, q.x + 2));
+    reach = min(reach, max(q.y - 3, q.x + 3));
+    float2 lane = float2(1 - fract(q.y), fract(q.x));
+    if (q.x < -1 && q.x >= -2) lane = float2(1 - fract(q.x), 1 - fract(q.y));
+    if (q.x >= -1 && q.x < 0) lane.y = 1 - lane.y;
+    if (q.x >= 0 && q.x < 1) lane = 1 - lane;
+    if (q.x >= 2 && q.x < 3) lane = fract(q);
+    if (q.x >= 3) lane = float2(1 - fract(q.x), fract(q.y));
+    // Compute the mip before wrapping or turning the lane. Derivatives
+    // of the wrapped UV would pull bright lines from unrelated cells.
+    constexpr sampler road(address::clamp_to_edge, filter::linear, mip_filter::linear);
+    float side = float(wear.get_width()) * 0.25f;
+    float lod = log2(clamp(max(length(dfdx(q)), length(dfdy(q))) * side, 1.0f, side));
+    float inset = 0.5f * exp2(ceil(lod)) / side;
+    float2 coord = (1 + clamp(lane, inset, 1 - inset)) * 0.25f;
+    float3 asphalt = wear.sample(road, coord, level(lod)).rgb;
+    float irregular = atomic_value_noise(w.xz * 4) - 0.5f;
+    float fade = smoothstep(0.02f, 0.86f + irregular * 0.64f, reach);
+    // Avoid introducing another grid where adjacent pieces of rock
+    // use different crops. Keep the branch cracks inside each tile.
+    float2 border = abs(fract(pixel / 32) - 0.5f) * 32;
+    float interior = 1 - smoothstep(9.0f, 15.25f, max(border.x, border.y));
+    float3 rock = mix(base, texel.rgb * params.vector9.yzw, 0.24f + 0.76f * interior);
+    float3 grain = alley_grain(detail, q, float4(163, 99, 25, 25), float3(31, 36, 32), true);
+    float3 join = float3(31, 36, 32) * grain * ((1 + 0.14f * irregular) / 255);
+    float2 grid = abs(fract(q + 0.5f) - 0.5f);
+    float weight = smoothstep(0.0f, 0.14f + 0.06f * irregular, min(grid.x, grid.y));
+    return mix(asphalt, mix(join, rock, weight), fade);
+}
+
+inline float3 town_fallen_road(float4 texel, float2 pixel, ShaderMaterialVertex in,
+                               constant ShaderMaterialParameters& params,
+                               texture2d<float> detail, texture2d<float> wear) {
+    constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
+    // Adjacent triangles use unrelated corners of the page. Follow
+    // the drop in metres, keeping cracks in their original positions.
+    float3 w = in.worldPos;
+    float2 rock = float2(w.x, w.z + w.y * 1.12f);
+    float damp = atomic_value_noise(rock * 2.5f) - 0.5f;
+    float depth = -w.y + damp * 0.24f;
+    float soil = smoothstep(0.31f, 1.42f, depth);
+    float3 surface = mix(float3(35, 40, 36), float3(14, 14, 10), soil);
+    float3 grain = alley_grain(detail, rock * 1.42f, float4(35, 35, 25, 25),
+                                 float3(32, 35, 31), true);
+    float intensity = mix(0.34f, 1.05f, smoothstep(0.16f, 0.8f, depth));
+    float3 stone = surface * mix(float3(1), grain, intensity) * (1 + damp * 0.19f);
+    float2 edge = abs(fract(pixel / 32) - 0.5f) * 32;
+    float weight = 1 - smoothstep(8.0f, 15.25f, max(edge.x, edge.y));
+    float crack = (pixel.y < 32 && pixel.x >= 32 && pixel.x < 64) ? 0.94f : 0.23f;
+    float3 face = mix(stone / 255, texel.rgb * params.vector9.yzw, weight * crack);
+    // At the stepped lip the road ends on two different grid lines.
+    // Reflect its last intact metre into the cut, fading towards rock.
+    float lip = min(52 - w.z, max(115 - w.x, 51 - w.z));
+    float2 lane = float2(abs(52 - w.z), fract(w.x));
+    if (w.x > 114.75f && w.z < 52) lane = float2(abs(w.z - 51), abs(w.x - 115));
+    float inset = 2.0f / float(wear.get_width());
+    float2 paving = (1 + clamp(lane, inset, 1 - inset)) * 0.25f;
+    float3 asphalt = wear.sample(photo, paving).rgb;
+    float blend = smoothstep(0.0f, 0.24f + damp * 0.19f, lip);
+    float run = smoothstep(112.0f, 113.0f, w.x) * (1 - smoothstep(116.0f, 116.5f, w.x));
+    return mix(face, asphalt, (1 - blend) * run * (1 - smoothstep(0.6f, 0.95f, depth)));
+}
+
+inline float3 town_notice(float3 base, float4 texel, float2 pixel, ShaderMaterialVertex in,
+                          constant ShaderMaterialParameters& params, texture2d<float> atlas) {
+    constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
+    // Keep the original interruptions in the lettering. Pull the
+    // dark pigment along V where the source paint has run.
+    float2 dy = float2(0, 1.6f / float(atlas.get_height()));
+    float3 high = atlas.sample(photo, in.uv - dy).rgb;
+    float3 low = atlas.sample(photo, in.uv + dy).rgb;
+    float run = atomic_value_noise(pixel * float2(1.45f, 0.115f));
+    float3 old = mix(base, min(base, min(high, low)), 0.45f * run);
+    float3 paint = texel.rgb * params.vector9.yzw;
+    float loss = smoothstep(0.015f, 0.105f, paint.g - old.g);
+    float fleck = atomic_value_noise(pixel * 4.3f);
+    float wearAmount = 0.22f * run + loss * (0.36f + 0.36f * fleck);
+    float3 enamel = mix(paint, base, 0.10f) * (1.1f - wearAmount);
+    return enamel + float3(0.024f, 0.008f, 0.003f) * loss;
+}
 
 inline float3 hd_detail(float3 base, ShaderMaterialVertex in, float3 eye,
                          constant ShaderMaterialParameters& params,
@@ -215,12 +442,51 @@ inline float3 hd_detail(float3 base, ShaderMaterialVertex in, float3 eye,
     if (params.vector9.x == 3 || params.vector9.x == 4) {
         constexpr sampler photo(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
         constexpr sampler allowed(address::clamp_to_edge, filter::nearest);
-        float2 uv = in.uv * params.vector5.zw + params.vector5.xy;
-        float4 texel = detail.sample(photo, uv);
         // PageRepair. Only the selected cutout palettes bypass the early
         // discard. In particular a gate and its barbed wire share one palette.
         int repair = int(params.vector6.x);
+        if (repair == town_counter) return town_counter_top(in, detail);
+        float2 uv = in.uv * params.vector5.zw + params.vector5.xy;
+        float4 texel = detail.sample(photo, uv);
         float2 pixel = uv * 256;
+        if (repair == town_shutter && pixel.x >= 64 && pixel.x < 128 && pixel.y >= 160) {
+            texel = town_shutter_paint(texel, uv, detail);
+        }
+        if (repair == town_timber && pixel.x < 96 && pixel.y < 64) texel = town_timber_paint(texel, uv, detail);
+        // The door paints this decal with continuous coverage in HD.
+        if (repair == town_patrol_badge) discard_fragment();
+        if (repair == town_decal) return town_decal_ink(base, texel, in, params, atlas);
+        if (repair == town_hubcap) {
+            // Half a wheel, reflected by the model. Keep the outer vents.
+            float2 p = uv * float2(128, 256) - float2(79.9f, 127.5f);
+            if (length(p) < 6.8f) return town_hub(base, texel.rgb * params.vector9.yzw, p);
+        }
+        if (repair == town_road_break) return town_edge_of_road(base, texel, pixel, in, params, detail, wear);
+        if (repair == town_broken_road) return town_fallen_road(texel, pixel, in, params, detail, wear);
+        if (repair == town_parapet && pixel.x >= 128 && pixel.x < 160 && pixel.y >= 191 && pixel.y < 208) {
+            // The diagonal is a cut through a course of stone. Carry the
+            // unbroken neighbouring course to the sloping silhouette.
+            float2 block = float2(pixel.x - 32, max(192.6f, pixel.y));
+            return detail.sample(photo, block / 256).rgb * params.vector9.yzw;
+        }
+        if (repair == town_gate_mesh || repair == town_fence_mesh || repair == town_cliff_mesh) {
+            bool gate = repair == town_gate_mesh;
+            bool sign = !gate && pixel.x >= 196 && pixel.x < 249 && pixel.y >= 170 && pixel.y < 209;
+            bool mesh = gate ? pixel.x > 73 && pixel.x < 128.6f && pixel.y >= 68 && pixel.y < 152
+                             : pixel.x > 132 && pixel.x < 252 && pixel.y >= 164 && pixel.y < 220;
+            if (mesh && !sign) {
+                if (repair == town_cliff_mesh) {
+                    // Two orthogonal fence runs. Keep the posts in UV space
+                    // and phase the wire in metres across mirrored, bent panels.
+                    float3 p = in.worldPos;
+                    float along = p.z < -100 ? p.x : p.z;
+                    return town_links(float2(along * 64, -p.y * 63), float2(3, 0), float3(0.08f));
+                }
+                return town_links(pixel, gate ? float2(80, 69) : float2(139, 165), base);
+            }
+            if (sign) return town_notice(base, texel, pixel, in, params, atlas);
+            if (atlas.sample(photo, in.uv).a < params.vector6.y) discard_fragment();
+        }
         if (repair == town_door_panel) {
             // This palette covers one door. Its lower right quadrant starts at
             // U=224 instead of 223, and ends at V=255 instead of 254.
@@ -346,7 +612,9 @@ inline float3 hd_detail(float3 base, ShaderMaterialVertex in, float3 eye,
         float coverage = allowedHere * smoothstep(0.7f, 0.99f, texel.a);
         // Core Image supplies premultiplied RGB. Keep a little original painted variation.
         float3 rgb = texel.rgb * params.vector9.yzw / max(0.01f, texel.a);
-        return mix(base, rgb, 0.90f * coverage);
+        float3 painted = mix(base, rgb, 0.90f * coverage);
+        if (repair == town_patrol_door) return patrol_crest(painted, in.worldPos, params, atlas, detail);
+        return painted;
     }
     if (params.vector9.x == 1) return paving_tile(in, params, detail, params.vector4.x == 2);
     if (params.vector9.x == 2) {

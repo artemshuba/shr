@@ -37,7 +37,18 @@ struct PageSurface: StreetSurface {
         ]
         material.parameters.vector6 = [Float(repair.rawValue), material.parameters.vector1.w, 0, 0]
         material.parameters.vector9 = SIMD4(kind.rawValue, layer.gain.x, layer.gain.y, layer.gain.z)
+        if repair == .patrolDoor { addCrest(to: material, atlas: atlas) }
         return [SurfaceLook(name: HDLook.upscaled.rawValue)]
+    }
+
+    /// Where the door finds the crest in the atlas with all palettes, and its color.
+    @MainActor private func addCrest(to material: ShaderMaterial, atlas: Atlas) {
+        let crest = PageRepair.crestPalette
+        material.parameters.vector6.z = Float(crest % atlas.columns)
+        material.parameters.vector6.w = Float(crest / atlas.columns)
+        if let gain = sheet.layers.first(where: { $0.palette == crest })?.gain {
+            material.parameters.vector7 = SIMD4(gain, 0)
+        }
     }
 
     @MainActor func show(_ look: String?, on shader: ShaderMaterial) {

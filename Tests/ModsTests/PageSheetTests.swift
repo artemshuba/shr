@@ -71,7 +71,9 @@ private func folder(palettes: [Int], pictureSide: Int = 64) throws -> URL {
     for (file, palette, repair) in [
         ("THR1601F-v1.png", 0, PageRepair.doorPanel), ("THR0002F-v1.png", 2, .siding),
         ("THR4001F-v1.png", 0, .stucco), ("THR3301F-v3.png", 7, .shopWall),
-        ("THR4101F-next-v2.png", 3, .townPlaster),
+        ("THR4101F-next-v2.png", 3, .townPlaster), ("THR0004F-v1.png", 1, .shutter), ("THR0002F-v1.png", 1, .timber),
+        ("THR1401F-next-v2.png", 9, .decal), ("THR3501H-next-v2.png", 2, .hubcap),
+        ("THR6401F-west-v1.png", 1, .parapet), ("THR6402H-cross-v2.png", 8, .patrolDoor),
     ] {
         #expect(PageRepair(file: file, palette: palette, isTown: true) == repair)
         #expect(PageRepair(file: file, palette: palette, isTown: false) == .none)

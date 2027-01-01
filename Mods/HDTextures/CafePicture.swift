@@ -35,7 +35,8 @@ struct CafePicture: Decodable {
 
     /// The floor and the counter are one picture each, laid out in metres. The disc mirrors small tiles there, with the
     /// light painted into them.
-    private static let floor = TexturePalette("THRCF1", 0), counter = TexturePalette("THRCF4", 4)
+    private static let floor = TexturePalette("THRCF1", 0)
+    static let counter = TexturePalette("THRCF4", 4)
     private static let floorCorner = SIMD2<Float>(0.5, 264.75), floorSize = SIMD2<Float>(7, 10.5)
     /// The edge of the counter unfolds onto its top.
     private static let counterEdge: Float = 5.6875
@@ -65,6 +66,11 @@ struct CafePicture: Decodable {
             return pictures.filter { collection.palettes[$0.page]?.contains($0.index) == true }
                 .compactMap { $0.surface(in: folder) }
         }
+    }
+
+    /// The picture of the counter, for the old town. It has the same counter behind the window.
+    static func counterPicture(in directory: URL) -> DeferredTexture? {
+        surfaces(in: directory).first { $0.palette == counter }?.layer
     }
 
     private func surface(in folder: URL) -> RoomDetail.Surface? {

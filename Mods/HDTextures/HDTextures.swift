@@ -9,6 +9,8 @@ import SHRendering
 struct HDTextures: StreetMod, RoomMod {
     /// The title it had first, by which the choices are saved.
     static let id = "Enhanced Textures"
+    /// The asphalt of the town.
+    private static let road = (page: "THR0001F", palette: 4)
 
     let id: String = HDTextures.id
     let title = "HD Textures"
@@ -26,10 +28,13 @@ struct HDTextures: StreetMod, RoomMod {
     func surfaces(of map: MapScene, pictures directory: URL?) -> [any StreetSurface] {
         guard let directory else { return [] }
 
-        let pages = Set(map.batches.map(\.texture))
-        return PageSheet.surfaces(in: directory, pages: pages, isTown: map.location == .town)
-            + TileAssignment.surfaces(in: directory, pages: pages)
-            + StreetMaterials(directory: directory, pages: map.batches).surfaces
+        let pages = Set(map.batches.map(\.texture)), isTown = map.location == .town
+        let materials = StreetMaterials(directory: directory, pages: map.batches)
+        let counter = isTown ? TexturePack.rooms(beside: directory).flatMap(CafePicture.counterPicture) : nil
+        let asphalt = materials[Self.road.page, Self.road.palette]?.repaint?.texture
+        let sheets = PageSheet.surfaces(
+            in: directory, pages: pages, isTown: isTown, road: asphalt, counter: counter)
+        return sheets + TileAssignment.surfaces(in: directory, pages: pages) + materials.surfaces
     }
 
     @MainActor func addition(to street: StreetScene) throws -> StreetAddition {

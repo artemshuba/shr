@@ -66,6 +66,12 @@ package struct TexturePack: Equatable, Sendable {
             ? .installed(TexturePack(version: description.version, folder: folder)) : .unsupported
     }
 
+    /// The pictures of the rooms in the pack that holds these pictures of the streets.
+    static func rooms(beside streets: URL) -> URL? {
+        let folder = streets.deletingLastPathComponent().appending(path: rooms, directoryHint: .isDirectory)
+        return FileManager.default.fileExists(atPath: folder.path) ? folder : nil
+    }
+
     private func subfolder(_ name: String) -> URL? {
         let url = folder.appending(path: name, directoryHint: .isDirectory)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil

@@ -15,7 +15,7 @@ package struct RoomDetail {
         }
 
         package let palette: TexturePalette
-        let layer: DeferredTexture
+        package let layer: DeferredTexture
         let mode: Mode
         let coordinates: (MapScene.Corner, Atlas) -> SIMD2<Float>
 
