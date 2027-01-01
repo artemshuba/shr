@@ -149,6 +149,7 @@ package final class Stage {
     /// The light of the current map, if Harry does not carry it.
     private var fixedLamp: NightStreet.Lamp?
     private var hasLitStreet = false
+    private var hasLitSurface = false
     private var hasLitRoom = false
     private var hasDetailShader = false
     /// What the brightness of the options adds to the picture, in 8-bit levels. The next frame shows it.
@@ -435,7 +436,9 @@ package final class Stage {
         if arena != nil { ShaderWarmup.add([PitSurface.id], to: root, blending: .fallbackSurface) }
         lampRoomWarmup = arena == nil ? Node(name: "Lamp room") : nil
         if let lampRoomWarmup {
-            ShaderWarmup.add([LampRoom.id], to: lampRoomWarmup, blending: .fallbackSurface)
+            // Registered together with Enhanced, which also shows this node.
+            let looks = hasPaintedLooks ? [LitSurface.id, LitSurface.lampID] : []
+            ShaderWarmup.add([LampRoom.id] + looks, to: lampRoomWarmup, blending: .fallbackSurface)
             lampRoomWarmup.isVisible = lightingMode == .enhanced
             root.addChild(lampRoomWarmup)
         }
@@ -1009,6 +1012,10 @@ package final class Stage {
         return isIndoors ? .room : .street
     }
 
+    /// Whether a mod draws looks for surfaces outside the rooms with a light of their own. Nothing else asks for
+    /// ``LitSurface``.
+    private var hasPaintedLooks: Bool { room == nil && mods.shaders.detail != nil }
+
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
 
     /// Everybody who may be in the picture, with what they hold.
@@ -1066,7 +1073,12 @@ package final class Stage {
             guard supportsEnhancedLighting, let metal = runtime.renderer as? MetalRenderer else {
                 throw LitStreet.LightingError.unavailable
             }
-            if room == nil { try registerLitStreet(on: metal) } else { try registerLitRoom(on: metal) }
+            if room == nil {
+                try registerLitStreet(on: metal)
+                try registerLitSurface(on: metal)
+            } else {
+                try registerLitRoom(on: metal)
+            }
         }
         clearLighting()
         lightingMode = mode
@@ -1102,8 +1114,15 @@ package final class Stage {
         hasLitStreet = true
     }
 
-    /// In Enhanced, a look that the shader of the street draws keeps its appearance from Dynamic. The other looks and
-    /// the original use standard materials, except in a dark room, see ``LampRoom``.
+    private func registerLitSurface(on metal: MetalRenderer) throws {
+        guard !hasLitSurface, hasPaintedLooks else { return }
+
+        try LitSurface.register(on: metal, shaders: mods.shaders)
+        hasLitSurface = true
+    }
+
+    /// In Enhanced, the original and the looks with a material of their own use standard materials. The engine lights the
+    /// other surfaces in the same way, see ``enhancedShader(for:look:)``.
     private func light(_ draw: OpeningDraw) {
         guard !draw.isOutside else { return }
 
@@ -1124,16 +1143,22 @@ package final class Stage {
 
         let chosen = draw.surface.flatMap { surfaces[$0.name]?.look }
         let look = draw.looks.first { $0.name == chosen }
-        // A standard material would show the crowns of the trees in the same color everywhere, also in the flashlight.
-        let isCrown = isNight && !draw.enhanced.lightingEnabled
-        let painted = enhanced && (isCrown || look != nil && look?.material == nil)
-        LitStreet.setDistanceFog(painted, on: draw.shader)
-        draw.shader.shaderID = painted ? LitStreet.id : streetShader
-        draw.shader.baked = enhanced && !painted ? look?.material ?? draw.enhanced : nil
-        if enhanced, isNight, isIndoors, fixedLamp == nil, look == nil, draw.enhanced.lightingEnabled {
-            draw.shader.shaderID = LampRoom.id
-            draw.shader.baked = nil
-        }
+        let special = enhanced ? enhancedShader(for: draw, look: look) : nil
+        LitStreet.setDistanceFog(special == LitStreet.id, on: draw.shader)
+        draw.shader.shaderID = special ?? streetShader
+        draw.shader.baked = enhanced && special == nil ? look?.material ?? draw.enhanced : nil
+    }
+
+    /// The shader of a surface that no standard material can draw in Enhanced, or nil for one that it can.
+    private func enhancedShader(for draw: OpeningDraw, look: SurfaceLook?) -> String? {
+        let isPainted = look != nil && look?.material == nil
+        // The crowns of the trees have no light of their own. A standard material would show them in the same color
+        // everywhere, also in the flashlight.
+        guard draw.enhanced.lightingEnabled else { return isNight || isPainted ? LitStreet.id : nil }
+
+        let isLampRoom = isNight && isIndoors && fixedLamp == nil
+        if isPainted { return isLampRoom ? LitSurface.lampID : LitSurface.id }
+        return isLampRoom && look == nil ? LampRoom.id : nil
     }
 
     private func light(actor material: ShaderMaterial) {
@@ -1520,7 +1545,7 @@ package final class Stage {
             NightStreet.light(veil.material, environment, lamp: lamp, fog: hasFog, brightness: brightness)
         }
 
-        for draw in openingMaterials where draw.shader.shaderID == LampRoom.id {
+        for draw in openingMaterials where LampRoom.draws(draw.shader) {
             LampRoom.light(draw.shader, lamp: lamp, share: Float(light.steady.spot) / 4096)
         }
         if fixedLamp == nil { lights?.updateFlashlight(lamp, share: Self.share(of: light)) }

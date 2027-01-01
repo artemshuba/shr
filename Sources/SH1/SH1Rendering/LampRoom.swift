@@ -2,7 +2,7 @@ import AtomicBase
 import Metal
 import simd
 
-/// The dark rooms of Enhanced under Harry's flashlight, drawn by `lamp_room_surface` in LampRoom.metal.
+/// The dark rooms of Enhanced under Harry's flashlight, drawn by `lamp_room_surface` in LitSurface.metal.
 ///
 /// The original lamp leaves some light on every surface around its beam, whatever way it faces, `func_80057658`. The
 /// lights of ``StreetLights`` do not, so the far side of a table or an ashtray would be black.
@@ -10,17 +10,17 @@ import simd
 enum LampRoom {
     static let id = "shr.room.lamp"
 
-    private static let constants = """
-        constant float3 lampColor = float3(\(StreetLights.lampColor.x), \(StreetLights.lampColor.y), \
-        \(StreetLights.lampColor.z));
-        """
+    /// Whether a shader reads what ``light(_:lamp:share:)`` sets.
+    static func draws(_ material: ShaderMaterial) -> Bool {
+        material.shaderID == id || material.shaderID == LitSurface.lampID
+    }
 
+    /// For the textures of the disc. ``LitSurface/lampID`` draws the looks of a mod.
     static func register(on renderer: MetalRenderer) throws {
-        let header = try ShaderMaterialSourceSupport.inlinedSurfaceShaderHeader()
-        let source = try [header, constants, OpeningFog.shader("LampRoom")].joined(separator: "\n")
-        let library = try renderer.device.makeLibrary(source: source, options: nil)
         try renderer.registerShaderMaterial(
-            MetalShaderMaterialDefinition(shaderID: id, fragmentFunctionName: "lamp_room_surface", library: library))
+            MetalShaderMaterialDefinition(
+                shaderID: id, fragmentFunctionName: "lamp_room_surface",
+                library: LitSurface.library(on: renderer)))
     }
 
     /// Sets the lamp where ``OpeningLight/apply(to:enhanced:masked:)`` leaves it out for Enhanced.

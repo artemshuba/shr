@@ -64,7 +64,7 @@ The cells of a page meet in many combinations on the street, and the disc paints
 
 The **Enhanced** lighting selects standard Atomic `TextureMaterial` instances for the street, foliage and actors through `ShaderMaterial.baked`. This replaces the custom fragment for those draws. Atomic handles lights, shadows, normal mapping, triplanar parallax occlusion and distance fog. Foliage keeps its painted lighting. The **Layered** fog adds the existing drifting patches over engine fog. **Off** disables both. Returning to Original or Dynamic restores the PAL ramp and previous material selections.
 
-A surface set to Upscaled or Layered keeps its Dynamic look instead: [LitStreet](../../Sources/SH1/SH1Rendering/LitStreet.swift) draws it under the engine's distance fog. The PBR maps apply when **Asphalt** is set to Physical. Original shows the lit texture of the disc. The switch of the mod and the Enhanced preset choose Upscaled if there is a repaint, and otherwise Layered.
+A surface set to Upscaled or Layered keeps its shader: [LitSurface](../../Sources/SH1/SH1Rendering/LitSurface.swift) gives its color to the engine, which lights it like the texture of the disc. The PBR maps apply when **Asphalt** is set to Physical. Original shows the lit texture of the disc. The switch of the mod and the Enhanced preset choose Upscaled if there is a repaint, and otherwise Layered.
 
 The mod **Overcast Sky** replaces the ambient light with a [sky](../OvercastSky/StreetAtmosphere.swift) that lights every Enhanced material and reflects in it. The materials themselves do not change.
 

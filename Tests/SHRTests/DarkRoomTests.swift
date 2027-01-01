@@ -30,6 +30,12 @@ import Testing
         return image.rgba8Pixels.map(Int.init)
     }
     let lit = try await picture()
+    // The looks of a mod get the same light. All of them are off here and leave the color of the disc.
+    for material in materials { material.shaderID = LitSurface.lampID }
+    let painted = zip(try await picture(), lit).map { abs($0 - $1) }
+    #expect(painted.allSatisfy { $0 <= 2 })
+    for material in materials { material.shaderID = LampRoom.id }
+
     for material in materials { material.baked = material.nonRasterFallback.map { Stage.litTexture($0) } }
     let plain = try await picture()
     let gains = zip(lit, plain).map { $0 - $1 }

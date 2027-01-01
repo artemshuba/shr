@@ -45,7 +45,7 @@ private struct PaintMod: StreetMod {
     let mods = try StreetMods([])
     #expect(mods.ids(in: .town, combat: true).isEmpty && mods.shaders.source.isEmpty && mods.materials.isEmpty)
 
-    for fragment in ["OpeningFog", "LitStreet"] {
+    for fragment in ["OpeningFog", "LitStreet", "LitSurface"] {
         let plain = try OpeningFog.source(header: "", fragment: fragment, shaders: mods.shaders)
         #expect(!plain.contains("#define STREET_"))
         let shaders = try StreetMods([PaintMod(), LookMod()]).shaders
@@ -277,6 +277,56 @@ private func matches(_ first: [UInt8], _ second: [UInt8]) -> Bool {
     // An arena has a shader of its own.
     stage.install(World(map: try TestDisc.map(.boilerRoom, loadStory: false), combatAssets: resources))
     #expect(stage.surfaceNames.isEmpty)
+}
+
+/// Enhanced gives the looks that a mod draws the light of the textures of the disc around them. One that changes nothing
+/// cannot be told from the original, by day and in the flashlight.
+@Test(.needsDisc, .needsMetal, arguments: [TimeOfDay.day, .night])
+@MainActor func aPaintedLookGetsTheLightOfTheStreet(at time: TimeOfDay) async throws {
+    let resources = try TestDisc.combatAssets()
+    var world = World(map: try TestDisc.map(.opening, loadStory: false), combatAssets: resources)
+    let stage = try Stage(mods: [LookMod()]) { _ in }
+    stage.install(world)
+    try stage.setLighting(.enhanced)
+    var rules = CombatRules()
+    rules.time = time
+    world.reset(combatRules: rules)
+    for _ in 0..<60 { world.advance(seconds: 1.0 / 120, controls: [], running: false) }
+
+    func pixels() async throws -> [Int] {
+        stage.render(
+            camera: world.camera, fov: world.defaultFOV, player: world.visiblePlayer, hero: resources.hero,
+            sceneTime: world.sceneTime, combat: world.combat)
+        let size = CGSize(width: 320, height: 180)
+        let image = await stage.output.renderImage(size: size, shaderTime: 0)
+        return try #require(image).rgba8Pixels.map(Int.init)
+    }
+    func nodes(under node: Node) -> [Node] { [node] + node.children.flatMap(nodes) }
+    func materials() -> [ShaderMaterial] {
+        nodes(under: stage.output.scene.root).filter { $0.name != "Shader warm-up" }
+            .compactMap { $0.getComponent(MeshComponent.self)?.material as? ShaderMaterial }
+            .filter { $0.shaderID == LitSurface.id }
+    }
+
+    _ = try await pixels()
+    let disc = try await pixels()
+    #expect(materials().isEmpty)
+    // A live frame would show the looks in white until their shaders are ready.
+    let warmed = nodes(under: stage.output.scene.root).filter { $0.name == "Shader warm-up" }
+        .compactMap { ($0.getComponent(MeshComponent.self)?.material as? ShaderMaterial)?.shaderID }
+    #expect(Set([LitSurface.id, LitSurface.lampID]).isSubset(of: warmed))
+
+    stage.setSurfaceLook("Green", for: "Road")
+    let painted = materials()
+    #expect(!painted.isEmpty && painted.allSatisfy { $0.baked == nil })
+    #expect(try await pixels() != disc)
+
+    // The function of the mod then returns the color of the disc.
+    // The engine smooths its own textures in linear light, which changes a few edges.
+    for material in painted { material.parameters.vector4.x = 0 }
+    let steps = zip(try await pixels(), disc).map { abs($0 - $1) }
+    #expect(steps.allSatisfy { $0 <= 24 })
+    #expect(Double(steps.reduce(0, +)) / Double(steps.count) < 0.1)
 }
 
 /// A surface can belong to a switch. A remembered look stays dormant while it is off.
