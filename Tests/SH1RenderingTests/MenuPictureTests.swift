@@ -45,6 +45,27 @@ struct MenuPictureTests {
         #expect(first >= place.x && last < place.x + GlyphMetrics.width, "\(first)...\(last)")
     }
 
+    /// The chip leaves out the last column and the last row of every mark, which ends a word too early.
+    @Test func finePaperMapShowsWholeMarks() throws {
+        let assets = try #require(try TestDisc.map(.cafe).menus), page = PaperMap.oldTown.rawValue
+        let sheet = ScreenCanvas.Texture(try #require(assets.marks(on: page)))
+        let view = PaperMapScreen(
+            page: page, harry: nil, owned: [page], tables: assets.paperMaps, isFromInventory: false
+        ).view
+        let marks = assets.paperMaps.marks(on: page), scale = SIMD2(4, 2)
+        #expect(marks.count > 5)
+        for mark in marks {
+            var canvas = ScreenCanvas(rows: MapPainter.rows, scale: scale)
+            canvas.fill([-160, -240], [160, 240], SIMD3(repeating: 255))
+            MapPainter.paint([mark], ink: sheet, view: view, on: &canvas)
+            let drawn = canvas.pixels.reduce(0) { $0 + 255 - Int($1.y) }
+
+            let whole = sheet[mark.origin, mark.size &+ 1].pixels.reduce(0) { $0 + Int($1.y) }
+            let part = Double(view.scale) / 4096, expected = Double(whole * scale.x * scale.y) / (part * part)
+            #expect(abs(Double(drawn) / expected - 1) < 0.02, "\(mark): \(drawn) for \(expected)")
+        }
+    }
+
     @Test func paperMap() throws {
         let assets = try #require(try TestDisc.map(.cafe).menus), page = PaperMap.oldTown.rawValue
         let harry = PaperMapPlace(

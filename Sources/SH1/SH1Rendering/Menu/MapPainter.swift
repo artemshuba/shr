@@ -61,6 +61,9 @@ final class MapPainter {
             paper, at: -middle, size: size, from: corner(of: view), extent: size * (Float(view.scale) / one))
     }
 
+    /// The chip leaves out the last column and the last row of a mark, and with them the end of a word. A fine canvas
+    /// shows the whole mark.
+    ///
     /// - Parameter shade: The share of the ink.
     static func paint(
         _ marks: [PaperMapTables.Mark], ink: ScreenCanvas.Texture, view: PaperMapScreen.View, shade: Float = 1,
@@ -68,10 +71,21 @@ final class MapPainter {
     ) {
         let part = Float(view.scale) / one, corner = corner(of: view)
         for mark in marks {
+            let place = (SIMD2<Float>(mark.place) + middle - corner) / part - middle
+            guard !canvas.isFine else {
+                // The smooth edge lies in the empty border.
+                let whole = ink.framed(mark.origin, mark.size &+ 1)
+                let size = SIMD2(Float(whole.width), Float(whole.height))
+                canvas.draw(
+                    whole, at: place - 1 / part, size: size / part, from: .zero, extent: size,
+                    shade: SIMD3(repeating: shade), blend: .subtract)
+                continue
+            }
+
             let size = SIMD2<Float>(mark.size)
             canvas.draw(
-                ink, at: (SIMD2<Float>(mark.place) + middle - corner) / part - middle, size: size / part,
-                from: SIMD2<Float>(mark.origin), extent: size, shade: SIMD3(repeating: shade), blend: .subtract)
+                ink, at: place, size: size / part, from: SIMD2<Float>(mark.origin), extent: size,
+                shade: SIMD3(repeating: shade), blend: .subtract)
         }
     }
 

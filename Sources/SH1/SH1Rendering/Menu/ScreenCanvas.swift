@@ -46,6 +46,17 @@ struct ScreenCanvas {
                 pixels: (0..<size.x * size.y).map { pixels[(low.y + $0 / size.x) * width + low.x + $0 % size.x] })
         }
 
+        /// A part with an empty border, one texel wide.
+        func framed(_ low: SIMD2<Int>, _ size: SIMD2<Int>) -> Texture {
+            let width = size.x + 2, height = size.y + 2
+            var framed = [Pixel](repeating: .zero, count: width * height)
+            for y in 0..<size.y {
+                let first = (low.y + y) * self.width + low.x
+                framed.replaceSubrange((y + 1) * width + 1..<(y + 2) * width - 1, with: pixels[first..<first + size.x])
+            }
+            return Texture(width: width, height: height, pixels: framed)
+        }
+
         private init(width: Int, height: Int, pixels: [Pixel]) {
             self.width = width
             self.height = height
