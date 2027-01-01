@@ -6,9 +6,9 @@ import simd
 /// modes ignore it.
 @MainActor package struct StreetSky {
     let sunLight: Float
+    let fog: RendererFogSettings
     private let light: MTLTexture
     private let background: Vector3
-    private let fog: RendererFogSettings
     private let screen: Node?
     private let dim: ((StreetDimming) -> Void)?
 

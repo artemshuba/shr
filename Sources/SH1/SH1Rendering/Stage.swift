@@ -76,9 +76,20 @@ package final class Stage {
         var surface: (any StreetSurface)?
         var looks = [SurfaceLook]()
         var isPierced = false
+        /// Whether it is behind the windows of a room. It keeps the light and fog of the original.
+        var isOutside = false
+    }
+
+    /// A part of the map that has other normals under the lights of Dynamic and Enhanced. See ``FlatNormals``.
+    private struct SmoothedPart {
+        let component: MeshComponent
+        let original, lit: Mesh
+
+        @MainActor func light(_ mode: LightingMode) { component.mesh = mode == .original ? original : lit }
     }
 
     private var openingMaterials: [OpeningDraw] = []
+    private var smoothedParts = [SmoothedPart]()
     private var particles: FogParticles?
     private var streetBarriers: [StreetBarrier]?
     /// The new fog can take the place of the old one wherever a map has any.
@@ -88,6 +99,12 @@ package final class Stage {
     package var supportsEnhancedLighting: Bool { map != nil && runtime.renderer is MetalRenderer }
 
     private var fogMode = FogMode.original
+    /// Whether Harry is in a room that has no lights of its own. Enhanced gives his flashlight another look there, see
+    /// ``FlashlightLook/room``.
+    private var isIndoors = false
+    /// Whether such a room has the light of the day. Enhanced has a thinner fog there. See
+    /// ``MapEnvironment/roomFogDensity``.
+    private var isInDayRoom = false
     private var lightingMode = LightingMode.original { didSet { setColorPrecision() } }
     private var shadowStyle = ShadowStyle.soft
     /// The sky of a mod, while it is drawn.
@@ -427,6 +444,8 @@ package final class Stage {
         var castsShadows = true
         /// See ``PitLights/Parts/pierced``.
         var isPierced = false
+        /// Whether it is behind the windows of a room.
+        var isOutside = false
 
         static func groups(_ parts: PitLights.Parts) -> [SurfaceGroup] {
             [
@@ -442,7 +461,19 @@ package final class Stage {
 
             let (solid, cutout) = cutouts.split(corners)
             return [(solid, false), (cutout, true)].filter { !$0.0.isEmpty }.map { corners, hasHoles in
-                SurfaceGroup(corners: corners, street: street, finish: finish, detail: detail, hasHoles: hasHoles)
+                SurfaceGroup(
+                    corners: corners, street: street, finish: finish, detail: detail, hasHoles: hasHoles,
+                    isOutside: isOutside)
+            }
+        }
+
+        /// Keeps the triangles behind the windows apart.
+        func split(by view: WindowView?) -> [SurfaceGroup] {
+            guard let view else { return [self] }
+
+            let (inside, outside) = view.split(corners)
+            return [(inside, false), (outside, true)].filter { !$0.0.isEmpty }.map { corners, isOutside in
+                SurfaceGroup(corners: corners, street: street, finish: finish, detail: detail, isOutside: isOutside)
             }
         }
     }
@@ -507,7 +538,7 @@ package final class Stage {
         }
         var draw = OpeningDraw(
             shader: material, enhanced: Self.litTexture(original, hasHoles: group.hasHoles), finish: group.finish,
-            surface: surface, looks: looks, isPierced: group.isPierced)
+            surface: surface, looks: looks, isPierced: group.isPierced, isOutside: group.isOutside)
         if let pattern = group.detail {
             // Keeps the slot until a mod is on.
             material.textures.append(contentsOf: material.textures.prefix(1))
@@ -524,7 +555,7 @@ package final class Stage {
         let interior = room != nil || detail != nil ? RoomSurfaces(room, detail: detail) : nil
         let hasSurfaces = arena == nil && interior == nil && runtime.renderer is MetalRenderer
         let street = StreetSurfaces(hasSurfaces ? mods.surfaces(of: map, pictures: pictures.streets) : [])
-        func add(_ batch: MapScene.Batch, under node: Node) {
+        func add(_ batch: MapScene.Batch, under node: Node, view: WindowView? = nil) {
             install(batch, under: node, origin: renderOrigin) { corners in
                 if let interior {
                     return interior.groups(corners, batch: batch).map {
@@ -534,7 +565,9 @@ package final class Stage {
                 if arena != nil {
                     return SurfaceGroup.groups(PitLights.split(corners, atlas: batch.atlas))
                 }
-                return street.groups(corners, batch: batch).map { SurfaceGroup(corners: $1, street: $0) }
+                return street.groups(corners, batch: batch).flatMap {
+                    SurfaceGroup(corners: $1, street: $0).split(by: view)
+                }
             }
         }
 
@@ -544,7 +577,8 @@ package final class Stage {
         newSector?.isVisible = false
         sectors = map.sectors.isEmpty ? nil : SectorNodes(map, under: root)
         for sector in map.sectors {
-            for batch in map.batches[sector.batches] { add(batch, under: sectors?[sector.place] ?? root) }
+            let view = WindowView(from: sector.place, of: map.location)
+            for batch in map.batches[sector.batches] { add(batch, under: sectors?[sector.place] ?? root, view: view) }
         }
         for (index, batch) in map.batches.enumerated() where map.sectors.isEmpty {
             add(batch, under: change?.removed.contains(index) == true ? oldSector ?? root : root)
@@ -625,20 +659,26 @@ package final class Stage {
             for group in groups(corners).flatMap({ $0.split(by: cutouts) }) {
                 let node = Node(name: batch.texture)
                 let coordinates = group.street?.coordinates(group.corners, atlas: atlas)
-                let mesh = Mesh(
-                    vertices: group.corners.enumerated().map { index, corner in
-                        let v = corner.position - origin, n = corner.normal
-                        let layer =
-                            group.street == nil
-                            ? group.detail?.coordinates(corner, atlas) ?? .zero : coordinates?[index] ?? corner.uv
-                        return Vertex(
-                            position: Vector3(v.x, v.y, v.z),
-                            color: group.street?.color(at: corner.position) ?? Vector3(1, 1, 1),
-                            normal: Vector3(n.x, n.y, n.z),
-                            uv: Vector2(corner.uv.x, corner.uv.y),
-                            uv1: Vector2(layer.x, layer.y))
-                    })
+                let vertices = group.corners.enumerated().map { index, corner in
+                    let v = corner.position - origin, n = corner.normal
+                    let layer =
+                        group.street == nil
+                        ? group.detail?.coordinates(corner, atlas) ?? .zero : coordinates?[index] ?? corner.uv
+                    return Vertex(
+                        position: Vector3(v.x, v.y, v.z),
+                        color: group.street?.color(at: corner.position) ?? Vector3(1, 1, 1),
+                        normal: Vector3(n.x, n.y, n.z),
+                        uv: Vector2(corner.uv.x, corner.uv.y),
+                        uv1: Vector2(layer.x, layer.y))
+                }
+                let mesh = Mesh(vertices: vertices)
                 let part = MeshComponent(mesh: mesh)
+                // What is behind a window keeps the light of the original.
+                if !group.isOutside, let limited = FlatNormals.limit(vertices) {
+                    let smoothed = SmoothedPart(component: part, original: mesh, lit: Mesh(vertices: limited))
+                    smoothed.light(lightingMode)
+                    smoothedParts.append(smoothed)
+                }
                 part.depthBias = bias
                 part.castsShadows = group.castsShadows
                 part.material = streetMaterial(original, image: image, atlas: atlas, group: group)
@@ -688,7 +728,7 @@ package final class Stage {
         for draw in openingMaterials[first...] {
             light(draw)
             applyLight(to: draw.shader)
-            draw.shader.parameters.vector0.w = fogMode == .off ? 0 : 1
+            draw.shader.parameters.vector0.w = fogMode != .off ? 1 : 0
         }
         mapNode.addChild(node)
         objects[object] = node
@@ -818,7 +858,12 @@ package final class Stage {
                 opacityThreshold: 0.45, cullMode: .none)
             let foggy = OpeningFog.material(original, image: texture, enabled: true)
             // Billboards rotate with the camera. Keep their painted lighting and apply engine fog.
-            let draw = OpeningDraw(shader: foggy, enhanced: original)
+            var draw = OpeningDraw(shader: foggy, enhanced: original)
+            // Where a room shows the street, all trees are behind its windows.
+            draw.isOutside =
+                map.map { map in
+                    map.sectors.contains { WindowView(from: $0.place, of: map.location) != nil }
+                } ?? false
             crownMaterial = (draw, texture)
             openingMaterials.append(draw)
             part.material = foggy
@@ -831,8 +876,11 @@ package final class Stage {
     private func clearOutdoorFog() {
         particles?.detach()
         openingMaterials.removeAll()
+        smoothedParts.removeAll()
         streetBarriers = nil
         fogMode = .original
+        isInDayRoom = false
+        isIndoors = false
     }
 
     package func setFog(_ mode: FogMode) throws {
@@ -856,7 +904,6 @@ package final class Stage {
         if (fogMode == .off) != (mode == .off) {
             let enabled = mode != .off
             scene.renderSettings.fog.isEnabled = lightingMode == .enhanced && enabled
-            sky?.setFog(enabled)
             for draw in openingMaterials { draw.shader.parameters.vector0.w = enabled ? 1 : 0 }
             mods.setFog(enabled)
             for mesh in bodyMeshes {
@@ -864,11 +911,40 @@ package final class Stage {
             }
         }
         fogMode = mode
+        updateRoomFog()
         runtime.requestRender()
     }
 
+    /// - Parameters:
+    ///   - isIndoors: Whether Harry is in a room.
+    ///   - isDay: Whether the map has a light of its own. In the dark Harry's flashlight counts.
+    private func followRoom(isIndoors: Bool, isDay: Bool) {
+        // A room with lights of its own has its own haze as well.
+        let isIndoors = isIndoors && room == nil, isInDayRoom = isIndoors && isDay
+        if isIndoors != self.isIndoors {
+            self.isIndoors = isIndoors
+            lights?.look = flashlightLook
+        }
+        guard isInDayRoom != self.isInDayRoom else { return }
+
+        self.isInDayRoom = isInDayRoom
+        updateRoomFog()
+    }
+
+    /// Gives Enhanced the fog of a room by day or that of the street. The clouds and the sky stay outside, because
+    /// they would drift through the walls.
+    private func updateRoomFog() {
+        particles?.isVisible = hasClouds
+        guard lightingMode == .enhanced, room == nil, arena == nil else { return }
+
+        let street = sky?.fog ?? MapEnvironment.openingFog(enabled: true)
+        scene.renderSettings.fog.density = isInDayRoom ? MapEnvironment.roomFogDensity : street.density
+        scene.renderSettings.fog.startDistance = isInDayRoom ? MapEnvironment.fogStart : street.startDistance
+        sky?.setFog(fogMode != .off && !isInDayRoom)
+    }
+
     /// Whether the air of the moment has fog for the clouds. Enhanced keeps its fog in the light of the flashlight.
-    private var hasClouds: Bool { light.hasFog || lightingMode == .enhanced }
+    private var hasClouds: Bool { lightingMode == .enhanced ? !isInDayRoom : light.hasFog }
 
     /// The clouds keep their distance from the fog behind them when it grows dark.
     private var cloudTint: SIMD3<Float> {
@@ -889,6 +965,11 @@ package final class Stage {
     private func updateClouds() {
         particles?.setTint(cloudTint)
         particles?.isVisible = hasClouds
+    }
+
+    private var flashlightLook: FlashlightLook {
+        guard lightingMode == .enhanced else { return .dynamic }
+        return isIndoors ? .room : .street
     }
 
     private var streetShader: String { lightingMode == .dynamic ? LitStreet.id : OpeningFog.id }
@@ -954,8 +1035,10 @@ package final class Stage {
         lightingMode = mode
         combatParticles?.fadesSmoothly = mode == .enhanced
         try lightScene()
+        updateRoomFog()
         updateClouds()
         for draw in openingMaterials { light(draw) }
+        for part in smoothedParts { part.light(mode) }
         for material in mods.materials { light(material) }
         // They come back with the normals of the new light. A translucent body has no light.
         for mesh in bodyMeshes {
@@ -984,6 +1067,8 @@ package final class Stage {
     /// In Enhanced, a look that the shader of the street draws keeps its appearance from Dynamic. The other looks and
     /// the original use standard materials.
     private func light(_ draw: OpeningDraw) {
+        guard !draw.isOutside else { return }
+
         let enhanced = lightingMode == .enhanced
         // Finer patterns have a shader of their own, which knows only the original light and that of a room.
         guard room == nil, draw.shaderID == OpeningFog.id || enhanced else {
@@ -1039,7 +1124,7 @@ package final class Stage {
         scene.environment.ambientLight = .none
         scene.renderSettings.fog = LitRoom.fog(room.haze, enabled: fogMode != .off)
         scene.renderSettings.shadow = StreetLights.shadows(shadowStyle)
-        lights = StreetLights(parent: scene.root, sun: nil, isEnhanced: true)
+        lights = StreetLights(parent: scene.root, sun: nil, look: .street)
         roomLights = RoomLights(room, parent: scene.root, origin: renderOrigin)
     }
 
@@ -1072,7 +1157,8 @@ package final class Stage {
         let sun = sky?.sunLight ?? (enhanced ? StreetLights.enhancedSun : 1)
         lights = StreetLights(
             parent: scene.root, sun: arena == nil ? sun : nil,
-            flash: fixedLamp == nil ? StreetLights.flashIntensity : PitLights.flashIntensity, isEnhanced: enhanced)
+            flash: fixedLamp == nil ? StreetLights.flashIntensity : PitLights.flashIntensity,
+            look: flashlightLook)
         if storm != nil && arena != nil {
             nowhereLights = NowhereLights(parent: scene.root)
         } else {
@@ -1117,7 +1203,8 @@ package final class Stage {
         var next =
             night.map { night in
                 let environment = isOriginal ? night.environment : night.steady
-                return night.preset.map { OpeningLight(night: environment, of: $0) } ?? OpeningLight(night: environment)
+                return night.preset.map { OpeningLight(night: environment, of: $0) }
+                    ?? OpeningLight(night: environment, isIndoors: isIndoors)
             }
             ?? day.map { dayLight($0, pose: pose, placement: placement) }
             ?? OpeningLight(darkness: darkness, lighter: lighter.light)
@@ -1148,6 +1235,8 @@ package final class Stage {
         for material in mods.fogMaterials { light.applyFog(to: material, enhanced: lightingMode == .enhanced) }
         updateClouds()
         lights?.dim(light.gain)
+        let side = lightingMode == .enhanced ? light.sideLight : nil
+        lights?.shine(side?.way, color: Self.ambientLight * (side?.gain ?? .zero))
         applyLightToScene()
     }
 
@@ -1173,9 +1262,8 @@ package final class Stage {
         }
 
         scene.environment.background = background
-        let fog = MapEnvironment.openingFog(enabled: true, under: light), haze = fog.color
+        let haze = MapEnvironment.openingFog(enabled: true, under: light).color
         scene.renderSettings.fog.color = haze
-        scene.renderSettings.fog.density = fog.density
         guard lightingMode == .enhanced else { return }
 
         scene.environment.background = .color(haze, colorEncoding: .linear)
@@ -1298,6 +1386,7 @@ package final class Stage {
             lights?.remove()
             clearSky()
             try lightScene()
+            updateRoomFog()
         }
     }
 
@@ -1813,7 +1902,8 @@ package final class Stage {
         moving: [MovingPart] = [], wheelchair: Wheelchair? = nil, insects swarm: [Insect] = [],
         shards: [GlassShard] = [], closeUp shownItem: ItemCloseUp? = nil, pit: FirePit? = nil,
         objects: [PlacedObject] = [],
-        day: DayLight? = nil, hidesHarry: Bool = false, hidesWeapon: Bool = false, hidesFlare: Bool = false,
+        day: DayLight? = nil, isIndoors: Bool = false, hidesHarry: Bool = false, hidesWeapon: Bool = false,
+        hidesFlare: Bool = false,
         hasChangedSector: Bool = false,
         lostLevels: Int = 0, tint: SIMD3<Int> = .zero, afterimage: Afterimage? = nil, blackness: Float = 0,
         isSoft: Bool = false, isFreeCamera: Bool = false
@@ -1821,6 +1911,7 @@ package final class Stage {
         // Only the original fades its flashlight. A lamp with a light of its own is on at once.
         let night = lightingMode == .original ? combat?.night : combat?.night?.withoutFade
         setNight(night != nil)
+        followRoom(isIndoors: isIndoors, isDay: night == nil && day != nil)
         updateObjects(objects)
         use(loadedKeys)
         enterNightStreet()

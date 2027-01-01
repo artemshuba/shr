@@ -25,8 +25,11 @@ struct OpeningLight: Equatable {
     /// The night of Enhanced in linear light: the haze near the ground, and how much of the day's sky is left overhead.
     private static let nightHaze = SIMD3<Float>(0.0028, 0.0036, 0.0058)
     private static let nightSky = SIMD3<Float>(0.008, 0.011, 0.018)
+    /// The same in a dark room, which is black as in the original.
+    private static let roomHaze = nightHaze * roomShare, roomSky = nightSky * roomShare
+    private static let roomShare: Float = 0.12
     /// The least share of ``tint`` that Enhanced leaves everywhere at night, so that shapes stay visible.
-    private static let nightReach: Float = 0.16
+    private static let nightReach: Float = 0.16, roomReach: Float = 0.03
 
     /// What the texture color is multiplied by. The lamp's levels come on top.
     let tint: SIMD3<Float>
@@ -48,6 +51,8 @@ struct OpeningLight: Equatable {
     private let ambient: Float
     /// How far the flashlight is on, from 0 to 1. `nil` outside the night of Combat Test.
     private let flashlight: Float?
+    /// Whether the night of ``flashlight`` is in a room.
+    private let isIndoors: Bool
 
     /// - Parameters:
     ///   - darkness: From the street at 0 to the dark alley at 1.
@@ -62,10 +67,10 @@ struct OpeningLight: Equatable {
         self.init(preset, isLit: isLit, flashlight: nil)
     }
 
-    /// The dark street with Harry's flashlight.
-    init(night: LightEnvironment) {
+    /// A dark street or room with Harry's flashlight.
+    init(night: LightEnvironment, isIndoors: Bool = false) {
         let share = Float(night.spot) / Float(LightEnvironment.on.spot)
-        self.init(EnvironmentPreset(night), isLit: true, flashlight: min(share, 1))
+        self.init(EnvironmentPreset(night), isLit: true, flashlight: min(share, 1), isIndoors: isIndoors)
     }
 
     /// The light of a scene in a dark map, with a haze of its own.
@@ -82,8 +87,12 @@ struct OpeningLight: Equatable {
     }
 
     /// - Parameter isLit: Whether Harry carries a light.
-    private init(_ preset: EnvironmentPreset, isLit: Bool, flashlight: Float?, sunlight: SIMD3<Float>? = nil) {
+    private init(
+        _ preset: EnvironmentPreset, isLit: Bool, flashlight: Float?, isIndoors: Bool = false,
+        sunlight: SIMD3<Float>? = nil
+    ) {
         self.flashlight = flashlight
+        self.isIndoors = isIndoors
         self.sunlight = sunlight
         ambient = Float(preset.light) / 4096
         // WorldEnvRender_WorldLightingParamSet shifts each Q12 tint by 5,
@@ -121,7 +130,7 @@ struct OpeningLight: Equatable {
 
     /// The haze of Enhanced, in linear light.
     var linearBackground: SIMD3<Float> {
-        guard flashlight == nil else { return Self.nightHaze }
+        guard flashlight == nil else { return darkHaze }
         return Self.linear((simd_max(fog - Self.ditherLoss, .zero) + enhancedLift) / Self.white)
     }
 
@@ -135,9 +144,11 @@ struct OpeningLight: Equatable {
         return lift * (1 - Self.nightDepth * night)
     }
 
-    /// The 8-bit fog color that becomes ``nightHaze`` once the shader has added ``enhancedLift``.
+    private var darkHaze: SIMD3<Float> { isIndoors ? Self.roomHaze : Self.nightHaze }
+
+    /// The 8-bit fog color that becomes ``darkHaze`` once the shader has added ``enhancedLift``.
     private var nightFog: SIMD3<Float> {
-        Self.encoded(Self.nightHaze) * Self.white + Self.ditherLoss - enhancedLift
+        Self.encoded(darkHaze) * Self.white + Self.ditherLoss - enhancedLift
     }
 
     /// For the sky of a mod.
@@ -145,7 +156,7 @@ struct OpeningLight: Equatable {
         guard self != .street else { return .none }
         return StreetDimming(
             haze: linearBackground / Self.street.linearBackground, surfaces: gain,
-            sky: flashlight == nil ? gain : Self.nightSky)
+            sky: flashlight == nil ? gain : isIndoors ? Self.roomSky : Self.nightSky)
     }
 
     /// Whether the original draws fog in this light. It has none while the flashlight is on.
@@ -154,15 +165,27 @@ struct OpeningLight: Equatable {
 
     /// For lights and materials of Enhanced: how a midtone surface changes from the street, in linear light.
     var gain: SIMD3<Float> {
-        func shade(_ light: OpeningLight) -> SIMD3<Float> {
-            let reach = light.flashlight == nil ? light.reach : max(light.reach, Self.nightReach)
-            return Self.linear(Self.midtone * light.tint * reach + light.enhancedLift / Self.white)
-        }
-        return self == .street ? .one : shade(self) / shade(.street)
+        guard self != .street else { return .one }
+
+        return shade(at: flashlight == nil ? reach : max(reach, isIndoors ? Self.roomReach : Self.nightReach))
+            / Self.street.shade(at: 1)
+    }
+
+    /// The light from one side for Enhanced: its way, and what it adds to ``gain`` where it meets a surface head-on.
+    var sideLight: (way: SIMD3<Float>, gain: SIMD3<Float>)? {
+        guard let sunlight, sunlight != .zero else { return nil }
+
+        let level = simd_length(sunlight)
+        return (sunlight / level, (shade(at: reach + level) - shade(at: reach)) / Self.street.shade(at: 1))
     }
 
     /// The share of ``tint`` that reaches everything, also without the lamp.
     private var reach: Float { lamp.map { $0.base / 128 } ?? (sunlight == nil ? 1 : ambient) }
+
+    /// A midtone surface that takes this share of ``tint``, in linear light.
+    private func shade(at reach: Float) -> SIMD3<Float> {
+        Self.linear(Self.midtone * tint * reach + enhancedLift / Self.white)
+    }
 
     /// Sets the light on a material of ``OpeningFog`` or ``LitStreet``.
     /// - Parameter masked: See ``OpeningFog/material(_:image:enabled:actor:masked:)``.

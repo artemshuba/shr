@@ -191,7 +191,7 @@ private let flares = [
         ]),
 ]
 
-/// The glow is yellow on the disc. Dynamic and Enhanced give it the cold light of their flashlight.
+/// The glow is yellow on the disc. Dynamic and Enhanced give it the paler light of their flashlight.
 @Test @MainActor func lensFlareTakesTheColorOfTheLamp() {
     let yellow: [UInt8] = [200, 160, 60, 255]
     let picture = (0..<LensFlareAtlas.width * LensFlareAtlas.height).flatMap { _ in yellow }
@@ -202,7 +202,7 @@ private let flares = [
 
     for picture in [LensFlareAtlas.Picture.glow, .streak] {
         let color = texel(picture).map(Float.init)
-        #expect(color[0] < color[1] && color[1] < color[2] && color[3] == 255)
+        #expect(color[0] > color[1] && color[1] > color[2] && color[2] > 100 && color[3] == 255)
         // It stays as bright as it was.
         #expect(abs(0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2] - 160.6) < 2)
     }
