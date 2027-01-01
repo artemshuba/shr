@@ -12,7 +12,7 @@ SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift packag
 | SH1 / SH1Rendering | Build Atomic scenes from SH1 assets, apply PS1 shading, snow, [street material assignments](../Mods/HDTextures/MATERIALS.md) and optional café details |
 | Mods | Optional additions that the base game does not know about, and the list of enabled ones |
 | SH1TestSupport | The disc and GPU gates that the test targets share |
-| SHR | macOS window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
+| SHR | Window, menus, disc selection, physical input, subtitle presentation, audio playback, FPS and PNG export |
 
 The SH Engine targets have no dependencies on SH1. SHCore, SH1Assets and SH1Game run without Atomic or a window. Keep platform UI in SHR. Keep disc offsets, authored timings, location rules and original visual presets under SH1.
 
@@ -42,7 +42,7 @@ The modules that run in every frame, SHCore, SHRendering, SH1Game, SH1Rendering 
 
 ## Settings
 
-The options screen of the game shows and drives every setting. The app only describes its pages as data: a [HostPage](../Sources/SHR/Settings/HostPage.swift) has a title and a list of [HostSettings](../Sources/SHR/Settings/HostSetting.swift), each a switch, a choice of words, an action or a link to another page. [Session+Settings](../Sources/SHR/Settings/Session+Settings.swift) lists the pages. [OptionsScreen](../Sources/SH1/SH1Game/Options/OptionsScreen.swift) receives them as [SettingsPages](../Sources/SH1/SH1Game/Options/SettingsPage.swift), moves through them as through the pages of the original, and answers a change with a [SettingsRequest](../Sources/SH1/SH1Game/Options/SettingsRequest.swift). So a new setting needs one entry in Session+Settings and nothing in the screen. [Session+Developer](../Sources/SHR/Settings/Session+Developer.swift) adds the pages for those who work on the game, which only `--developer` shows. The menu bar of macOS has no settings and no commands of the game. The options of the original are in [GameOptions](../Sources/SH1/SH1Game/Options/GameOptions.swift).
+The options screen of the game shows and drives every setting. The app only describes its pages as data: a [HostPage](../Sources/SHR/Settings/HostPage.swift) has a title and a list of [HostSettings](../Sources/SHR/Settings/HostSetting.swift), each a switch, a choice of words, an action or a link to another page. [Session+Settings](../Sources/SHR/Settings/Session+Settings.swift) lists the pages. [OptionsScreen](../Sources/SH1/SH1Game/Options/OptionsScreen.swift) receives them as [SettingsPages](../Sources/SH1/SH1Game/Options/SettingsPage.swift), moves through them as through the pages of the original, and answers a change with a [SettingsRequest](../Sources/SH1/SH1Game/Options/SettingsRequest.swift). So a new setting needs one entry in Session+Settings and nothing in the screen. [Session+Developer](../Sources/SHR/Settings/Session+Developer.swift) adds the pages for those who work on the game, which only `--developer` shows. The menu bar of the system has no settings and no commands of the game. The options of the original are in [GameOptions](../Sources/SH1/SH1Game/Options/GameOptions.swift).
 
 [QuickMenu](../Sources/SH1/SH1Game/Options/QuickMenu.swift) shows the same settings in one list over the game, with a search and the last ones on top. [Session+QuickMenu](../Sources/SHR/QuickMenu/Session+QuickMenu.swift) makes its sections from the pages, so a new setting appears there by itself, and adds those options of the original that have a few values. [KeyMonitor](../Sources/SHR/Input/KeyMonitor.swift) and Session ask it first about every key and button. While it is open the game is suspended, and [QuickMenuPainter](../Sources/SH1/SH1Rendering/Options/QuickMenuPainter.swift) draws it in the font of the disc.
 
@@ -97,7 +97,7 @@ A [ChipOutput](../Sources/SHR/Audio/ChipOutput.swift) carries the result to the 
 - [StereoOutput](../Sources/SHR/Audio/StereoOutput.swift), Original, plays what the PlayStation would.
 - [PlacedOutput](../Sources/SHR/Audio/PlacedOutput.swift), Enhanced, uses Atomic's optional `AtomicSound`. A `CombatMix` with a `source` takes one of 32 [SoundSlots](../Sources/SH1/SH1Game/Music/SoundSlots.swift), and the chip hands over its samples on their own. The rest and the reverb stay in stereo. A sound without a free slot plays as in Original.
 
-The system moves a source a little after it was told to, and a sound that starts sooner is heard from the slot's last place first. So all commands wait 40 ms in Enhanced, in their order, which also keeps the rhythm of the steps. The value was measured with the Mac's built-in output only.
+The system moves a source a little after it was told to, and a sound that starts sooner is heard from the slot's last place first. So all commands wait 40 ms in Enhanced, in their order, which also keeps the rhythm of the steps. The value was measured with built-in speakers only.
 
 When the next map has the same song, its player takes over the chip, after the commands that still wait. The slots stay behind: an effect that is fading then goes to the sides.
 
@@ -136,3 +136,11 @@ The scene, the weapon code, the stage and the app need no changes. An enemy that
 ## Tests
 
 Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` from [SH1TestSupport](../Tests/SH1TestSupport/TestDisc.swift). Take locations and combat assets from `TestDisc.map(_:loadStory:)` and `TestDisc.combatAssets()`. The tests of a process share them, because decoding them takes longer than most tests. The maps of the four places with tests of their own stay in memory. Of all others `TestDisc` keeps only the latest few. Tests that need an Apple GPU or create a `Stage` add `.needsMetal`. Only a few of these run at once, because every stage takes hundreds of megabytes. SwiftPM builds one test target per module. SHRTests loads the app's session and runs only with SwiftPM. The Xcode scheme compiles the others into a single bundle, so internal helper names must be unique across targets.
+
+## Work on SHR
+
+- `swift test` runs the tests that need no disc. With `SH_DISC="/absolute/path/to/your.bin"` it runs all of them. `swift test --package-path Packages/SHEngine` tests the shared engine package.
+- Check the format with `swift format lint --strict -r -p Sources Tests Mods`.
+- Never commit disc images or anything taken from them. Git ignores `LocalDiscs/`, where you can keep yours. SHR looks for it there.
+- After adding or removing files of the app or changing [project.json](../project.json), run `xcodegen generate --spec project.json`. XcodeGen 2.49.1 is known to work.
+- [Package.swift](../Package.swift), the one of [SHEngine](../Packages/SHEngine/Package.swift) and `project.json` name the same revision of Atomic. Set `ATOMIC_PATH` to an absolute path to build with a local checkout: `ATOMIC_PATH="$HOME/Atomic" swift build`.

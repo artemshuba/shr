@@ -20,7 +20,7 @@ struct PictureMemory {
     /// Samples beside each other. Two rows for each picture keep the texture within what a GPU can hold, for a window
     /// of 6K as well.
     private static let columns = 2
-    /// Pixels along a side that every GPU of a Mac can hold.
+    /// Pixels along a side that every supported GPU can hold.
     private static let longestSide = 16_384
 
     let texture: any MTLTexture

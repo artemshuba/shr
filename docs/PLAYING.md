@@ -64,7 +64,7 @@ Two entries stand below those of the original:
 - **REBUILD Options** has what only SHR can do: graphics and their details, the sound field, movement, camera look, the pad layout, the field of view, the frame rate and the disc image. During a game it also loads a save and goes back to the main menu.
 - **Mods** switches each mod on or off, and installs the texture pack for HD Textures.
 
-The menu bar of macOS has none of these. SHR remembers all options.
+SHR remembers all options.
 
 ### Quick menu
 
@@ -82,7 +82,7 @@ On a controller, L3 and R3 together open and close it. The D-pad or the left sti
 
 ### Developer page
 
-With `--developer`, which the **SHR macOS** scheme turns on, **REBUILD Options** ends with a link to the **Developer** page. It has the list of **Locations**, the [Combat Test](#combat-test), **Free Camera**, **Restart Scene** and **Save Frame**, which saves a 1280 × 800 PNG without overlays.
+With `--developer`, which a start from Xcode turns on, **REBUILD Options** ends with a link to the **Developer** page. It has the list of **Locations**, the [Combat Test](#combat-test), **Free Camera**, **Restart Scene** and **Save Frame**, which saves a 1280 × 800 PNG without overlays.
 
 ## Controls and graphics
 
@@ -135,7 +135,7 @@ The left stick of the modern controller layout goes further. Harry turns faster,
 
 ### Controller
 
-Connect an Xbox, PlayStation or other controller that macOS supports, before or during play. SHR follows the one used last. Keyboard and controller work together. Choose the buttons in **REBUILD Options → Pad Layout**. SHR remembers the choice.
+Connect an Xbox, PlayStation or other controller, before or during play. SHR follows the one used last. Keyboard and controller work together. Choose the buttons in **REBUILD Options → Pad Layout**. SHR remembers the choice.
 
 **Original** is the default and follows the first PAL preset by position.
 
@@ -184,7 +184,7 @@ In both layouts the right stick, weapon switching and reload buttons are additio
 
 ## Combat Test
 
-Open **Combat Test** on the [Developer page](#developer-page) and choose an enemy under **Start Against**, or enable `--combat` in the macOS scheme. This uses the crash site after OPEN with two Groaners, no story triggers and no movie. They engage when Harry readies a weapon or approaches within four metres. The story remains the default. **Crash site** in the list of locations starts the prologue again.
+Open **Combat Test** on the [Developer page](#developer-page) and choose an enemy under **Start Against**, or enable `--combat` in the Xcode scheme. This uses the crash site after OPEN with two Groaners, no story triggers and no movie. They engage when Harry readies a weapon or approaches within four metres. The story remains the default. **Crash site** in the list of locations starts the prologue again.
 
 **Start Against** begins the fight at once. Choose **Air Screamer (Ground)**, **(Hover)** or **(Glide)** to start with one enemy already pursuing Harry. Each starts in a different stance and can change tactics after contact. Try the steel pipe against a hovering target or raise the rifle before a diving attack. **Restart Scene** keeps the chosen opponent.
 

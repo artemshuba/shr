@@ -1,6 +1,6 @@
 # SH Engine
 
-A local Swift 6.4 package for macOS 27. It exposes three libraries that games can consume separately.
+A local Swift package. It exposes three libraries that games can consume separately.
 
 - **SHCore** provides the simulation clock, the update gate for pausing, animation playback and blending, timeline, camera poses and views, control axes, controller snapshots, actions held on several devices, static collision queries and the character skin format. It has no target dependencies.
 - **SHInput** uses SHCore and Apple's GameController framework to follow the controller in use.
