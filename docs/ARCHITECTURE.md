@@ -1,7 +1,5 @@
 # Architecture
 
-[SH1 scene architecture](SH1_SCENE_ARCHITECTURE.md) covers the story dispatcher.
-
 SHR depends on [SH Engine](../Packages/SHEngine/README.md), a local Swift package in the same repository. Both packages resolve Atomic from the same workspace checkout. The app opens directly into the game when a supported image is available.
 
 | Target | Responsibility |
@@ -26,11 +24,11 @@ The opening, the café and the boiler room of Combat Test have code of their own
 
 - `Location.all` is every map on the disc with content.
 - `Library.map(_:loadStory:after:)` reads its geometry and its [MapStory](../Sources/SH1/SH1Assets/MapStory.swift). `MapCode` recognises what the functions of the overlay do.
-- [MapProgram](../Sources/SH1/SH1Assets/MapCode/MapProgram.swift) runs the scenes of a map from the disc, see [the audit](SH1_PORT_AUDIT.md#scenes-of-a-map). SHR answers their calls of the main program.
+- [MapProgram](../Sources/SH1/SH1Assets/MapCode/MapProgram.swift) runs the scenes of a map from the disc. SHR answers their calls of the main program.
 - [World+Map](../Sources/SH1/SH1Game/World+Map.swift) plays the rows. [StorySave](../Sources/SH1/SH1Game/StorySave.swift) is what Harry carries to the next map.
-- [MapGaps](../Sources/SH1/SH1Game/MapGaps.swift) lists what is left, in [SH1_UNPORTED.md](SH1_UNPORTED.md).
+- [MapGaps](../Sources/SH1/SH1Game/MapGaps.swift) names everything in a map that SHR has no answer for. [MapGapsTests](../Tests/SH1GameTests/MapGapsTests.swift) checks that nothing is left.
 
-To port a scene, answer the calls that the list names and regenerate it. The entry disappears. Then compare the scene with the original.
+To port a scene, answer the calls that `MapGaps` names. Then compare the scene with the original.
 
 ## Street renderer
 

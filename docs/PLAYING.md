@@ -1,6 +1,6 @@
 # Playing SHR
 
-What to try in each scene and how to control it. The [README](../README.md) covers building and choosing a disc, the [port notes](SH1_PORT_NOTES.md) how the scenes are reproduced.
+What to try in each scene and how to control it. The [README](../README.md) covers building and choosing a disc.
 
 ## Start and main menu
 
@@ -37,7 +37,7 @@ Choose **Café 5to2** in the [list of locations](#developer-page) or launch with
 
 **Locations** on the [Developer page](#developer-page) lists the maps of every chapter with a name and the numbers of the file. The names are those of SHR, because the disc only names the save places. `--map 1_01` starts at the first map of the school, by the numbers of its file on the disc. Harry comes in through the first entrance with a flashlight, the radio, the knife and the handgun.
 
-Doors lead to other rooms and maps, messages and pictures can be read, things can be taken, and the enemies of the map are there. Cutscenes, riddles and save places work as in the story. A map that you open this way starts without what Harry would have done before, so some doors and scenes wait for an item or an event of an earlier map. The [list of what is missing](SH1_UNPORTED.md) has no open entries at the moment. It cannot tell whether everything behaves like the original, see the [port audit](SH1_PORT_AUDIT.md) for that.
+Doors lead to other rooms and maps, messages and pictures can be read, things can be taken, and the enemies of the map are there. Cutscenes, riddles and save places work as in the story. A map that you open this way starts without what Harry would have done before, so some doors and scenes wait for an item or an event of an earlier map.
 
 ## Inventory, map and saves
 
@@ -231,4 +231,4 @@ Choose **Creepers** to face a pair three metres ahead. Watch them take turns att
 - **Time** switches between **Day** (default) and **Night**. At night the street is as dark as the game's dark street maps, and Harry carries his flashlight. **L** turns it on and off. With the light off, most enemies notice him from closer by, and he only finds a target within 3 m instead of 10. A shot lights the street for a moment. All graphics options work at night. With **Dynamic** and **Enhanced** lighting, the flashlight comes on at once instead of fading in and casts shadows, except of Harry himself, and only the snow in its beam is bright. Enhanced adds a dark blue sky and keeps the fog of the day in its light, so that you see about as far as in the original. It also draws the frame with finer colors, day and night, so that the dark fog has no blotches. **Restart Scene** keeps the time.
 - **Unlimited Ammo** is on by default. Switch it off for one spare magazine per gun (15 handgun rounds, 6 shotgun shells or 6 rifle rounds). An empty trigger clicks. **Restart Scene** resets health, ammo and enemies while preserving this setting. Free Camera suspends combat.
 
-Groaners check sight and noise, steer around obstacles and can slow to a walk after losing Harry. A light hit can leave a jumping Groaner able to bite. Harry and the dogs can slide along walls or pin each other against them. Combat movement uses the disc’s collision surfaces, including slopes and curbs. On the crash-site map running tops out at 4 m/s. Hold **Shift + S** to jump back with the weapon lowered. After a long run Harry can stumble into a tall wall or brake at a low one. Footsteps change with the surface under Harry and affect how easily Groaners hear him. After sustained running or below 30 HP, Harry catches his breath when idle. As in the original, nothing on the screen shows health or ammunition. The [combat parity register](SH1_COMBAT_PARITY.md) lists open differences by priority. The [audit](SH1_PORT_AUDIT.md#combat-test) records the source evidence.
+Groaners check sight and noise, steer around obstacles and can slow to a walk after losing Harry. A light hit can leave a jumping Groaner able to bite. Harry and the dogs can slide along walls or pin each other against them. Combat movement uses the disc’s collision surfaces, including slopes and curbs. On the crash-site map running tops out at 4 m/s. Hold **Shift + S** to jump back with the weapon lowered. After a long run Harry can stumble into a tall wall or brake at a low one. Footsteps change with the surface under Harry and affect how easily Groaners hear him. After sustained running or below 30 HP, Harry catches his breath when idle. As in the original, nothing on the screen shows health or ammunition.
