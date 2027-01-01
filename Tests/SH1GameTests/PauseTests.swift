@@ -46,6 +46,23 @@ struct PauseTests {
         #expect(goesOn)
     }
 
+    /// The display draws between two steps of the world, which both stay in the past during a pause.
+    @Test(.needsDisc) func pauseHoldsThePicture() throws {
+        var world = try Self.cafe()
+        Self.run(&world, 60, controls: [.forward])
+        Self.press(&world, .pause)
+        Self.run(&world)
+        #expect(world.isPaused)
+
+        let still = world.presentation
+        for _ in 0..<20 {
+            world.advance(seconds: 1 / 190, controls: [.forward], running: true)
+            let now = world.presentation
+            #expect(now.camera.position == still.camera.position && now.camera.yaw == still.camera.yaw)
+            #expect(now.player?.position == still.player?.position)
+        }
+    }
+
     @Test(.needsDisc) func pauseWaitsForTheEndOfAScene() throws {
         var world = World(map: try TestDisc.map(.cafe), combatAssets: try TestDisc.combatAssets(), isPractice: false)
         Self.run(&world, 10)

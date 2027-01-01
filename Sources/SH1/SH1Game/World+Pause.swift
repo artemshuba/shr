@@ -10,10 +10,7 @@ extension World {
     package var isPaused: Bool { pauseScreen != nil }
 
     /// Harry goes on from the same pose, with whatever the player holds then.
-    mutating func pause() {
-        show(.paused(PauseScreen()))
-        previousStep = nil
-    }
+    mutating func pause() { show(.paused(PauseScreen())) }
 
     mutating func advance(_ incoming: PauseScreen, raw: Int) {
         var page = incoming

@@ -83,7 +83,6 @@ extension World {
             return
         }
         hasMenuMusic = true
-        previousStep = nil
         encounter?.scene.stop()
     }
 
@@ -147,6 +146,8 @@ extension World {
     mutating func advanceMenu(raw: Int) {
         guard var menu else { return }
 
+        // The world stands still, so there is no step to blend. The tick that has opened the menu has left one.
+        previousStep = nil
         if menu.hidesWorld { encounter?.scene.hide() }
         tickMusic(isDead: false)
         if case .notice(let scene, let target) = menu.page {
