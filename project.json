@@ -33,7 +33,7 @@
       ],
       "settings": {
         "PRODUCT_NAME": "SHR",
-        "PRODUCT_BUNDLE_IDENTIFIER": "local.atomic.shr",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.atomic.shr",
         "MARKETING_VERSION": "0.1",
         "CURRENT_PROJECT_VERSION": "1",
         "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.games"
@@ -48,7 +48,7 @@
         { "package": "SHR", "product": "SH1TestSupport" }
       ],
       "settings": {
-        "PRODUCT_BUNDLE_IDENTIFIER": "local.atomic.shr.tests"
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.atomic.shr.tests"
       }
     }
   },

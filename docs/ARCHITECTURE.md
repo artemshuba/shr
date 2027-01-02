@@ -144,3 +144,4 @@ Tests that read original data use `@Test(.needsDisc)` and `TestDisc.library()` f
 - Never commit disc images or anything taken from them. Git ignores `LocalDiscs/`, where you can keep yours. SHR looks for it there.
 - After adding or removing files of the app or changing [project.json](../project.json), run `xcodegen generate --spec project.json`. XcodeGen 2.49.1 is known to work.
 - [Package.swift](../Package.swift), the one of [SHEngine](../Packages/SHEngine/Package.swift) and `project.json` name the same revision of Atomic. Set `ATOMIC_PATH` to an absolute path to build with a local checkout: `ATOMIC_PATH="$HOME/Atomic" swift build`.
+- To release a version, set it in [build-app.sh](../build-app.sh) and `project.json`, regenerate the project and push a tag with the same number, such as `0.2`. The [release workflow](../.github/workflows/release.yml) builds the app and puts it on a draft release, which you publish by hand.

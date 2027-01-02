@@ -1591,7 +1591,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = local.atomic.shr;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atomic.shr;
 				PRODUCT_NAME = SHR;
 				SDKROOT = macosx;
 			};
@@ -1674,7 +1674,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = local.atomic.shr.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atomic.shr.tests;
 				SDKROOT = macosx;
 			};
 			name = Release;
@@ -1691,7 +1691,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = local.atomic.shr;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atomic.shr;
 				PRODUCT_NAME = SHR;
 				SDKROOT = macosx;
 			};
@@ -1767,7 +1767,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = local.atomic.shr.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atomic.shr.tests;
 				SDKROOT = macosx;
 			};
 			name = Debug;

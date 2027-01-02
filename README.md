@@ -20,10 +20,15 @@ SHR (Silent Hill Rebuild) is a port of the first Silent Hill, written in Swift o
 
 ## Play
 
-There is no ready-made app yet. To build it you need Xcode with Swift 6.4 on macOS 27.
+You need a Mac with Apple silicon and macOS 27.
 
-1. Clone the repository, open `SHR.xcodeproj` and press ⌘R. Or run `./build-app.sh` and open `SHR.app`.
-2. Choose the image of your disc when SHR asks for it. It has to be **SLES-01514** as a raw BIN or BIN.ECM. Other versions do not work.
+1. Download SHR from the [releases](https://github.com/artemshuba/shr/releases), unpack it and move `SHR.app` to Applications.
+2. Open it. macOS refuses the first time, because the app is not notarized by Apple. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Choose the image of your disc when SHR asks for it. It has to be **SLES-01514** as a raw BIN or BIN.ECM. Other versions do not work.
+
+[GitHub Actions](.github/workflows/release.yml) builds every release from the source in this repository, and GitHub signs a record of it. To check that your download is that build, run `gh attestation verify SHR-0.1.zip --repo artemshuba/shr` with the name of your file.
+
+To build SHR yourself you need Xcode with Swift 6.4. Clone the repository, open `SHR.xcodeproj` and press ⌘R. Or run `./build-app.sh` and open `SHR.app`.
 
 [Playing SHR](docs/PLAYING.md) has the controls and all options.
 

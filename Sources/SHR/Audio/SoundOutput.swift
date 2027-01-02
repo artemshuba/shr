@@ -17,7 +17,7 @@ struct SoundFailure: LocalizedError {
 /// failed sound is logged once and the first one is reported to the player.
 @MainActor
 final class SoundOutput {
-    private static let log = Logger(subsystem: "local.atomic.shr", category: "audio")
+    private static let log = Logger(subsystem: "com.atomic.shr", category: "audio")
 
     var isPaused = false {
         didSet {
