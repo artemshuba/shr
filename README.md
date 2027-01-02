@@ -37,4 +37,6 @@ SHR follows the [Silent Hill decompilation](https://github.com/shdecompilations/
 
 Thanks also to [Silent Hill Museum](https://github.com/dreamingmoths/silent-hill-museum) for the formats of models and animations, [Memory of Alessa](https://github.com/dreamingmoths/memory-of-alessa) for the camera and fog of the later games, [psx-spx](https://psx-spx.consoledev.net) for the hardware of the PlayStation, and [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) for its math tables.
 
+SHR is written with the help of AI tools, with the decompilation as its reference.
+
 This is a fan project without any connection to Konami, which owns Silent Hill. The screenshots are for illustration only.
